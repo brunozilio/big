@@ -4,12 +4,12 @@ use super::{drive, of_kind, source};
 
 const ROUTED: &str = r#"
 import { workflow, role, admins } from "sdk";
-import { approve, requestInfo, handoff } from "sdk/steps";
+import { approve, askHuman, handoff } from "sdk/steps";
 
 export default workflow({
   name: "compra",
   steps: [
-    requestInfo({ text: "Qual o centro de custo?", fields: [{ name: "centro", label: "Centro", kind: "text", required: true }], assignTo: role("compras") }),
+    askHuman({ text: "Qual o centro de custo?", fields: [{ name: "centro", label: "Centro", kind: "text", required: true }], assignTo: role("compras") }),
     approve({ text: (item) => `Aprovar ${item.title}`, assignTo: role("controller") }),
     handoff({ text: "Emitir o pedido", assignTo: admins() }),
   ],

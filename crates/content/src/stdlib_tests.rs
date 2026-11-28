@@ -320,7 +320,7 @@ fn every_step_and_the_default_workflow_are_built_in_typed_and_name_no_provider()
         match *step {
             "assess" => "review",
             "criterion" => "verify",
-            "request-info" => "requestInfo",
+            "request-info" => "askHuman",
             other => other,
         }
     ))));
