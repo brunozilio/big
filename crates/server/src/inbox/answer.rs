@@ -154,6 +154,13 @@ fn wait_now(
     Ok(())
 }
 
+pub fn acknowledged(shared: &Shared, reader: &Reader<'_>, found: &Target) {
+    let Target::Wait { item, step, .. } = found else { return };
+    if let Err(error) = shared.backend.orchestrator.acknowledge(item, step, reader.display()) {
+        tracing::warn!(%error, item = %item, "the receipt of a request could not be kept");
+    }
+}
+
 pub fn answer(
     shared: &Shared,
     reader: &Reader<'_>,
@@ -175,6 +182,7 @@ pub fn answer(
             }
         },
         Target::Wait { item, step, .. } => {
+            acknowledged(shared, reader, &found);
             wait_now(shared, reader, (item, step), response, note)?;
             None
         }

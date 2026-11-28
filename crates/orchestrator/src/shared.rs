@@ -159,13 +159,34 @@ impl Shared {
     }
 
     pub fn resolve(&self, item: &ItemId, key: &IdempotencyKey, outcome: EffectOutcome) -> Result<bool> {
+        self.resolve_after(item, key, outcome, Vec::new())
+    }
+
+    pub fn note_open(&self, item: &ItemId, key: &IdempotencyKey, events: &[WorkflowEvent]) -> Result<bool> {
         let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
         let state = self.item(item)?;
         let open = state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none());
         if !open || state.is_ended() {
             return Ok(false);
         }
-        let mut events = vec![WorkflowEvent::EffectResolved { key: key.clone(), outcome }];
+        self.append_locked(item, events)?;
+        Ok(true)
+    }
+
+    pub fn resolve_after(
+        &self,
+        item: &ItemId,
+        key: &IdempotencyKey,
+        outcome: EffectOutcome,
+        mut events: Vec<WorkflowEvent>,
+    ) -> Result<bool> {
+        let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.item(item)?;
+        let open = state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none());
+        if !open || state.is_ended() {
+            return Ok(false);
+        }
+        events.push(WorkflowEvent::EffectResolved { key: key.clone(), outcome });
         for timer in [key.to_string(), timeout_timer(key)] {
             if state.timers.contains_key(&timer) {
                 events.push(WorkflowEvent::TimerFired { id: timer });

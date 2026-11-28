@@ -43,7 +43,10 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
         tasks.push(fire_at(shared, item, (&launch.key, id), at, EffectOutcome::TimedOut));
     }
     match launch.command.kind.as_str() {
-        WAIT_HUMAN => crate::chores::recap(shared, item, &launch.key.to_string()),
+        WAIT_HUMAN => {
+            crate::deadlines::deliver(shared, item, &launch.key)?;
+            crate::chores::recap(shared, item, &launch.key.to_string());
+        }
         CHILD => crate::children::start(shared, item, &launch.command, &launch.key)?,
         EVENT => {
             let wait = EventWait {

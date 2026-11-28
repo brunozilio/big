@@ -204,3 +204,67 @@ async fn an_admin_frees_a_claim_a_lost_role_frees_it_too_and_an_ended_item_leave
     assert_eq!(released(&world, &bia, "sumiu:approve").await, StatusCode::NO_CONTENT);
     assert!(world.store.inbox_claims().expect("claims").iter().all(|held| held.target != "sumiu:approve"));
 }
+
+const TIMED: &str = r#"
+import { workflow, role } from "sdk";
+import { approve } from "sdk/steps";
+
+export default workflow({
+  name: "prazo",
+  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail", calendar: false })],
+});
+"#;
+
+const HOUR: u64 = 3_600_000;
+
+fn millis(text: &Value) -> u64 {
+    let at: jiff::Timestamp = text.as_str().expect("at").parse().expect("timestamp");
+    u64::try_from(at.as_millisecond()).expect("after 1970")
+}
+
+async fn expired(world: &World, item: &str) -> Value {
+    let item = domain::workflow::ItemId::from(item);
+    for _ in 0..400 {
+        let found = world.handle.item(&item).expect("read").expect("item");
+        if let Some(run) = found.steps.iter().find(|run| run.id == "approve" && run.output["outcome"] == "expired") {
+            return run.output.clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the approval never expired")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unanswered_approval_climbs_to_the_next_role_after_its_sla_and_the_history_keeps_the_times() {
+    server::force_auth_mode(server::AuthMode::Shared);
+    let world = World::with(&[("workflows/prazo.ts", TIMED)], Vec::new()).await;
+    let (ana, bia, dani) = (signed(&world, "ana"), signed(&world, "bia"), signed(&world, "dani"));
+    give(&world, "bia", "gerente");
+    give(&world, "dani", "diretor");
+    let made = json!({ "text": "Notebook", "workflow": "prazo", "issue": null, "model": "auto", "attachments": [] });
+    let (status, item) = send(&world, &ana, Method::POST, "/api/items", Some(made)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    let item = item["id"].as_str().expect("id").to_owned();
+    let id = format!("{item}:approve");
+    let seen = inbox_until(&world, &bia, 1, "approve").await;
+    let delivered = millis(&seen[0]["sla"]["history"][0]["at"]);
+    assert_eq!(millis(&seen[0]["sla"]["due"]), delivered + 24 * HOUR, "{seen:?}");
+    assert_eq!(claimed(&world, &bia, &id).await, StatusCode::OK);
+    assert_eq!(world.handle.tick_deadlines(delivered + 4 * HOUR).expect("tick"), 1);
+    assert!(inbox(&world, &dani).await.is_empty(), "the director waits for the deadline");
+    assert_eq!(world.handle.tick_deadlines(delivered + 24 * HOUR).expect("tick"), 1);
+    let climbed = inbox_until(&world, &dani, 1, "approve").await;
+    assert!(inbox(&world, &bia).await.is_empty(), "the request left the manager");
+    assert_eq!(climbed[0]["assignedTo"], json!({ "kind": "role", "name": "diretor" }));
+    assert!(climbed[0]["claim"].is_null(), "the claim of bia does not hold for the director");
+    let history = climbed[0]["sla"]["history"].as_array().cloned().unwrap_or_default();
+    let kinds: Vec<&str> = history.iter().filter_map(|mark| mark["kind"].as_str()).collect();
+    assert_eq!(kinds, ["notified", "acked", "notified", "escalated"], "{history:?}");
+    assert_eq!(history[1]["by"], "bia");
+    assert_eq!(history[2]["reminder"], true);
+    assert_eq!(millis(&history[3]["at"]), delivered + 24 * HOUR);
+    assert_eq!(millis(&climbed[0]["sla"]["due"]), delivered + 48 * HOUR);
+    assert_eq!(climbed[0]["sla"]["level"], 1);
+    assert_eq!(world.handle.tick_deadlines(delivered + 48 * HOUR).expect("tick"), 1);
+    assert_eq!(expired(&world, &item).await["error"], "expired");
+}

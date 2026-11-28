@@ -354,10 +354,13 @@ class Ctx {
   }
 
   waitHuman(view, options) {
-    const { assignTo, ...rest } = options || {};
+    const { assignTo, sla, ...rest } = options || {};
     const args = { view: blocks(view) };
     const assigned = assigneeOf(assignTo);
     if (assigned !== undefined) args.assignTo = assigned;
+    if (sla !== null && typeof sla === "object") {
+      args.sla = { ...sla, escalate: (sla.escalate || []).map(assigneeOf).filter((next) => next !== undefined) };
+    }
     return this.runtime.issue(this, "wait.human", args, rest);
   }
 

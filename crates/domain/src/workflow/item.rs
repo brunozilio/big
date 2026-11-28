@@ -174,6 +174,8 @@ pub struct WorkItem {
     pub released: Vec<ItemId>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub accepting: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deadlines: BTreeMap<String, super::Deadline>,
 }
 
 impl WorkItem {

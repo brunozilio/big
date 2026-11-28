@@ -91,6 +91,7 @@ impl Orchestrator {
         crate::factory::watch(&shared);
         crate::progress::watch(&shared);
         crate::schedules::watch(&shared);
+        crate::deadlines::watch(&shared);
         for item in shared.store.active_items()? {
             ensure(&shared, &item.id);
         }
@@ -297,7 +298,7 @@ impl Orchestrator {
         self.shared.append(id, &[answer])?;
         let value = json!({ "action": action, "values": payload, "by": by });
         self.shared.resolve(id, &request.key, EffectOutcome::Ok { value })?;
-        Ok(())
+        crate::deadlines::answered(&self.shared, id, &request.key)
     }
 
     pub fn cancel(&self, id: &ItemId) -> Result<()> {

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::assignee::Assignee;
 use super::binding::Binding;
 use super::deliverable::Delivered;
 use super::item::{ItemId, ItemRecap, Observed, StepState};
@@ -102,6 +103,33 @@ pub enum WorkflowEvent {
     },
     Accepting {
         on: bool,
+    },
+    Notified {
+        key: IdempotencyKey,
+        at: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Assignee>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        due: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remind: Vec<u64>,
+    },
+    Acked {
+        key: IdempotencyKey,
+        at: u64,
+        by: String,
+    },
+    Escalated {
+        key: IdempotencyKey,
+        at: u64,
+        to: Assignee,
+        due: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remind: Vec<u64>,
+    },
+    Expired {
+        key: IdempotencyKey,
+        at: u64,
     },
     Bound {
         binding: Binding,

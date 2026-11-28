@@ -7,7 +7,7 @@ use domain::principal::Principal;
 use serde_json::{Value, json};
 use store::Claim;
 
-use super::answer::{still_held, taken, visible};
+use super::answer::{acknowledged, still_held, taken, visible};
 use crate::assignees::Reader;
 use crate::error::{ApiResult, done, json as reply};
 use crate::marks::{iso, now_ms};
@@ -32,6 +32,7 @@ fn claim_now(shared: &Shared, person: &Principal, id: &str) -> ApiResult<Value> 
     if held.person != wanted.person {
         return Err(taken(&held.name));
     }
+    acknowledged(shared, &reader, &found);
     tracing::info!(target: "audit", user = person.owner(), request = id, outcome = "claimed", "inbox.claimed");
     Ok(json!({ "id": id, "claim": { "by": held.name, "at": iso(held.at), "mine": true } }))
 }

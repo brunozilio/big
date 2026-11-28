@@ -108,6 +108,10 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
         }
         WorkflowEvent::Accepting { on } => item.accepting = *on,
         WorkflowEvent::Bound { binding, keep } => bind(&mut item.bindings, binding, *keep),
+        WorkflowEvent::Notified { .. }
+        | WorkflowEvent::Acked { .. }
+        | WorkflowEvent::Escalated { .. }
+        | WorkflowEvent::Expired { .. } => super::sla::apply(&mut item, event),
     }
     item
 }
@@ -159,7 +163,7 @@ fn start(item: &mut WorkItem, id: &str, branch: Option<&str>) {
 }
 
 fn request_effect(item: &mut WorkItem, request: &EffectRequest) {
-    if let Effect::WaitHuman { view, assign } = &request.effect {
+    if let Effect::WaitHuman { view, assign, .. } = &request.effect {
         let run = run_mut(item, &request.key.step, request.key.branch.as_deref());
         run.state = StepState::WaitingHuman;
         run.view = view.clone();
@@ -219,6 +223,8 @@ fn rewind(item: &mut WorkItem, to: &str) {
     }));
     item.effects.retain(|_, entry| !dropped.contains(&entry.request.key.step));
     item.inputs.retain(|input| !dropped.contains(&input.step));
+    let effects = &item.effects;
+    item.deadlines.retain(|key, _| effects.contains_key(key));
     item.ending = None;
     item.impediment = None;
 }

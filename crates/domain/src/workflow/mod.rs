@@ -1,10 +1,12 @@
 mod assignee;
 mod binding;
+mod business_hours;
 mod deliverable;
 mod event;
 pub mod ledger;
 mod item;
 mod reduce;
+mod sla;
 mod slug;
 
 pub use assignee::Assignee;
@@ -15,6 +17,8 @@ pub use item::{
     ChildLink, EffectEntry, Ending, HumanAnswer, Impediment, ItemId, ItemRecap, Observed, StepRun, StepState, WorkItem,
 };
 pub use reduce::{merge_patch, reduce, replay};
+pub use business_hours::BusinessHours;
+pub use sla::{Deadline, Due, Mark, Sla};
 pub use slug::slug;
 
 #[cfg(test)]

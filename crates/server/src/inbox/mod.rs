@@ -1,5 +1,6 @@
 mod answer;
 mod claims;
+mod deadline;
 mod step;
 
 use std::collections::HashMap;
@@ -151,6 +152,9 @@ impl<'a> Inbox<'a> {
                 "blocks": shown,
             });
             self.routed(&mut entry, &id, run.assign.as_ref());
+            if let Some(sla) = deadline::of_step(&item, &run.id) {
+                entry["sla"] = sla;
+            }
             found.push(entry);
         }
         Ok(found)

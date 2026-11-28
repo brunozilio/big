@@ -1,6 +1,7 @@
 import { step, actions, markdown } from "sdk";
 import { defined, object, waitOptions } from "./context.js";
 import { given } from "./given.js";
+import { expired, humanOptions, onExpired } from "./sla.js";
 
 const APPROVE = "approve";
 const REJECT = "reject";
@@ -31,8 +32,10 @@ export default step({
   view: shown,
   async run(ctx, opts) {
     const text = String((await given(ctx, opts.text)) ?? `Approve: ${ctx.item.title ?? ""}`);
+    const waiting = await humanOptions(ctx, opts, waitOptions(opts));
     for (;;) {
-      const answer = object(await ctx.waitHuman(viewOf(opts, text), waitOptions(opts)));
+      const answer = object(await ctx.waitHuman(viewOf(opts, text), waiting));
+      if (expired(answer)) return onExpired(ctx, opts, { text });
       if (answer.action !== APPROVE && answer.action !== REJECT) continue;
       const approved = answer.action === APPROVE;
       const data = defined({ text, approved, by: answer.by, note: object(answer.values).note });

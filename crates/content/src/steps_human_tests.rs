@@ -93,4 +93,57 @@ export default workflow({ name: "simples", steps: [approve()] });
     let (result, asked) = drive(&source("workflows/simples.ts", plain), &item(), |command| desk.reply(command));
     assert_eq!(result["state"], "completed", "{result}");
     assert!(of_kind(&asked, "wait.human").iter().all(|command| command["args"].get("assignTo").is_none()));
+    assert!(of_kind(&asked, "wait.human").iter().all(|command| command["args"].get("sla").is_none()));
+    assert!(of_kind(&asked, "call").is_empty(), "no sla, no calendar");
+}
+
+const TIMED: &str = r#"
+import { workflow, role } from "sdk";
+import { approve, handoff } from "sdk/steps";
+export default workflow({
+  name: "prazo",
+  steps: [
+    approve({ assignTo: role("gerente"), sla: "24h", remind: ["4h", "nunca"], escalate: [role("diretor")], onExpire: "fail" }),
+    handoff({ sla: "2d", calendar: false, onExpire: "pass" }),
+  ],
+});
+"#;
+
+fn timed(command: &Value, expire: &mut bool) -> Value {
+    if command["kind"] == "call" {
+        return json!({ "holidays": [{ "date": "1970-12-25", "name": "Natal" }], "weekend": [6, 7] });
+    }
+    if command["step"].is_null() {
+        *expire = false;
+        return json!({ "action": "retry", "values": {}, "by": "ana" });
+    }
+    if *expire || command["step"] == "handoff" {
+        return json!({ "outcome": "expired", "at": "1970-01-02T00:00:00Z" });
+    }
+    json!({ "action": "approve", "values": {}, "by": "dani" })
+}
+
+#[test]
+fn an_sla_sends_the_clock_with_the_holidays_and_an_expired_wait_follows_on_expire() {
+    let mut expire = true;
+    let (result, asked) =
+        drive(&source("workflows/prazo.ts", TIMED), &item(), |command| Some(timed(command, &mut expire)));
+    assert_eq!(result["state"], "completed", "{result}");
+    let calls = of_kind(&asked, "call");
+    let wanted =
+        json!({ "capability": "calendar", "action": "holidays", "args": { "from": "1970-01-01", "to": "1971-12-31" } });
+    assert_eq!((&calls[0]["args"], &calls[0]["optional"]), (&wanted, &json!(true)));
+    let waits = of_kind(&asked, "wait.human");
+    let sla = json!({
+        "within": 86_400_000,
+        "remind": [14_400_000],
+        "escalate": [{ "role": "diretor" }],
+        "calendar": { "holidays": [{ "date": "1970-12-25", "name": "Natal" }], "weekend": [6, 7] },
+        "ends": true,
+    });
+    assert_eq!(waits[0]["args"]["sla"], sla);
+    assert_eq!(waits[1]["args"]["view"][0]["text"], "**Approval failed.** expired");
+    let handed = waits.iter().find(|command| command["step"] == "handoff").expect("handoff");
+    assert_eq!(handed["args"]["sla"], json!({ "within": 172_800_000, "remind": [], "escalate": [], "ends": true }));
+    assert!(result.to_string().contains("expired"), "{result}");
 }

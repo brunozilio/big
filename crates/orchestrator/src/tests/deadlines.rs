@@ -1,0 +1,155 @@
+use domain::calendar::Calendar;
+use domain::effect::Effect;
+use domain::workflow::{Assignee, BusinessHours, Mark, StepState};
+use jiff::tz::TimeZone;
+use serde_json::json;
+
+use super::*;
+
+const HOUR: u64 = 3_600_000;
+
+const TIMED: &str = r#"
+import { workflow, role } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({
+  name: "prazo",
+  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail", calendar: false })],
+});
+"#;
+
+const BUSINESS: &str = r#"
+import { workflow } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({ name: "uteis", steps: [approve({ sla: "1d" })] });
+"#;
+
+const PLAIN: &str = r#"
+import { workflow } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({ name: "simples", steps: [approve({ waitTimeout: 3600000 })] });
+"#;
+
+fn notified_at(item: &WorkItem) -> u64 {
+    let deadline = item.deadlines.values().next().expect("deadline");
+    match deadline.history.first() {
+        Some(Mark::Notified { at, .. }) => *at,
+        other => panic!("the first mark is the delivery: {other:?}"),
+    }
+}
+
+fn assigned(item: &WorkItem) -> Option<Assignee> {
+    item.steps.iter().find(|run| run.id == "approve").and_then(|run| run.assign.clone())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_an_answer_the_request_is_reminded_climbs_to_the_next_role_and_then_expires() {
+    let world = World::new();
+    world.workflow("prazo", TIMED);
+    let kernel = world.start().await;
+    let id = kernel.create_item("prazo", json!({ "title": "Notebook" })).expect("item");
+    let waiting = until(&kernel, &id, |item| !item.deadlines.is_empty()).await;
+    let at = notified_at(&waiting);
+    let deadline = waiting.deadlines.values().next().expect("deadline");
+    assert_eq!((deadline.due, deadline.reminders.clone()), (at + 24 * HOUR, vec![at + 4 * HOUR]));
+    assert_eq!(kernel.tick_deadlines(at + HOUR).expect("tick"), 0);
+    assert_eq!(kernel.tick_deadlines(at + 4 * HOUR).expect("tick"), 1);
+    assert_eq!(kernel.tick_deadlines(at + 5 * HOUR).expect("tick"), 0, "a reminder goes once");
+    assert!(kernel.acknowledge(&id, "approve", "bia").expect("ack"));
+    assert!(!kernel.acknowledge(&id, "approve", "bia").expect("ack"), "the first ack is the proof");
+    assert_eq!(kernel.tick_deadlines(at + 24 * HOUR).expect("tick"), 1);
+    let climbed = kernel.item(&id).expect("read").expect("item");
+    assert_eq!(assigned(&climbed), Some(Assignee::Role("diretor".into())));
+    let deadline = climbed.deadlines.values().next().expect("deadline");
+    assert_eq!((deadline.level, deadline.due, deadline.acked), (1, at + 48 * HOUR, false));
+    assert_eq!(kernel.tick_deadlines(at + 48 * HOUR).expect("tick"), 1);
+    let failed =
+        until(&kernel, &id, |item| item.steps.iter().any(|run| run.id == "approve" && run.state == StepState::Failed))
+            .await;
+    let run = failed.steps.iter().find(|run| run.id == "approve").expect("run");
+    assert_eq!(
+        (&run.output["outcome"], &run.output["error"]),
+        (&json!("expired"), &json!("expired")),
+        "{}",
+        run.output
+    );
+    let history = &failed.deadlines.values().next().expect("deadline").history;
+    let shown: Vec<serde_json::Value> = history.iter().map(|mark| json!(mark)).collect();
+    assert_eq!(
+        shown,
+        [
+            json!({ "kind": "notified", "at": at, "to": { "role": "gerente" } }),
+            json!({ "kind": "notified", "at": at + 4 * HOUR, "to": { "role": "gerente" }, "reminder": true }),
+            json!({ "kind": "acked", "at": shown[2]["at"], "by": "bia" }),
+            json!({ "kind": "escalated", "at": at + 24 * HOUR, "to": { "role": "diretor" } }),
+            json!({ "kind": "expired", "at": at + 48 * HOUR }),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_clock_counts_business_hours_by_default() {
+    let world = World::new();
+    world.workflow("uteis", BUSINESS);
+    let kernel = world.start().await;
+    let id = kernel.create_item("uteis", json!({})).expect("item");
+    let waiting = until(&kernel, &id, |item| !item.deadlines.is_empty()).await;
+    let at = notified_at(&waiting);
+    let expected = BusinessHours::of(Calendar::default(), TimeZone::UTC).after(at, 24 * HOUR);
+    assert_eq!(waiting.deadlines.values().next().expect("deadline").due, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_without_an_sla_keeps_no_clock_and_the_tick_leaves_it_alone() {
+    let world = World::new();
+    world.workflow("simples", PLAIN);
+    let kernel = world.start().await;
+    let id = kernel.create_item("simples", json!({})).expect("item");
+    let waiting = until(&kernel, &id, WorkItem::waiting_human).await;
+    assert!(waiting.deadlines.is_empty());
+    let sla = waiting.effects.values().find_map(|entry| match &entry.request.effect {
+        Effect::WaitHuman { sla, .. } => Some(sla.clone()),
+        _ => None,
+    });
+    assert_eq!(sla, Some(None));
+    assert!(waiting.timers.keys().any(|timer| timer.starts_with("timeout:")), "waitTimeout still sets its timer");
+    assert_eq!(kernel.tick_deadlines(u64::MAX).expect("tick"), 0);
+    assert!(!kernel.acknowledge(&id, "approve", "bia").expect("ack"));
+    assert_eq!(kernel.item(&id).expect("read").expect("item").version, waiting.version);
+}
+
+const HELD: &str = r#"
+import { workflow, role } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({ name: "segura", steps: [approve({ sla: "24h", escalate: [role("diretor")], calendar: false })] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_on_expire_the_lapsed_request_climbs_then_impedes_the_item_and_keeps_waiting() {
+    let world = World::new();
+    world.workflow("segura", HELD);
+    let kernel = world.start().await;
+    let id = kernel.create_item("segura", json!({})).expect("item");
+    let at = notified_at(&until(&kernel, &id, |item| !item.deadlines.is_empty()).await);
+    assert_eq!(kernel.tick_deadlines(at + 24 * HOUR).expect("tick"), 1);
+    assert_eq!(kernel.tick_deadlines(at + 48 * HOUR).expect("tick"), 1);
+    let held = kernel.item(&id).expect("read").expect("item");
+    assert!(crate::texts::is_waiting_answer(held.impediment.as_ref().and_then(|found| found.reason.as_deref())));
+    assert!(held.waiting_human(), "the request is still open");
+    assert!(held.effects.values().all(|entry| entry.outcome.is_none() || entry.request.key.step != "approve"));
+    assert_eq!(assigned(&held), Some(Assignee::Role("diretor".into())));
+    let marks: Vec<serde_json::Value> = held
+        .deadlines
+        .values()
+        .next()
+        .expect("deadline")
+        .history
+        .iter()
+        .map(|mark| json!(mark)["kind"].clone())
+        .collect();
+    assert_eq!(marks, ["notified", "escalated", "expired"]);
+    assert_eq!(kernel.tick_deadlines(at + 96 * HOUR).expect("tick"), 0, "it lapses once");
+    kernel.human_input(&id, "approve", "approve", json!({})).expect("answer");
+    let done = ended(&kernel, &id).await;
+    assert!(done.impediment.is_none(), "the answer lifts the impediment");
+    assert!(done.steps.iter().any(|run| run.id == "approve" && run.state == StepState::Passed));
+}

@@ -54,6 +54,8 @@ pub enum Effect {
         view: Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assign: Option<crate::workflow::Assignee>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sla: Option<crate::workflow::Sla>,
     },
     WaitPoll {
         call: Call,

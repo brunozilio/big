@@ -85,6 +85,7 @@ pub struct Config {
     pub sync: bool,
     pub sync_config: sync::SyncConfig,
     pub schedules: crate::schedules::Schedules,
+    pub deadlines: crate::deadlines::Deadlines,
     pub watch: Arc<std::sync::OnceLock<Watch>>,
 }
 
@@ -116,6 +117,7 @@ impl Config {
             sync: true,
             sync_config: sync::SyncConfig::from_brand(),
             schedules: crate::schedules::Schedules::from_config(),
+            deadlines: crate::deadlines::Deadlines::from_config(),
             watch: Arc::default(),
         }
     }
