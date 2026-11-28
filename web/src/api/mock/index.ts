@@ -7,6 +7,7 @@ import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, clou
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { say } from './say'
+import { mockSettings } from './settings'
 import { mockUsage } from './usage'
 import { itemOfSession, sessionById } from './sessions'
 import {
@@ -265,6 +266,7 @@ export function mockApi(options: MockOptions = {}): Api {
     })
 
   return {
+    ...mockSettings(wait, () => applications),
     items: () => wait(() => {
       start()
       return store.items.map(item)

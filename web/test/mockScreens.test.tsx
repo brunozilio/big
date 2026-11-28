@@ -1,0 +1,88 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { setApi } from '../src/api'
+import { mockApi } from '../src/api/mock'
+import { mockRunner } from '../src/api/mock/runner'
+import { AccountPanel } from '../src/screens/login/Account'
+import { Run } from '../src/screens/run/Run'
+import { BrowserView } from '../src/screens/settings/Browser'
+import { MemoryView } from '../src/screens/settings/Memory'
+import { PeopleView } from '../src/screens/settings/People'
+import { PermissionsView } from '../src/screens/settings/Permissions'
+import { TeamsView } from '../src/screens/settings/Teams'
+import { TooltipProvider } from '../src/ui/overlay'
+
+const realFetch = globalThis.fetch
+const reached: string[] = []
+
+beforeEach(() => {
+  reached.length = 0
+  globalThis.fetch = (async (path: string) => {
+    reached.push(String(path))
+    return new Response('{}', { status: 500 })
+  }) as typeof fetch
+  setApi(mockApi({ tickMs: 0, delayMs: 0 }))
+})
+
+afterEach(() => {
+  setApi(null)
+  cleanup()
+  globalThis.fetch = realFetch
+})
+
+const wait = { timeout: 4000 }
+
+function shown(screen: JSX.Element) {
+  return render(
+    <MemoryRouter>
+      <TooltipProvider>{screen}</TooltipProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe('telas no modo mock', () => {
+  test('pessoas e times aparecem com os dados do mock, sem ir ao servidor', async () => {
+    const view = shown(<PeopleView />)
+    await waitFor(() => expect(view.getByText('Ana Souza')).toBeTruthy(), wait)
+    await waitFor(() => expect(view.getAllByText(/Financeiro/).length).toBeGreaterThan(0), wait)
+    expect(reached).toEqual([])
+  })
+
+  test('times sozinho mostra os times e as contas de serviço', async () => {
+    const view = shown(<TeamsView />)
+    await waitFor(() => expect(view.getAllByText(/Loja/).length).toBeGreaterThan(0), wait)
+    expect(view.getByText('service:workflow:default')).toBeTruthy()
+    expect(reached).toEqual([])
+  })
+
+  test('memória carrega do mock', async () => {
+    const view = shown(<MemoryView />)
+    await waitFor(() => expect(view.container.textContent).toMatch(/bun test/), wait)
+    expect(reached).toEqual([])
+  })
+
+  test('permissões carregam do mock', async () => {
+    const view = shown(<PermissionsView />)
+    await waitFor(() => expect(view.container.textContent).toMatch(/git status/), wait)
+    expect(reached).toEqual([])
+  })
+
+  test('o navegador carrega do mock', async () => {
+    const view = shown(<BrowserView />)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome/), wait)
+    expect(reached).toEqual([])
+  })
+
+  test('a conta abre no mock sem servidor', async () => {
+    const view = shown(<AccountPanel />)
+    await waitFor(() => expect(view.container.textContent?.length).toBeGreaterThan(0), wait)
+    expect(reached).toEqual([])
+  })
+
+  test('o instalador roda as etapas simuladas', async () => {
+    const view = shown(<Run runner={mockRunner()} />)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Criar a rede|Create the network|Crear la red/), wait)
+    expect(reached).toEqual([])
+  })
+})

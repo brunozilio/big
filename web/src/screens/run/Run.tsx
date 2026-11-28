@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { at } from '@/api/base'
-import { ApiError, request, type LiveSource } from '@/api/http'
+import { ApiError } from '@/api/http'
+import { runnerApi, type RunnerApi } from '@/api/runner'
 import { useLanguage, useT } from '@/i18n'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -9,14 +10,13 @@ import { Input, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { LoginLanguage } from '../login/Login'
 import { journeyLabels, markInstalled, OnboardingShell, StageHeading } from '../onboarding/Shell'
-import { EMPTY_RUN, localize, localNext, missingRequired, parseRunEvent, runPhase, runReducer, RUNNER, startingValues, type Localized, type RunAction, type RunField, type RunForm, type RunState, type RunStep, type StepState } from './runner'
+import { EMPTY_RUN, localize, localNext, missingRequired, parseRunEvent, runPhase, runReducer, startingValues, type Localized, type RunAction, type RunField, type RunForm, type RunState, type RunStep, type StepState } from './runner'
 
-export type OpenSource = (url: string) => LiveSource
 export type Go = (url: string) => void
 
-const openEventSource: OpenSource = (url) => new EventSource(url) as unknown as LiveSource
-
 const goTo: Go = (url) => window.location.assign(url)
+
+const defaultRunner = runnerApi()
 
 export const CONTINUE_MS = 1000
 
@@ -98,7 +98,7 @@ function Bar({ children }: { children: ReactNode }) {
   return <div className="mt-6 flex items-center gap-2">{children}</div>
 }
 
-function PendingForm({ form, answered, onAnswered, notes }: { form: RunForm; answered: boolean; onAnswered: (form: string) => void; notes: ReactNode }) {
+function PendingForm({ runner, form, answered, onAnswered, notes }: { runner: RunnerApi; form: RunForm; answered: boolean; onAnswered: (form: string) => void; notes: ReactNode }) {
   const t = useT()
   const text = useLocalize()
   const [values, setValues] = useState(() => startingValues(form))
@@ -110,7 +110,8 @@ function PendingForm({ form, answered, onAnswered, notes }: { form: RunForm; ans
     if (locked || (action.primary && missing)) return
     setBusy(action.id)
     setError(null)
-    request('POST', RUNNER.answer, { form: form.id, action: action.id, values })
+    runner
+      .answer(form.id, action.id, values)
       .then(() => onAnswered(form.id))
       .catch((err: unknown) => setError(messageOf(err, t('run.answerFailed'))))
       .finally(() => setBusy(null))
@@ -155,11 +156,11 @@ function Notes({ state }: { state: RunState }) {
   )
 }
 
-function useRunner(open: OpenSource): [RunState, (form: string) => void] {
+function useRunner(runner: RunnerApi): [RunState, (form: string) => void] {
   const [state, dispatch] = useReducer(runReducer, EMPTY_RUN)
   useEffect(() => {
     dispatch({ type: 'reset' })
-    const source = open(at(RUNNER.events))
+    const source = runner.events()
     source.onmessage = (e) => {
       const event = parseRunEvent(e.data)
       if (event) dispatch(event)
@@ -169,7 +170,7 @@ function useRunner(open: OpenSource): [RunState, (form: string) => void] {
       dispatch({ type: 'lost' })
     }
     return () => source.close()
-  }, [open])
+  }, [runner])
   return [state, (form) => dispatch({ type: 'answered', form })]
 }
 
@@ -211,14 +212,14 @@ function Working({ state, onContinue }: { state: RunState; onContinue: (() => vo
   )
 }
 
-export function Run({ open = openEventSource, go = goTo }: { open?: OpenSource; go?: Go }) {
+export function Run({ runner = defaultRunner, go = goTo }: { runner?: RunnerApi; go?: Go }) {
   const t = useT()
-  const [state, answered] = useRunner(open)
+  const [state, answered] = useRunner(runner)
   const onContinue = useContinue(state, go)
   return (
     <OnboardingShell labels={journeyLabels(t)} current={0} className="min-h-dvh" language={<LoginLanguage className="w-36" />}>
       {state.form && !state.answered ? (
-        <PendingForm key={`${state.form.id}:${state.seq}`} form={state.form} answered={state.answered} onAnswered={answered} notes={<Notes state={state} />} />
+        <PendingForm runner={runner} key={`${state.form.id}:${state.seq}`} form={state.form} answered={state.answered} onAnswered={answered} notes={<Notes state={state} />} />
       ) : (
         <Working state={state} onContinue={onContinue} />
       )}

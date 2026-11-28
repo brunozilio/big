@@ -1,3 +1,4 @@
+import { api } from '@/api'
 import { at } from '@/api/base'
 import { useEffect, useState } from 'react'
 import { ROUTES, type ArtifactKind, type SessionEvent } from '@/api/contract'
@@ -82,8 +83,8 @@ function ArtifactText({ source, markdown }: { source: string; markdown: boolean 
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let live = true
-    fetch(source)
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText))))
+    api()
+      .artifactText(source)
       .then((body) => live && setText(body))
       .catch(() => live && setFailed(true))
     return () => {

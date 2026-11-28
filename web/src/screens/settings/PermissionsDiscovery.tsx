@@ -1,22 +1,15 @@
 import { useEffect, useState } from 'react'
-import { request } from '@/api/http'
+import { api } from '@/api'
+import type { Discovery, Grant, Suggested } from '@/api/settingsContract'
 import { Button } from '@/ui/button'
 import { Card } from '@/ui/display'
 import { Checkbox } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-import { type Grant, ruleOf } from './Permissions'
-
-export interface Suggested {
-  grant: Grant
-  why: string
-}
+import { ruleOf } from './Permissions'
 
 type Found = { state: 'idle' } | { state: 'running' } | { state: 'failed' } | { state: 'ready'; suggestions: Suggested[]; picked: boolean[] }
 
-type Discovery = { state: 'idle' } | { state: 'running' } | { state: 'failed' } | { state: 'ready'; suggestions: Suggested[] }
-
-const PATH = '/api/permissions/discover'
 const POLL_MS = 2000
 
 function asFound(discovery: Discovery): Found {
@@ -51,7 +44,8 @@ export function PermissionsDiscovery({ onAdd }: { onAdd: (grants: Grant[]) => vo
   const [found, setFound] = useState<Found>({ state: 'idle' })
   const running = found.state === 'running'
   const check = (live: { on: boolean }) => {
-    request<Discovery>('GET', PATH)
+    api()
+      .permissionDiscovery()
       .then((discovery) => live.on && setFound((now) => (discovery.state === 'ready' && now.state === 'ready' ? now : asFound(discovery))))
       .catch(() => undefined)
   }
@@ -73,13 +67,14 @@ export function PermissionsDiscovery({ onAdd }: { onAdd: (grants: Grant[]) => vo
   }, [running])
   const discover = () => {
     setFound({ state: 'running' })
-    request<Discovery>('POST', PATH, {})
+    api()
+      .discoverPermissions()
       .then((discovery) => setFound(asFound(discovery)))
       .catch(() => setFound({ state: 'failed' }))
   }
   const close = () => {
     setFound({ state: 'idle' })
-    request('DELETE', PATH).catch(() => undefined)
+    api().dismissDiscovery().catch(() => undefined)
   }
   return (
     <div className="space-y-3">

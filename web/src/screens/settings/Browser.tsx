@@ -1,38 +1,13 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { at } from '@/api/base'
 import { connectBrowser, extensionBuild, reloadExtension } from '@/api/extension'
-import { request } from '@/api/http'
+import { api } from '@/api'
+import { SETTINGS_ROUTES, type BrowserStatus, type PairedDevice } from '@/api/settingsContract'
 import { Button } from '@/ui/button'
 import { Card } from '@/ui/display'
 import { Switch } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-
-export interface ConnectedBrowser {
-  deviceId: string
-  name: string
-  platform: string
-  version: string
-}
-
-export interface PairedDevice {
-  device: string
-  name: string
-  created: number
-  connected: boolean
-}
-
-export interface BrowserStatus {
-  enabled: boolean
-  server: string
-  browsers: ConnectedBrowser[]
-  extensionFolder: string
-  tools: string[]
-  cloud?: boolean
-  devices?: PairedDevice[]
-  package?: string
-  build?: string | null
-}
 
 type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; status: BrowserStatus }
 
@@ -41,7 +16,8 @@ function useBrowserStatus() {
   useEffect(() => {
     let alive = true
     const load = () =>
-      request<BrowserStatus>('GET', '/api/browser')
+      api()
+        .browser()
         .then((status) => alive && setLoaded({ state: 'ready', status }))
         .catch(() => alive && setLoaded({ state: 'failed' }))
     void load()
@@ -53,12 +29,14 @@ function useBrowserStatus() {
   }, [])
   const setEnabled = (enabled: boolean) => {
     setLoaded((now) => (now.state === 'ready' ? { state: 'ready', status: { ...now.status, enabled } } : now))
-    void request<BrowserStatus>('PUT', '/api/browser', { enabled })
+    void api()
+      .setBrowser(enabled)
       .then((status) => setLoaded({ state: 'ready', status }))
       .catch(() => setLoaded({ state: 'failed' }))
   }
   const reload = () =>
-    request<BrowserStatus>('GET', '/api/browser')
+    api()
+      .browser()
       .then((status) => setLoaded({ state: 'ready', status }))
       .catch(() => undefined)
   return { loaded, setEnabled, reload }
@@ -179,7 +157,7 @@ function ConnectThis({ onDone }: { onDone: () => void }) {
     setBusy(true)
     setProblem(null)
     try {
-      const pairing = await request<{ code: string; server: string }>('POST', '/api/browser/pairing')
+      const pairing = await api().pairBrowser()
       const answer = await connectBrowser(pairing.server, pairing.code)
       if (!answer.ok) setProblem(answer.reason === 'declined' ? t('settings.browser_cloud_declined') : t('settings.browser_cloud_failed'))
       onDone()
@@ -203,7 +181,7 @@ function ConnectThis({ onDone }: { onDone: () => void }) {
 function Devices({ devices, onChange, update }: { devices: PairedDevice[]; onChange: () => void; update: ReactNode }) {
   const t = useT()
   if (devices.length === 0) return update ? <Card className="px-4 py-4">{update}</Card> : null
-  const forget = (device: string) => void request('DELETE', `/api/browser/devices/${encodeURIComponent(device)}`).finally(onChange)
+  const forget = (device: string) => void api().forgetBrowserDevice(device).finally(onChange)
   return (
     <Card className="divide-y divide-border">
       {devices.map((device) => (
@@ -222,7 +200,7 @@ function Devices({ devices, onChange, update }: { devices: PairedDevice[]; onCha
 
 function CloudView({ status, onChange }: { status: BrowserStatus; onChange: () => void }) {
   const installed = extensionBuild()
-  const pkg = status.package ?? '/api/browser/extension.zip'
+  const pkg = status.package ?? SETTINGS_ROUTES.extensionZip
   const outdated = installed && status.build && installed !== status.build ? <Outdated pkg={pkg} /> : null
   return (
     <section className="space-y-3">

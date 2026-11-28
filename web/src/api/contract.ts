@@ -1,3 +1,4 @@
+import type { SettingsApi } from './settingsContract'
 export type Iso = string
 
 export type BoardGroup = 'you' | 'running' | 'delivered'
@@ -1118,7 +1119,7 @@ export interface LibraryAsk {
 
 export type LibraryChange = { source: string } | { values: Record<string, LibraryValue>; body: string | null }
 
-export interface Api {
+export interface Api extends SettingsApi {
   items(): Promise<Item[]>
   createItem(input: NewItem): Promise<Item>
   rerun(item: string, step: string | null): Promise<void>

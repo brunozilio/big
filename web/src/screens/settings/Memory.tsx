@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { request } from '@/api/http'
+import { api } from '@/api'
 import { IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Badge, Card } from '@/ui/display'
@@ -7,7 +7,8 @@ import { SearchInput } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '@/ui/overlay'
 import { useT } from '@/i18n'
-import { type ApplicationMemory, type Memory, type MemoryTree, type Place, type RepositoryMemory, type Shelf, countOf, folderName, forgottenOf, keyOf, matches, placesOf } from './memoryTree'
+import type { ApplicationMemory, Memory, MemoryTree, RepositoryMemory, Shelf } from '@/api/settingsContract'
+import { type Place, countOf, folderName, forgottenOf, keyOf, matches, placesOf } from './memoryTree'
 
 type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; tree: MemoryTree }
 
@@ -23,23 +24,22 @@ function useMemoryTree() {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
-    request<MemoryTree>('GET', '/api/memories')
+    api()
+      .memories()
       .then((tree) => alive && setLoaded({ state: 'ready', tree }))
       .catch(() => alive && setLoaded({ state: 'failed' }))
     return () => {
       alive = false
     }
   }, [])
-  const send = (path: string, body: unknown) => {
+  const send = (change: Promise<MemoryTree>) => {
     setError(null)
-    request<MemoryTree>('POST', path, body)
-      .then((tree) => setLoaded({ state: 'ready', tree }))
-      .catch(() => setError(t('settings.mem_saveFailed')))
+    change.then((tree) => setLoaded({ state: 'ready', tree })).catch(() => setError(t('settings.mem_saveFailed')))
   }
   const actions: Actions = {
-    forget: (shelf, id) => send('/api/memories', { shelf, edit: { op: 'forget', id } }),
-    restore: (shelf, id) => send('/api/memories', { shelf, edit: { op: 'restore', id } }),
-    move: (from, id, to) => send('/api/memories/move', { from, id, to }),
+    forget: (shelf, id) => send(api().changeMemory(shelf, { op: 'forget', id })),
+    restore: (shelf, id) => send(api().changeMemory(shelf, { op: 'restore', id })),
+    move: (from, id, to) => send(api().moveMemory(from, id, to)),
   }
   return { loaded, error, actions }
 }

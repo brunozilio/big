@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { setApi } from '../src/api'
+import { httpApi } from '../src/api/http'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { listingOf, TeamsView } from '../src/screens/settings/Teams'
 
 const realFetch = globalThis.fetch
 
+beforeEach(() => setApi(httpApi()))
+
 afterEach(() => {
+  setApi(null)
   cleanup()
   globalThis.fetch = realFetch
 })

@@ -14,6 +14,7 @@ mod published;
 mod routes;
 mod test_blocks;
 mod web;
+mod web_mock;
 
 use std::path::PathBuf;
 

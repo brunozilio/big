@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { ApiError, request } from '@/api/http'
+import { api } from '@/api'
+import { ApiError } from '@/api/http'
+import type { Behavior, Grant, GrantKind, ListProblem, PermissionList } from '@/api/settingsContract'
 import { IconButton } from '@/ui/button'
 import { Card } from '@/ui/display'
 import { ChipPicker } from '@/ui/chipPicker'
@@ -7,17 +9,7 @@ import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
 import { PermissionsDiscovery } from './PermissionsDiscovery'
 
-export type GrantKind = 'command' | 'site' | 'tool'
-
 const same = (a: { kind: GrantKind; value: string }, b: { kind: GrantKind; value: string }) => a.kind === b.kind && a.value === b.value
-
-export type Behavior = 'allow' | 'ask' | 'deny'
-
-export interface Grant {
-  kind: GrantKind
-  value: string
-  behavior?: Behavior
-}
 
 const BEHAVIORS: Behavior[] = ['allow', 'ask', 'deny']
 
@@ -36,17 +28,6 @@ function BehaviorPicker({ value, onChange, name }: { value: Behavior; onChange: 
   const label = { allow: t('settings.perm_allow'), ask: t('settings.perm_ask'), deny: t('settings.perm_deny') }
   const options = BEHAVIORS.map((behavior) => ({ value: behavior, label: label[behavior], icon: <Icon name={LOOK[behavior].icon} size={14} className={LOOK[behavior].tone} /> }))
   return <ChipPicker label={t('settings.perm_behaviorOf', { name })} placeholder={t('settings.perm_changeTo')} value={value} options={options} onChange={onChange} />
-}
-
-export interface ListProblem {
-  fallback?: 'last_good' | 'closed'
-  error?: string
-  dropped?: Grant[]
-}
-
-interface Listed {
-  grants: Grant[]
-  problem?: ListProblem | null
 }
 
 type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; grants: Grant[]; problem: ListProblem | null }
@@ -106,8 +87,9 @@ function usePermissions() {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
-    request<Listed>('GET', '/api/permissions')
-      .then((answer) => alive && setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null }))
+    api()
+      .permissions()
+      .then((answer: PermissionList) => alive && setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null }))
       .catch(() => alive && setLoaded({ state: 'failed' }))
     return () => {
       alive = false
@@ -115,7 +97,8 @@ function usePermissions() {
   }, [])
   const save = (grants: Grant[]) => {
     setError(null)
-    request<Listed>('PUT', '/api/permissions', { grants })
+    api()
+      .savePermissions(grants)
       .then((answer) => setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null }))
       .catch((failed: unknown) => setError(failed instanceof ApiError && failed.status === 400 ? failed.message : t('settings.perm_saveFailed')))
   }

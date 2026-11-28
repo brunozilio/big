@@ -1,35 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ApiError, request } from '@/api/http'
+import { api } from '@/api'
+import { ApiError } from '@/api/http'
+import type { ServiceAccount, Team, TeamListing, TeamRole } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/form'
 
-export interface TeamMember {
-  user: string
-  role: 'lead' | 'member'
-}
-
-export interface Team {
-  id: string
-  name: string
-  members: TeamMember[]
-  grantsTo: string[]
-}
-
-export interface ServiceAccount {
-  key: string
-  owner: string
-}
-
-export interface Listing {
-  teams: Team[]
-  serviceAccounts: ServiceAccount[]
-}
-
-export const TEAMS = '/api/teams'
-export const SERVICE_ACCOUNTS = '/api/admin/service-accounts'
-
-export function listingOf(got: Partial<Listing> | null | undefined): Listing {
+export function listingOf(got: Partial<TeamListing> | null | undefined): TeamListing {
   const teams = Array.isArray(got?.teams) ? got.teams : []
   return {
     teams: teams.map((team) => ({ ...team, members: team.members ?? [], grantsTo: team.grantsTo ?? [] })),
@@ -49,11 +26,8 @@ function CreateTeam({ onCreated }: { onCreated: () => void }) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!id.trim() || !name.trim()) return
-    request(
-      'POST',
-      TEAMS,
-      { id: id.trim(), name: name.trim() },
-    )
+    api()
+      .createTeam(id.trim(), name.trim())
       .then(() => {
         setId('')
         setName('')
@@ -74,12 +48,13 @@ function CreateTeam({ onCreated }: { onCreated: () => void }) {
 function AddMember({ team, onChanged }: { team: string; onChanged: () => void }) {
   const t = useT()
   const [user, setUser] = useState('')
-  const [role, setRole] = useState<'lead' | 'member'>('member')
+  const [role, setRole] = useState<TeamRole>('member')
   const [error, setError] = useState<string | null>(null)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!user.trim()) return
-    request('PUT', `${TEAMS}/${encodeURIComponent(team)}/members/${encodeURIComponent(user.trim())}`, { role })
+    api()
+      .setTeamMember(team, user.trim(), role)
       .then(() => {
         setUser('')
         onChanged()
@@ -89,7 +64,7 @@ function AddMember({ team, onChanged }: { team: string; onChanged: () => void })
   return (
     <form onSubmit={submit} className="flex flex-wrap gap-2">
       <Input aria-label={t('auth.memberLogin')} placeholder={t('auth.memberLogin')} autoComplete="off" autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} />
-      <select aria-label={t('auth.lead')} className="rounded-control bg-surface px-2 text-base text-fg shadow-card" value={role} onChange={(e) => setRole(e.target.value as 'lead' | 'member')}>
+      <select aria-label={t('auth.lead')} className="rounded-control bg-surface px-2 text-base text-fg shadow-card" value={role} onChange={(e) => setRole(e.target.value as TeamRole)}>
         <option value="member">{t('auth.member')}</option>
         <option value="lead">{t('auth.lead')}</option>
       </select>
@@ -107,7 +82,8 @@ function Sharing({ team, teams, onChanged }: { team: Team; teams: Team[]; onChan
   const grant = (e: FormEvent) => {
     e.preventDefault()
     if (!to) return
-    request('PUT', `${TEAMS}/${encodeURIComponent(team.id)}/grants/${encodeURIComponent(to)}`)
+    api()
+      .grantTeam(team.id, to)
       .then(() => {
         setTo('')
         onChanged()
@@ -115,7 +91,7 @@ function Sharing({ team, teams, onChanged }: { team: Team; teams: Team[]; onChan
       .catch((err: unknown) => setError(messageOf(err, t('auth.grantNotSaved'))))
   }
   const revoke = (other: string) => {
-    request('DELETE', `${TEAMS}/${encodeURIComponent(team.id)}/grants/${encodeURIComponent(other)}`).then(onChanged)
+    api().revokeTeam(team.id, other).then(onChanged)
   }
   return (
     <div className="space-y-2">
@@ -146,7 +122,7 @@ function Sharing({ team, teams, onChanged }: { team: Team; teams: Team[]; onChan
 function TeamCard({ team, teams, onChanged }: { team: Team; teams: Team[]; onChanged: () => void }) {
   const t = useT()
   const remove = (user: string) => {
-    request('DELETE', `${TEAMS}/${encodeURIComponent(team.id)}/members/${encodeURIComponent(user)}`).then(onChanged)
+    api().removeTeamMember(team.id, user).then(onChanged)
   }
   return (
     <li className="space-y-2 rounded-card bg-surface px-3 py-3 shadow-card">
@@ -169,7 +145,8 @@ function Accounts({ accounts, teams, onChanged }: { accounts: ServiceAccount[]; 
   const t = useT()
   const [error, setError] = useState<string | null>(null)
   const change = (key: string, owner: string) => {
-    request('PUT', SERVICE_ACCOUNTS, { key, owner })
+    api()
+      .assignServiceAccount(key, owner)
       .then(onChanged)
       .catch((err: unknown) => setError(messageOf(err, t('auth.accountNotSaved'))))
   }
@@ -198,9 +175,10 @@ function Accounts({ accounts, teams, onChanged }: { accounts: ServiceAccount[]; 
 
 export function TeamsView() {
   const t = useT()
-  const [listing, setListing] = useState<Listing | null>(null)
+  const [listing, setListing] = useState<TeamListing | null>(null)
   const load = useCallback(() => {
-    request<Partial<Listing> | null>('GET', TEAMS)
+    api()
+      .teams()
       .then((got) => setListing(listingOf(got)))
       .catch(() => setListing(listingOf(null)))
   }, [])

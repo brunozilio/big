@@ -126,7 +126,7 @@ function useEditing() {
     else next.delete(EDIT)
     live.current.setSearch(next, { replace: true })
   }, [])
-  const request = (target: string) => {
+  const openEditor = (target: string) => {
     if (target === editing) return
     if (dirty.current) setWanted(target)
     else go(target)
@@ -160,7 +160,7 @@ function useEditing() {
     onSubmitted: (draft: ApplicationDraft, done: Promise<Application>) => submitted(key, draft, done),
     onSaved: () => undefined,
   })
-  return { editing, request, editor }
+  return { editing, openEditor, editor }
 }
 
 function Editing({ children }: { children: ReactNode }) {
@@ -174,7 +174,7 @@ function Editing({ children }: { children: ReactNode }) {
 export function ApplicationsView() {
   const t = useT()
   const applications = useStore((s) => s.applications)
-  const { editing, request, editor } = useEditing()
+  const { editing, openEditor, editor } = useEditing()
   const remove = (application: Application) => {
     removeOptimistically(application).catch((e: unknown) => toast.error(errorText(e)))
   }
@@ -185,15 +185,15 @@ export function ApplicationsView() {
     <div className="space-y-4">
       <div className="flex min-h-8 items-center justify-between">
         <h2 className="text-base font-medium text-muted">{t('settings.app_title')}</h2>
-        {!empty && <Button size="sm" disabled={creating} icon={<Icon name="plus" size={15} />} onClick={() => request(NEW)}>{t('settings.app_new')}</Button>}
+        {!empty && <Button size="sm" disabled={creating} icon={<Icon name="plus" size={15} />} onClick={() => openEditor(NEW)}>{t('settings.app_new')}</Button>}
       </div>
-      {empty && <EmptyState className="py-14" icon={<Icon name="apps" size={28} className="mb-4 text-faint" />} title={t('settings.app_empty')} action={<Button variant="primary" icon={<Icon name="plus" size={15} />} onClick={() => request(NEW)}>{t('settings.app_new')}</Button>} />}
+      {empty && <EmptyState className="py-14" icon={<Icon name="apps" size={28} className="mb-4 text-faint" />} title={t('settings.app_empty')} action={<Button variant="primary" icon={<Icon name="plus" size={15} />} onClick={() => openEditor(NEW)}>{t('settings.app_new')}</Button>} />}
       <div className="space-y-3">
         {creating && <Editing key={NEW}><ApplicationEditor application={null} {...editor(NEW)} /></Editing>}
         {applications.map((a, i) => editing === a.id ? (
           <Editing key={a.id}><ApplicationEditor application={a} {...editor(a.id)} /></Editing>
         ) : (
-          <ApplicationRow key={a.id} application={a} index={i} onEdit={() => request(a.id)} onRemove={() => remove(a)} />
+          <ApplicationRow key={a.id} application={a} index={i} onEdit={() => openEditor(a.id)} onRemove={() => remove(a)} />
         ))}
       </div>
     </div>

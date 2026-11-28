@@ -70,7 +70,6 @@ export interface RunState {
 
 export type RunPhase = 'running' | 'finished' | 'failed' | 'ended'
 
-export const RUNNER = { events: '/api/runner/events', answer: '/api/runner/answer' }
 
 export const EMPTY_RUN: RunState = { steps: [], form: null, answered: false, errors: [], url: null, finish: null, exit: null, lost: false, seq: 0 }
 

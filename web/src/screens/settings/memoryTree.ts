@@ -1,39 +1,4 @@
-export type MemoryKind = 'episodic' | 'semantic' | 'procedural'
-
-export interface Memory {
-  id: number
-  kind: MemoryKind
-  text: string
-  tags: string[]
-}
-
-export interface Forgotten {
-  memory: Memory
-  at: number
-}
-
-export interface Kept {
-  memories: Memory[]
-  forgotten: Forgotten[]
-}
-
-export interface RepositoryMemory extends Kept {
-  directory: string
-  team: Memory[]
-}
-
-export interface ApplicationMemory extends Kept {
-  id: string
-  name: string
-  repositories: RepositoryMemory[]
-}
-
-export interface MemoryTree {
-  global: Kept
-  applications: ApplicationMemory[]
-}
-
-export type Shelf = { scope: 'global' } | { scope: 'application'; id: string } | { scope: 'repository'; directory: string }
+import type { ApplicationMemory, Forgotten, Memory, MemoryTree, Shelf } from '@/api/settingsContract'
 
 export interface Place {
   shelf: Shelf

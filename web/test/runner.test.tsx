@@ -3,12 +3,13 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
 import type { LiveSource } from '../src/api/http'
-import { mockApi } from '../src/api/mock'
-import { AUTH } from '../src/api/auth'
+import { httpApi } from '../src/api/http'
+import { SETTINGS_ROUTES as AUTH } from '../src/api/settingsContract'
+import { httpRunner, RUNNER } from '../src/api/runner'
 import { Login } from '../src/screens/login/Login'
 import { Run } from '../src/screens/run/Run'
 import { INSTALLED_KEY } from '../src/screens/onboarding/Shell'
-import { EMPTY_RUN, localize, parseRunEvent, runPhase, runReducer, RUNNER, type RunInput, type RunState } from '../src/screens/run/runner'
+import { EMPTY_RUN, localize, parseRunEvent, runPhase, runReducer, type RunInput, type RunState } from '../src/screens/run/runner'
 
 const realFetch = globalThis.fetch
 
@@ -127,7 +128,7 @@ describe('tela do instalador', () => {
   test('responder o formulário envia a ação e os valores e volta ao andamento até o próximo', async () => {
     const calls = serve({ [`POST ${RUNNER.answer}`]: { status: 204, body: null } })
     const source = fakeSource()
-    const view = render(<Run open={source.open} />)
+    const view = render(<Run runner={httpRunner(source.open)} />)
     expect(source.urls).toEqual([RUNNER.events])
     source.emit({ type: 'step', id: 's', title: 'Criar rede', state: 'running' })
     expect(view.getByText('Criar rede')).toBeTruthy()
@@ -154,7 +155,7 @@ describe('tela do instalador', () => {
 
   test('o andamento mostra cada passo sem log, em português ou no idioma do evento', () => {
     const source = fakeSource()
-    const view = render(<Run open={source.open} />)
+    const view = render(<Run runner={httpRunner(source.open)} />)
     expect(view.getByText('Começando…')).toBeTruthy()
     source.emit({ type: 'step', id: 'a', title: { 'pt-BR': 'Rede', en: 'Network' }, state: 'done' })
     source.emit({ type: 'step', id: 'b', title: { en: 'Database' }, state: 'running' })
@@ -174,7 +175,7 @@ describe('tela do instalador', () => {
 
   test('a falha mostra a mensagem e pede para rodar de novo', () => {
     const source = fakeSource()
-    const view = render(<Run open={source.open} />)
+    const view = render(<Run runner={httpRunner(source.open)} />)
     source.emit({ type: 'error', message: { 'pt-BR': 'Sem permissão na conta', en: 'No permission' } })
     expect(view.getByText('Sem permissão na conta')).toBeTruthy()
     source.emit({ type: 'exit', code: 1 })
@@ -187,7 +188,7 @@ describe('tela do instalador', () => {
     const went: string[] = []
     const go = (url: string) => went.push(url)
     const source = fakeSource()
-    const view = render(<Run open={source.open} go={go} />)
+    const view = render(<Run runner={httpRunner(source.open)} go={go} />)
     source.emit({ type: 'finish', next: '/login?setup=T', message: 'Servidor no ar' })
     source.emit({ type: 'exit', code: 0 })
     expect(view.getByText('Servidor no ar')).toBeTruthy()
@@ -201,14 +202,14 @@ describe('tela do instalador', () => {
 
   test('a conexão perdida aparece', () => {
     const source = fakeSource()
-    const view = render(<Run open={source.open} />)
+    const view = render(<Run runner={httpRunner(source.open)} />)
     source.fail()
     expect(view.getByText('A conexão com o instalador caiu. Confira o terminal onde ele está rodando.')).toBeTruthy()
   })
 })
 
 describe('primeiro administrador', () => {
-  beforeEach(() => setApi(mockApi({ tickMs: 0, delayMs: 0 })))
+  beforeEach(() => setApi(httpApi()))
   afterEach(() => setApi(null))
 
   test('com o token o login cria o administrador', async () => {

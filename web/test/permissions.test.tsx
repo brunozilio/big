@@ -1,13 +1,19 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { setApi } from '../src/api'
+import { httpApi } from '../src/api/http'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { type Grant, PermissionsView, grantOf, ruleOf, withBehavior } from '../src/screens/settings/Permissions'
+import type { Grant } from '../src/api/settingsContract'
+import { PermissionsView, grantOf, ruleOf, withBehavior } from '../src/screens/settings/Permissions'
 import { PermissionBlock } from '../src/chat/actionBlocks'
 import { ChipPicker } from '../src/ui/chipPicker'
 import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
 
+beforeEach(() => setApi(httpApi()))
+
 afterEach(() => {
+  setApi(null)
   cleanup()
   globalThis.fetch = realFetch
 })

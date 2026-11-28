@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
-import { AUTH, changePassword, signInWithPassword } from '../src/api/auth'
-import { mockApi } from '../src/api/mock'
+import { changePassword, signInWithPassword } from '../src/api/auth'
+import { httpApi } from '../src/api/http'
+import { SETTINGS_ROUTES as AUTH } from '../src/api/settingsContract'
 import { AccountPanel } from '../src/screens/login/Account'
 import { Login } from '../src/screens/login/Login'
-import { PEOPLE, PeopleView } from '../src/screens/settings/People'
+import { PeopleView } from '../src/screens/settings/People'
 
 const realFetch = globalThis.fetch
 
@@ -37,7 +38,7 @@ const wait = { timeout: 8000 }
 
 const shared = (methods: string[]): Reply => ({ status: 200, body: { mode: 'shared', methods, ssoLabel: '' } })
 
-beforeEach(() => setApi(mockApi({ tickMs: 0, delayMs: 0 })))
+beforeEach(() => setApi(httpApi()))
 
 afterEach(() => {
   cleanup()
@@ -108,8 +109,8 @@ describe('senha', () => {
     const row = { id: 'p1', email: 'bia', name: 'Bia', created: 1, seen: 0, sessions: 0, admin: false }
     const calls = serve({
       [`GET ${AUTH.methods}`]: shared(['password']),
-      [`GET ${PEOPLE}`]: { status: 200, body: [row] },
-      [`POST ${PEOPLE}`]: { status: 400, body: { error: { code: 'exists', message: 'Esse usuário já existe.' } } },
+      [`GET ${AUTH.people}`]: { status: 200, body: [row] },
+      [`POST ${AUTH.people}`]: { status: 400, body: { error: { code: 'exists', message: 'Esse usuário já existe.' } } },
     })
     const view = render(<PeopleView />)
     expect(await view.findByText('ainda não entrou', { exact: false }, wait)).toBeTruthy()
@@ -118,18 +119,18 @@ describe('senha', () => {
     fireEvent.change(view.getByLabelText('Senha inicial'), { target: { value: 'inicial123' } })
     fireEvent.click(view.getByRole('button', { name: /Adicionar pessoa/ }))
     expect(await view.findByText('Esse usuário já existe.', {}, wait)).toBeTruthy()
-    expect(sent(calls, 'POST', PEOPLE)?.body).toEqual({ login: 'bia', name: 'Bia', password: 'inicial123' })
+    expect(sent(calls, 'POST', AUTH.people)?.body).toEqual({ login: 'bia', name: 'Bia', password: 'inicial123' })
     fireEvent.click(view.getByRole('button', { name: 'Definir senha' }))
     fireEvent.change(view.getByLabelText('Nova senha'), { target: { value: 'outra1234' } })
     fireEvent.click(view.getByRole('button', { name: 'Salvar senha' }))
     await waitFor(() => expect(view.queryByLabelText('Nova senha')).toBeNull(), wait)
-    expect(sent(calls, 'PUT', `${PEOPLE}/p1/password`)?.body).toEqual({ password: 'outra1234' })
+    expect(sent(calls, 'PUT', `${AUTH.people}/p1/password`)?.body).toEqual({ password: 'outra1234' })
   }, 20000)
 
   test('sem senha ligada o admin não vê os controles de senha', async () => {
     serve({
       [`GET ${AUTH.methods}`]: shared(['email']),
-      [`GET ${PEOPLE}`]: { status: 200, body: [{ id: 'p1', email: 'a@b.co', name: '', created: 1, seen: 1, sessions: 1, admin: true }] },
+      [`GET ${AUTH.people}`]: { status: 200, body: [{ id: 'p1', email: 'a@b.co', name: '', created: 1, seen: 1, sessions: 1, admin: true }] },
     })
     const view = render(<PeopleView />)
     expect(await view.findByText('a@b.co', {}, wait)).toBeTruthy()

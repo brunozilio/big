@@ -1,5 +1,6 @@
 import { at, appPath, toLogin } from './base'
 import { isLiveEvent } from './guards'
+import { settingsHttp } from './settingsHttp'
 import { currentLanguage, translate } from '@/i18n'
 import { ROUTES, type Api, type CallAction, type CallArgs, type CallResult, type LiveEvent } from './contract'
 
@@ -130,6 +131,7 @@ export function followLive(open: (url: string) => LiveSource, onEvent: (e: LiveE
 export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), open: (url: string) => LiveSource = (url) => new EventSource(url) as unknown as LiveSource): Api {
   const call = <T>(method: string, path: string, body?: unknown) => request<T>(method, path, body, fetcher)
   return {
+    ...settingsHttp(call, fetcher, (error) => error instanceof ApiError && error.status === 401),
     items: () => call('GET', ROUTES.items),
     createItem: (input) => call('POST', ROUTES.items, input),
     rerun: (item, step) => call('POST', ROUTES.rerun(item), { step }),

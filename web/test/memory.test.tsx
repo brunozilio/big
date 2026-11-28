@@ -1,12 +1,18 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { setApi } from '../src/api'
+import { httpApi } from '../src/api/http'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { MemoryView } from '../src/screens/settings/Memory'
-import { type Memory, type MemoryTree, forgottenOf, matches, placesOf } from '../src/screens/settings/memoryTree'
+import type { Memory, MemoryTree } from '../src/api/settingsContract'
+import { forgottenOf, matches, placesOf } from '../src/screens/settings/memoryTree'
 import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
 
+beforeEach(() => setApi(httpApi()))
+
 afterEach(() => {
+  setApi(null)
   cleanup()
   globalThis.fetch = realFetch
   document.body.innerHTML = ''

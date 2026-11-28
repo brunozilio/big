@@ -1,23 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { authMethods } from '@/api/auth'
-import { ApiError, request } from '@/api/http'
+import { api } from '@/api'
+import { ApiError } from '@/api/http'
+import type { PersonRow } from '@/api/settingsContract'
 import { useLocale, useT } from '@/i18n'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { TeamsView } from './Teams'
 
-export interface PersonRow {
-  id: string
-  email: string
-  name: string
-  created: number
-  seen: number
-  sessions: number
-  admin: boolean
-}
 
-export const PEOPLE = '/api/admin/people'
 
 function day(locale: string, seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,7 +32,8 @@ function AddPerson({ onAdded }: { onAdded: () => void }) {
     if (!ready) return
     setBusy(true)
     setError(null)
-    request<{ id: string }>('POST', PEOPLE, { login: login.trim(), name: name.trim(), password })
+    api()
+      .addPerson({ login: login.trim(), name: name.trim(), password })
       .then(() => {
         setLogin('')
         setName('')
@@ -74,7 +67,8 @@ function SetPassword({ id, onDone }: { id: string; onDone: () => void }) {
     if (!password) return
     setBusy(true)
     setError(null)
-    request('PUT', `${PEOPLE}/${encodeURIComponent(id)}/password`, { password })
+    api()
+      .setPersonPassword(id, password)
       .then(onDone)
       .catch((err: unknown) => setError(messageOf(err, t('auth.passwordNotSaved'))))
       .finally(() => setBusy(false))
@@ -97,7 +91,7 @@ export function PeopleView() {
   const [editing, setEditing] = useState<string | null>(null)
   const [passwords, setPasswords] = useState(false)
   const load = useCallback(() => {
-    request<PersonRow[]>('GET', PEOPLE).then(setPeople).catch(() => setPeople([]))
+    api().people().then(setPeople).catch(() => setPeople([]))
   }, [])
   useEffect(load, [load])
   useEffect(() => {
@@ -105,7 +99,7 @@ export function PeopleView() {
       .then((offered) => setPasswords(offered.methods.includes('password')))
       .catch(() => undefined)
   }, [])
-  const signOut = (id: string) => void request('DELETE', `${PEOPLE}/${encodeURIComponent(id)}/sessions`).then(load)
+  const signOut = (id: string) => void api().signOutPerson(id).then(load)
   return (
     <>
     <section className="space-y-3">

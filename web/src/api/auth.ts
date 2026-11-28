@@ -1,104 +1,51 @@
+import { api } from '.'
 import { at } from './base'
-import { isMock } from '.'
-import { ApiError, request } from './http'
+import { ApiError } from './http'
+import { SETTINGS_ROUTES } from './settingsContract'
+import type { AuthMethods, Me, PasskeyInfo, SignedPerson } from './settingsContract'
 
-export type AuthMode = 'local' | 'shared'
-export type AuthMethod = 'password' | 'email' | 'passkey' | 'sso'
-
-export interface AuthMethods {
-  mode: AuthMode
-  methods: AuthMethod[]
-  ssoLabel: string
-  setup?: boolean
-}
-
-export interface Person {
-  user: string
-  email: string
-  name: string
-}
-
-export interface Me {
-  mode: AuthMode
-  user: Person
-  admin: boolean
-}
-
-export interface PasskeyInfo {
-  id: string
-  name: string
-  created: number
-  used: number | null
-}
-
-const ALL: AuthMethod[] = ['password', 'email', 'passkey', 'sso']
-
-export const AUTH = {
-  methods: '/api/auth/methods',
-  me: '/api/auth/me',
-  logout: '/api/auth/logout',
-  email: '/api/auth/email',
-  verify: '/api/auth/email/verify',
-  password: '/api/auth/password',
-  setup: '/api/auth/setup',
-  accountPassword: '/api/account/password',
-  sso: (next: string) => `/api/auth/sso/start?next=${encodeURIComponent(next)}`,
-  passkeyOptions: '/api/auth/passkey/options',
-  passkey: '/api/auth/passkey',
-  passkeys: '/api/account/passkeys',
-  enrollOptions: '/api/account/passkeys/options',
-  removePasskey: (id: string) => `/api/account/passkeys/${encodeURIComponent(id)}`,
-}
-
-const LOCAL: Me = { mode: 'local', user: { user: 'local', email: '', name: '' }, admin: true }
+export type { AuthMethod, AuthMethods, AuthMode, Me, PasskeyInfo } from './settingsContract'
 
 export function isSignedOut(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
 }
 
-export async function authMethods(): Promise<AuthMethods> {
-  if (isMock()) return { mode: 'local', methods: ALL, ssoLabel: '' }
-  return request<AuthMethods>('GET', AUTH.methods)
+export function authMethods(): Promise<AuthMethods> {
+  return api().authMethods()
 }
 
-export async function whoAmI(): Promise<Me | null> {
-  if (isMock()) return LOCAL
-  try {
-    return await request<Me>('GET', AUTH.me)
-  } catch (error) {
-    if (isSignedOut(error)) return null
-    throw error
-  }
+export function whoAmI(): Promise<Me | null> {
+  return api().me()
 }
 
-export function sendCode(email: string): Promise<null> {
-  return request('POST', AUTH.email, { email })
+export function sendCode(email: string): Promise<void> {
+  return api().sendCode(email)
 }
 
-export function verifyCode(email: string, code: string): Promise<Person> {
-  return request('POST', AUTH.verify, { email, code })
+export function verifyCode(email: string, code: string): Promise<SignedPerson> {
+  return api().verifyCode(email, code)
 }
 
-export function signInWithPassword(login: string, password: string): Promise<Person> {
-  return request('POST', AUTH.password, { login, password })
+export function signInWithPassword(login: string, password: string): Promise<SignedPerson> {
+  return api().signInWithPassword(login, password)
 }
 
-export function setUpAdmin(token: string, login: string, password: string): Promise<Person> {
-  return request('POST', AUTH.setup, { token, login, password })
+export function setUpAdmin(token: string, login: string, password: string): Promise<SignedPerson> {
+  return api().setUpAdmin(token, login, password)
 }
 
-export function changePassword(current: string, password: string): Promise<null> {
-  return request('PUT', AUTH.accountPassword, { current, password })
+export function changePassword(current: string, password: string): Promise<void> {
+  return api().changePassword(current, password)
 }
 
 export const PASSWORD_MIN = 8
 
-export function logout(): Promise<null> {
-  return request('POST', AUTH.logout, {})
+export function logout(): Promise<void> {
+  return api().logout()
 }
 
 export function ssoUrl(next: string): string {
-  return at(AUTH.sso(next))
+  return at(SETTINGS_ROUTES.sso(next))
 }
 
 export function nextPath(search: string): string {
@@ -127,19 +74,14 @@ export function passkeysWork(): boolean {
   return typeof window !== 'undefined' && 'PublicKeyCredential' in window && !!navigator.credentials
 }
 
-interface SignInOptions {
-  challengeId: string
-  publicKey: { challenge: string; rpId: string; timeout: number; userVerification: UserVerificationRequirement }
-}
-
-export async function signInWithPasskey(): Promise<Person> {
-  const options = await request<SignInOptions>('POST', AUTH.passkeyOptions, {})
+export async function signInWithPasskey(): Promise<SignedPerson> {
+  const options = await api().passkeySignInOptions()
   const credential = (await navigator.credentials.get({
     publicKey: { ...options.publicKey, challenge: bytes(options.publicKey.challenge) },
   })) as PublicKeyCredential | null
   if (!credential) throw new Error('cancelled')
   const response = credential.response as AuthenticatorAssertionResponse
-  return request<Person>('POST', AUTH.passkey, {
+  return api().signInWithPasskey({
     challenge: options.challengeId,
     id: credential.id,
     clientDataJson: text(response.clientDataJSON),
@@ -148,22 +90,8 @@ export async function signInWithPasskey(): Promise<Person> {
   })
 }
 
-interface EnrollOptions {
-  challengeId: string
-  publicKey: {
-    challenge: string
-    rp: PublicKeyCredentialRpEntity
-    user: { id: string; name: string; displayName: string }
-    pubKeyCredParams: PublicKeyCredentialParameters[]
-    excludeCredentials: { type: 'public-key'; id: string }[]
-    authenticatorSelection: AuthenticatorSelectionCriteria
-    attestation: AttestationConveyancePreference
-    timeout: number
-  }
-}
-
 export async function addPasskey(name: string): Promise<void> {
-  const options = await request<EnrollOptions>('POST', AUTH.enrollOptions, {})
+  const options = await api().passkeyEnrollOptions()
   const key = options.publicKey
   const credential = (await navigator.credentials.create({
     publicKey: {
@@ -177,7 +105,7 @@ export async function addPasskey(name: string): Promise<void> {
   const response = credential.response as AuthenticatorAttestationResponse
   const publicKey = response.getPublicKey()
   if (!publicKey) throw new Error('no public key')
-  await request('POST', AUTH.passkeys, {
+  await api().enrollPasskey({
     challenge: options.challengeId,
     id: credential.id,
     clientDataJson: text(response.clientDataJSON),
@@ -189,9 +117,9 @@ export async function addPasskey(name: string): Promise<void> {
 }
 
 export function passkeys(): Promise<PasskeyInfo[]> {
-  return request('GET', AUTH.passkeys)
+  return api().passkeys()
 }
 
-export function removePasskey(id: string): Promise<null> {
-  return request('DELETE', AUTH.removePasskey(id))
+export function removePasskey(id: string): Promise<void> {
+  return api().removePasskey(id)
 }
