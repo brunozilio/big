@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod board;
+pub mod calendar;
 pub mod command;
 pub mod connection;
 pub mod effect;
