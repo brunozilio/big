@@ -5,6 +5,7 @@ import { useLocale, useT } from '@/i18n'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
+import { TeamsView } from './Teams'
 
 export interface PersonRow {
   id: string
@@ -106,6 +107,7 @@ export function PeopleView() {
   }, [])
   const signOut = (id: string) => void request('DELETE', `${PEOPLE}/${encodeURIComponent(id)}/sessions`).then(load)
   return (
+    <>
     <section className="space-y-3">
       <div>
         <h2 className="text-md font-medium text-fg">{t('auth.people')}</h2>
@@ -141,5 +143,7 @@ export function PeopleView() {
         ))}
       </ul>
     </section>
+    <TeamsView />
+    </>
   )
 }
