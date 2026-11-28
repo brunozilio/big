@@ -124,6 +124,10 @@ pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {
     if let Some(bytes) = linked(path) {
         return Some(Cow::Owned(bytes));
     }
+    platform(path)
+}
+
+pub(crate) fn platform(path: &str) -> Option<Cow<'static, [u8]>> {
     if mode() == Mode::Live
         && let Some(file) = super::override_path(live_root(), path)
         && let Ok(bytes) = std::fs::read(file)

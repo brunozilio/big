@@ -28,8 +28,20 @@ pub fn parse(text: &str) -> Vec<Retired> {
         .collect()
 }
 
+pub(crate) fn layers() -> Vec<String> {
+    let shown = |bytes: &[u8]| brand::text(String::from_utf8_lossy(bytes).trim_end_matches('\n'));
+    let user = crate::user_text(crate::folder().as_deref(), TABLE);
+    let linked = crate::links()
+        .iter()
+        .filter_map(|root| crate::override_path(root, TABLE))
+        .filter_map(|file| std::fs::read(file).ok())
+        .map(|bytes| shown(&bytes));
+    let embedded = crate::place::platform(TABLE).map(|bytes| shown(&bytes));
+    user.into_iter().chain(linked).chain(embedded).collect()
+}
+
 pub fn table() -> Vec<Retired> {
-    crate::source(TABLE).map(|text| parse(&text)).unwrap_or_default()
+    layers().iter().flat_map(|text| parse(text)).collect()
 }
 
 pub fn resolve(
@@ -85,6 +97,33 @@ mod tests {
         let exists = |path: &str| path == "new/a.ts" || path == "old/a.ts";
         assert_eq!(resolve(&table(), &candidates("new/a"), &exists, "w.ts").as_deref(), Some("old/a.ts"));
         assert_eq!(resolve(&table(), &candidates("old/a"), &exists, "w.ts").as_deref(), Some("old/a.ts"));
+    }
+
+    #[test]
+    fn a_linked_table_adds_to_the_shipped_one_and_wins_where_they_disagree() {
+        let base = tempfile::tempdir().expect("folder");
+        let user = base.path().join("user");
+        let repo = base.path().join("repo");
+        std::fs::create_dir_all(&user).expect("dir");
+        std::fs::create_dir_all(&repo).expect("dir");
+        let entry = |from: &str, to: &str| format!(r#"{{ "from": "{from}", "to": "{to}" }}"#);
+        let listed = |entries: &[String]| format!(r#"{{ "schema_version": 1, "imports": [{}] }}"#, entries.join(","));
+        std::fs::write(user.join(TABLE), listed(&[entry("old/b.js", "user/b.js")])).expect("user table");
+        let linked = listed(&[entry("old/a.js", "linked/a.js"), entry("old/b.js", "linked/b.js")]);
+        std::fs::write(repo.join(TABLE), linked).expect("linked table");
+        assert_eq!(crate::use_folder(user), Ok(()));
+        assert_eq!(crate::use_links(vec![repo]), Ok(()));
+        let shipped = parse(
+            &crate::place::platform(TABLE)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default(),
+        );
+        let table = super::table();
+        assert!(shipped.iter().all(|retired| table.contains(retired)), "the shipped redirects stay");
+        let exists = |path: &str| path.starts_with("linked/") || path.starts_with("user/");
+        let found = |base: &str| resolve(&table, &[base.to_owned()], &exists, "w.ts");
+        assert_eq!(found("old/a.js").as_deref(), Some("linked/a.js"));
+        assert_eq!(found("old/b.js").as_deref(), Some("user/b.js"), "the user's folder is the highest layer");
     }
 
     #[test]

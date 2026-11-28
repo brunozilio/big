@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::retired::{TABLE, read};
+use crate::retired::read;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
@@ -32,11 +32,15 @@ pub fn parse(text: &str) -> Vec<Moved> {
 }
 
 pub fn table() -> Vec<Moved> {
-    crate::source(TABLE).map(|text| parse(&text)).unwrap_or_default()
+    crate::retired::layers().iter().flat_map(|text| parse(text)).collect()
+}
+
+pub fn entry<'a>(table: &'a [Moved], found: &str) -> Option<&'a Moved> {
+    table.iter().find(|entry| entry.from == found)
 }
 
 pub fn warned(table: &[Moved], found: &str, names: &[String], importer: &str) -> Vec<String> {
-    let Some(entry) = table.iter().find(|entry| entry.from == found) else { return Vec::new() };
+    let Some(entry) = entry(table, found) else { return Vec::new() };
     let taken: Vec<String> = names.iter().filter(|name| entry.names.contains(name)).cloned().collect();
     if !taken.is_empty() {
         let names = taken.join(", ");
@@ -51,6 +55,7 @@ pub fn warned(table: &[Moved], found: &str, names: &[String], importer: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retired::TABLE;
 
     #[test]
     fn a_name_that_moved_warns_only_whoever_imports_it() {

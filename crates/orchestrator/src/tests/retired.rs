@@ -108,3 +108,54 @@ async fn a_new_wait_whose_blocks_still_name_pr_shows_the_change_through_the_code
     assert_eq!(view.blocks[0]["methods"], serde_json::json!(["squash"]));
     assert_eq!(view.blocks.as_array().map(Vec::len), Some(2));
 }
+
+const LINKED_TABLE: &str = r#"{ "schema_version": 1,
+  "imports": [{ "from": "sdk/steps/pack.js", "to": "packages/kit/pack.js" }],
+  "exports": [{ "from": "sdk/steps/index.js", "to": "packages/kit/index.js", "names": ["build", "ship"] }] }"#;
+
+const KIT_STEP: &str = r#"import { step } from "sdk";
+export default step({ name: "build", async run(ctx) { return ctx.pass(1); } });
+"#;
+
+const KIT_INDEX: &str = r#"export { default as build } from "./build.js";
+export { default as ship } from "./build.js";
+"#;
+
+const LINKED_OLD: &str = r#"
+import { workflow } from "sdk";
+import { draft, build } from "sdk/steps";
+import pack from "sdk/steps/pack.js";
+
+export default workflow({
+  name: "ligado",
+  steps: [draft({ agent: "drafter" }), build(), pack()],
+});
+"#;
+
+#[test]
+fn a_linked_folder_s_redirects_are_honored_together_with_the_shipped_steps() {
+    let linked = tempfile::tempdir().expect("linked");
+    std::fs::create_dir_all(linked.path().join("packages/kit")).expect("dir");
+    std::fs::write(linked.path().join(content::retired::TABLE), LINKED_TABLE).expect("table");
+    std::fs::write(linked.path().join("packages/kit/build.js"), KIT_STEP).expect("step");
+    std::fs::write(linked.path().join("packages/kit/pack.js"), KIT_STEP.replace("build", "pack")).expect("step");
+    std::fs::write(linked.path().join("packages/kit/index.js"), KIT_INDEX).expect("index");
+    assert!(content::use_links(vec![linked.path().to_path_buf()]).is_ok(), "one set of links per test process");
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("workflows/ligado.ts");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(&file, LINKED_OLD).expect("write");
+    let resources = Resources::new(Some(dir.path().to_path_buf()), None, Arc::new(content::builtin_text));
+    let heard = Heard::default();
+    let loaded = tracing::subscriber::with_default(heard.clone(), || Script::load(&resources, "ligado"));
+    let script = loaded.expect("the old workflow loads through the linked redirects");
+    let steps = script.described["workflows"][0]["steps"].as_array().cloned().unwrap_or_default();
+    let kinds: Vec<&str> = steps.iter().filter_map(|step| step["step"].as_str()).collect();
+    assert_eq!(kinds, ["draft", "build", "pack"]);
+    let lines = heard.0.lock().expect("lock").clone();
+    assert!(lines.iter().any(|line| line.contains("leave this module soon") && line.contains("build")), "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.contains("was redirected") && line.contains("packages/kit/pack.js")),
+        "{lines:?}"
+    );
+}
