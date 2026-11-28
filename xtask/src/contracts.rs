@@ -16,22 +16,13 @@ fn top_level(relative: &str) -> bool {
     !relative.contains('/') && (relative.ends_with(".ts") || relative.ends_with(".js"))
 }
 
-fn script(relative: &str) -> bool {
-    relative.ends_with(".ts") || relative.ends_with(".js")
-}
-
-fn package(relative: &str) -> bool {
-    relative.split('/').count() == 2 && script(relative)
-}
-
 fn json(relative: &str) -> bool {
     relative.ends_with(".json")
 }
 
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 3] = [
     Kind { name: "connector", folder: "content/connectors", wanted: connector },
     Kind { name: "workflow", folder: "content/workflows", wanted: top_level },
-    Kind { name: "package", folder: "content/packages", wanted: package },
     Kind { name: "policy", folder: "content/safety", wanted: json },
 ];
 
@@ -90,17 +81,9 @@ mod tests {
         write(root.path(), "content/connectors/a/index.ts", "export function provider() { return { name: \"A\" }; }");
         write(root.path(), "content/connectors/a/api.ts", "export const x = 1;");
         write(root.path(), "content/workflows/w.ts", "export default workflow({ schema_version: 1, name: \"w\" });");
-        write(root.path(), "content/packages/dev/release.ts", "export default { labels: {} };");
-        write(root.path(), "content/packages/dev/steps/plan.js", "export default step({ name: \"plan\" });");
         write(root.path(), "content/safety/p.json", "{ \"schema_version\": 1 }");
         let found = findings(root.path()).expect("findings");
-        assert_eq!(
-            found,
-            [
-                "contract content/connectors/a/index.ts: a connector declares no schema_version",
-                "contract content/packages/dev/release.ts: a package declares no schema_version",
-            ]
-        );
+        assert_eq!(found, ["contract content/connectors/a/index.ts: a connector declares no schema_version"]);
     }
 
     #[test]
