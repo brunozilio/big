@@ -45,7 +45,7 @@ enum Internal {
     Mcp(mcp::Args),
     #[command(about = "Install the workflow SDK as a local package, without publishing it")]
     Sdk(sdk::Args),
-    #[command(about = "Link a folder's agents, workflows and connectors into the content folder, without copying")]
+    #[command(about = "Link a folder of agents, workflows and connectors so they load with the built-in content")]
     Link(link::Args),
     #[command(about = "Run a workflow locally with fixtures in place of the connectors")]
     Workflow(workflow::Args),
@@ -58,6 +58,9 @@ enum Internal {
 
 fn main() -> ExitCode {
     let root = std::env::current_dir().unwrap_or_default();
+    if let Ok(data) = data_dir() {
+        link::load(&data);
+    }
     let found = discovered::discover(&discovered::roots(brand::commands::DIRS, &root));
     let matches = discovered::injected(Cli::command(), &found).get_matches();
     if let Some((command, given)) = discovered::chosen(&found, &matches) {

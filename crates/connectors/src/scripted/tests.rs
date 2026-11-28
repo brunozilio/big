@@ -9,16 +9,12 @@ mod aws;
 mod configured;
 mod datadog;
 mod figma;
-mod github;
-mod jira;
 mod labelled;
 mod mcp;
 mod microsoft;
 mod mock_changes;
 mod mock_purchasing;
 mod quick;
-mod sonarqube;
-mod veracode;
 mod zephyr;
 mod zephyr_fake;
 

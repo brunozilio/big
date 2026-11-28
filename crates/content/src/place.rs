@@ -10,6 +10,65 @@ pub enum Mode {
 
 static FOLDER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+static LINKS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+
+pub fn use_links(roots: Vec<PathBuf>) -> Result<(), Vec<PathBuf>> {
+    LINKS.set(roots)
+}
+
+pub fn links() -> &'static [PathBuf] {
+    LINKS.get().map_or(&[], Vec::as_slice)
+}
+
+pub fn linked_roots(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut roots: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|entry| std::fs::canonicalize(entry.path()).ok())
+        .filter(|root| root.is_dir())
+        .collect();
+    roots.sort();
+    roots
+}
+
+fn linked(path: &str) -> Option<Vec<u8>> {
+    links().iter().filter_map(|root| super::override_path(root, path)).find_map(|file| std::fs::read(file).ok())
+}
+
+static LINKED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+
+const SKIPPED: &str = "node_modules";
+
+fn gather(root: &Path, dir: &Path, found: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == SKIPPED {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            gather(root, &path, found);
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            found.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+pub fn linked_files() -> &'static [&'static str] {
+    LINKED.get_or_init(|| {
+        let mut found = Vec::new();
+        for root in links() {
+            gather(root, root, &mut found);
+        }
+        found.retain(|path| !super::disabled(path) && super::builtin(path).is_none());
+        found.sort();
+        found.dedup();
+        found.into_iter().map(|path| &*Box::leak(path.into_boxed_str())).collect()
+    })
+}
+
 pub fn use_folder(folder: PathBuf) -> Result<(), PathBuf> {
     FOLDER.set(folder)
 }
@@ -58,6 +117,9 @@ pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {
     if super::disabled(path) {
         return None;
     }
+    if let Some(bytes) = linked(path) {
+        return Some(Cow::Owned(bytes));
+    }
     if mode() == Mode::Live
         && let Some(file) = super::override_path(live_root(), path)
         && let Ok(bytes) = std::fs::read(file)
@@ -80,6 +142,24 @@ pub fn live_paths(prefix: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_linked_folder_ships_its_files_and_lists_them_without_touching_the_built_in_ones() {
+        let base = tempfile::tempdir().expect("folder");
+        let repo = base.path().join("repo");
+        std::fs::create_dir_all(repo.join("agents")).expect("dir");
+        std::fs::write(repo.join("agents/linked-only.ts"), "export const spec = {};\n").expect("write");
+        let links = base.path().join("links");
+        std::fs::create_dir_all(&links).expect("dir");
+        std::os::unix::fs::symlink(&repo, links.join("repo")).expect("link");
+        let roots = linked_roots(&links);
+        assert_eq!(roots, vec![std::fs::canonicalize(&repo).expect("canonical")]);
+        assert_eq!(use_links(roots), Ok(()));
+        assert_eq!(shipped("agents/linked-only.ts").as_deref(), Some(b"export const spec = {};\n".as_slice()));
+        assert!(super::super::listed("agents/").contains(&"agents/linked-only.ts".to_owned()));
+        let builtin = super::super::paths().into_iter().find(|path| path.starts_with("agents/")).expect("an agent");
+        assert!(shipped(builtin).is_some(), "{builtin} is still shipped");
+    }
 
     #[test]
     fn a_debug_build_reads_the_repository_s_content_as_it_is_now() {

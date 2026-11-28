@@ -1,45 +1,67 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+pub const FOLDER: &str = "links";
+
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    #[arg(help = "A folder shaped like the content folder (agents/, workflows/, connectors/...)")]
-    folder: PathBuf,
+    #[arg(
+        help = "A folder shaped like the content folder (agents/, workflows/, connectors/...); none lists the links"
+    )]
+    folder: Option<PathBuf>,
+    #[arg(long, help = "Remove the link with this name")]
+    remove: Option<String>,
 }
 
 pub fn run(args: Args) -> Result<ExitCode, String> {
-    let home = content::home().ok_or("there is no content folder to link into")?;
-    let linked = link(&args.folder, &home)?;
-    for name in &linked {
-        println!("linked {name} -> {}", args.folder.join(name).display());
+    let links = crate::data_dir()?.join(FOLDER);
+    match (args.folder, args.remove) {
+        (_, Some(name)) => {
+            remove(&links, &name)?;
+            println!("removed the link {name}");
+        }
+        (Some(folder), None) => {
+            let name = add(&links, &folder)?;
+            println!("linked {name} -> {}; restart to load it", folder.display());
+        }
+        (None, None) => {
+            for root in content::linked_roots(&links) {
+                println!("{}", root.display());
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn link(source: &Path, home: &Path) -> Result<Vec<String>, String> {
-    let source = source.canonicalize().map_err(|error| format!("{}: {error}", source.display()))?;
-    std::fs::create_dir_all(home).map_err(|error| format!("{}: {error}", home.display()))?;
-    let mut linked = Vec::new();
-    for entry in std::fs::read_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        replace(&source.join(&name), &home.join(&name))?;
-        linked.push(name);
-    }
-    linked.sort();
-    Ok(linked)
+pub fn load(data: &Path) {
+    let _ = content::use_links(content::linked_roots(&data.join(FOLDER)));
 }
 
-fn replace(from: &Path, to: &Path) -> Result<(), String> {
-    if let Ok(meta) = std::fs::symlink_metadata(to) {
-        if !meta.file_type().is_symlink() {
-            return Err(format!("{} is already there and is not a link; move it aside first", to.display()));
-        }
-        std::fs::remove_file(to).map_err(|error| format!("{}: {error}", to.display()))?;
+pub fn add(links: &Path, folder: &Path) -> Result<String, String> {
+    let source = folder.canonicalize().map_err(|error| format!("{}: {error}", folder.display()))?;
+    if !source.is_dir() {
+        return Err(format!("{} is not a folder", source.display()));
     }
-    std::os::unix::fs::symlink(from, to).map_err(|error| format!("{}: {error}", to.display()))
+    let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).ok_or("the folder has no name")?;
+    std::fs::create_dir_all(links).map_err(|error| format!("{}: {error}", links.display()))?;
+    let target = links.join(&name);
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if !meta.file_type().is_symlink() {
+            return Err(format!("{} is already there and is not a link", target.display()));
+        }
+        std::fs::remove_file(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+    }
+    std::os::unix::fs::symlink(&source, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+    Ok(name)
+}
+
+pub fn remove(links: &Path, name: &str) -> Result<(), String> {
+    let target = links.join(name);
+    let is_link = std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink());
+    if !is_link {
+        return Err(format!("there is no link named {name}"));
+    }
+    std::fs::remove_file(&target).map_err(|error| format!("{}: {error}", target.display()))
 }
 
 #[cfg(test)]
@@ -47,18 +69,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_top_level_entry_is_linked_and_a_real_file_is_never_replaced() {
-        let base: PathBuf = std::env::temp_dir().join(format!("link-{}", std::process::id()));
-        let (source, home) = (base.join("repo"), base.join("home"));
-        std::fs::create_dir_all(source.join("agents")).expect("dir");
-        std::fs::write(source.join("agents/developer.ts"), "x").expect("write");
-        std::fs::write(source.join(".hidden"), "x").expect("write");
-        assert_eq!(link(&source, &home).expect("link"), vec!["agents".to_owned()]);
-        assert_eq!(std::fs::read_to_string(home.join("agents/developer.ts")).expect("read"), "x");
-        assert!(link(&source, &home).is_ok(), "linking again replaces our own links");
-        std::fs::write(home.join("keep.ts"), "mine").expect("write");
-        std::fs::write(source.join("keep.ts"), "theirs").expect("write");
-        assert!(link(&source, &home).is_err(), "a real file in the way is reported");
-        let _ = std::fs::remove_dir_all(&base);
+    fn a_folder_is_linked_by_its_name_listed_relinked_and_removed() {
+        let base = tempfile::tempdir().expect("folder");
+        let repo = base.path().join("dev-flow");
+        std::fs::create_dir_all(repo.join("agents")).expect("dir");
+        let links = base.path().join(FOLDER);
+        assert_eq!(add(&links, &repo).expect("link"), "dev-flow");
+        assert_eq!(content::linked_roots(&links), vec![repo.canonicalize().expect("canonical")]);
+        assert_eq!(add(&links, &repo).expect("again"), "dev-flow", "linking again replaces the link");
+        std::fs::write(links.join("kept"), "x").expect("write");
+        assert_eq!(content::linked_roots(&links).len(), 1, "a plain file is not a linked folder");
+        remove(&links, "dev-flow").expect("remove");
+        assert!(content::linked_roots(&links).is_empty());
+        assert!(remove(&links, "kept").is_err(), "only links are removed");
     }
 }

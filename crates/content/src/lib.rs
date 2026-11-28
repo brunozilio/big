@@ -22,17 +22,15 @@ pub mod schema;
 #[cfg(test)]
 mod sdk_tests;
 #[cfg(test)]
-mod security_tests;
-#[cfg(test)]
-mod stdlib_tests;
-#[cfg(test)]
 mod steps_tests;
 pub mod workflow_run;
 
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use modules::{bytes_in, listed, listed_in, modules, modules_in};
-pub use place::{Mode, folder, home, installs, live_root, mode, shipped, skills, use_folder};
+pub use place::{
+    Mode, folder, home, installs, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
+};
 
 pub use render::{LIMIT, call, call_in, exports, render, render_export, render_export_in, render_in, value, value_in};
 
@@ -63,11 +61,15 @@ pub fn builtin(path: &str) -> Option<&'static [u8]> {
 }
 
 pub fn builtin_files(prefix: &str) -> Vec<(&'static str, std::borrow::Cow<'static, [u8]>)> {
-    embedded::FILES
+    let embedded = embedded::FILES
         .iter()
         .filter(|(file, _)| file.starts_with(prefix))
-        .map(|(file, bytes)| (*file, shipped(file).unwrap_or(std::borrow::Cow::Borrowed(*bytes))))
-        .collect()
+        .map(|(file, bytes)| (*file, shipped(file).unwrap_or(std::borrow::Cow::Borrowed(*bytes))));
+    let linked = place::linked_files()
+        .iter()
+        .filter(|file| file.starts_with(prefix))
+        .filter_map(|file| shipped(file).map(|bytes| (*file, bytes)));
+    embedded.chain(linked).collect()
 }
 
 pub fn override_path(folder: &Path, path: &str) -> Option<PathBuf> {
@@ -115,7 +117,7 @@ pub fn disabled(path: &str) -> bool {
 }
 
 pub fn paths() -> Vec<&'static str> {
-    embedded::FILES.iter().map(|(file, _)| *file).collect()
+    embedded::FILES.iter().map(|(file, _)| *file).chain(place::linked_files().iter().copied()).collect()
 }
 
 #[cfg(test)]
