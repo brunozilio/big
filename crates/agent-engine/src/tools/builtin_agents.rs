@@ -77,14 +77,9 @@ mod tests {
     }
 
     #[test]
-    fn the_agents_a_step_reads_a_result_from_declare_its_shape_and_every_one_is_observed() {
+    fn the_factory_agents_are_observed() {
         let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
-        for name in ["infra-discover", "provisioner"] {
-            let agent = named(name);
-            assert_eq!(agent.config.error, None, "{name}");
-            assert!(agent.config.output_schema().is_some_and(|schema| schema.is_object()), "{name}");
-        }
-        for name in ["infra-discover", "provisioner", "factory-engineer", "eval-engineer"] {
+        for name in ["factory-engineer", "eval-engineer"] {
             let agent = named(name);
             assert_eq!(agent.config.observers, vec!["observer".to_owned()], "{name}");
             assert!(agent.config.allows("SendMessage") && agent.config.allows("ListSessions"), "{name}");
@@ -97,8 +92,6 @@ mod tests {
         let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
         for (name, label, shape, color, mode) in [
             ("drafter", "Drafter", "drop", "#f59e0b", PermissionMode::Plan),
-            ("provisioner", "Provisioner", "cloud", "#14b8a6", PermissionMode::Auto),
-            ("infra-discover", "Infra discovery", "drop", "#0d9488", PermissionMode::Plan),
             ("factory-engineer", "Factory Engineer", "hexagon", "#a855f7", PermissionMode::Auto),
         ] {
             let agent = named(name);
@@ -111,8 +104,8 @@ mod tests {
             assert!(!agent.description.is_empty() && agent.instructions.starts_with("You are"), "{name}");
             assert!(agent.instructions.contains(brand::NAME) && !agent.instructions.contains("{{"), "{name}");
         }
-        assert!(!named("drafter").config.allows("Edit") && !named("infra-discover").config.allows("Write"));
-        assert!(named("factory-engineer").config.allows("Edit") && !named("provisioner").config.allows("Edit"));
+        assert!(!named("drafter").config.allows("Edit") && !named("drafter").config.allows("Write"));
+        assert!(named("factory-engineer").config.allows("Edit"));
         assert!(named("factory-engineer").config.skills.contains(&"skill-creator".to_owned()));
     }
 

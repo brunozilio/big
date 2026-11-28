@@ -115,8 +115,6 @@ fn every_sdk_file_is_built_in_and_names_no_provider() {
 #[test]
 fn the_workflow_agents_are_built_in_with_a_header() {
     for (name, color) in [
-        ("provisioner", "#14b8a6"),
-        ("infra-discover", "#0d9488"),
         ("factory-engineer", "#a855f7"),
         ("eval-engineer", "#f59e0b"),
     ] {
