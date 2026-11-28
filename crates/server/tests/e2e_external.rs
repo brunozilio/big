@@ -3,7 +3,7 @@
 mod e2e;
 
 use domain::workflow::{ItemId, WorkflowEvent};
-use e2e::{Hub, Server, waiting_on};
+use e2e::{Hub, Server, step, waiting_on};
 use serde_json::{Value, json};
 
 fn new_item(text: &str) -> Value {
@@ -21,6 +21,17 @@ fn reconciled(server: &Server, id: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+fn observed(server: &Server, id: &str) -> Vec<String> {
+    let events = server.store.timed_events(&ItemId::from(id), 0).expect("events");
+    events
+        .into_iter()
+        .flat_map(|(_, _, event)| match event {
+            WorkflowEvent::ExternalObserved(seen) => seen.names().into_iter().map(str::to_owned).collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 async fn eventually(what: &str, check: impl Fn() -> bool) {
     assert!(e2e::eventually(|| check().then_some(())).await.is_some(), "{what} never happened");
 }
@@ -33,8 +44,8 @@ async fn to_review(server: &Server, text: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_issue_moved_outside_is_put_back_to_the_status_the_item_holds() {
-    let hub = Hub::new();
+async fn an_issue_moved_outside_is_put_back_and_a_deploy_approved_outside_lets_the_item_finish() {
+    let hub = Hub::delivering();
     let server = hub.start().await;
     let id = to_review(&server, "Mudanças por fora").await;
     assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo"]);
@@ -47,14 +58,41 @@ async fn an_issue_moved_outside_is_put_back_to_the_status_the_item_holds() {
         "{:?}",
         reconciled(&server, &id)
     );
-    server.input(&id, "review", "approve", json!({})).await;
+
+    server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "", "notes": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
-    server.input(&id, "merge", "merge", json!({})).await;
+    server.input(&id, "merge", "merge", json!({ "method": "squash" })).await;
+    server.until(&id, "the deploy waits", |item| waiting_on(item, "release")).await;
+    hub.forge.approve_deploy();
     let done = server.until(&id, "the delivery", |item| item["group"] == "delivered").await;
     assert_eq!(done["status"], "Feito");
+    assert!(hub.forge.state().deploy_reviews.is_empty(), "nobody approved through the API");
     assert_eq!(hub.tracker.state().created, 1);
     assert_eq!(hub.forge.pulls_created(), 1);
     assert_eq!(hub.forge.state().merges, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_closed_outside_reaches_the_item_by_event_and_the_merge_stops_with_you() {
+    let hub = Hub::delivering();
+    let server = hub.start().await;
+    let id = to_review(&server, "PR fechado").await;
+    hub.forge.close_pull("acme/app#1");
+    e2e::eventually(|| observed(&server, &id).iter().any(|kind| kind == "code.pr.closed").then_some(())).await;
+    assert!(observed(&server, &id).iter().any(|kind| kind == "code.pr.closed"), "{:?}", observed(&server, &id));
+    server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "", "notes": [] })).await;
+    server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
+    server.input(&id, "merge", "merge", json!({ "method": "squash" })).await;
+    let stuck = server.until(&id, "the merge stops", |item| item["impediment"].is_object()).await;
+    assert_eq!(stuck["group"], "you");
+    assert!(stuck["impediment"]["reason"].as_str().is_some_and(|reason| reason.starts_with("Merge failed")), "{stuck}");
+    assert!(
+        ["failed", "waiting_human"].contains(&step(&stuck, "merge")["state"].as_str().unwrap_or_default()),
+        "{stuck}"
+    );
+    assert_eq!(hub.forge.state().merges, 0);
+    assert_eq!(hub.forge.pulls_created(), 1);
+    assert_eq!(hub.tracker.state().created, 1);
 }
 
 const LEAN: &str = r#"

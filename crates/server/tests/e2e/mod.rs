@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic, dead_code, reason = "a failed setup step stops the test")]
 
 pub mod agents;
+pub mod flow;
 pub mod forge;
 pub mod tracker;
 
@@ -120,7 +121,7 @@ export default workflow({
 
 pub const PLANNER: &str = "---\nname: planner\npermissionMode: plan\nmodel: auto\n---\nVocê planeja.";
 
-pub const DEVELOPER: &str = "---\nname: developer\npermissionMode: auto\nmodel: auto\n---\nVocê desenvolve.";
+pub const DEVELOPER: &str = "---\nname: developer\nlabel: Developer\navatar:\n  shape: squircle\n  color: \"#3b82f6\"\npermissionMode: auto\nmodel: auto\n---\nVocê desenvolve.";
 
 pub struct Hub {
     pub dir: tempfile::TempDir,
