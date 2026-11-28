@@ -44,7 +44,9 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
     }
     match launch.command.kind.as_str() {
         WAIT_HUMAN => {
-            crate::deadlines::deliver(shared, item, &launch.key)?;
+            if launch.command.args["sla"].is_object() {
+                crate::deadlines::deliver(shared, item, &launch.key)?;
+            }
             crate::chores::recap(shared, item, &launch.key.to_string());
         }
         CHILD => crate::children::start(shared, item, &launch.command, &launch.key)?,

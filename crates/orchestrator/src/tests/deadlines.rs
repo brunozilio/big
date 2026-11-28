@@ -72,8 +72,8 @@ async fn without_an_answer_the_request_is_reminded_climbs_to_the_next_role_and_t
         "{}",
         run.output
     );
-    let history = &failed.deadlines.values().next().expect("deadline").history;
-    let shown: Vec<serde_json::Value> = history.iter().map(|mark| json!(mark)).collect();
+    assert!(failed.deadlines.is_empty(), "the finished step drops its clock");
+    let shown: Vec<serde_json::Value> = climbed.deadlines.values().flat_map(|deadline| &deadline.history).map(|mark| json!(mark)).collect();
     assert_eq!(
         shown,
         [
@@ -81,9 +81,51 @@ async fn without_an_answer_the_request_is_reminded_climbs_to_the_next_role_and_t
             json!({ "kind": "notified", "at": at + 4 * HOUR, "to": { "role": "gerente" }, "reminder": true }),
             json!({ "kind": "acked", "at": shown[2]["at"], "by": "bia" }),
             json!({ "kind": "escalated", "at": at + 24 * HOUR, "to": { "role": "diretor" } }),
-            json!({ "kind": "expired", "at": at + 48 * HOUR }),
         ]
     );
+    let logged = kernel.shared.store.events(&id, 0).expect("events");
+    let lapsed: Vec<u64> = logged
+        .iter()
+        .filter_map(|(_, event)| match event {
+            domain::workflow::WorkflowEvent::Expired { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lapsed, [at + 48 * HOUR]);
+}
+
+const PICKY: &str = r#"
+import { workflow, role } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({ name: "exigente", steps: [approve({ assignTo: role("gerente"), sla: "24h", remind: ["20h"], escalate: [role("diretor"), role("ceo")], calendar: false })] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_answer_after_the_escalation_keeps_the_deadline_and_the_new_assignee() {
+    let world = World::new();
+    world.workflow("exigente", PICKY);
+    let kernel = world.start().await;
+    let id = kernel.create_item("exigente", json!({})).expect("item");
+    let at = notified_at(&until(&kernel, &id, |item| !item.deadlines.is_empty()).await);
+    assert_eq!(kernel.tick_deadlines(at + 24 * HOUR).expect("tick"), 1);
+    let first = kernel.item(&id).expect("read").expect("item");
+    let old = first.deadlines.values().next().expect("deadline").effect.clone();
+    kernel.human_input(&id, "approve", "talvez", json!({})).expect("answer");
+    let again = until(&kernel, &id, |item| {
+        item.waiting_human() && item.deadlines.values().any(|deadline| deadline.effect != old)
+    })
+    .await;
+    let deadline = again.deadlines.values().next().expect("deadline");
+    assert_eq!((deadline.level, deadline.due), (1, at + 48 * HOUR), "the clock is not reset");
+    assert_eq!(assigned(&again), Some(Assignee::Role("diretor".into())), "the request does not go back");
+    let kinds: Vec<serde_json::Value> = deadline.history.iter().map(|mark| json!(mark)["kind"].clone()).collect();
+    assert_eq!(kinds, ["notified", "escalated", "acked", "notified"]);
+    assert_eq!(json!(deadline.history[3])["to"], json!({ "role": "diretor" }));
+    assert_eq!(kernel.tick_deadlines(at + 30 * HOUR).expect("tick"), 0, "the reminder of the first level is gone");
+    assert_eq!(kernel.tick_deadlines(at + 48 * HOUR).expect("tick"), 1);
+    let climbed = kernel.item(&id).expect("read").expect("item");
+    assert_eq!(assigned(&climbed), Some(Assignee::Role("ceo".into())));
+    assert_eq!(climbed.deadlines.values().next().expect("deadline").level, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

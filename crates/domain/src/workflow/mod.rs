@@ -1,6 +1,7 @@
 mod assignee;
 mod binding;
 mod business_hours;
+mod deadlines;
 mod deliverable;
 mod event;
 pub mod ledger;
@@ -18,6 +19,7 @@ pub use item::{
 };
 pub use reduce::{merge_patch, reduce, replay};
 pub use business_hours::BusinessHours;
+pub use deadlines::slot;
 pub use sla::{Deadline, Due, Mark, Sla};
 pub use slug::slug;
 

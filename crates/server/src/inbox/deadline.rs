@@ -31,8 +31,9 @@ fn shown(deadline: &Deadline) -> Value {
 }
 
 pub fn of_step(item: &WorkItem, step: &str) -> Option<Value> {
-    let open = |key: &str| {
-        item.effects.get(key).is_some_and(|entry| entry.outcome.is_none() && entry.request.key.step == step)
+    let open = |deadline: &Deadline| {
+        let entry = item.effects.get(&deadline.effect);
+        entry.is_some_and(|entry| entry.outcome.is_none() && entry.request.key.step == step)
     };
-    item.deadlines.iter().find(|(key, _)| open(key)).map(|(_, deadline)| shown(deadline))
+    item.deadlines.values().find(|deadline| open(deadline)).map(shown)
 }

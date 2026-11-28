@@ -64,6 +64,20 @@ pub fn timeout_timer(key: &IdempotencyKey) -> String {
     format!("timeout:{key}")
 }
 
+pub fn resolution(state: &WorkItem, key: &IdempotencyKey, outcome: EffectOutcome) -> Option<Vec<WorkflowEvent>> {
+    let open = state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none());
+    if !open {
+        return None;
+    }
+    let mut events = vec![WorkflowEvent::EffectResolved { key: key.clone(), outcome }];
+    for timer in [key.to_string(), timeout_timer(key)] {
+        if state.timers.contains_key(&timer) {
+            events.push(WorkflowEvent::TimerFired { id: timer });
+        }
+    }
+    Some(events)
+}
+
 impl Shared {
     pub fn new(config: Config) -> Shared {
         let (events, _) = broadcast::channel(1024);
@@ -159,41 +173,21 @@ impl Shared {
     }
 
     pub fn resolve(&self, item: &ItemId, key: &IdempotencyKey, outcome: EffectOutcome) -> Result<bool> {
-        self.resolve_after(item, key, outcome, Vec::new())
+        let resolved = self.append_if(item, |state| resolution(state, key, outcome))?;
+        if resolved {
+            self.wake(item, Wake::Poke);
+        }
+        Ok(resolved)
     }
 
-    pub fn note_open(&self, item: &ItemId, key: &IdempotencyKey, events: &[WorkflowEvent]) -> Result<bool> {
+    pub fn append_if(&self, item: &ItemId, build: impl FnOnce(&WorkItem) -> Option<Vec<WorkflowEvent>>) -> Result<bool> {
         let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
         let state = self.item(item)?;
-        let open = state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none());
-        if !open || state.is_ended() {
+        if state.is_ended() {
             return Ok(false);
         }
-        self.append_locked(item, events)?;
-        Ok(true)
-    }
-
-    pub fn resolve_after(
-        &self,
-        item: &ItemId,
-        key: &IdempotencyKey,
-        outcome: EffectOutcome,
-        mut events: Vec<WorkflowEvent>,
-    ) -> Result<bool> {
-        let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
-        let state = self.item(item)?;
-        let open = state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none());
-        if !open || state.is_ended() {
-            return Ok(false);
-        }
-        events.push(WorkflowEvent::EffectResolved { key: key.clone(), outcome });
-        for timer in [key.to_string(), timeout_timer(key)] {
-            if state.timers.contains_key(&timer) {
-                events.push(WorkflowEvent::TimerFired { id: timer });
-            }
-        }
+        let Some(events) = build(&state) else { return Ok(false) };
         self.append_locked(item, &events)?;
-        self.wake(item, Wake::Poke);
         Ok(true)
     }
 

@@ -4,13 +4,14 @@ use std::time::Duration;
 use domain::calendar::Calendar;
 use domain::effect::{Effect, EffectOutcome, IdempotencyKey};
 use domain::safety::permission::AskOutcome;
-use domain::workflow::{BusinessHours, Deadline, Due, ItemId, Sla, WorkItem, WorkflowEvent};
+use domain::workflow::{Assignee, BusinessHours, Deadline, Due, ItemId, Sla, WorkItem, WorkflowEvent, slot};
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use crate::api::Orchestrator;
 use crate::error::Result;
-use crate::shared::{Shared, now_ms};
+use crate::events::Wake;
+use crate::shared::{Shared, now_ms, resolution};
 
 #[derive(Debug, Clone)]
 pub struct Deadlines {
@@ -47,36 +48,62 @@ impl Deadlines {
         BusinessHours::of(calendar, zone)
     }
 }
+type Watched = (IdempotencyKey, Sla, Option<Assignee>);
 
-fn waiting(item: &WorkItem, key: &str) -> Option<(IdempotencyKey, Sla, Option<domain::workflow::Assignee>)> {
-    let entry = item.effects.get(key).filter(|entry| entry.outcome.is_none())?;
+fn waiting(item: &WorkItem, effect: &str) -> Option<Watched> {
+    let entry = item.effects.get(effect).filter(|entry| entry.outcome.is_none())?;
     let Effect::WaitHuman { sla: Some(sla), assign, .. } = &entry.request.effect else { return None };
     let run = item.step(&entry.request.key.step, entry.request.key.branch.as_deref());
     let current = run.and_then(|run| run.assign.clone()).or_else(|| assign.clone());
     Some((entry.request.key.clone(), sla.clone(), current))
 }
 
-pub fn answered(shared: &Shared, item: &ItemId, key: &IdempotencyKey) -> Result<()> {
-    let state = shared.item(item)?;
-    let lapsed = state.deadlines.get(&key.to_string()).is_some_and(|deadline| deadline.expired);
-    let ours = state.impediment.as_ref().is_some_and(|found| crate::texts::is_waiting_answer(found.reason.as_deref()));
-    if lapsed && ours && !state.is_ended() {
-        shared.append(item, &[WorkflowEvent::ImpedimentSet { on: false, reason: None }])?;
-    }
+fn open(item: &WorkItem, deadline: &Deadline) -> Option<Watched> {
+    if deadline.expired { None } else { waiting(item, &deadline.effect) }
+}
+
+fn deadline_of<'a>(item: &'a WorkItem, key: &IdempotencyKey) -> Option<&'a Deadline> {
+    item.deadlines.get(&slot(&key.step, key.branch.as_deref()))
+}
+
+fn millis_now() -> u64 {
+    u64::try_from(now_ms()).unwrap_or(0)
+}
+
+pub fn receipt(shared: &Shared, item: &ItemId, key: &IdempotencyKey, by: &str) -> Result<()> {
+    let at = millis_now();
+    shared.append_if(item, |state| {
+        let deadline = deadline_of(state, key).filter(|deadline| !deadline.acked && deadline.effect == key.to_string())?;
+        let (key, _, _) = open(state, deadline)?;
+        Some(vec![WorkflowEvent::Acked { key, at, by: by.to_owned() }])
+    })?;
     Ok(())
 }
 
+pub fn answered(shared: &Shared, item: &ItemId, key: &IdempotencyKey) -> Result<()> {
+    shared.append_if(item, |state| {
+        let lapsed = deadline_of(state, key).is_some_and(|deadline| deadline.expired);
+        let reason = state.impediment.as_ref().and_then(|found| found.reason.as_deref());
+        (lapsed && crate::texts::is_waiting_answer(reason))
+            .then(|| vec![WorkflowEvent::ImpedimentSet { on: false, reason: None }])
+    })?;
+    Ok(())
+}
+
+fn delivered(shared: &Shared, state: &WorkItem, key: &IdempotencyKey, at: u64) -> Option<Vec<WorkflowEvent>> {
+    let effect = key.to_string();
+    let (key, sla, to) = waiting(state, &effect)?;
+    let (due, remind) = match deadline_of(state, &key) {
+        Some(kept) if kept.effect == effect => return None,
+        Some(kept) => (kept.due, kept.reminders.clone()),
+        None => sla.plan(&shared.config.deadlines.hours(sla.calendar.as_ref()), at),
+    };
+    Some(vec![WorkflowEvent::Notified { key, at, to, due: Some(due), remind }])
+}
+
 pub fn deliver(shared: &Shared, item: &ItemId, key: &IdempotencyKey) -> Result<()> {
-    let state = shared.item(item)?;
-    let id = key.to_string();
-    if state.deadlines.contains_key(&id) {
-        return Ok(());
-    }
-    let Some((key, sla, to)) = waiting(&state, &id) else { return Ok(()) };
-    let at = u64::try_from(now_ms()).unwrap_or(0);
-    let (due, remind) = sla.plan(&shared.config.deadlines.hours(sla.calendar.as_ref()), at);
-    let notified = WorkflowEvent::Notified { key: key.clone(), at, to, due: Some(due), remind };
-    shared.note_open(item, &key, &[notified])?;
+    let at = millis_now();
+    shared.append_if(item, |state| delivered(shared, state, key, at))?;
     Ok(())
 }
 
@@ -90,51 +117,80 @@ fn expired(at: u64, deadline: &Deadline) -> EffectOutcome {
     EffectOutcome::Ok { value }
 }
 
-fn advance(shared: &Shared, item: &WorkItem, (key, deadline): (&str, &Deadline), now: u64) -> Result<bool> {
-    let Some((key, sla, to)) = waiting(item, key) else { return Ok(false) };
-    let Some(due) = deadline.due(&sla, now) else { return Ok(false) };
-    let event = match due {
-        Due::Remind => WorkflowEvent::Notified { key: key.clone(), at: now, to, due: None, remind: Vec::new() },
-        Due::Escalate(next) => {
-            let (due, remind) = sla.plan(&shared.config.deadlines.hours(sla.calendar.as_ref()), now);
-            WorkflowEvent::Escalated { key: key.clone(), at: now, to: next, due, remind }
+struct Tick<'a> {
+    shared: &'a Shared,
+    now: u64,
+    reason: Option<String>,
+}
+
+impl Tick<'_> {
+    fn moved(&self, state: &WorkItem, slot: &str) -> Option<Vec<WorkflowEvent>> {
+        let deadline = state.deadlines.get(slot)?;
+        let (key, sla, to) = open(state, deadline)?;
+        let now = self.now;
+        let event = match deadline.due(&sla, now)? {
+            Due::Remind => WorkflowEvent::Notified { key, at: now, to, due: None, remind: Vec::new() },
+            Due::Escalate(next) => {
+                let (due, remind) = sla.plan(&self.shared.config.deadlines.hours(sla.calendar.as_ref()), now);
+                WorkflowEvent::Escalated { key, at: now, to: next, due, remind }
+            }
+            Due::Expire if sla.ends => {
+                let mut events = vec![WorkflowEvent::Expired { key: key.clone(), at: now }];
+                events.extend(resolution(state, &key, expired(now, deadline))?);
+                return Some(events);
+            }
+            Due::Expire => {
+                let impeded = WorkflowEvent::ImpedimentSet { on: true, reason: self.reason.clone() };
+                return Some(vec![WorkflowEvent::Expired { key, at: now }, impeded]);
+            }
+        };
+        Some(vec![event])
+    }
+
+    fn item(&mut self, item: &WorkItem) -> Result<usize> {
+        self.reason = Some(crate::texts::waiting_answer(crate::texts::of_item(self.shared, &item.id)).to_owned());
+        let mut moved = 0;
+        for slot in item.deadlines.keys() {
+            let mut resolved = false;
+            let advanced = self.shared.append_if(&item.id, |state| {
+                let events = self.moved(state, slot)?;
+                resolved = events.iter().any(|event| matches!(event, WorkflowEvent::EffectResolved { .. }));
+                Some(events)
+            })?;
+            if resolved {
+                self.shared.wake(&item.id, Wake::Poke);
+            }
+            moved += usize::from(advanced);
         }
-        Due::Expire if sla.ends => {
-            let ended = vec![WorkflowEvent::Expired { key: key.clone(), at: now }];
-            return shared.resolve_after(&item.id, &key, expired(now, deadline), ended);
-        }
-        Due::Expire => {
-            let reason = Some(crate::texts::waiting_answer(crate::texts::of_item(shared, &item.id)).to_owned());
-            let impeded = WorkflowEvent::ImpedimentSet { on: true, reason };
-            return shared.note_open(&item.id, &key, &[WorkflowEvent::Expired { key: key.clone(), at: now }, impeded]);
-        }
-    };
-    shared.note_open(&item.id, &key, &[event])
+        Ok(moved)
+    }
+}
+
+fn watched(item: &WorkItem) -> bool {
+    !item.is_ended() && item.deadlines.values().any(|deadline| open(item, deadline).is_some())
 }
 
 impl Orchestrator {
     pub fn tick_deadlines(&self, now: u64) -> Result<usize> {
+        let mut tick = Tick { shared: &self.shared, now, reason: None };
         let mut moved = 0;
-        for item in self.shared.store.active_items()? {
-            if item.deadlines.is_empty() || item.is_ended() {
-                continue;
-            }
-            for (key, deadline) in &item.deadlines {
-                if advance(&self.shared, &item, (key, deadline), now)? {
-                    moved += 1;
-                }
+        for item in self.shared.store.active_items()?.iter().filter(|item| watched(item)) {
+            match tick.item(item) {
+                Ok(count) => moved += count,
+                Err(error) => tracing::warn!(%error, item = %item.id, "a human deadline could not advance"),
             }
         }
         Ok(moved)
     }
 
     pub fn acknowledge(&self, item: &ItemId, step: &str, by: &str) -> Result<bool> {
-        let state = self.shared.item(item)?;
-        let open = state.deadlines.iter().filter(|(_, deadline)| !deadline.acked);
-        let found = open.filter_map(|(key, _)| waiting(&state, key)).find(|(key, _, _)| key.step == step);
-        let Some((key, _, _)) = found else { return Ok(false) };
-        let at = u64::try_from(now_ms()).unwrap_or(0);
-        self.shared.note_open(item, &key, &[WorkflowEvent::Acked { key: key.clone(), at, by: by.to_owned() }])
+        let at = millis_now();
+        self.shared.append_if(item, |state| {
+            let unacked = state.deadlines.values().filter(|deadline| !deadline.acked);
+            let (key, _, _) =
+                unacked.filter_map(|deadline| open(state, deadline)).find(|(key, _, _)| key.step == step)?;
+            Some(vec![WorkflowEvent::Acked { key, at, by: by.to_owned() }])
+        })
     }
 }
 
@@ -149,7 +205,7 @@ pub fn watch(shared: &Arc<Shared>) {
             tokio::time::sleep(deadlines.tick).await;
             let Some(shared) = weak.upgrade() else { return };
             let orchestrator = Orchestrator::of(shared);
-            let now = u64::try_from(now_ms()).unwrap_or(0);
+            let now = millis_now();
             let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_deadlines(now)).await;
             if let Ok(Err(error)) = ticked {
                 tracing::warn!(%error, "the human deadlines could not advance");

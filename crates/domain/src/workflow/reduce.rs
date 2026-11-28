@@ -38,7 +38,10 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
             item.parent.clone_from(parent);
             item.input = input.clone();
         }
-        WorkflowEvent::StepStarted { step, branch } => start(&mut item, step, branch.as_deref()),
+        WorkflowEvent::StepStarted { step, branch } => {
+            super::deadlines::close(&mut item, step, branch.as_deref());
+            start(&mut item, step, branch.as_deref());
+        }
         WorkflowEvent::EffectRequested(request) => request_effect(&mut item, request),
         WorkflowEvent::EffectResolved { key, outcome } => resolve(&mut item, key, outcome),
         WorkflowEvent::EffectProgress { key, data } => {
@@ -51,6 +54,7 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
         }
         WorkflowEvent::Signal { .. } => {}
         WorkflowEvent::StepFinished { step, branch, state, output } => {
+            super::deadlines::close(&mut item, step, branch.as_deref());
             let run = run_mut(&mut item, step, branch.as_deref());
             run.state = *state;
             run.output = output.clone();
@@ -111,7 +115,7 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
         WorkflowEvent::Notified { .. }
         | WorkflowEvent::Acked { .. }
         | WorkflowEvent::Escalated { .. }
-        | WorkflowEvent::Expired { .. } => super::sla::apply(&mut item, event),
+        | WorkflowEvent::Expired { .. } => super::deadlines::apply(&mut item, event),
     }
     item
 }
@@ -168,6 +172,10 @@ fn request_effect(item: &mut WorkItem, request: &EffectRequest) {
         run.state = StepState::WaitingHuman;
         run.view = view.clone();
         run.assign.clone_from(assign);
+        if let Some(escalated) = super::deadlines::escalated(&item.deadlines, &request.key) {
+            let run = run_mut(item, &request.key.step, request.key.branch.as_deref());
+            run.assign = Some(escalated);
+        }
     }
     item.effects.insert(
         request.key.to_string(),
@@ -224,7 +232,7 @@ fn rewind(item: &mut WorkItem, to: &str) {
     item.effects.retain(|_, entry| !dropped.contains(&entry.request.key.step));
     item.inputs.retain(|input| !dropped.contains(&input.step));
     let effects = &item.effects;
-    item.deadlines.retain(|key, _| effects.contains_key(key));
+    item.deadlines.retain(|_, deadline| effects.contains_key(&deadline.effect));
     item.ending = None;
     item.impediment = None;
 }

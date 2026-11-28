@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::assignee::Assignee;
-use super::event::WorkflowEvent;
-use super::item::WorkItem;
 use super::business_hours::BusinessHours;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +65,10 @@ pub enum Mark {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Deadline {
+    pub effect: String,
     pub level: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assign: Option<Assignee>,
     pub due: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reminders: Vec<u64>,
@@ -110,6 +111,7 @@ impl Deadline {
 
     pub(super) fn escalated(&mut self, at: u64, to: &Assignee, (due, reminders): (u64, &[u64])) {
         self.level += 1;
+        self.assign = Some(to.clone());
         self.due = due;
         reminders.clone_into(&mut self.reminders);
         self.acked = false;
@@ -127,39 +129,6 @@ impl Deadline {
         self.reminders.clear();
         self.expired = true;
         self.history.push(Mark::Expired { at });
-    }
-}
-
-pub(super) fn apply(item: &mut WorkItem, event: &WorkflowEvent) {
-    match event {
-        WorkflowEvent::Notified { key, at, to, due: Some(due), remind } => {
-            let deadline = item.deadlines.entry(key.to_string()).or_default();
-            deadline.notified(*at, to.as_ref(), Some((*due, remind)));
-        }
-        WorkflowEvent::Notified { key, at, to, due: None, .. } => {
-            if let Some(deadline) = item.deadlines.get_mut(&key.to_string()) {
-                deadline.notified(*at, to.as_ref(), None);
-            }
-        }
-        WorkflowEvent::Acked { key, at, by } => {
-            if let Some(deadline) = item.deadlines.get_mut(&key.to_string()) {
-                deadline.acked(*at, by);
-            }
-        }
-        WorkflowEvent::Escalated { key, at, to, due, remind } => {
-            if let Some(deadline) = item.deadlines.get_mut(&key.to_string()) {
-                deadline.escalated(*at, to, (*due, remind));
-                if let Some(run) = item.steps.iter_mut().find(|run| run.is(&key.step, key.branch.as_deref())) {
-                    run.assign = Some(to.clone());
-                }
-            }
-        }
-        WorkflowEvent::Expired { key, at } => {
-            if let Some(deadline) = item.deadlines.get_mut(&key.to_string()) {
-                deadline.expired(*at);
-            }
-        }
-        _ => {}
     }
 }
 

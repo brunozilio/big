@@ -182,7 +182,6 @@ pub fn answer(
             }
         },
         Target::Wait { item, step, .. } => {
-            acknowledged(shared, reader, &found);
             wait_now(shared, reader, (item, step), response, note)?;
             None
         }

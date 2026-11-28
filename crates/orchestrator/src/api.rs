@@ -295,6 +295,7 @@ impl Orchestrator {
             action: action.to_owned(),
             payload: payload.clone(),
         };
+        crate::deadlines::receipt(&self.shared, id, &request.key, by)?;
         self.shared.append(id, &[answer])?;
         let value = json!({ "action": action, "values": payload, "by": by });
         self.shared.resolve(id, &request.key, EffectOutcome::Ok { value })?;
