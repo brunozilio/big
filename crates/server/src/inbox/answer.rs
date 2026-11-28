@@ -76,7 +76,8 @@ impl Target {
 pub fn visible(shared: &Shared, reader: &Reader<'_>, id: &str) -> ApiResult<Target> {
     let found = target(shared, id)?;
     let owner = crate::scope::item_owner(shared, found.item().as_str())?.unwrap_or_default();
-    if reader.sees(&owner, found.assign()) { Ok(found) } else { Err(gone()) }
+    let visible = reader.everyone || crate::scope::may_see(shared, reader.person, &owner)?;
+    if reader.sees(visible, found.assign()) { Ok(found) } else { Err(gone()) }
 }
 
 pub fn still_held(shared: &Shared, held: &Claim, assign: Option<&Assignee>) -> bool {

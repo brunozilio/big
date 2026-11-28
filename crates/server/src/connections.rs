@@ -2,20 +2,18 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Json};
-use connectors::ownership::{Holder, PersonalAccounts, may_connect};
 use connectors::{AuthSpec, ProviderDescriptor, SettingsSink, TokenField};
 use domain::Language;
 use domain::connection::ConnectionId;
 use domain::principal::Principal;
-use domain::tenancy::Owner;
 use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
 use sync::ConnectionState;
 
-use crate::error::{ApiError, ApiResult, Spoken, done, json as reply, said};
+use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::marks::logo;
 use crate::state::{Ctx, Shared};
 
@@ -137,42 +135,6 @@ pub fn announce(shared: &Shared) {
     }
 }
 
-fn owner_for(shared: &Shared, person: &Principal, body: &Value) -> ApiResult<String> {
-    let requested = body["owner"].as_str().filter(|text| !text.is_empty() && *text != person.owner());
-    let Some(requested) = requested else {
-        return personal(person);
-    };
-    let owner = Owner::parse(requested).ok_or_else(|| ApiError::bad(said_owner_unknown()))?;
-    if crate::scope::access_of(shared, person)?.can_manage(&owner) {
-        Ok(owner.key())
-    } else {
-        Err(crate::scope::not_allowed())
-    }
-}
-
-fn personal(person: &Principal) -> ApiResult<String> {
-    if may_connect(PersonalAccounts::configured(), Holder::Personal) {
-        return Ok(person.owner().to_owned());
-    }
-    Err(ApiError::new(
-        StatusCode::FORBIDDEN,
-        "personal_accounts_denied",
-        said(
-            "Your administrator does not allow connecting personal accounts. Connect it for a team or the organization.",
-            "Tu administrador no permite conectar cuentas personales. Conéctala para un equipo o para la organización.",
-            "Seu administrador não permite conectar contas pessoais. Conecte para um time ou para a organização.",
-        ),
-    ))
-}
-
-fn said_owner_unknown() -> Spoken {
-    said(
-        "The owner must be the organization or a team.",
-        "El dueño debe ser la organización o un equipo.",
-        "O dono precisa ser a organização ou um time.",
-    )
-}
-
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> ApiResult<T> + Send + 'static) -> ApiResult<T> {
     tokio::task::spawn_blocking(work).await.map_err(ApiError::failed)?
 }
@@ -196,7 +158,7 @@ pub async fn start(
     let body = body.map(|Json(body)| body).unwrap_or(Value::Null);
     let fields = body["fields"].clone();
     if is_connector(&ctx, &provider) {
-        let owner = owner_for(&ctx, &person, &body)?;
+        let owner = crate::scope::chosen_owner(&ctx, &person, body["owner"].as_str())?;
         let started = crate::sign_in::start(&ctx, &provider, &fields, body["method"].as_str(), &owner).await?;
         if let Some(flow) = started["flow"].as_str() {
             ctx.flows.own(flow, person.owner());

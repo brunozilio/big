@@ -61,11 +61,29 @@ impl Store {
     }
 
     pub fn connections_of(&self, owner: &str) -> Result<Vec<ConnectionRecord>> {
-        let mut theirs = self.kept_by(CONNECTION, owner)?;
-        for held in self.memberships_of(&UserId(owner.to_owned()))? {
-            theirs.mine.extend(self.kept_by(CONNECTION, &Owner::Team(held.team).key())?.mine);
-        }
+        let theirs = self.reach(CONNECTION, owner)?;
         Ok(self.connections()?.into_iter().filter(|record| theirs.contains(&record.id)).collect())
+    }
+
+    fn reach(&self, kind: &str, owner: &str) -> Result<OwnedIds> {
+        let mut theirs = self.kept_by(kind, owner)?;
+        for key in self.visible_owners(owner)? {
+            if key != owner {
+                theirs.mine.extend(self.kept_by(kind, &key)?.mine);
+            }
+        }
+        Ok(theirs)
+    }
+
+    fn visible_owners(&self, owner: &str) -> Result<Vec<String>> {
+        if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
+            return Ok(self.service_owner(owner)?.into_iter().collect());
+        }
+        let mut keys = vec![owner.to_owned()];
+        keys.extend(
+            self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Team(held.team).key()),
+        );
+        Ok(keys)
     }
 
     fn kept_by(&self, kind: &str, owner: &str) -> Result<OwnedIds> {
@@ -76,7 +94,7 @@ impl Store {
     }
 
     pub fn owned_ids(&self, kind: &str, owner: &str) -> Result<OwnedIds> {
-        self.kept_by(kind, owner)
+        self.reach(kind, owner)
     }
 }
 

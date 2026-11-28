@@ -320,7 +320,10 @@ impl AgentEffect<'_> {
         let mut environment = crate::application::environment(&self.shared.store, &state.input);
         environment.extend(cloud.as_ref().map(|lease| lease.environment.clone()).unwrap_or_default());
         request.host.environment = environment;
-        request.host.owner = Some(crate::owners::of(&self.shared.store, &state));
+        let item_owner = crate::owners::of(&self.shared.store, &state);
+        let identity = crate::owners::agent_identity(&self.shared.store, &item_owner, &name)
+            .map_err(|error| Failure::permanent(error.to_string()))?;
+        request.host.owner = Some(identity);
         request.host.reads = domain::label::reads(&state);
         request.host.attribution = crate::spend::attribution(self.item, &self.key.step, self.command);
         self.charge_to(&name, &state, profile.budget_usd);

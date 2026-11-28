@@ -1,0 +1,124 @@
+#![allow(clippy::expect_used, reason = "a failed setup step stops the test")]
+
+mod support;
+
+use axum::http::Method;
+use domain::principal::{Principal, UserId};
+use domain::tenancy::TeamRole;
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use store::ConnectionRecord;
+use store::ownership::CONNECTION;
+use support::World;
+use tower::ServiceExt;
+
+fn signed(world: &World, user: &str) -> String {
+    let person = Principal { user: UserId(user.into()), email: format!("{user}@example.com"), name: String::new() };
+    world.store.ensure_user(&person, 0).expect("user");
+    let token = format!("token-{user}");
+    let hashed = platform::crypto::hex(&platform::crypto::sha256(token.as_bytes()));
+    world.store.open_session(&hashed, &person.user, 0, i64::MAX).expect("session");
+    format!("{}_session={token}", brand::COMMAND.replace('-', "_"))
+}
+
+async fn send(world: &World, cookie: &str, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+    let mut request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "127.0.0.1:7999")
+        .header("cookie", cookie);
+    let body = match body {
+        Some(body) => {
+            request = request.header("content-type", "application/json");
+            axum::body::Body::from(body.to_string())
+        }
+        None => axum::body::Body::empty(),
+    };
+    let response = world.router.clone().oneshot(request.body(body).expect("request")).await.expect("response");
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+fn connection(id: &str) -> ConnectionRecord {
+    ConnectionRecord {
+        id: id.to_owned(),
+        provider: "jira".to_owned(),
+        label: id.to_owned(),
+        account: None,
+        capabilities: Vec::new(),
+        settings: json!({}),
+    }
+}
+
+async fn team_world() -> World {
+    server::force_auth_mode(server::AuthMode::Shared);
+    World::new().await
+}
+
+fn administrator(world: &World, user: &str) -> String {
+    let cookie = signed(world, user);
+    world.store.set_roles(&UserId(user.into()), "assigned", &["admin".to_owned()]).expect("admin");
+    cookie
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_administrator_creates_teams_and_a_lead_manages_only_its_own() {
+    let world = team_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    let (status, _) = send(&world, &ana, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
+    assert_eq!(status, 403);
+    let (status, created) =
+        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "Time A" }))).await;
+    assert_eq!(status, 200, "{created}");
+    let lead = "/api/teams/a/members/ana";
+    let (status, _) = send(&world, &boss, Method::PUT, lead, Some(json!({ "role": "lead" }))).await;
+    assert_eq!(status, 200);
+    let (status, _) = send(&world, &ana, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "member" }))).await;
+    assert_eq!(status, 200);
+    let (status, _) = send(&world, &bia, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "lead" }))).await;
+    assert_eq!(status, 403);
+    let (_, outsider) = send(&world, &signed(&world, "caio"), Method::GET, "/api/teams", None).await;
+    assert_eq!(outsider["teams"].as_array().map(Vec::len), Some(0), "{outsider}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_team_connection_is_seen_by_its_members_and_hidden_from_the_others() {
+    let world = team_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
+    world.store.set_member("a", &UserId("ana".into()), TeamRole::Member).expect("member");
+    world.store.save_connection(&connection("jira-a")).expect("saved");
+    world.store.set_owner(CONNECTION, "jira-a", "team:a").expect("owned by the team");
+    let (_, mine) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    assert!(mine.to_string().contains("jira-a"), "{mine}");
+    let (_, theirs) = send(&world, &bia, Method::GET, "/api/connections", None).await;
+    assert!(!theirs.to_string().contains("jira-a"), "{theirs}");
+    let (status, _) = send(&world, &bia, Method::DELETE, "/api/connections/jira-a", None).await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administrator_sets_it() {
+    let world = team_world().await;
+    let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
+    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
+    let body = json!({ "key": "service:workflow:entrega", "owner": "team:a" });
+    let (status, _) = send(&world, &ana, Method::PUT, "/api/admin/service-accounts", Some(body.clone())).await;
+    assert_eq!(status, 403);
+    let (status, _) = send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(body)).await;
+    assert_eq!(status, 204);
+    assert_eq!(
+        world.store.service_owner("service:workflow:entrega").expect("read"),
+        Some("team:a".to_owned())
+    );
+    let (status, _) = send(
+        &world,
+        &boss,
+        Method::PUT,
+        "/api/admin/service-accounts",
+        Some(json!({ "key": "service:workflow:entrega", "owner": "service:agent:dev" })),
+    )
+    .await;
+    assert_eq!(status, 400);
+}

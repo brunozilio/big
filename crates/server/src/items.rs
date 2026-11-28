@@ -70,9 +70,14 @@ impl Context {
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
         value["owner"] = json!(owned_by(shared, item.as_ref()));
+        value["creator"] = json!(creator_of(item.as_ref()));
         let (value, _) = shared.stamps.stamp(value);
         Ok(value)
     }
+}
+
+fn creator_of(item: Option<&domain::workflow::WorkItem>) -> String {
+    item.and_then(|item| item.input["creator"].as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 fn owned_by(shared: &Shared, item: Option<&domain::workflow::WorkItem>) -> String {
@@ -344,6 +349,7 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
     value["owner"] = json!(owned_by(shared, item.as_ref()));
+    value["creator"] = json!(creator_of(item.as_ref()));
     let (value, moved) = shared.stamps.stamp(value);
     Ok(moved.then_some(value))
 }
@@ -356,7 +362,7 @@ pub async fn list(
     let space = query.get("application").map(String::as_str).filter(|id| !id.is_empty());
     let within = |item: &Value| space.is_none_or(|id| item["application"]["id"] == id);
     let mine: Vec<Value> =
-        all(&ctx)?.into_iter().filter(|item| item["owner"] == person.owner() && within(item)).collect();
+        all(&ctx)?.into_iter().filter(|item| item["creator"] == person.owner() && within(item)).collect();
     Ok(reply(mine))
 }
 
@@ -470,11 +476,12 @@ pub async fn create(
     let mut origin = Origin::read(&body, chosen(&applications, &body)?)?;
     origin.resolve(&ctx, &applications).await?;
     let mut input = input(&ctx, &body, &origin)?;
-    input[domain::principal::OWNER_FIELD] = json!(person.owner());
+    input["creator"] = json!(person.owner());
     if input.get("language").is_none_or(Value::is_null) {
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
     let workflow = workflow(&ctx, &body, &origin)?;
+    input[domain::principal::OWNER_FIELD] = json!(orchestrator::owners::workflow_identity(&ctx.backend.store, &workflow, person.owner())?);
     let shared = std::sync::Arc::clone(&ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;

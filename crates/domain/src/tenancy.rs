@@ -2,6 +2,7 @@
 pub enum Owner {
     Org,
     Team(String),
+    Service(String),
 }
 
 impl Owner {
@@ -9,12 +10,16 @@ impl Owner {
         match self {
             Self::Org => "org".to_owned(),
             Self::Team(team) => format!("team:{team}"),
+            Self::Service(account) => format!("service:{account}"),
         }
     }
 
     pub fn parse(key: &str) -> Option<Self> {
         if key == "org" {
             return Some(Self::Org);
+        }
+        if let Some(account) = key.strip_prefix("service:").filter(|account| account.contains(':')) {
+            return Some(Self::Service(account.to_owned()));
         }
         key.strip_prefix("team:").filter(|team| !team.is_empty()).map(|team| Self::Team(team.to_owned()))
     }
@@ -60,13 +65,17 @@ impl Access {
         match owner {
             Owner::Org => self.org_admin,
             Owner::Team(team) => self.memberships.iter().any(|held| held.team == *team),
+            Owner::Service(_) => false,
         }
     }
 
     pub fn can_manage(&self, owner: &Owner) -> bool {
         match owner {
             Owner::Org => self.org_admin,
-            Owner::Team(team) => self.memberships.iter().any(|held| held.team == *team && held.role == TeamRole::Lead),
+            Owner::Team(team) => {
+                self.org_admin || self.memberships.iter().any(|held| held.team == *team && held.role == TeamRole::Lead)
+            }
+            Owner::Service(_) => false,
         }
     }
 }
@@ -89,6 +98,8 @@ mod tests {
         assert_eq!(Owner::parse(&Owner::Team("a".into()).key()), Some(Owner::Team("a".into())));
         assert_eq!(Owner::parse("team:"), None);
         assert_eq!(Owner::parse("u-1"), None);
+        assert_eq!(Owner::parse("service:workflow:entrega"), Some(Owner::Service("workflow:entrega".into())));
+        assert_eq!(Owner::parse("service:"), None);
     }
 
     #[test]
@@ -113,9 +124,18 @@ mod tests {
         let admin = Access { org_admin: true, memberships: vec![] };
         assert!(!member.can_manage(&Owner::Team("a".into())));
         assert!(lead.can_manage(&Owner::Team("a".into())));
-        assert!(!admin.can_manage(&Owner::Team("a".into())));
+        assert!(admin.can_manage(&Owner::Team("a".into())));
+        assert!(!admin.can_use(&Owner::Team("a".into())));
         assert!(admin.can_manage(&Owner::Org));
         assert!(!lead.can_manage(&Owner::Org));
+    }
+
+    #[test]
+    fn a_service_account_is_no_person_and_no_membership_gives_it_access() {
+        let lead = Access { org_admin: false, memberships: vec![lead_of("a")] };
+        let service = Owner::Service("workflow:entrega".into());
+        assert!(!lead.can_use(&service));
+        assert!(!lead.can_manage(&service));
     }
 
     #[test]

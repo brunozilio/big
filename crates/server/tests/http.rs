@@ -14,7 +14,7 @@ fn keys(value: &Value) -> Vec<String> {
     keys
 }
 
-const ITEM_KEYS: [&str; 30] = [
+const ITEM_KEYS: [&str; 31] = [
     "accepting",
     "activity",
     "application",
@@ -32,6 +32,7 @@ const ITEM_KEYS: [&str; 30] = [
     "issue",
     "joinable",
     "links",
+    "creator",
     "live",
     "owner",
     "recap",
@@ -584,7 +585,11 @@ async fn a_page_hands_the_token_to_the_listening_port_only_from_the_origin_it_wa
     let posted = asked_on(port, &request("POST", "/api/token", origin, r#"{"token":"squ_9"}"#)).await;
     assert!(posted.starts_with("HTTP/1.1 200") && posted.ends_with("OK"), "{posted}");
     let done = world.send(Method::POST, "/api/connections/device/poll", Some(json!({ "flow": flow }))).await.1;
-    assert_eq!((done["state"].clone(), done["connection"]["label"].clone()), (json!("done"), json!("handoff:squ_9")), "{done}");
+    assert_eq!(
+        (done["state"].clone(), done["connection"]["label"].clone()),
+        (json!("done"), json!("handoff:squ_9")),
+        "{done}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -7,7 +7,7 @@ use serde_json::Value;
 pub use operation::OperationTag;
 pub use stage::{AuthorizedBy, CreatorType, FailureStage};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub mod code {
     pub const UNATTENDED: &str = "ask.unattended";
@@ -46,6 +46,8 @@ pub struct AuditEvent {
     pub authorized_by: Option<AuthorizedBy>,
     pub creator_type: Option<CreatorType>,
     pub agent: Option<String>,
+    pub executor: Option<String>,
+    pub scope: Option<String>,
     pub detail: Value,
 }
 

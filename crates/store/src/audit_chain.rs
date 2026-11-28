@@ -34,6 +34,22 @@ fn fields_of(stored: &Stored) -> serde_json::Value {
     if stored.schema_version == 0 {
         return legacy;
     }
+    if stored.schema_version == 1 {
+        return serde_json::json!([
+            legacy,
+            stored.schema_version,
+            stored.operation,
+            stored.friendly_name,
+            stored.policy_version,
+            stored.decision_code,
+            stored.layer,
+            stored.failure_stage,
+            stored.approval_wait_ms,
+            stored.authorized_by,
+            stored.creator_type,
+            stored.agent
+        ]);
+    }
     serde_json::json!([
         legacy,
         stored.schema_version,
@@ -46,7 +62,9 @@ fn fields_of(stored: &Stored) -> serde_json::Value {
         stored.approval_wait_ms,
         stored.authorized_by,
         stored.creator_type,
-        stored.agent
+        stored.agent,
+        stored.executor,
+        stored.scope
     ])
 }
 

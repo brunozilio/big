@@ -26,7 +26,7 @@ pub fn prepare(data: &Path, store: &Arc<Store>) -> Result<(), String> {
     let kept: Vec<PathBuf> = open.iter().cloned().chain([rules.homes.clone()]).collect();
     let store = Arc::clone(store);
     let people: platform::confine::People = Arc::new(move |owner: &str| {
-        let number = store.agent_number(owner).map_err(std::io::Error::other)?;
+        let number = store.execution_number(owner).map_err(std::io::Error::other)?;
         u32::try_from(number).map_err(std::io::Error::other)
     });
     platform::confine::activate(rules, people)?;

@@ -227,12 +227,13 @@ pub async fn create(
     Extension(person): Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
+    let owner = crate::scope::chosen_owner(&ctx, &person, body["owner"].as_str())?;
     let mut application = parsed(body)?;
     application.id = random_id()?;
-    let application = crate::workspaces::cloned(&ctx, person.owner(), application).await?;
+    let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
     let application = checked(application, &Known::of(&ctx))?;
     ctx.backend.store.save_application(&application)?;
-    ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, person.owner())?;
+    ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
     Ok(reply(application))
 }
 

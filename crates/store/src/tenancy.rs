@@ -43,6 +43,20 @@ impl Store {
         })
     }
 
+    pub fn team_members(&self, team: &str) -> Result<Vec<(UserId, TeamRole)>> {
+        self.read(|conn| {
+            let rows = conn.query("SELECT \"user\", role FROM team_members WHERE team = ?1 ORDER BY \"user\"", args![team])?;
+            Ok(rows
+                .iter()
+                .map(|row| {
+                    let role: String = row.get(1)?;
+                    let role = TeamRole::parse(&role).ok_or_else(|| database::Error::decode(format!("unknown team role {role}")))?;
+                    Ok((UserId(row.get(0)?), role))
+                })
+                .collect::<database::Result<_>>()?)
+        })
+    }
+
     pub fn memberships_of(&self, user: &UserId) -> Result<Vec<Membership>> {
         self.read(|conn| {
             let rows = conn.query(

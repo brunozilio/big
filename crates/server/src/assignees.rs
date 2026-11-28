@@ -20,12 +20,8 @@ impl<'a> Reader<'a> {
         self.everyone || reaches(crate::roles::roles(), self.person, &self.standing, assign)
     }
 
-    pub fn owns(&self, owner: &str) -> bool {
-        self.everyone || owner == self.person.owner()
-    }
-
-    pub fn sees(&self, owner: &str, assign: Option<&Assignee>) -> bool {
-        assign.map_or_else(|| self.owns(owner), |assign| self.reaches(assign))
+    pub fn sees(&self, visible: bool, assign: Option<&Assignee>) -> bool {
+        assign.map_or(visible, |assign| self.reaches(assign))
     }
 
     pub fn admin(&self) -> bool {

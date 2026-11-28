@@ -15,8 +15,15 @@ use crate::{applications, attachments, branding, cloud, connections, folders, it
 
 const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 
+fn teams() -> Router<Ctx> {
+    Router::new()
+        .route("/api/admin/service-accounts", put(crate::teams::assign_service))
+        .route("/api/teams", get(crate::teams::list).post(crate::teams::create))
+        .route("/api/teams/{team}/members/{user}", put(crate::teams::set_member).delete(crate::teams::remove_member))
+}
+
 fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes())
+    crate::catalog::routes(crate::auth::routes()).merge(teams())
         .route("/api/items", get(items::list).post(items::create))
         .route("/api/items/{id}/rerun", post(items::rerun))
         .route("/api/items/{id}/cancel", post(items::cancel))
@@ -127,7 +134,7 @@ async fn live(
     if !crate::scope::shared_mode() {
         return ctx.live.response(after);
     }
-    ctx.live.response_for(crate::scope::live_filter(&ctx, person.owner()), after)
+    ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after)
 }
 
 fn chosen_folder() -> Option<PathBuf> {

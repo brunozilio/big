@@ -241,6 +241,8 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE audit_trail ADD COLUMN authorized_by TEXT;
     ALTER TABLE audit_trail ADD COLUMN creator_type TEXT;
     ALTER TABLE audit_trail ADD COLUMN agent TEXT;
+    ALTER TABLE audit_trail ADD COLUMN executor TEXT;
+    ALTER TABLE audit_trail ADD COLUMN scope TEXT;
     CREATE INDEX audit_trail_by_operation ON audit_trail (operation, at);
 ",
     "
@@ -276,9 +278,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS spend_by_item ON spend (item);
 ",
     "
-    CREATE TABLE IF NOT EXISTS agent_people (
-        owner TEXT PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS execution_numbers (
+        identity TEXT PRIMARY KEY,
         number INTEGER NOT NULL UNIQUE
+    );
+    CREATE TABLE service_accounts (
+        key TEXT PRIMARY KEY,
+        owner TEXT NOT NULL
     );
 ",
     "

@@ -1,11 +1,12 @@
 use axum::http::{Method, StatusCode};
 use domain::principal::Principal;
+use connectors::ownership::{Holder, PersonalAccounts, may_connect};
 use domain::tenancy::{Access, Owner};
 use domain::workflow::ItemId;
 use store::ownership::{APPLICATION, ATTACHMENT, CONNECTION, SESSION};
 
 use crate::auth::settings::{self, Mode};
-use crate::error::{ApiError, ApiResult, said};
+use crate::error::{ApiError, ApiResult, Spoken, said};
 use crate::roles::Grant;
 use crate::state::Shared;
 
@@ -166,28 +167,71 @@ pub fn check(shared: &Shared, person: &Principal, method: &Method, path: &str) -
     }
 }
 
+pub fn chosen_owner(shared: &Shared, person: &Principal, requested: Option<&str>) -> ApiResult<String> {
+    let requested = requested.filter(|text| !text.is_empty() && *text != person.owner());
+    let Some(requested) = requested else {
+        return personal(person);
+    };
+    let owner = Owner::parse(requested).ok_or_else(|| ApiError::bad(said_owner_unknown()))?;
+    if access_of(shared, person)?.can_manage(&owner) {
+        Ok(owner.key())
+    } else {
+        Err(not_allowed())
+    }
+}
+
+fn personal(person: &Principal) -> ApiResult<String> {
+    if may_connect(PersonalAccounts::configured(), Holder::Personal) {
+        return Ok(person.owner().to_owned());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "personal_accounts_denied",
+        said(
+            "Your administrator does not allow connecting personal accounts. Connect it for a team or the organization.",
+            "Tu administrador no permite conectar cuentas personales. Conéctala para un equipo o para la organización.",
+            "Seu administrador não permite conectar contas pessoais. Conecte para um time ou para a organização.",
+        ),
+    ))
+}
+
+fn said_owner_unknown() -> Spoken {
+    said(
+        "The owner must be the organization or a team.",
+        "El dueño debe ser la organización o un equipo.",
+        "O dono precisa ser a organização ou um time.",
+    )
+}
+
 pub fn access_of(shared: &Shared, person: &Principal) -> ApiResult<Access> {
     let memberships = shared.backend.store.memberships_of(&person.user)?;
     Ok(Access { org_admin: is_admin(shared, person), memberships })
 }
 
-fn may_see(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<bool> {
+pub fn may_see(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<bool> {
     if owner == person.owner() {
         return Ok(true);
     }
-    let Some(found) = Owner::parse(owner) else { return Ok(false) };
+    let held = match Owner::parse(owner) {
+        Some(Owner::Service(_)) => shared.backend.store.service_owner(owner)?,
+        _ => None,
+    };
+    if held.as_deref() == Some(person.owner()) {
+        return Ok(true);
+    }
+    let Some(found) = held.as_deref().or(Some(owner)).and_then(Owner::parse) else { return Ok(false) };
     Ok(access_of(shared, person)?.can_use(&found))
 }
 
-pub fn live_filter(ctx: &crate::state::Ctx, owner: &str) -> crate::live::Allowed {
-    let (ctx, owner) = (std::sync::Arc::clone(ctx), owner.to_owned());
+pub fn live_filter(ctx: &crate::state::Ctx, person: &Principal) -> crate::live::Allowed {
+    let (ctx, person) = (std::sync::Arc::clone(ctx), person.clone());
     std::sync::Arc::new(move |told: &crate::live::Told| {
         if let Some(tagged) = &told.owner {
-            return *tagged == owner;
+            return may_see(&ctx, &person, tagged).unwrap_or(false);
         }
         let Ok(event) = serde_json::from_str::<serde_json::Value>(&told.data) else { return false };
         match event["session"].as_str() {
-            Some(session) => session_owner(&ctx, session).is_some_and(|found| found == owner),
+            Some(session) => session_owner(&ctx, session).is_some_and(|found| may_see(&ctx, &person, &found).unwrap_or(false)),
             None => true,
         }
     })

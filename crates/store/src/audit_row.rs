@@ -5,7 +5,7 @@ use crate::{Result, unsigned};
 
 pub(crate) const COLUMNS: &str = "seq, at, actor, subject, action, policy, outcome, detail, prev, hash, \
      schema_version, operation, friendly_name, policy_version, decision_code, layer, failure_stage, \
-     approval_wait_ms, authorized_by, creator_type, agent";
+     approval_wait_ms, authorized_by, creator_type, agent, executor, scope";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Stored {
@@ -30,6 +30,8 @@ pub(crate) struct Stored {
     pub authorized_by: Option<String>,
     pub creator_type: Option<String>,
     pub agent: Option<String>,
+    pub executor: Option<String>,
+    pub scope: Option<String>,
 }
 
 impl Stored {
@@ -56,6 +58,8 @@ impl Stored {
             authorized_by: event.authorized_by.as_ref().map(ToString::to_string),
             creator_type: event.creator_type.map(|kind| kind.word().to_owned()),
             agent: event.agent.clone(),
+            executor: event.executor.clone(),
+            scope: event.scope.clone(),
         }
     }
 
@@ -83,6 +87,8 @@ impl Stored {
             authorized_by: row.get(18)?,
             creator_type: row.get(19)?,
             agent: row.get(20)?,
+            executor: row.get(21)?,
+            scope: row.get(22)?,
         })
     }
 
@@ -105,6 +111,8 @@ impl Stored {
             authorized_by: self.authorized_by.as_deref().and_then(|text| text.parse().ok()),
             creator_type: self.creator_type.as_deref().and_then(CreatorType::named),
             agent: self.agent.clone(),
+            executor: self.executor.clone(),
+            scope: self.scope.clone(),
             detail: serde_json::from_str(&self.detail)?,
         })
     }
@@ -132,6 +140,8 @@ impl Stored {
             self.authorized_by.value(),
             self.creator_type.value(),
             self.agent.value(),
+            self.executor.value(),
+            self.scope.value(),
         ]
     }
 }

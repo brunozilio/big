@@ -61,7 +61,8 @@ impl<'a> Inbox<'a> {
     fn seen(&mut self, id: &ItemId, assign: Option<&Assignee>) -> ApiResult<Option<(WorkItem, ItemSummary)>> {
         let Some((item, summary)) = self.known(id)? else { return Ok(None) };
         let owner = orchestrator::owners::of(&self.shared.backend.store, &item);
-        Ok((self.reader.sees(&owner, assign) && !item.is_ended()).then_some((item, summary)))
+        let visible = self.reader.everyone || crate::scope::may_see(self.shared, self.reader.person, &owner)?;
+        Ok((self.reader.sees(visible, assign) && !item.is_ended()).then_some((item, summary)))
     }
 
     fn root(&mut self, summary: &ItemSummary) -> ApiResult<ItemId> {

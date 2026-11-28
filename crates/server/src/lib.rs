@@ -50,6 +50,7 @@ mod memories;
 mod models;
 mod onboarding;
 mod people;
+mod teams;
 mod permissions;
 mod pump;
 mod relay;
