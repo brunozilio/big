@@ -142,9 +142,7 @@ pub enum Ending {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delivered: Option<Delivered>,
     },
-    Cancelled {
-        reason: String,
-    },
+    Cancelled { reason: String },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

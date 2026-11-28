@@ -103,11 +103,7 @@ fn without_content_capture_no_tool_arguments_or_answers_leave() {
     let redactor = personal();
     let known = Known::default();
     let keys = Keys { content: false, ..ALL };
-    let export = Export {
-        capture: Some(Capture { redactor: &redactor, known: &known, limit: 4_096, keys }),
-        usage: true,
-        revision: "r1",
-    };
+    let export = Export { capture: Some(Capture { redactor: &redactor, known: &known, limit: 4_096, keys }), usage: true, revision: "r1" };
     let sent = exported(&traced(), "1", &export).to_string();
     for content in ["gen_ai.tool.call.arguments", "gen_ai.tool.call.result", "gen_ai.output.messages", "rounding"] {
         assert!(!sent.contains(content), "{content} left without content capture");

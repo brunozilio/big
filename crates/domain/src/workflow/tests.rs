@@ -161,8 +161,7 @@ fn requested_effects_stay_pending_until_resolved_and_then_answer_replay() {
 #[test]
 fn waiting_for_a_human_marks_the_step_and_shows_the_view_until_answered() {
     let view = json!([{"block": "text"}]);
-    let item =
-        replay(&[created(), started("s"), requested("s", 1, Effect::WaitHuman { view: view.clone(), assign: None })]);
+    let item = replay(&[created(), started("s"), requested("s", 1, Effect::WaitHuman { view: view.clone(), assign: None })]);
     assert_eq!(item.steps[0].state, StepState::WaitingHuman);
     assert_eq!(item.steps[0].view, view);
     assert!(item.waiting_human());
@@ -484,8 +483,7 @@ fn a_binding_replaces_only_its_own_connection_and_kind_and_stays_opaque() {
         binding: Binding::new(connection, kind, json!(value)),
         keep: false,
     };
-    let item =
-        replay(&[created(), bound("web", "base", "dev"), bound("web", "base", "main"), bound("api", "base", "trunk")]);
+    let item = replay(&[created(), bound("web", "base", "dev"), bound("web", "base", "main"), bound("api", "base", "trunk")]);
     assert_eq!(item.bound("web", "base").and_then(Binding::text), Some("main"));
     assert_eq!(item.bound("api", "base").and_then(Binding::text), Some("trunk"));
     assert_eq!(item.bindings.len(), 2);
