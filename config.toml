@@ -17,17 +17,6 @@ mcp_url = "https://zephyr.mcp.smartbear.com/mcp"
 oauth_redirect = "http://127.0.0.1:33418/oauth/callback"
 scopes = "api"
 
-[veracode]
-region = "com"
-regions = "com=api.veracode.com eu=api.veracode.eu=EU us=api.veracode.us=FedRAMP"
-
-[github]
-client_id = "178c6fc778ccc68e1d6a"
-device_endpoint = "https://github.com/login/device/code"
-token_endpoint = "https://github.com/login/oauth/access_token"
-scopes = "repo read:org workflow"
-api = "https://api.github.com"
-
 [microsoft]
 client_id = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
 tenant = "common"
@@ -35,11 +24,6 @@ authorize_url = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authoriz
 token_url = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
 graph = "https://graph.microsoft.com/v1.0"
 scopes = "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite.All Sites.Read.All Chat.ReadWrite"
-
-[jira]
-mcp_url = "https://mcp.atlassian.com/v2/mcp"
-rest_gateway = "https://api.atlassian.com/ex/jira"
-scopes = "read:jira:agent-interface write:jira:agent-interface search:jira:agent-interface read:me read:account offline_access"
 
 [aws]
 login_client_id = "arn:aws:signin:::devtools/same-device"
@@ -418,12 +402,6 @@ person_usd = ""
 region = ""
 training = ""
 retention_days = ""
-
-[sonarqube]
-url = "https://sonarcloud.io"
-cloud = "sonarcloud.io sonarqube.us"
-loopback_from = "64120"
-loopback_to = "64130"
 
 [figma]
 host = "figma.com"

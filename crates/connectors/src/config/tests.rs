@@ -67,3 +67,22 @@ fn a_schema_that_does_not_read_is_the_connector_s_fault() {
     let wrong = applied("x", &json!({ "pages": { "type": "integer", "default": "ten" } }), &Map::new());
     assert!(wrong.err().unwrap_or_default().contains("the default of the `config` schema is wrong"));
 }
+
+#[test]
+fn without_a_section_every_kind_takes_the_declared_default_and_a_section_overrides_it() {
+    let schema = json!({
+        "url": { "required": true, "default": "https://a.test" },
+        "pages": { "type": "integer", "default": "10" },
+        "ratio": { "type": "number", "default": 0.5 },
+        "on": { "type": "boolean", "default": true },
+        "tags": { "type": "list", "default": ["a", "b"] },
+        "words": { "type": "list", "default": "x y" }
+    });
+    let defaults = json!({
+        "url": "https://a.test", "pages": 10, "ratio": 0.5, "on": true, "tags": ["a", "b"], "words": ["x", "y"]
+    });
+    assert_eq!(applied("x", &schema, &Map::new()), Ok(given(defaults)));
+    let section = Configuration::built().with_text("[x]\nratio = \"1.5\"\ntags = \"c\"\n").section("x");
+    let read = applied("x", &schema, &section).unwrap_or_default();
+    assert_eq!((read["ratio"].clone(), read["tags"].clone(), read["pages"].clone()), (json!(1.5), json!(["c"]), json!(10)));
+}
