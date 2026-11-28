@@ -43,6 +43,12 @@ async fn send(
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
+fn administrator(world: &World, user: &str) -> String {
+    let cookie = signed(world, user);
+    world.store.set_roles(&UserId(user.into()), "assigned", &["admin".to_owned()]).expect("admin");
+    cookie
+}
+
 async fn shared_world() -> World {
     server::force_auth_mode(server::AuthMode::Shared);
     World::new().await
@@ -248,9 +254,9 @@ async fn the_first_admin_is_claimed_once_with_the_setup_token() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_that_comes_back_to_this_computer_is_relayed_to_the_server() {
     let world = shared_world().await;
-    let ana = signed(&world, "ana");
-    let (status, started) =
-        send(&world, Some(&ana), Method::POST, "/api/connections/web/start", Some(json!({ "fields": {} }))).await;
+    let ana = administrator(&world, "ana");
+    let start = json!({ "fields": {}, "method": "service_login", "owner": "org" });
+    let (status, started) = send(&world, Some(&ana), Method::POST, "/api/connections/web/start", Some(start)).await;
     assert_eq!(status, StatusCode::OK, "{started}");
     let from = started["relay"]["from"].as_str().unwrap_or_default();
     let to = started["relay"]["to"].as_str().unwrap_or_default();
@@ -367,8 +373,8 @@ async fn relayed(world: &World, token: &str, flow: &str, origin: &str, method: &
 #[tokio::test(flavor = "multi_thread")]
 async fn on_a_shared_server_the_paired_chrome_opens_the_page_and_relays_what_it_sends_to_the_local_port() {
     let world = shared_world().await;
-    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
-    let start = json!({ "fields": {} });
+    let (ana, bia) = (administrator(&world, "ana"), signed(&world, "bia"));
+    let start = json!({ "fields": {}, "owner": "org" });
     let (status, _) = send(&world, Some(&ana), Method::POST, "/api/connections/handoff/start", Some(start.clone())).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "no Chrome is paired yet");
     let token = paired_chrome(&world, &ana, "chrome-ana").await;

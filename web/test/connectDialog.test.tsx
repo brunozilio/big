@@ -62,6 +62,31 @@ describe('diálogo de conexão', () => {
     expect(await dialog.findByText('Conectado', {}, wait)).toBeTruthy()
   }, 10000)
 
+  test('a credencial de conta de serviço é o caminho principal e entra com o método dela', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const sent: (string | undefined)[] = []
+    const start = api.startSignIn
+    api.startSignIn = (provider, fields, method) => {
+      sent.push(method)
+      return start(provider, fields, method)
+    }
+    setApi(api)
+    await act(() => boot(api))
+    const view = render(
+      <TooltipProvider>
+        <ConnectDialog provider="datadog" onClose={() => undefined} />
+      </TooltipProvider>,
+    )
+    const dialog = within(view.baseElement.querySelector('[role="dialog"]') as HTMLElement)
+    const key = (await dialog.findByLabelText(/^Application key da conta de serviço/, {}, wait)) as HTMLInputElement
+    expect(key.type).toBe('password')
+    expect(dialog.queryByRole('button', { name: /Entrar com/ })).toBeNull()
+    fireEvent.change(key, { target: { value: 'dd-app-1' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Adicionar conta|Conectar/ }))
+    expect(await dialog.findByText('Conectado', {}, wait)).toBeTruthy()
+    expect(sent).toEqual(['api_token'])
+  }, 10000)
+
   test('campo opcional em branco não bloqueia a conexão', async () => {
     const dialog = await opened('sonar')
     const token = (await dialog.findByLabelText(/^Token/, {}, wait)) as HTMLInputElement

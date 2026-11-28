@@ -99,6 +99,14 @@
           "label": "Usar API token",
           "signIn": "token",
           "site": "da Web"
+        },
+        {
+          "button": "",
+          "fields": [],
+          "key": "service_login",
+          "label": "Entrar com a conta de serviço",
+          "signIn": "oauth",
+          "site": ""
         }
       ],
       "bindings": [],

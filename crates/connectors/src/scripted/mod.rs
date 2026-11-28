@@ -32,6 +32,7 @@ use crate::descriptor::{ActionSpec, AlternateAuth, AuthSpec, Presentation, Provi
 use crate::error::ActionError;
 use crate::http::Http;
 use crate::oauth::{DeviceApp, Loopback, Stepped};
+use crate::ownership::Credential;
 use crate::provider::{AccountOption, Credentials, EventSource, Provider, SecretSource};
 
 pub const FOLDER: &str = "connectors/";
@@ -82,6 +83,11 @@ pub struct ScriptedProvider {
     shown: Mutex<Vec<(String, Language, Value)>>,
     labels: Labels,
     catalog: Vec<EventSpec>,
+    holder: Option<Credential>,
+}
+
+fn holder_of(auth: &Value) -> Option<Credential> {
+    auth["holder"].as_str().and_then(Credential::parse)
 }
 
 fn data_of(config: Map<String, Value>, configuration: &Configuration) -> Value {
@@ -193,7 +199,9 @@ impl ScriptedProvider {
         });
         let secrets = (script.kind(secrets::READ) == "function")
             .then(|| ScriptedSecrets { script: script.clone(), sessions: Arc::clone(&sessions) });
+        let holder = holder_of(&declared.auth);
         Ok(ScriptedProvider {
+            holder,
             key,
             script,
             descriptor,
@@ -340,6 +348,10 @@ impl Provider for ScriptedProvider {
         serde_json::from_value(self.local("presentation", language)).unwrap_or_default()
     }
 
+    fn holder(&self) -> Option<Credential> {
+        self.holder
+    }
+
     fn alternatives(&self, language: Language) -> Vec<AlternateAuth> {
         let listed: Vec<Alternate> = serde_json::from_value(self.local("alternatives", language)).unwrap_or_default();
         listed
@@ -353,6 +365,7 @@ impl Provider for ScriptedProvider {
                     label: alternate.label,
                     button: alternate.button,
                     site: alternate.site,
+                    holder: holder_of(&alternate.auth),
                     auth,
                 })
             })

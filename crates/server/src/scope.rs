@@ -1,6 +1,6 @@
 use axum::http::{Method, StatusCode};
 use domain::principal::Principal;
-use connectors::ownership::{Holder, PersonalAccounts, may_connect};
+use connectors::ownership::{Holder, PersonalAccounts, SignInPolicy, may_connect};
 use domain::tenancy::{Access, Owner};
 use domain::workflow::ItemId;
 use store::ownership::{APPLICATION, ATTACHMENT, CONNECTION, SESSION};
@@ -12,6 +12,10 @@ use crate::state::Shared;
 
 pub fn shared_mode() -> bool {
     settings::mode() == Mode::Shared
+}
+
+pub fn sign_in_policy() -> SignInPolicy {
+    SignInPolicy::configured_for(shared_mode())
 }
 
 const CLAIMED_KEY: &str = "auth.claimed_admins";
@@ -168,9 +172,22 @@ pub fn check(shared: &Shared, person: &Principal, method: &Method, path: &str) -
 }
 
 pub fn chosen_owner(shared: &Shared, person: &Principal, requested: Option<&str>) -> ApiResult<String> {
+    owner_under(shared, person, requested, PersonalAccounts::configured())
+}
+
+pub fn chosen_connection_owner(shared: &Shared, person: &Principal, requested: Option<&str>) -> ApiResult<String> {
+    owner_under(shared, person, requested, PersonalAccounts::configured_for(shared_mode()))
+}
+
+fn owner_under(
+    shared: &Shared,
+    person: &Principal,
+    requested: Option<&str>,
+    policy: PersonalAccounts,
+) -> ApiResult<String> {
     let requested = requested.filter(|text| !text.is_empty() && *text != person.owner());
     let Some(requested) = requested else {
-        return personal(person);
+        return personal(person, policy);
     };
     let owner = Owner::parse(requested).ok_or_else(|| ApiError::bad(said_owner_unknown()))?;
     if access_of(shared, person)?.can_manage(&owner) {
@@ -180,8 +197,8 @@ pub fn chosen_owner(shared: &Shared, person: &Principal, requested: Option<&str>
     }
 }
 
-fn personal(person: &Principal) -> ApiResult<String> {
-    if may_connect(PersonalAccounts::configured(), Holder::Personal) {
+fn personal(person: &Principal, policy: PersonalAccounts) -> ApiResult<String> {
+    if may_connect(policy, Holder::Personal) {
         return Ok(person.owner().to_owned());
     }
     Err(ApiError::new(

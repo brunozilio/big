@@ -125,6 +125,10 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
         Vec::new()
     }
 
+    fn holder(&self) -> Option<crate::ownership::Credential> {
+        None
+    }
+
     fn chooses(&self) -> Vec<String> {
         Vec::new()
     }

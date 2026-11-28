@@ -56,33 +56,70 @@ fn or(text: &str, fallback: String) -> String {
     if text.is_empty() { fallback } else { text.to_owned() }
 }
 
-fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Value {
+struct Way {
+    method: Option<String>,
+    label: String,
+    button: String,
+    site: String,
+    auth: AuthSpec,
+}
+
+fn ways_of(shared: &Shared, descriptor: &ProviderDescriptor) -> Vec<Way> {
+    let connectors = &shared.backend.connectors;
+    let policy = crate::scope::sign_in_policy();
+    let allowed = |credential| policy.allows(descriptor.key.as_str(), credential);
+    let main = connectors.credential(&descriptor.key).is_ok_and(allowed).then(|| Way {
+        method: None,
+        label: String::new(),
+        button: String::new(),
+        site: String::new(),
+        auth: descriptor.auth.clone(),
+    });
+    let alternatives = connectors.alternatives(&descriptor.key, shared.language()).unwrap_or_default();
+    let others = alternatives.into_iter().filter(|alternative| allowed(alternative.credential())).map(|alternative| Way {
+        method: Some(alternative.key),
+        label: alternative.label,
+        button: alternative.button,
+        site: alternative.site,
+        auth: alternative.auth,
+    });
+    main.into_iter().chain(others).collect()
+}
+
+fn way_json(shared: &Shared, way: &Way) -> Value {
+    let (sign_in, fields) = sign_in_of(&way.auth, shared.language());
+    json!({
+        "key": way.method, "label": way.label, "button": way.button,
+        "site": way.site, "signIn": sign_in, "fields": fields,
+    })
+}
+
+fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Value> {
     let connectors = &shared.backend.connectors;
     let look = connectors.presentation(&descriptor.key, shared.language()).unwrap_or_default();
-    let (sign_in, fields) = sign_in_of(&descriptor.auth, shared.language());
-    let alternatives: Vec<Value> = connectors
-        .alternatives(&descriptor.key, shared.language())
-        .unwrap_or_default()
-        .iter()
-        .map(|alternative| {
-            let (sign_in, fields) = sign_in_of(&alternative.auth, shared.language());
-            json!({
-                "key": alternative.key, "label": alternative.label, "button": alternative.button,
-                "site": alternative.site, "signIn": sign_in, "fields": fields,
-            })
-        })
-        .collect();
-    json!({
+    let mut ways = ways_of(shared, descriptor).into_iter();
+    let first = ways.next()?;
+    let (sign_in, fields) = sign_in_of(&first.auth, shared.language());
+    let alternatives: Vec<Value> = ways.map(|way| way_json(shared, &way)).collect();
+    let name = &descriptor.name;
+    let button = said_with(shared, "Sign in with {}", "Iniciar sesión con {}", "Entrar com {}", name);
+    let site = said_with(shared, "from {}", "de {}", "do {}", name);
+    let mut provider = json!({
         "key": descriptor.key.as_str(), "name": descriptor.name,
         "group": or(&look.group, group(descriptor)),
-        "description": or(&look.description, said_with(shared, "Your {} account", "Tu cuenta de {}", "Sua conta {}", &descriptor.name)),
-        "button": or(&look.button, said_with(shared, "Sign in with {}", "Iniciar sesión con {}", "Entrar com {}", &descriptor.name)),
-        "site": or(&look.site, said_with(shared, "from {}", "de {}", "do {}", &descriptor.name)),
+        "description": or(&look.description, said_with(shared, "Your {} account", "Tu cuenta de {}", "Sua conta {}", name)),
+        "button": or(&first.button, or(&look.button, button)),
+        "site": or(&first.site, or(&look.site, site)),
         "logo": logo(&descriptor.logo), "signIn": sign_in, "fields": fields, "multiple": true,
         "alternatives": alternatives,
         "bindings": look.bindings,
         "custom": look.custom,
-    })
+    });
+    if let Some(method) = first.method {
+        provider["method"] = json!(method);
+        provider["label"] = json!(first.label);
+    }
+    Some(provider)
 }
 
 pub fn record_json(record: &ConnectionRecord, status: &str) -> Value {
@@ -111,7 +148,7 @@ pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
     let mut providers: Vec<Value> = descriptors
         .iter()
         .filter(|descriptor| !connectors.presentation(&descriptor.key, shared.language()).is_ok_and(|look| look.hidden))
-        .map(|descriptor| provider_json(shared, descriptor))
+        .filter_map(|descriptor| provider_json(shared, descriptor))
         .collect();
     providers.extend(ai.iter().map(|summary| crate::ai::provider_json(summary, shared.language())));
     let records = shared.backend.store.connections_of(owner)?;
@@ -158,10 +195,10 @@ pub async fn start(
     let body = body.map(|Json(body)| body).unwrap_or(Value::Null);
     let fields = body["fields"].clone();
     if is_connector(&ctx, &provider) {
-        let owner = crate::scope::chosen_owner(&ctx, &person, body["owner"].as_str())?;
-        let started = crate::sign_in::start(&ctx, &provider, &fields, body["method"].as_str(), &owner).await?;
+        let owner = crate::scope::chosen_connection_owner(&ctx, &person, body["owner"].as_str())?;
+        let started = crate::sign_in::start(&ctx, &provider, &fields, body["method"].as_str(), person.owner()).await?;
         if let Some(flow) = started["flow"].as_str() {
-            ctx.flows.own(flow, person.owner());
+            ctx.flows.own(flow, person.owner(), &owner);
         }
         return Ok(reply(started));
     }

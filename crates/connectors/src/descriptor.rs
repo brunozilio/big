@@ -342,9 +342,14 @@ pub struct AlternateAuth {
     pub button: String,
     pub site: String,
     pub auth: AuthSpec,
+    pub holder: Option<crate::ownership::Credential>,
 }
 
 impl AlternateAuth {
+    pub fn credential(&self) -> crate::ownership::Credential {
+        crate::ownership::Credential::of(&self.auth, self.holder)
+    }
+
     pub fn token(
         language: Language,
         key: &str,
@@ -359,6 +364,7 @@ impl AlternateAuth {
             button: crate::texts::connect(language).to_owned(),
             site: site.to_owned(),
             auth: AuthSpec::Token(TokenSpec { fields, form }),
+            holder: None,
         }
     }
 }

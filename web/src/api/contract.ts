@@ -692,6 +692,8 @@ export interface Provider {
   fields: FormField[]
   multiple: boolean
   alternatives?: SignInAlternative[]
+  method?: string
+  label?: string
   ai?: boolean
   custom?: boolean
   bindings?: BindingSpec[]

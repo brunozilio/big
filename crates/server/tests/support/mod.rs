@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use agent_engine::fake::FakeEngine;
 use async_trait::async_trait;
+use connectors::ownership::Credential;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -383,6 +384,10 @@ impl Provider for Handoff {
         descriptor
     }
 
+    fn holder(&self) -> Option<Credential> {
+        Some(Credential::Service)
+    }
+
     async fn call(&self, _: &dyn Http, _: &Credentials, _: &str, _: &Value, _: &str) -> Result<Value, ActionError> {
         Ok(json!({}))
     }
@@ -409,14 +414,15 @@ impl Provider for Web {
     fn alternatives(&self, language: domain::Language) -> Vec<AlternateAuth> {
         let token = TokenField::new("token", "API token", "Gere o token.", true);
         let site = TokenField::setting("site", "Site", "").filled("web.test");
-        vec![AlternateAuth::token(
-            language,
-            "api_token",
-            "Usar API token",
-            "da Web",
-            vec![token, site],
-            TokenForm::Bearer,
-        )]
+        let service = AlternateAuth {
+            key: "service_login".into(),
+            label: "Entrar com a conta de serviço".into(),
+            button: String::new(),
+            site: String::new(),
+            auth: AuthSpec::Loopback(Loopback::new(WebSignIn)),
+            holder: Some(Credential::Service),
+        };
+        vec![AlternateAuth::token(language, "api_token", "Usar API token", "da Web", vec![token, site], TokenForm::Bearer), service]
     }
 
     async fn call(&self, _: &dyn Http, _: &Credentials, _: &str, _: &Value, _: &str) -> Result<Value, ActionError> {

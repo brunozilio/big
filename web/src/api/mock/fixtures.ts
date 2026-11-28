@@ -56,6 +56,11 @@ export const providers = (): MockProvider[] => [
     }],
   },
   {
+    key: 'datadog', name: 'Datadog', group: 'monitoring', description: say('yourAccount', { name: 'Datadog' }), logo: 'datadog', button: say('connect'), site: 'Datadog', signIn: 'token', method: 'api_token', label: say('serviceAccount'), multiple: true, capabilities: ['monitoring'], accounts: ['Datadog · acme'],
+    fields: [{ name: 'token', label: say('serviceAccountKey'), kind: 'text', mono: true, secret: true, help: say('serviceAccountHelp') }],
+    alternatives: [],
+  },
+  {
     key: 'veracode', name: 'Veracode', group: 'security', description: say('yourAccount', { name: 'Veracode' }), logo: VERACODE_LOGO, button: say('connect'), site: 'Veracode', signIn: 'token', multiple: true, bindings: [{ capability: 'security', scope: 'repository', label: 'Veracode', section: say('sectionQuality'), order: 50 }], capabilities: ['security'], accounts: ['API · acme'],
     fields: [
       { name: 'region', label: say('region'), kind: 'text', value: 'com', mono: true },

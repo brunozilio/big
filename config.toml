@@ -11,6 +11,9 @@ mcp_client_name = "Google Chrome"
 mcp_client_version = "158.0.0.0"
 marker = "ref"
 personal_accounts = "allow"
+shared_personal_accounts = "deny"
+shared_sign_in = "service"
+shared_sign_in_any = "figma"
 
 [zephyr]
 mcp_url = "https://zephyr.mcp.smartbear.com/mcp"

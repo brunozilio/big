@@ -56,6 +56,10 @@ impl Provider for Shared {
         self.0.alternatives(language)
     }
 
+    fn holder(&self) -> Option<crate::ownership::Credential> {
+        self.0.holder()
+    }
+
     fn chooses(&self) -> Vec<String> {
         self.0.chooses()
     }

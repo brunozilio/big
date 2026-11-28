@@ -190,3 +190,33 @@ async fn an_item_of_a_team_is_hidden_from_the_other_team_and_refused_on_action()
     let (_, listed) = send(&world, &bia, Method::GET, "/api/items", None).await;
     assert!(!listed.to_string().contains(&id), "{listed}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization() {
+    let world = team_world().await;
+    let ana = administrator(&world, "ana");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let providers = listed["providers"].as_array().cloned().unwrap_or_default();
+    let web = providers.iter().find(|provider| provider["key"] == "web").cloned().unwrap_or_default();
+    assert_eq!((web["signIn"].as_str(), web["method"].as_str()), (Some("token"), Some("api_token")), "{web}");
+    assert_eq!(web["label"], "Usar API token");
+    let others: Vec<&str> = web["alternatives"].as_array().into_iter().flatten().filter_map(|way| way["key"].as_str()).collect();
+    assert_eq!(others, ["service_login"], "{web}");
+    assert!(!providers.iter().any(|provider| provider["key"] == "fake"), "{listed}");
+    let start = |method: Option<&str>, owner: Option<&str>| {
+        json!({ "fields": { "token": "zt-1" }, "method": method, "owner": owner })
+    };
+    let path = "/api/connections/web/start";
+    let (status, refused) = send(&world, &ana, Method::POST, path, Some(start(None, Some("org")))).await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
+    let (status, personal) = send(&world, &ana, Method::POST, path, Some(start(Some("api_token"), None))).await;
+    assert_eq!((status, personal["error"]["code"].as_str()), (403, Some("personal_accounts_denied")), "{personal}");
+    let (status, started) = send(&world, &ana, Method::POST, path, Some(start(Some("api_token"), Some("org")))).await;
+    assert_eq!((status, started["kind"].as_str()), (200, Some("token")), "{started}");
+    let polled = json!({ "flow": started["flow"] });
+    let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(polled)).await;
+    let id = done["connection"]["id"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(done["state"], "done", "{done}");
+    let owner = world.store.owner_of(store::ownership::CONNECTION, &id).expect("owner");
+    assert_eq!(owner, "org");
+}

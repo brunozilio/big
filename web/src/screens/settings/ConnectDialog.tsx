@@ -43,7 +43,7 @@ interface Way {
 function wayOf(provider: Provider, method: string | null, t: T): Way {
   const alternative = provider.alternatives?.find((a) => a.key === method)
   if (method && alternative) return { method, fields: alternative.fields, button: alternative.button, site: alternative.site }
-  return { fields: provider.fields, button: provider.button ?? t('settings.signIn_with', { name: provider.name }), site: provider.site ?? t('settings.signIn_site', { name: provider.name }) }
+  return { method: provider.method, fields: provider.fields, button: provider.button ?? t('settings.signIn_with', { name: provider.name }), site: provider.site ?? t('settings.signIn_site', { name: provider.name }) }
 }
 
 function flowOf(step: Step): string | null {
@@ -205,7 +205,7 @@ export function ConnectDialog({ provider: key, resume, onClose }: { provider: st
     </>
   )
   const ways = [
-    ...(method && provider ? [{ key: null, label: t('settings.signIn_withAccount', { name: provider.name }) }] : []),
+    ...(method && provider ? [{ key: null, label: provider.label ?? t('settings.signIn_withAccount', { name: provider.name }) }] : []),
     ...(provider?.alternatives ?? []).filter((a) => a.key !== method).map((a) => ({ key: a.key, label: a.label })),
   ]
   const toggle = ways.length > 0 && (

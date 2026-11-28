@@ -6,6 +6,7 @@ use connectors::{
     AccountOption, Answered, AuthSpec, Authorization, DeviceApp, DeviceCode, Grant, Loopback, Polled, Proceeded,
     ProviderDescriptor, Started, Stepped,
 };
+use axum::http::StatusCode;
 use domain::Language;
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
 use serde_json::{Value, json};
@@ -43,6 +44,7 @@ pub struct Flow {
     pub method: Option<String>,
     pub fields: Value,
     pub owner: String,
+    pub holder: String,
 }
 
 #[derive(Debug, Default)]
@@ -78,6 +80,7 @@ impl Flows {
             method: method.map(str::to_owned),
             fields,
             owner: domain::principal::LOCAL_USER.to_owned(),
+            holder: domain::principal::LOCAL_USER.to_owned(),
         };
         flows.insert(id.clone(), flow);
         Ok(id)
@@ -87,9 +90,10 @@ impl Flows {
         held(&self.0).get(id).cloned()
     }
 
-    pub fn own(&self, id: &str, owner: &str) {
+    pub fn own(&self, id: &str, person: &str, holder: &str) {
         if let Some(flow) = held(&self.0).get_mut(id) {
-            owner.clone_into(&mut flow.owner);
+            person.clone_into(&mut flow.owner);
+            holder.clone_into(&mut flow.holder);
         }
     }
 
@@ -135,16 +139,37 @@ fn descriptor(shared: &Shared, provider: &str) -> ApiResult<ProviderDescriptor> 
 }
 
 fn chosen_auth(shared: &Shared, found: &ProviderDescriptor, method: Option<&str>) -> ApiResult<AuthSpec> {
-    let Some(method) = method.filter(|method| !method.is_empty()) else { return Ok(found.auth.clone()) };
-    let alternatives = shared.backend.connectors.alternatives(&found.key, shared.language()).unwrap_or_default();
-    let alternative = alternatives.iter().find(|alternative| alternative.key == method);
-    alternative.map(|alternative| alternative.auth.clone()).ok_or_else(|| {
-        ApiError::bad(said(
-            "There is no such way to sign in.",
-            "No existe esa forma de iniciar sesión.",
-            "Não há essa forma de entrar.",
-        ))
-    })
+    let connectors = &shared.backend.connectors;
+    let (auth, credential) = match method.filter(|method| !method.is_empty()) {
+        None => (found.auth.clone(), connectors.credential(&found.key).map_err(|_| no_such_way())?),
+        Some(method) => {
+            let alternatives = connectors.alternatives(&found.key, shared.language()).unwrap_or_default();
+            let alternative = alternatives.into_iter().find(|alternative| alternative.key == method);
+            let alternative = alternative.ok_or_else(no_such_way)?;
+            let credential = alternative.credential();
+            (alternative.auth, credential)
+        }
+    };
+    if !crate::scope::sign_in_policy().allows(found.key.as_str(), credential) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "sign_in_not_allowed", said_not_allowed()));
+    }
+    Ok(auth)
+}
+
+fn no_such_way() -> ApiError {
+    ApiError::bad(said(
+        "There is no such way to sign in.",
+        "No existe esa forma de iniciar sesión.",
+        "Não há essa forma de entrar.",
+    ))
+}
+
+fn said_not_allowed() -> Spoken {
+    said(
+        "Here connections use a service account credential. Sign in with the credential your administrator set up.",
+        "Aquí las conexiones usan la credencial de una cuenta de servicio. Entra con la credencial que configuró tu administrador.",
+        "Aqui as conexões usam a credencial de uma conta de serviço. Entre com a credencial que o seu administrador configurou.",
+    )
 }
 
 fn expired() -> Spoken {
@@ -181,7 +206,7 @@ pub async fn start(
     provider: &str,
     fields: &Value,
     method: Option<&str>,
-    owner: &str,
+    person: &str,
 ) -> ApiResult<Value> {
     let found = descriptor(shared, provider)?;
     let auth = chosen_auth(shared, &found, method)?;
@@ -197,7 +222,7 @@ pub async fn start(
                 let flow = shared.flows.granted(provider, grant, method, fields.clone())?;
                 return Ok(json!({ "flow": flow, "kind": "token" }));
             }
-            let (authorization, watcher) = redirected(shared, &sign_in, owner).await?;
+            let (authorization, watcher) = redirected(shared, &sign_in, person).await?;
             let url = authorization.url.clone();
             let relay = crate::relay::for_connector(shared.port, &authorization.redirect_uri);
             let returns = !sign_in.0.listens();
@@ -229,7 +254,7 @@ pub async fn start(
                 .collect();
             let flow = opened(Waiting::Steps { sign_in: sign_in.clone(), started })?;
             answer["opened"] =
-                json!(watched(shared, owner, &flow, answer["url"].as_str().unwrap_or_default(), &capture, &rename));
+                json!(watched(shared, person, &flow, answer["url"].as_str().unwrap_or_default(), &capture, &rename));
             Ok(with_flow(answer, &flow))
         }
         AuthSpec::Token(spec) => {
@@ -560,7 +585,7 @@ fn nothing_to_choose(found: &ProviderDescriptor, language: Language) -> String {
 async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOption) -> Stage {
     let provider = flow.provider.as_str();
     let Ok(found) = descriptor(shared, provider) else { return unknown_provider(shared.language()) };
-    let records = shared.backend.store.connections_of(&flow.owner).unwrap_or_default();
+    let records = shared.backend.store.connections_of(&flow.holder).unwrap_or_default();
     let same =
         records.iter().find(|record| record.provider == provider && record.account.as_deref() == Some(&chosen.label));
     let id = same.map_or_else(|| format!("c-{}", random_id().unwrap_or_default()), |record| record.id.clone());
@@ -578,7 +603,7 @@ async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOpt
     if let Err(error) = shared.backend.store.save_connection(&record) {
         return Stage::Failed(error.to_string());
     }
-    if let Err(error) = shared.backend.store.set_owner(store::ownership::CONNECTION, &id, &flow.owner) {
+    if let Err(error) = shared.backend.store.set_owner(store::ownership::CONNECTION, &id, &flow.holder) {
         return Stage::Failed(error.to_string());
     }
     if let Some(health) = shared.backend.orchestrator.health() {
