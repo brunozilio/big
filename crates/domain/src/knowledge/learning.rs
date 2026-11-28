@@ -234,13 +234,24 @@ mod tests {
         assert_eq!(keeping(&lesson), Keeping::Instruction("Run cargo nextest, not cargo test.".into()));
         assert!(offered(&lesson).contains(&format!("add to {}: Run cargo nextest", brand::INSTRUCTIONS)));
 
-        let first = with_learned("# Project\nUse Rust.\n", "Run cargo nextest.", &crate::redact::testing()).expect("added");
+        let first =
+            with_learned("# Project\nUse Rust.\n", "Run cargo nextest.", &crate::redact::testing()).expect("added");
         assert_eq!(first, "# Project\nUse Rust.\n\n## Learned\n- Run cargo nextest.\n");
         let second = with_learned(&first, "Keep commits small.", &crate::redact::testing()).expect("added");
         assert_eq!(second, "# Project\nUse Rust.\n\n## Learned\n- Run cargo nextest.\n- Keep commits small.\n");
-        assert_eq!(with_learned(&second, "Run cargo nextest.", &crate::redact::testing()).as_deref(), Ok(second.as_str()), "once");
-        assert_eq!(with_learned("", "Be brief.", &crate::redact::testing()).as_deref(), Ok("## Learned\n- Be brief.\n"));
-        assert!(with_learned("", "Use token=abc123 for the API.", &crate::redact::testing()).is_err(), "no secrets in instructions");
+        assert_eq!(
+            with_learned(&second, "Run cargo nextest.", &crate::redact::testing()).as_deref(),
+            Ok(second.as_str()),
+            "once"
+        );
+        assert_eq!(
+            with_learned("", "Be brief.", &crate::redact::testing()).as_deref(),
+            Ok("## Learned\n- Be brief.\n")
+        );
+        assert!(
+            with_learned("", "Use token=abc123 for the API.", &crate::redact::testing()).is_err(),
+            "no secrets in instructions"
+        );
         assert!(with_learned("", "  ", &crate::redact::testing()).is_err());
     }
 

@@ -24,6 +24,7 @@ mod retention;
 mod roles;
 mod schema;
 mod spend;
+mod tenancy;
 mod sync;
 
 use std::path::Path;

@@ -64,7 +64,10 @@ pub(super) fn execution() -> Vec<Record> {
         Record::Called { at_ms: 1_050, agent: None, call: asked() },
         at(1_100, EngineEvent::TextDelta("Looking, I will mail bob@example.org.".into())),
         at(1_200, spent("sonnet", 100, 10)),
-        at(1_300, started("toolu_mcp", "mcp__docs__search", json!({"query": "rounding", "owner": "carla@example.net"}))),
+        at(
+            1_300,
+            started("toolu_mcp", "mcp__docs__search", json!({"query": "rounding", "owner": "carla@example.net"})),
+        ),
         at(1_400, finished("toolu_mcp", "use banker's rounding, asked dan@example.com with supersecretvalue1")),
         at(1_500, spent("sonnet", 200, 20)),
         at(1_600, started("toolu_agent", "Agent", json!({"prompt": "find"}))),
@@ -179,8 +182,13 @@ fn tokens_sit_only_on_model_calls_and_each_agent_keeps_its_total_under_its_own_n
     assert_eq!(said(chats[0], "gen_ai.provider.name"), "acme");
     let total = |key: &str| all.iter().filter_map(|span| attribute(span, key)).count();
     assert_eq!(total("gen_ai.usage.input_tokens"), 4, "only the four model calls carry gen_ai.usage");
-    let sum = |key: &str| all.iter().filter(|span| attribute(span, key).is_some()).map(|span| count(span, key)).sum::<u64>();
-    assert_eq!((sum("gen_ai.usage.input_tokens"), sum("gen_ai.usage.output_tokens")), (640, 64), "nothing counted twice");
+    let sum =
+        |key: &str| all.iter().filter(|span| attribute(span, key).is_some()).map(|span| count(span, key)).sum::<u64>();
+    assert_eq!(
+        (sum("gen_ai.usage.input_tokens"), sum("gen_ai.usage.output_tokens")),
+        (640, 64),
+        "nothing counted twice"
+    );
     assert_eq!(sum("gen_ai.usage.cache_read_input_tokens"), 20);
     for span in [workflow, lead, explore, task, mcp, read] {
         assert!(attribute(span, "gen_ai.usage.input_tokens").is_none(), "{}", span["name"]);

@@ -27,9 +27,9 @@ pub fn closest<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> Opti
 
 pub fn nearest<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let name = name.to_ascii_lowercase();
-    known
-        .into_iter()
-        .min_by_key(|candidate| (distance(&name, &candidate.to_ascii_lowercase()), name.len().abs_diff(candidate.len())))
+    known.into_iter().min_by_key(|candidate| {
+        (distance(&name, &candidate.to_ascii_lowercase()), name.len().abs_diff(candidate.len()))
+    })
 }
 
 pub fn distance(a: &str, b: &str) -> usize {

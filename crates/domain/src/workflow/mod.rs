@@ -2,8 +2,8 @@ mod assignee;
 mod binding;
 mod deliverable;
 mod event;
-pub mod ledger;
 mod item;
+pub mod ledger;
 mod reduce;
 mod slug;
 

@@ -281,6 +281,19 @@ const MIGRATIONS: &[&str] = &[
         number INTEGER NOT NULL UNIQUE
     );
 ",
+    "
+    CREATE TABLE teams (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    );
+    CREATE TABLE team_members (
+        team TEXT NOT NULL,
+        \"user\" TEXT NOT NULL,
+        role TEXT NOT NULL,
+        PRIMARY KEY (team, \"user\")
+    ) WITHOUT ROWID;
+    CREATE INDEX team_members_by_user ON team_members (\"user\");
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

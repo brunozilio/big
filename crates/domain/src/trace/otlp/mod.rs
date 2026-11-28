@@ -88,7 +88,10 @@ pub struct Export<'a> {
 }
 
 fn usage_key(key: &str) -> bool {
-    key.starts_with("gen_ai.usage.") || key.starts_with(&own("usage.")) || key == own("cost_usd") || key == own("tokens")
+    key.starts_with("gen_ai.usage.")
+        || key.starts_with(&own("usage."))
+        || key == own("cost_usd")
+        || key == own("tokens")
 }
 
 fn captured(export: &Export<'_>, run: &Run, span: &Span) -> Option<Vec<Value>> {

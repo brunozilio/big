@@ -118,7 +118,8 @@ mod tests {
 
     #[test]
     fn a_plain_file_is_a_fact_and_secrets_in_it_are_hidden() {
-        let memory = parse(0, "db.md", "The staging password=hunter22 lives in the vault.", &crate::redact::testing()).expect("memory");
+        let memory = parse(0, "db.md", "The staging password=hunter22 lives in the vault.", &crate::redact::testing())
+            .expect("memory");
         assert_eq!(memory.kind, MemoryKind::Semantic);
         assert!(!memory.text.contains("hunter22"));
         assert!(parse(1, "empty.md", "---\nkind: semantic\n---\n", &crate::redact::testing()).is_none());
@@ -126,8 +127,13 @@ mod tests {
 
     #[test]
     fn a_memory_is_written_as_a_file_that_reads_back_the_same() {
-        let original =
-            parse(0, "x.md", "---\nkind: procedural\ntags: [ci]\n---\nRun the linter before pushing.", &crate::redact::testing()).expect("memory");
+        let original = parse(
+            0,
+            "x.md",
+            "---\nkind: procedural\ntags: [ci]\n---\nRun the linter before pushing.",
+            &crate::redact::testing(),
+        )
+        .expect("memory");
 
         let (name, text) = file(&original, &Sharer::default());
         let back = parse(0, &name, &text, &crate::redact::testing()).expect("back");
@@ -139,8 +145,13 @@ mod tests {
 
     #[test]
     fn a_shared_decision_keeps_its_files_author_and_sections() {
-        let mut decision = parse(0, "x.md", "Decided: Keep retries at 4. Ruled out: 10, one call could block an hour.", &crate::redact::testing())
-            .expect("memory");
+        let mut decision = parse(
+            0,
+            "x.md",
+            "Decided: Keep retries at 4. Ruled out: 10, one call could block an hour.",
+            &crate::redact::testing(),
+        )
+        .expect("memory");
         decision.touches = vec!["client.go".into()];
         let by = Sharer { author: Some("Maya".into()), date: Some("2026-10-09".into()), structured: true };
 

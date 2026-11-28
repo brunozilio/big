@@ -1,0 +1,96 @@
+use database::args;
+use domain::principal::UserId;
+use domain::tenancy::{Membership, TeamRole};
+
+use crate::{Result, Store};
+
+fn membership(row: &database::Row) -> database::Result<Membership> {
+    let role: String = row.get(1)?;
+    let role = TeamRole::parse(&role).ok_or_else(|| database::Error::decode(format!("unknown team role {role}")))?;
+    Ok(Membership { team: row.get(0)?, role })
+}
+
+impl Store {
+    pub fn create_team(&self, id: &str, name: &str) -> Result<()> {
+        self.write(|conn| {
+            conn.execute("INSERT INTO teams (id, name) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING", args![id, name])?;
+            Ok(())
+        })
+    }
+
+    pub fn team_names(&self) -> Result<Vec<(String, String)>> {
+        self.read(|conn| {
+            let rows = conn.query("SELECT id, name FROM teams ORDER BY id", &[])?;
+            Ok(rows.iter().map(|row| Ok((row.get(0)?, row.get(1)?))).collect::<database::Result<_>>()?)
+        })
+    }
+
+    pub fn set_member(&self, team: &str, user: &UserId, role: TeamRole) -> Result<()> {
+        self.write(|conn| {
+            conn.execute(
+                "INSERT INTO team_members (team, \"user\", role) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (team, \"user\") DO UPDATE SET role = excluded.role",
+                args![team, user.as_str(), role.key()],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn remove_member(&self, team: &str, user: &UserId) -> Result<()> {
+        self.write(|conn| {
+            conn.execute("DELETE FROM team_members WHERE team = ?1 AND \"user\" = ?2", args![team, user.as_str()])?;
+            Ok(())
+        })
+    }
+
+    pub fn memberships_of(&self, user: &UserId) -> Result<Vec<Membership>> {
+        self.read(|conn| {
+            let rows = conn.query(
+                "SELECT team, role FROM team_members WHERE \"user\" = ?1 ORDER BY team",
+                args![user.as_str()],
+            )?;
+            Ok(rows.iter().map(membership).collect::<database::Result<_>>()?)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::principal::UserId;
+    use domain::tenancy::TeamRole;
+
+    use crate::Store;
+
+    #[test]
+    fn a_member_keeps_one_role_per_team_and_leaves_it_cleanly() {
+        let store = Store::in_memory(100).expect("store");
+        let ana = UserId("ana".into());
+        store.create_team("a", "Time A").expect("team");
+        store.set_member("a", &ana, TeamRole::Member).expect("member");
+        store.set_member("a", &ana, TeamRole::Lead).expect("promoted");
+        let held = store.memberships_of(&ana).expect("memberships");
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].role, TeamRole::Lead);
+        store.remove_member("a", &ana).expect("removed");
+        assert!(store.memberships_of(&ana).expect("memberships").is_empty());
+    }
+
+    #[test]
+    fn teams_are_listed_once_each_and_creating_one_twice_changes_nothing() {
+        let store = Store::in_memory(100).expect("store");
+        store.create_team("b", "Time B").expect("team");
+        store.create_team("b", "outro nome").expect("again");
+        store.create_team("a", "Time A").expect("team");
+        let names = store.team_names().expect("teams");
+        assert_eq!(names, vec![("a".to_owned(), "Time A".to_owned()), ("b".to_owned(), "Time B".to_owned())]);
+    }
+
+    #[test]
+    fn memberships_only_show_the_asked_user() {
+        let store = Store::in_memory(100).expect("store");
+        store.set_member("a", &UserId("ana".into()), TeamRole::Member).expect("ana");
+        store.set_member("a", &UserId("bia".into()), TeamRole::Lead).expect("bia");
+        assert_eq!(store.memberships_of(&UserId("bia".into())).expect("bia")[0].role, TeamRole::Lead);
+        assert_eq!(store.memberships_of(&UserId("nobody".into())).expect("none").len(), 0);
+    }
+}

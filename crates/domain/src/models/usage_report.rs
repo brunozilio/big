@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::EngineEvent;
 use crate::billing::{Cost, ModelUsage};
-use crate::origin::Origin;
 use crate::models::usage_runs::{RunTally, RunUsage};
+use crate::origin::Origin;
 
 pub const UNKNOWN: &str = "unknown";
 

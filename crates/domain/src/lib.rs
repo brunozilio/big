@@ -13,6 +13,7 @@ pub mod principal;
 pub mod run;
 pub mod safety;
 pub mod session;
+pub mod tenancy;
 pub mod tools;
 pub mod trace;
 pub mod workflow;
