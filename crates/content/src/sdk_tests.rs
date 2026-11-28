@@ -113,10 +113,13 @@ fn every_sdk_file_is_built_in_and_names_no_provider() {
 }
 
 #[test]
-fn the_delivery_agents_are_built_in_with_a_header() {
-    for (name, color) in
-        [("planner", "#e94b9b"), ("developer", "#3b82f6"), ("reviewer", "#4fb39c"), ("release", "#f0a235")]
-    {
+fn the_workflow_agents_are_built_in_with_a_header() {
+    for (name, color) in [
+        ("provisioner", "#14b8a6"),
+        ("infra-discover", "#0d9488"),
+        ("factory-engineer", "#a855f7"),
+        ("eval-engineer", "#f59e0b"),
+    ] {
         let path = format!("agents/{name}.ts");
         let text = super::builtin_text(&path).expect("built in");
         let spec = script::exported(&path, &text, "spec").unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -87,8 +87,14 @@ mod tests {
         })
     }
 
+    const FLOWING: &str = "import { workflow } from \"sdk\";\nimport { branches } from \"../branches.ts\";\nexport default workflow({ schema_version: 1, name: \"flowing\", branches });\n";
+
     fn stamped(workflow: &str, kind: &str, git: Value) -> Value {
-        let resources = Resources::new(None, None, Arc::new(content::builtin_text));
+        let repo = tempfile::tempdir().expect("repo");
+        std::fs::create_dir_all(repo.path().join("workflows")).expect("workflows");
+        std::fs::write(repo.path().join("workflows/flowing.ts"), FLOWING).expect("workflow");
+        std::fs::write(repo.path().join("branches.ts"), crate::tests::BRANCHES).expect("branches");
+        let resources = Resources::new(Some(repo.path().to_path_buf()), None, Arc::new(content::builtin_text));
         let script = Script::load(&resources, workflow).expect("workflow");
         let mut found = input(kind, git);
         stamp(&script, "0f3a9c2e", &mut found);
@@ -96,8 +102,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_workflow_follows_gitflow_and_a_configuration_repository_goes_straight_to_its_main_branch() {
-        let git = stamped("default", "Bug", Value::Null);
+    fn a_workflow_s_branch_rule_follows_gitflow_and_a_configuration_repository_goes_straight_to_its_main_branch() {
+        let git = stamped("flowing", "Bug", Value::Null);
         let promote = json!([
             { "from": "develop", "into": "release", "method": "merge" },
             { "from": "release", "into": "main", "method": "merge" }
@@ -113,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_issue_type_picks_its_own_rule_and_what_the_person_chose_wins() {
-        let git = stamped("default", "Hotfix", json!({ "r1": { "base": "release/2.1" } }));
+        let git = stamped("flowing", "Hotfix", json!({ "r1": { "base": "release/2.1" } }));
         assert_eq!(git["r1"]["head"], "hotfix/OPS-7-corrigir-o-login-do-app");
         assert_eq!(git["r1"]["base"], "release/2.1");
         assert_eq!(git["r1"]["method"], "merge");

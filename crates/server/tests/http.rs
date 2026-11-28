@@ -668,7 +668,7 @@ fn folder(world: &World, name: &str) -> String {
 async fn application(world: &World, repo: &str) -> (String, String) {
     let body = json!({
         "name": "Loja",
-        "repositories": [{ "bindings": { "code": { "connection": "c1", "value": repo } }, "directory": folder(world, "web") }],
+        "repositories": [{ "bindings": { "code": { "connection": "c1", "value": repo } }, "directory": support::app_folder(world.dir.path(), "web") }],
     });
     let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{made}");
@@ -735,7 +735,7 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
     let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["title"], "PR");
-    assert_eq!(item["workflow"], "pull-request", "the workflow that accepts pull requests");
+    assert_eq!(item["workflow"], "reviews", "the workflow that accepts pull requests");
     assert_eq!(item["sources"][0]["kind"], "pull_request");
     assert_eq!(item["sources"][0]["key"], "o/r#3");
     assert_eq!(item["sources"][0]["repository"], repository);

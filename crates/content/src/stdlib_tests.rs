@@ -697,28 +697,6 @@ export default workflow({
     assert!(result["result"]["output"].as_str().is_some_and(|out| out.contains("No verification command")), "{result}");
 }
 
-#[test]
-fn a_script_step_asks_the_host_for_one_effect_and_passes_what_it_returned() {
-    let text = r#"
-import { workflow } from "sdk";
-import { script } from "sdk/steps";
-export default workflow({
-  name: "so-script",
-  steps: [script({ name: "count-matches", input: (ctx) => ({ pattern: ctx.item.title }), pure: true })],
-});
-"#;
-    let (result, asked) = drive(&source("workflows/so-script.ts", text), &item(json!("T-1")), |command| {
-        (command["kind"] == "script").then(|| json!({ "total": 4 }))
-    });
-    let ran = of_kind(&asked, "script");
-    assert_eq!(ran.len(), 1, "{asked:?}");
-    assert_eq!(ran[0]["args"]["name"], "count-matches");
-    assert_eq!(ran[0]["args"]["pure"], true);
-    assert!(ran[0]["args"]["input"]["pattern"].is_string(), "{}", ran[0]);
-    assert!(of_kind(&asked, "agent").is_empty() && of_kind(&asked, "exec").is_empty());
-    assert_eq!(result["state"], "completed", "{result}");
-}
-
 const WRITTEN_PLAN: &str = "Vou ler o código antes.\n# Cadastro de clientes\n\n## Descrição\nComo atendente, eu quero cadastrar clientes para que eu os atenda depois.\n\n## Critérios de aceite\n- Dado que estou no cadastro, quando salvo um cliente, então ele aparece na lista.\n\n## Subtarefas\n### Criar a tabela\nTabela clientes com nome e documento.\n\n### Criar a ferramenta\nFerramenta MCP de cadastro.";
 
 #[test]
@@ -1627,15 +1605,6 @@ fn cases_go_to_the_test_project_chosen_in_the_application() {
 #[path = "stdlib_input_tests.rs"]
 mod input;
 
-#[path = "stdlib_generic_tests.rs"]
-mod generic;
-
-#[path = "stdlib_human_tests.rs"]
-mod human;
-
-#[path = "stdlib_verify_tests.rs"]
-mod verify;
-
 const ENGLISH_PLAN: &str = "# Customer sign-up\n\n## Description\nAs a clerk, I want to sign customers up so that I can serve them later.\n\n## Acceptance criteria\n- Given I am on the sign-up, when I save a customer, then it shows in the list.\n\n## Subtasks\n### Create the table\nCustomers table with name and document.";
 
 #[test]
@@ -1691,41 +1660,6 @@ export default workflow({
         (command["kind"] == "agent").then(|| json!({ "text": "✗ sign-up\nVERDICT: REJECTED", "session": "ver-1" }))
     });
     assert_eq!(result["result"]["outcome"], "failed", "{result}");
-}
-
-fn btw_workflow() -> String {
-    let text = super::builtin_text("workflows/btw.ts").expect("the side question workflow is built in");
-    source("workflows/btw.ts", &text)
-}
-
-#[test]
-fn a_side_question_talks_in_the_application_folder_until_the_person_closes_it() {
-    let described = call(&btw_workflow(), "host.describe", &[]);
-    assert_eq!(described["workflows"][0]["accepts"], json!([]), "only the side question route picks it");
-    assert_eq!(described["workflows"][0]["statuses"], json!(["Conversando", "Feito"]));
-    let item = json!({ "id": "i9", "workflow": "pergunta", "title": "swagger", "labels": [], "branch": null,
-        "description": "o swagger está atualizado?", "input": null });
-    let mut waits = 0;
-    let (result, asked) = drive(&btw_workflow(), &item, |command| match command["kind"].as_str()? {
-        "agent" => Some(json!({ "session": "s9", "text": "sim" })),
-        "wait.human" => {
-            waits += 1;
-            Some(json!({ "action": if waits < 2 { "other" } else { "close" } }))
-        }
-        "status.set" => Some(Value::Null),
-        _ => None,
-    });
-    assert_eq!(result["state"], "completed", "{result}");
-    let ran = of_kind(&asked, "agent");
-    assert_eq!(ran.len(), 1);
-    assert_eq!(ran[0]["args"]["inPlace"], json!(true));
-    assert_eq!(ran[0]["args"]["mode"], "plan");
-    assert!(ran[0]["args"]["worktree"].is_null(), "no worktree");
-    assert_eq!(ran[0]["args"]["input"]["prompt"], "o swagger está atualizado?");
-    let statuses: Vec<&Value> =
-        of_kind(&asked, "status.set").into_iter().map(|command| &command["args"]["name"]).collect();
-    assert_eq!(statuses, [&json!("Conversando"), &json!("Feito")]);
-    assert!(of_kind(&asked, "call").is_empty(), "no tracker, no pull request");
 }
 
 #[test]
@@ -1986,44 +1920,4 @@ export default workflow({
         }),
         "{result}"
     );
-}
-
-const ASKING: &str = r#"
-import { workflow } from "sdk";
-import { ask } from "sdk/steps";
-export default workflow({
-  name: "so-ask",
-  async run(ctx) {
-    const done = await ask(ctx, { question: "When is the launch?", context: "Project Atlas", mode: "fast" });
-    return { outcome: done.outcome, data: done.data };
-  },
-});
-"#;
-
-#[test]
-fn ask_puts_the_question_to_the_assistant_and_keeps_the_answer_and_thread() {
-    let answer =
-        json!({ "answer": "Friday.", "sources": [{ "title": "Plan", "url": "https://docs/plan" }], "thread": "th-1" });
-    let (result, asked) =
-        drive(&source("workflows/so-ask.ts", ASKING), &item(Value::Null), |command| match command["kind"].as_str() {
-            Some("call") => Some(answer.clone()),
-            _ => Some(Value::Null),
-        });
-    let asks = calls(&asked, "ask");
-    assert_eq!(asks.len(), 1);
-    assert_eq!(asks[0]["args"]["capability"], "assistant");
-    assert_eq!(
-        asks[0]["args"]["args"],
-        json!({ "question": "When is the launch?", "context": "Project Atlas", "mode": "fast" })
-    );
-    assert_eq!(result["result"]["outcome"], "passed", "{result}");
-    assert_eq!(result["result"]["data"]["answer"], "Friday.");
-    assert_eq!(result["result"]["data"]["thread"], "th-1");
-}
-
-#[test]
-fn ask_without_an_assistant_moves_on_and_says_why() {
-    let (result, _) = drive(&source("workflows/so-ask.ts", ASKING), &item(Value::Null), |_| Some(Value::Null));
-    assert_eq!(result["result"]["outcome"], "skipped", "{result}");
-    assert!(result["result"]["data"]["reason"].as_str().is_some_and(|reason| reason.contains("assistant")), "{result}");
 }

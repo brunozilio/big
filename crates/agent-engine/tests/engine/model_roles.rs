@@ -63,10 +63,14 @@ fn the_explore_agent_runs_on_the_explore_model() {
 }
 
 #[test]
-fn the_plan_agent_runs_on_the_plan_model() {
+fn an_agent_on_the_plan_tier_runs_on_the_plan_model() {
     let dir = tempfile::tempdir().expect("dir");
+    let agents = dir.path().join(brand::DIR).join("agents");
+    std::fs::create_dir_all(&agents).expect("agents dir");
+    let architect = "export const spec = { name: \"architect\", description: \"Plans.\", model: \"plan\" };\nexport default `Plan it.`;";
+    std::fs::write(agents.join("architect.ts"), architect).expect("agent");
     let scripted = Arc::new(ScriptedModel::new([
-        ScriptedModel::reply(vec![agent_call("Plan")]),
+        ScriptedModel::reply(vec![agent_call("architect")]),
         ScriptedModel::reply(vec![Block::Text("Step one.".into())]),
         ScriptedModel::reply(vec![Block::Text("Planned.".into())]),
     ]));

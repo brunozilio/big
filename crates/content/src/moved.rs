@@ -67,9 +67,9 @@ mod tests {
 
     #[test]
     fn the_shipped_names_that_moved_are_exported_by_both_modules() {
-        let shipped = table();
-        assert!(!shipped.is_empty());
-        for entry in shipped {
+        let text = crate::source(TABLE).expect("the table is shipped");
+        assert!(read(&text)["exports"].is_array(), "the shipped table reads");
+        for entry in parse(&text) {
             let old = crate::builtin_text(&entry.from).unwrap_or_else(|| panic!("{} is shipped", entry.from));
             let new = crate::builtin_text(&entry.to).unwrap_or_else(|| panic!("{} is shipped", entry.to));
             let alias = entry.alias.as_deref().and_then(crate::builtin_text).unwrap_or_default();
@@ -89,9 +89,8 @@ mod tests {
     }
 
     #[test]
-    fn the_core_of_the_sdk_reaches_a_package_only_through_the_alias_marked_to_retire() {
+    fn the_core_of_the_sdk_reaches_a_package_only_through_an_alias_marked_to_retire() {
         let aliases: Vec<String> = table().into_iter().filter_map(|entry| entry.alias).collect();
-        assert_eq!(aliases, ["sdk/steps/legacy.js"]);
         for (path, _) in crate::builtin_files("sdk/") {
             let text = crate::builtin_text(path).unwrap_or_default();
             let reaches = text.contains("packages/");

@@ -9,6 +9,48 @@ const merge = step({ name: "merge", async run(ctx) { await ctx.waitHuman([]); re
 export default workflow({ name: "default", branches, steps: [merge({})] });
 "#;
 
+pub(super) const PACKAGE: &str = r#"import { workflow, on } from "sdk";
+import { arrivals, release } from "sdk/release/index.js";
+import config from "../packages/kit/release.ts";
+
+export default workflow({
+  schema_version: 1,
+  name: "package",
+  triggers: arrivals(config).map((filter) => on("item.step.finished", filter, { route: "accepting", title: config.labels.title })),
+  steps: [release(config)],
+});
+"#;
+
+pub(super) const RELEASE: &str = r#"import { environments } from "../../environments.ts";
+
+export default {
+  schema_version: 1,
+  arrival: { step: "merge", integrated: true, filter: { data: { workflow: ["default"], step: "merge", state: "passed" } } },
+  environments,
+  zone: "-03:00",
+  rollbackVersion: { kind: "pipeline", pipeline: "deployment.yml", ref: `{into}` },
+  services: [],
+  card: { type: "Pacote", link: "Relates" },
+  monitor: { everyMs: 60000 },
+  tasks: {
+    deploy: { title: "Deploy {service} {version}", owner: "Produção N1", link: "https://code.test/{repo}/pipelines/{pipeline}" },
+    rollback: { title: "Rollback {service}", owner: "Produção N1", link: "https://code.test/{repo}/pipelines/{pipeline}" },
+    minutes: { deploy: 15, rollback: 15, validation: 30, database: 15, infra: 20, middle: 10 },
+    kinds: [
+      { id: "technical", kind: "validation", label: "Validação técnica", title: "Validação técnica", detail: "Saúde dos serviços", owner: "Squad XPTO", icon: "checkCircle", tone: "success", byDefault: true },
+      { id: "database", kind: "database", label: "Banco de dados", title: "Banco de dados", detail: "Script e plano de volta", owner: "DBA N1", icon: "database", tone: "accent", attachable: true },
+    ],
+  },
+  labels: {
+    title: "Pacote", promote: "Promover", rollback: "Rollback", createChange: "Criar mudança", approveChange: "Aprovar",
+    rejectChange: "Rejeitar", rollbackTo: "para {version}", reverting: "Revertendo…", working: "Subindo…",
+    notes: "Release notes", windows: "Janelas", tasks: "Tarefas da mudança",
+    status_awaiting_approval: "aguardando aprovação", status_executing: "em execução", status_done: "executada",
+    status_cancelled: "cancelada", status_rejected: "rejeitada",
+  },
+};
+"#;
+
 fn world() -> World {
     let world = World::new();
     let application = Application {
@@ -28,6 +70,9 @@ fn world() -> World {
     };
     world.store().save_application(&application).expect("app");
     world.workflow("default", STORY);
+    world.workflow("package", PACKAGE);
+    world.write("packages/kit/release.ts", RELEASE);
+    world.write("branches.ts", BRANCHES);
     let fake = world.provider;
     fake.always("code.open_pull_request", json!({ "ref": "o/web#5" }));
     fake.always("code.merge", json!({ "merged": true, "sha": "abc1234ff" }));

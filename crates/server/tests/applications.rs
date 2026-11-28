@@ -91,7 +91,7 @@ async fn applications_are_created_changed_checked_and_removed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_item_keeps_a_snapshot_of_its_application_and_its_space() {
     let world = World::new().await;
-    let web = folder(&world, "web");
+    let web = support::app_folder(world.dir.path(), "web");
     let body = json!({
         "name": "Loja", "bindings": { "tracker": { "connection": "c1", "value": "APP" } },
         "repositories": [{ "bindings": { "code": { "connection": "c1", "value": "acme/web" } }, "directory": web, "verify": ["true"] }],

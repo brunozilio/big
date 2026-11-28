@@ -89,9 +89,9 @@ mod tests {
 
     #[test]
     fn the_shipped_table_redirects_only_to_paths_that_exist() {
-        let shipped = super::table();
-        assert!(!shipped.is_empty());
-        for retired in shipped {
+        let text = crate::source(TABLE).expect("the table is shipped");
+        assert!(read(&text)["imports"].is_array(), "the shipped table reads");
+        for retired in parse(&text) {
             assert!(crate::shipped(&retired.to).is_some(), "{} points to a missing {}", retired.from, retired.to);
             assert!(crate::shipped(&retired.from).is_none(), "{} is retired but still shipped", retired.from);
         }

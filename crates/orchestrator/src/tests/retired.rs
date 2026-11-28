@@ -10,13 +10,23 @@ use crate::resources::Resources;
 
 const OLD: &str = r#"
 import { workflow } from "sdk";
-import { develop, review } from "sdk/steps";
+import { draft, deliver } from "sdk/steps";
 
 export default workflow({
   name: "velho",
-  steps: [develop({ agent: "developer" }), review({ onChanges: "develop" })],
+  steps: [draft({ agent: "drafter" }), deliver()],
 });
 "#;
+
+const MOVED: &str = r#"{ "schema_version": 1, "exports": [{ "from": "sdk/steps/index.js", "to": "packages/kit/index.js",
+  "names": ["draft"], "becomes": { "draft": "sdk/steps/general.js" }, "alias": "sdk/steps/kit.js" }] }"#;
+
+pub(crate) fn with_table(table: &str) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().expect("content folder");
+    std::fs::write(folder.path().join(content::retired::TABLE), table).expect("table");
+    assert!(content::use_folder(folder.path().to_path_buf()).is_ok(), "one content folder per test process");
+    folder
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct Heard(pub(crate) Arc<Mutex<Vec<String>>>);
@@ -54,7 +64,8 @@ impl tracing::Subscriber for Heard {
 }
 
 #[test]
-fn an_old_workflow_that_imports_review_from_the_sdk_keeps_the_pull_request_review_and_is_warned() {
+fn an_old_workflow_that_imports_a_name_that_moved_still_loads_and_is_warned() {
+    let _folder = with_table(MOVED);
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("workflows/velho.ts");
     std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
@@ -65,13 +76,12 @@ fn an_old_workflow_that_imports_review_from_the_sdk_keeps_the_pull_request_revie
     let script = loaded.expect("the old workflow still loads");
     let steps = script.described["workflows"][0]["steps"].as_array().cloned().unwrap_or_default();
     let kinds: Vec<&str> = steps.iter().filter_map(|step| step["step"].as_str()).collect();
-    assert_eq!(kinds, ["develop", "review"], "review is still the pull request review");
-    assert_eq!(script.described["labels"]["review"]["requires"], "code");
+    assert_eq!(kinds, ["draft", "deliver"], "the name still means what the module offers today");
     let lines = heard.0.lock().expect("lock").clone();
     let warned = lines.iter().find(|line| line.contains("leave this module soon")).cloned().unwrap_or_default();
-    assert!(warned.contains("develop, review") && warned.contains("workflows/velho.ts"), "{lines:?}");
+    assert!(warned.contains("draft") && !warned.contains("deliver") && warned.contains("workflows/velho.ts"), "{lines:?}");
     assert!(
-        lines.iter().any(|line| line.contains("sdk/steps/general.js") && line.contains("name=review")),
+        lines.iter().any(|line| line.contains("sdk/steps/general.js") && line.contains("name=draft")),
         "{lines:?}"
     );
 }

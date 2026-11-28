@@ -79,12 +79,12 @@ mod tests {
     #[test]
     fn the_agents_a_step_reads_a_result_from_declare_its_shape_and_every_one_is_observed() {
         let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
-        for name in ["tester", "reviewer", "release"] {
+        for name in ["infra-discover", "provisioner"] {
             let agent = named(name);
             assert_eq!(agent.config.error, None, "{name}");
             assert!(agent.config.output_schema().is_some_and(|schema| schema.is_object()), "{name}");
         }
-        for name in ["planner", "developer", "tester", "verifier", "reviewer", "release"] {
+        for name in ["infra-discover", "provisioner", "factory-engineer", "eval-engineer"] {
             let agent = named(name);
             assert_eq!(agent.config.observers, vec!["observer".to_owned()], "{name}");
             assert!(agent.config.allows("SendMessage") && agent.config.allows("ListSessions"), "{name}");
@@ -93,13 +93,13 @@ mod tests {
     }
 
     #[test]
-    fn the_delivery_agents_are_built_in_with_their_mode_skills_and_avatar() {
+    fn the_workflow_agents_are_built_in_with_their_mode_skills_and_avatar() {
         let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
         for (name, label, shape, color, mode) in [
-            ("planner", "Planner", "triangle", "#e94b9b", PermissionMode::Plan),
-            ("developer", "Developer", "squircle", "#3b82f6", PermissionMode::Auto),
-            ("reviewer", "Reviewer", "circle", "#4fb39c", PermissionMode::Plan),
-            ("release", "Release", "cloud", "#f0a235", PermissionMode::Plan),
+            ("drafter", "Drafter", "drop", "#f59e0b", PermissionMode::Plan),
+            ("provisioner", "Provisioner", "cloud", "#14b8a6", PermissionMode::Auto),
+            ("infra-discover", "Infra discovery", "drop", "#0d9488", PermissionMode::Plan),
+            ("factory-engineer", "Factory Engineer", "hexagon", "#a855f7", PermissionMode::Auto),
         ] {
             let agent = named(name);
             assert_eq!(agent.config.error, None, "{name}");
@@ -111,9 +111,9 @@ mod tests {
             assert!(!agent.description.is_empty() && agent.instructions.starts_with("You are"), "{name}");
             assert!(agent.instructions.contains(brand::NAME) && !agent.instructions.contains("{{"), "{name}");
         }
-        assert!(!named("planner").config.allows("Edit") && !named("reviewer").config.allows("Write"));
-        assert!(named("developer").config.allows("Edit") && !named("release").config.allows("Edit"));
-        assert!(named("reviewer").config.skills.contains(&"code-review".to_owned()));
+        assert!(!named("drafter").config.allows("Edit") && !named("infra-discover").config.allows("Write"));
+        assert!(named("factory-engineer").config.allows("Edit") && !named("provisioner").config.allows("Edit"));
+        assert!(named("factory-engineer").config.skills.contains(&"skill-creator".to_owned()));
     }
 
     #[test]

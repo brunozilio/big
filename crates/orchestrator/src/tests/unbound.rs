@@ -5,9 +5,20 @@ use super::*;
 
 const UNBOUND: &str = r#"
 import { workflow, step } from "sdk";
-import { ticket, cases } from "sdk/steps";
+import { unbound } from "sdk/steps/context.js";
+import { projectOf } from "sdk/bindings.js";
 const planned = step({ name: "planned", async run(ctx) { return ctx.pass({ title: "Tela de pedidos" }); } });
-export default workflow({ name: "unbound", steps: [planned({ status: { category: "todo" } }), ticket(), cases({ agent: "tester" })] });
+const filed = step({
+  name: "file",
+  async run(ctx, opts) {
+    const capability = opts.capability ?? "tracker";
+    if (unbound(ctx, {}, capability)) return ctx.skip({ reason: `no ${capability} project bound` });
+    const chosen = projectOf(ctx.item.application, capability);
+    const made = await ctx.call(capability, "create_issue", { project: chosen.project, title: ctx.item.title }, { connection: chosen.connection });
+    return ctx.pass({ issue: made.ref });
+  },
+});
+export default workflow({ name: "unbound", steps: [planned({ status: { category: "todo" } }), filed({ id: "ticket" }), filed({ id: "cases", capability: "tests" })] });
 "#;
 
 fn tracker_calls(world: &World) -> Vec<String> {
@@ -51,9 +62,20 @@ async fn an_application_bound_to_a_tracker_project_still_creates_the_issue_there
 
 const LATER: &str = r#"
 import { workflow, step } from "sdk";
-import { ticket } from "sdk/steps";
+import { unbound } from "sdk/steps/context.js";
+import { projectOf } from "sdk/bindings.js";
 const waiting = step({ name: "waiting", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({ seen: Object.keys(ctx.item.application.bindings || {}) }); } });
-export default workflow({ name: "later", steps: [waiting(), ticket()] });
+const filed = step({
+  name: "file",
+  async run(ctx, opts) {
+    const capability = opts.capability ?? "tracker";
+    if (unbound(ctx, {}, capability)) return ctx.skip({ reason: `no ${capability} project bound` });
+    const chosen = projectOf(ctx.item.application, capability);
+    const made = await ctx.call(capability, "create_issue", { project: chosen.project, title: ctx.item.title }, { connection: chosen.connection });
+    return ctx.pass({ issue: made.ref });
+  },
+});
+export default workflow({ name: "later", steps: [waiting(), filed({ id: "ticket" })] });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]

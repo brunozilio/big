@@ -152,7 +152,7 @@ mod tests {
         assert!(offered.script().is_some(), "Agent is a script tool");
         let description = offered.spec().description;
         let project = description.find("- reviewer: Reviews diffs.\n- ");
-        let shipped = description.find("- developer: ");
+        let shipped = description.find("- drafter: ");
         assert!(
             project.zip(shipped).is_some_and(|(project, shipped)| project < shipped),
             "project agents first: {description}"

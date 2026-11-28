@@ -36,8 +36,8 @@ async fn a_workflow_without_an_output_ends_with_nothing_delivered() {
 
 const WRITES_PR: &str = r#"
 import { workflow, step } from "sdk";
-import "../packages/dev/steps/index.js";
-const open = step({ name: "open", async run(ctx) { return ctx.pass({ pr: "o/r#9", url: "https://code.test/9" }); } });
+import "../packages/kit/steps.js";
+const open = step({ name: "write", async run(ctx) { return ctx.pass({ pr: "o/r#9", url: "https://code.test/9" }); } });
 export default workflow({ name: "writes", steps: [open()] });
 "#;
 
@@ -45,6 +45,7 @@ export default workflow({ name: "writes", steps: [open()] });
 async fn a_workflow_without_output_that_writes_a_pull_request_by_its_own_step_still_delivers_it() {
     let world = World::new();
     world.workflow("writes", WRITES_PR);
+    world.write("packages/kit/steps.js", DELIVERING);
     let kernel = world.start().await;
     let id = kernel.create_item("writes", json!({})).expect("item");
     let item = ended(&kernel, &id).await;

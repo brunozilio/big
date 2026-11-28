@@ -349,7 +349,7 @@ const steps = (source: string): string => outlined(source).map((step) => step.na
 const workflowSource = (slug: string, imports: string, accepts: string[], steps: string[]): string =>
   `import { workflow } from "sdk";\n${imports}\n\nexport default workflow({\n  schema_version: 1,\n  name: ${JSON.stringify(slug)},\n  accepts: ${JSON.stringify(accepts).replace(/,/g, ", ")},\n  triggers: [],\n  steps: [\n${steps.map((step) => `    ${step},\n`).join("")}  ],\n});\n`;
 
-const DEFAULT_AREA = "dev";
+const DEFAULT_AREA = "general";
 
 const AREAS = [
   {
@@ -360,15 +360,6 @@ const AREAS = [
         `draft({ agent: "drafter", status: { category: "doing" } })`,
         `review({ onChanges: "draft" })`,
         `deliver({ doneStatus: { category: "done" } })`,
-      ]),
-  },
-  {
-    key: "dev",
-    label: (language: Language) => pick(language, "Development", "Desarrollo", "Desenvolvimento"),
-    source: (slug: string) =>
-      workflowSource(slug, `import { plan, develop } from "../packages/dev/steps/index.js";`, ["issue", "text"], [
-        `plan({ agent: "planner", status: { category: "todo" } })`,
-        `develop({ agent: "developer", status: { category: "doing" } })`,
       ]),
   },
 ];

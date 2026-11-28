@@ -142,8 +142,8 @@ fn the_section_and_the_order_a_connector_declares_reach_the_listing_untouched() 
     assert_eq!((&sent["section"], &sent["order"]), (&json!("Change management"), &json!(80)));
     let portuguese = loaded("mock_changes").presentation(Language::Portuguese);
     assert_eq!(portuguese.bindings[0].section.as_deref(), Some("Gestão de mudanças"));
-    let quality = loaded("sonarqube").presentation(Language::Portuguese).bindings[0].section.clone();
-    assert_eq!(quality, loaded("veracode").presentation(Language::Portuguese).bindings[0].section);
+    let quality = loaded("zephyr").presentation(Language::Portuguese).bindings[0].section.clone();
+    assert_eq!(quality.as_deref(), Some("Qualidade e segurança"));
     let plain: crate::descriptor::BindingSpec =
         serde_json::from_value(json!({ "capability": "code", "scope": "repository", "label": "Code" }))
             .unwrap_or_default();

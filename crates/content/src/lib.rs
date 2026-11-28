@@ -25,6 +25,8 @@ mod sdk_tests;
 mod security_tests;
 #[cfg(test)]
 mod stdlib_tests;
+#[cfg(test)]
+mod steps_tests;
 pub mod workflow_run;
 
 pub use edit::{Origin, editable, editing_root, origin, restore, write};

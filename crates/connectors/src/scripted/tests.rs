@@ -66,7 +66,7 @@ async fn an_error_thrown_by_the_script_keeps_its_class() {
 
 #[test]
 fn the_presentation_runs_the_script_once_per_language() {
-    let provider = loaded("jira");
+    let provider = loaded("mock_changes");
     let started = std::time::Instant::now();
     let first = provider.presentation(Language::Portuguese);
     let ran = started.elapsed();

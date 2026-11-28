@@ -395,7 +395,49 @@ pub struct World {
     pub parallel: usize,
     pub sync: bool,
     pub cloud: bool,
+    pub builtins: Vec<(&'static str, &'static str)>,
 }
+
+pub const BRANCHES: &str = r#"import { flow } from "sdk/flow.js";
+
+const gitflow = flow({
+  branch: "feature/{issue}-{slug}",
+  base: "develop",
+  method: "squash",
+  byType: {
+    Bug: { branch: "bugfix/{issue}-{slug}" },
+    Hotfix: { branch: "hotfix/{issue}-{slug}", base: "main", method: "merge" },
+  },
+  promote: [
+    { from: "develop", into: "release", method: "merge" },
+    { from: "release", into: "main", method: "merge" },
+  ],
+});
+
+const trunk = flow({
+  branch: "feature/{issue}-{slug}",
+  method: "squash",
+  byType: { Bug: { branch: "bugfix/{issue}-{slug}" }, Hotfix: { branch: "hotfix/{issue}-{slug}" } },
+});
+
+export function branches(asked) {
+  if (asked.repository?.kind === "configuration") return trunk(asked);
+  return gitflow(asked);
+}
+"#;
+
+pub const DELIVERING: &str = r#"import { step } from "sdk";
+
+export const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+
+export const open = step({
+  name: "open",
+  delivers: pullRequest,
+  async run(ctx) {
+    return ctx.pass({ pr: "o/r#1", url: "https://code.test/1" });
+  },
+});
+"#;
 
 pub const SERVER: &str = "http://127.0.0.1:9";
 
@@ -412,6 +454,7 @@ impl World {
             parallel: 4,
             sync: false,
             cloud: false,
+            builtins: Vec::new(),
         };
         world.write("agents/worker.md", WORKER);
         world
@@ -473,9 +516,14 @@ impl World {
         let keeper = TokenKeeper::new(tokens, Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));
         let provider: &'static dyn Provider = self.provider;
         let hub = Arc::new(Connectors::with_providers(&[provider], Arc::new(FakeHttp::new()), keeper));
-        let listed = content::builtin_files("").into_iter().map(|(path, _)| path.to_owned()).collect();
-        let resources =
-            Resources::new(Some(self.repo().join(brand::DIR)), None, Arc::new(content::builtin_text)).listing(listed);
+        let mut listed: Vec<String> = content::builtin_files("").into_iter().map(|(path, _)| path.to_owned()).collect();
+        listed.extend(self.builtins.iter().map(|(path, _)| (*path).to_owned()));
+        let extra = self.builtins.clone();
+        let builtin: crate::Builtin = Arc::new(move |path: &str| {
+            let found = extra.iter().find(|(known, _)| *known == path).map(|(_, text)| (*text).to_owned());
+            found.or_else(|| content::builtin_text(path))
+        });
+        let resources = Resources::new(Some(self.repo().join(brand::DIR)), None, builtin).listing(listed);
         let mut config = Config::new(store, hub, Arc::new(self.engine.clone()), self.dir.path().join("data"))
             .with_resources(resources)
             .with_limits(Limits { max_parallel_items: self.parallel, ..limits() })

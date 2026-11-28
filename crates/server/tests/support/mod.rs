@@ -57,6 +57,66 @@ const approve = step({
 export default workflow({ name: "default", output: { kind: "change", via: "code", done: { closed: true } }, steps: [work(), approve()] });
 "#;
 
+pub const DELIVERY: &str = r#"
+import { workflow, step, markdown, actions } from "sdk";
+import { branches } from "../branches.ts";
+
+const work = step({
+  name: "work",
+  async run(ctx) {
+    const done = await ctx.agent("worker", "faça");
+    return ctx.pass({ session: done.session });
+  },
+});
+
+const approve = step({
+  name: "approve",
+  async run(ctx) {
+    const answer = await ctx.waitHuman([markdown("Aprovar?"), actions(["approve"])]);
+    return ctx.pass({ by: answer.action });
+  },
+});
+
+export default workflow({ name: "default", accepts: ["issue", "text"], branches, steps: [work(), approve()] });
+"#;
+
+pub const REVIEWS: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+export default workflow({ name: "reviews", accepts: ["pull_request"], output: pullRequest, steps: [look()] });
+"#;
+
+pub const BRANCHES: &str = r#"import { flow } from "sdk/flow.js";
+
+const gitflow = flow({
+  branch: "feature/{issue}-{slug}",
+  base: "develop",
+  method: "squash",
+  byType: { Bug: { branch: "bugfix/{issue}-{slug}" }, Hotfix: { branch: "hotfix/{issue}-{slug}", base: "main", method: "merge" } },
+});
+
+export function branches(asked) {
+  return gitflow(asked);
+}
+"#;
+
+pub fn app_folder(dir: &Path, name: &str) -> String {
+    let path = dir.join(name);
+    let files = [
+        ("workflows/default.ts", DELIVERY),
+        ("workflows/reviews.ts", REVIEWS),
+        ("branches.ts", BRANCHES),
+        ("agents/worker.md", WORKER),
+    ];
+    for (file, text) in files {
+        let file = path.join(brand::DIR).join(file);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        std::fs::write(file, text).expect("write");
+    }
+    std::fs::canonicalize(path).expect("path").to_string_lossy().into_owned()
+}
+
 const WORKER: &str = "---\nname: worker\npermissionMode: auto\nmodel: auto\n---\nVocê trabalha.";
 
 #[derive(Debug, Default)]
@@ -414,7 +474,7 @@ pub fn repo(dir: &Path) -> PathBuf {
 
 fn repo_with(dir: &Path, extra: &[(&str, &str)]) -> PathBuf {
     let repo = dir.join("repo");
-    let files = [("workflows/default.ts", WORKFLOW), ("agents/worker.md", WORKER)];
+    let files = [("workflows/default.ts", WORKFLOW), ("workflows/reviews.ts", REVIEWS), ("agents/worker.md", WORKER)];
     for (path, text) in files.iter().chain(extra) {
         let file = repo.join(brand::DIR).join(path);
         std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");

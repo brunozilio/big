@@ -183,15 +183,15 @@ async fn an_effect_past_its_timeout_resolves_as_timeout() {
 
 const OVERRIDE: &str = r#"
 import { workflow } from "sdk";
-import { checks } from "sdk/steps";
-export default workflow({ name: "mine", steps: [checks()] });
+import { command } from "sdk/steps";
+export default workflow({ name: "mine", steps: [command()] });
 "#;
 
-const CLIENT_CHECKS: &str = r#"
+const CLIENT_COMMAND: &str = r#"
 import { step } from "sdk";
 import { tail } from "./context.js";
 export default step({
-  name: "checks",
+  name: "command",
   async run(ctx) {
     return ctx.pass({ who: tail("the client", 6) });
   },
@@ -202,14 +202,14 @@ export default step({
 async fn a_client_step_replaces_the_built_in_one() {
     let world = World::new();
     world.workflow("mine", OVERRIDE);
-    world.write("sdk/steps/checks.js", CLIENT_CHECKS);
+    world.write("sdk/steps/command.js", CLIENT_COMMAND);
     let kernel = world.start().await;
     let id = kernel.create_item("mine", json!({})).expect("item");
     let item = ended(&kernel, &id).await;
     assert_eq!(output(&item)["data"], json!({ "who": "client" }));
     assert_eq!(world.provider.calls.lock().expect("lock").len(), 0);
-    let view = kernel.step_view(&id, "checks", None).await.expect("view");
-    assert_eq!(view.kind.as_deref(), Some("checks"));
+    let view = kernel.step_view(&id, "command", None).await.expect("view");
+    assert_eq!(view.kind.as_deref(), Some("command"));
     assert_eq!(view.attempts.len(), 1);
 }
 
@@ -217,15 +217,15 @@ async fn a_client_step_replaces_the_built_in_one() {
 async fn an_unchanged_step_is_viewed_again_without_running_the_script() {
     let world = World::new();
     world.workflow("mine", OVERRIDE);
-    world.write("sdk/steps/checks.js", CLIENT_CHECKS);
+    world.write("sdk/steps/command.js", CLIENT_COMMAND);
     let kernel = world.start().await;
     let id = kernel.create_item("mine", json!({})).expect("item");
     ended(&kernel, &id).await;
     let started = std::time::Instant::now();
-    let first = kernel.step_view(&id, "checks", None).await.expect("view");
+    let first = kernel.step_view(&id, "command", None).await.expect("view");
     let ran = started.elapsed();
     let started = std::time::Instant::now();
-    let again = kernel.step_view(&id, "checks", None).await.expect("view");
+    let again = kernel.step_view(&id, "command", None).await.expect("view");
     let kept = started.elapsed();
     eprintln!("step view: ran the script in {ran:?}, served again in {kept:?}");
     assert_eq!(first.blocks, again.blocks);
@@ -234,15 +234,15 @@ async fn an_unchanged_step_is_viewed_again_without_running_the_script() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_built_in_delivery_workflow_loads_and_describes_its_steps() {
+async fn a_built_in_workflow_loads_and_describes_its_steps() {
     let world = World::new();
     let kernel = world.start().await;
-    assert!(kernel.workflows().contains(&"default".to_owned()));
+    assert!(kernel.workflows().contains(&"invoice-match".to_owned()));
     let shared = &kernel.shared;
-    let script = shared.script("default").expect("the default workflow compiles");
-    assert_eq!(script.target, json!({ "workflow": "entrega" }));
+    let script = shared.script("invoice-match").expect("the built-in workflow compiles");
+    assert_eq!(script.target, json!({ "workflow": "nf-pedido" }));
     let steps = script.described["workflows"][0]["steps"].as_array().map(Vec::len);
-    assert_eq!(steps, Some(13));
+    assert_eq!(steps, Some(6));
 }
 
 const TEAM: &str = r#"
@@ -342,88 +342,6 @@ async fn a_running_step_shows_its_connector_calls_done_and_in_progress() {
 }
 
 const PNG: &str = "iVBORw0KGgogcmVzdA==";
-
-const DELIVERED: &str = r#"
-import { workflow } from "sdk";
-import { plan, develop } from "sdk/steps";
-export default workflow({ name: "delivered", steps: [plan(), develop()] });
-"#;
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_developer_sees_the_designs_the_plan_read() {
-    let world = World::new();
-    world.workflow("delivered", DELIVERED);
-    let link = "https://www.figma.com/design/AbC/App?node-id=1-2";
-    world.provider.always(
-        "tracker.issue",
-        json!({ "ref": "FIRP-1", "title": "Tooltip", "description": format!("Tela: {link}") }),
-    );
-    let screen = json!({ "ref": "AbC:1:2", "name": "Cadastro", "file": "App", "url": link, "texts": ["Informe o CPF"],
-        "outline": "- Cadastro (frame)", "image": null, "picture": { "media_type": "image/png", "data": PNG } });
-    world.provider.always("design.frame", screen);
-    let kernel = world.start().await;
-    let id = kernel.create_item("delivered", json!({ "title": "FIRP-1", "issue": "FIRP-1" })).expect("item");
-    eventually(|| (world.engine.requests().len() >= 2).then_some(())).await;
-    let requests = world.engine.requests();
-    let Some(developer) = requests.get(1) else { panic!("the developer never ran: {} requests", requests.len()) };
-    assert!(developer.prompt.text.contains("Implement the item"), "{}", developer.prompt.text);
-    assert!(developer.prompt.text.contains("## Design: Cadastro (App)"), "{}", developer.prompt.text);
-    assert!(developer.prompt.text.contains("- Informe o CPF"), "{}", developer.prompt.text);
-    assert_eq!(developer.prompt.images.len(), 1);
-    drop(id);
-}
-
-const PLANNED: &str = r#"
-import { workflow } from "sdk";
-import { plan } from "sdk/steps";
-export default workflow({ name: "planned", steps: [plan()] });
-"#;
-
-#[tokio::test(flavor = "multi_thread")]
-async fn planning_reads_the_issue_from_the_tracker_and_hands_it_to_the_agent() {
-    let world = World::new();
-    world.workflow("planned", PLANNED);
-    let issue = json!({ "ref": "FIRP-2532", "title": "Exportar extrato", "status": "A fazer", "url": "https://t/FIRP-2532",
-        "type": "História", "description": "Como cliente quero exportar o extrato.\n\nCritérios: CSV e PDF.\n\nProtótipo: https://www.figma.com/design/AbC/App?node-id=1-2.",
-        "subtasks": [{ "ref": "FIRP-2533", "title": "Backend", "status": "A fazer" }],
-        "comments": [{ "author": { "name": "Ana" }, "body": "Só o mês corrente.", "at": "2026-11-20" }] });
-    world.provider.always("tracker.issue", issue);
-    let screen = json!({ "ref": "AbC:1:2", "name": "Extrato", "file": "App", "url": "https://www.figma.com/design/AbC/App?node-id=1-2",
-        "texts": ["Exportar extrato"], "outline": "- Extrato (frame)", "image": "https://img/1-2.png",
-        "picture": { "media_type": "image/png", "data": PNG } });
-    world.provider.always("design.frame", screen);
-    let kernel = world.start().await;
-    let id = kernel.create_item("planned", json!({ "title": "FIRP-2532", "issue": "FIRP-2532" })).expect("item");
-    eventually(|| world.engine.requests().first().cloned()).await;
-    let text = world.engine.requests().first().map(|request| request.prompt.text.clone()).unwrap_or_default();
-    for expected in [
-        "Issue FIRP-2532: Exportar extrato",
-        "Critérios: CSV e PDF.",
-        "FIRP-2533 Backend",
-        "Só o mês corrente.",
-        "already read for you",
-        "## Design: Extrato (App)",
-        "- Exportar extrato",
-        "attached as images",
-    ] {
-        assert!(text.contains(expected), "{expected} missing in {text}");
-    }
-    let images = world.engine.requests().first().map(|request| request.prompt.images.clone()).unwrap_or_default();
-    assert_eq!(images.iter().map(|image| image.media_type.as_str()).collect::<Vec<_>>(), ["image/png"]);
-    let asked = world
-        .provider
-        .calls
-        .lock()
-        .expect("lock")
-        .iter()
-        .any(|(action, args, _)| action == "tracker.issue" && args["issue"] == "FIRP-2532");
-    assert!(asked, "the plan step reads the issue");
-    let designed = world.provider.calls.lock().expect("lock").iter().any(|(action, args, _)| {
-        action == "design.frame" && args["url"] == "https://www.figma.com/design/AbC/App?node-id=1-2"
-    });
-    assert!(designed, "the plan step reads the linked design");
-    drop(id);
-}
 
 #[test]
 fn only_real_images_from_the_input_reach_the_agent() {

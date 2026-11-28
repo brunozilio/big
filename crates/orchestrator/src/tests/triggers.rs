@@ -6,6 +6,7 @@ use super::*;
 const WAITS: &str = "export default workflow({ name: \"NAME\", branches, triggers: [on(\"KIND\")], async run(ctx) { return await ctx.waitHuman([]); } });";
 
 fn waiting(world: &World, name: &str, kind: &str) {
+    world.write("branches.ts", BRANCHES);
     let body = WAITS.replace("NAME", name).replace("KIND", kind);
     world.workflow(
         name,

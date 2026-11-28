@@ -314,6 +314,8 @@ async fn at_most_the_configured_number_of_items_work_at_once() {
     assert_eq!(world.provider.count("tracker.issue"), 1, "the second item waits for the only permit");
 }
 
+const DELIVERY: &str = "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"delivery\", triggers: [on(\"tracker.issue.created\")], async run(ctx) { return await ctx.waitHuman([]); } });";
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
     let mut world = World::new();
@@ -323,6 +325,7 @@ async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
         "intake",
         "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"intake\", triggers: [on(\"tracker.issue.created\", { status: \"A fazer\" })], async run(ctx) { return await ctx.waitHuman([]); } });",
     );
+    world.builtins.push(("workflows/delivery.ts", DELIVERY));
     let kernel = world.start().await;
     assert!(kernel.health().is_some());
     let mut created =
@@ -337,7 +340,7 @@ async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
     other.subject = "K-10".into();
     assert_eq!(kernel.trigger(&other).expect("trigger"), 1, "the built-in delivery takes what the filter left out");
     let all = kernel.items().expect("items");
-    assert!(all.iter().any(|item| item.workflow == "default" && item.issue.as_deref() == Some("K-10")));
+    assert!(all.iter().any(|item| item.workflow == "delivery" && item.issue.as_deref() == Some("K-10")));
     let items: Vec<_> = all.into_iter().filter(|item| item.workflow == "intake").collect();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Nova");

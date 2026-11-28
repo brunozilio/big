@@ -88,7 +88,7 @@ async fn a_restart_in_the_middle_of_develop_resumes_the_session_without_repeatin
     assert!(runs[1].1.contains("interrupted"), "{runs:?}");
     assert_eq!(hub.agents.runs_of("planner").len(), 1, "the plan is not redone");
     assert_eq!(hub.tracker.state().created, 1);
-    assert_eq!(hub.github.pulls_created(), 1);
+    assert_eq!(hub.forge.pulls_created(), 1);
     assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo"]);
 }
 
@@ -130,23 +130,21 @@ async fn a_pending_ask_of_the_agent_comes_back_after_a_restart_and_is_answered_t
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_while_the_pipeline_runs_waits_for_the_same_run_and_goes_on() {
     let hub = Hub::new();
-    hub.github.state().ci_running = true;
+    hub.forge.state().ci_running = true;
     let server = hub.start().await;
     let id = server.create(new_item()).await;
     server.approve_plan(&id).await;
     server.until(&id, "the pipeline runs", |item| step(item, "ci")["state"] == "running").await;
-    until_true("the run exists", || hub.github.ci_runs() == 1).await;
-    let checks = server.item(&id).await;
-    assert_eq!(checks["change"]["checks"], "running");
+    until_true("the run exists", || hub.forge.ci_runs() == 1).await;
     server.stop().await;
 
-    hub.github.finish_ci("success");
+    hub.forge.finish_ci("passed");
     let server = hub.start().await;
     let item = server.until(&id, "the review after the pipeline", |item| waiting_on(item, "review")).await;
-    assert_eq!(item["change"]["checks"], "passed");
+    assert_eq!(step(&item, "ci")["state"], "passed");
     assert_eq!(step(&item, "ci")["attempts"], 1);
-    assert_eq!(hub.github.ci_runs(), 1);
-    assert_eq!(hub.github.pulls_created(), 1);
+    assert_eq!(hub.forge.ci_runs(), 1);
+    assert_eq!(hub.forge.pulls_created(), 1);
     assert_eq!(hub.tracker.state().created, 1);
     assert_eq!(hub.agents.runs_of("developer").len(), 1);
 }

@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic, dead_code, reason = "a failed setup step stops the test")]
 
 pub mod agents;
-pub mod github;
+pub mod forge;
 pub mod tracker;
 
 use std::path::{Path, PathBuf};
@@ -20,10 +20,10 @@ use store::{ConnectionRecord, Store};
 use tower::ServiceExt;
 
 use agents::Agents;
-use github::Github;
+use forge::Forge;
 use tracker::Tracker;
 
-pub const CODE: &str = "gh";
+pub const CODE: &str = "code";
 pub const PATIENCE: Duration = Duration::from_secs(180);
 
 pub async fn eventually<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
@@ -39,9 +39,91 @@ pub async fn eventually<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
+pub const DELIVERY: &str = r#"
+import { workflow, step, chat, markdown, actions } from "sdk";
+
+const talk = (s) => (s.session ? [chat(s.session)] : []);
+const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+
+const plan = step({
+  name: "plan",
+  view: talk,
+  async run(ctx) {
+    const done = await ctx.agent("planner", `Planeje: ${ctx.item.title}`, { mode: "plan" });
+    return ctx.pass({ session: done.session, plan: done.text });
+  },
+});
+
+const ticket = step({
+  name: "ticket",
+  async run(ctx) {
+    if (ctx.item.issue) return ctx.pass({ issue: ctx.item.issue, created: false });
+    const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
+    return ctx.pass({ issue: made.ref, created: true });
+  },
+});
+
+const develop = step({
+  name: "develop",
+  view: talk,
+  async run(ctx) {
+    const done = await ctx.agent("developer", `Implemente: ${ctx.item.title}`, { worktree: ctx.item.branch ?? ctx.item.id });
+    return ctx.pass({ session: done.session });
+  },
+});
+
+const open = step({
+  name: "open",
+  delivers: pullRequest,
+  async run(ctx) {
+    const made = await ctx.call("code", "open_pull_request", { head: ctx.item.branch, title: ctx.item.title });
+    return ctx.pass({ pr: made.ref, url: made.url });
+  },
+});
+
+const ci = step({
+  name: "ci",
+  async run(ctx) {
+    const listed = await ctx.call("pipelines", "runs", { ref: ctx.item.branch });
+    const target = { capability: "pipelines", action: "run", args: { run: listed[0].ref } };
+    const run = await ctx.poll(target, 50, { until: { state: ["passed", "failed"] } });
+    return run.state === "passed" ? ctx.pass({ run: run.ref, state: run.state }) : ctx.fail({ error: run.state });
+  },
+});
+
+const review = step({
+  name: "review",
+  async run(ctx) {
+    const answer = await ctx.waitHuman([markdown("Revisar?"), actions(["approve"])]);
+    return ctx.pass({ by: answer.action });
+  },
+});
+
+const merge = step({
+  name: "merge",
+  async run(ctx) {
+    await ctx.waitHuman([markdown("Integrar?"), actions(["merge"])]);
+    const opened = ctx.output("open");
+    const done = await ctx.call("code", "merge", { pr: opened.pr });
+    return ctx.pass({ pr: opened.pr, url: opened.url, merged: done.merged, sha: done.sha });
+  },
+});
+
+export default workflow({
+  name: "default",
+  accepts: ["issue", "text"],
+  statuses: ["A fazer", "Fazendo", "Revisando", "Feito"],
+  steps: [plan(), ticket(), develop({ status: "Fazendo" }), open(), ci(), review(), merge({ doneStatus: "Feito" })],
+});
+"#;
+
+pub const PLANNER: &str = "---\nname: planner\npermissionMode: plan\nmodel: auto\n---\nVocê planeja.";
+
+pub const DEVELOPER: &str = "---\nname: developer\npermissionMode: auto\nmodel: auto\n---\nVocê desenvolve.";
+
 pub struct Hub {
     pub dir: tempfile::TempDir,
-    pub github: Arc<Github>,
+    pub forge: &'static Forge,
     pub tracker: &'static Tracker,
     pub agents: Agents,
 }
@@ -110,8 +192,11 @@ impl Hub {
         git(&repo, &["commit", "-qm", "início"]);
         git(&repo, &["branch", "develop"]);
         std::fs::create_dir_all(dir.path().join("data")).expect("data");
-        let github = Arc::new(Github::new(repo));
-        Hub { dir, github, tracker: Tracker::leaked(), agents: Agents::default() }
+        let hub = Hub { dir, forge: Forge::leaked(), tracker: Tracker::leaked(), agents: Agents::default() };
+        hub.write("workflows/default.ts", DELIVERY);
+        hub.write("agents/planner.md", PLANNER);
+        hub.write("agents/developer.md", DEVELOPER);
+        hub
     }
 
     pub fn repo(&self) -> PathBuf {
@@ -131,11 +216,11 @@ impl Hub {
     fn connections(store: &Store) {
         let code = ConnectionRecord {
             id: CODE.into(),
-            provider: "github".into(),
+            provider: forge::KEY.into(),
             label: "Código".into(),
             account: Some("agente".into()),
             capabilities: vec!["code".into(), "pipelines".into()],
-            settings: json!({ "api": github::API, "repo": github::REPO }),
+            settings: json!({}),
         };
         let issues = ConnectionRecord {
             id: tracker::CONNECTION.into(),
@@ -161,12 +246,12 @@ impl Hub {
         for id in [CODE, tracker::CONNECTION] {
             tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.expect("grant");
         }
-        let http: Arc<dyn connectors::Http> = Arc::clone(&self.github) as Arc<dyn connectors::Http>;
+        let http: Arc<dyn connectors::Http> = Arc::new(connectors::FakeHttp::new());
         let keeper = TokenKeeper::new(tokens, Arc::clone(&http), Arc::new(FixedClock::at_second(1_000)));
         let fake: &'static dyn Provider = self.tracker;
-        let github =
-            connectors::scripted::ScriptedProvider::load_in(None, "connectors/github/index.ts").expect("github");
-        let providers: Vec<Arc<dyn Provider>> = vec![Arc::new(github), Arc::new(connectors::providers::Shared(fake))];
+        let forge: &'static dyn Provider = self.forge;
+        let providers: Vec<Arc<dyn Provider>> =
+            vec![Arc::new(connectors::providers::Shared(forge)), Arc::new(connectors::providers::Shared(fake))];
         let connectors = Arc::new(Connectors::from_providers(providers, http, keeper));
         let listed = content::builtin_files("").into_iter().map(|(path, _)| path.to_owned()).collect();
         let builtin: orchestrator::Builtin = Arc::new(content::builtin_text);

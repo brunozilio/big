@@ -339,8 +339,9 @@ mod tests {
         assert_eq!(named("main").model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
         assert_eq!(named("plan").model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
         assert_eq!(AgentConfig::default().model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
-        for path in ["agents/explore.ts", "agents/plan.ts"] {
-            let source = content::builtin_text(path).expect("shipped");
+        let explore = ("agents/explore.ts", content::builtin_text("agents/explore.ts").expect("shipped"));
+        let planning = ("agents/architect.ts", "export const spec = { name: \"architect\", model: \"plan\" };\nexport default `Plan.`;".to_owned());
+        for (path, source) in [explore, planning] {
             let spec = script::exported(path, &source, "spec").expect("spec");
             assert!(spec["model"].as_str().and_then(|model| models.tiers.find(model)).is_some(), "{path}");
         }

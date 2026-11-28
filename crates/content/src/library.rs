@@ -372,10 +372,12 @@ mod tests {
     }
 
     fn agent() -> (String, String) {
-        let path = "agents/developer.ts".to_owned();
+        let path = "agents/drafter.ts".to_owned();
         let source = String::from_utf8(crate::builtin(&path).expect("shipped").to_vec()).expect("text");
         (path, source)
     }
+
+    const WORKFLOW: &str = "import { workflow } from \"sdk\";\nimport { draft, verify, deliver } from \"sdk/steps/general.js\";\n\nexport default workflow({\n  name: \"drafted\",\n  steps: [\n    draft({ agent: \"drafter\" }),\n    verify({ id: \"checks\", agent: \"verifier\", onFail: \"draft\", retries: 3 }),\n    deliver(),\n  ],\n});\n";
 
     fn about(section: &str, path: &str, source: &str, exported: &[&str]) -> Value {
         let section = Section {
@@ -435,7 +437,7 @@ mod tests {
         let spec = script::exported(&path, &again, "spec").expect("spec");
         assert_eq!(spec["label"], "Builder");
         assert_eq!(spec["tools"], json!(["Read"]));
-        assert_eq!(spec["avatar"], json!({ "shape": "squircle", "color": "#000000" }));
+        assert_eq!(spec["avatar"], json!({ "shape": "drop", "color": "#000000" }));
         assert_eq!(spec["observer"], json!(["observer"]), "untouched");
         assert!(spec.get("model").is_none());
         assert_eq!(script::exported(&path, &again, "default").expect("default"), "Use `code` and ${nothing} \\ here.");
@@ -465,16 +467,8 @@ mod tests {
         assert_eq!(plain["body"]["text"], "Say `hi`.");
         let coded = "const a = 1;\nexport default function () { return `${a}`; }\n";
         assert_eq!(run("open", about("prompts", "prompts/b.js", coded, &["default"]))["mode"], "code");
-        let workflow = run(
-            "card",
-            about(
-                "workflows",
-                "workflows/default.ts",
-                &String::from_utf8_lossy(crate::builtin("workflows/default.ts").expect("shipped")),
-                &[],
-            ),
-        );
-        assert!(workflow["description"].as_str().is_some_and(|steps| steps.starts_with("plan → ticket")), "{workflow}");
+        let workflow = run("card", about("workflows", "workflows/drafted.ts", WORKFLOW, &[]));
+        assert_eq!(workflow["description"], "draft → checks → deliver", "{workflow}");
     }
 
     #[test]
@@ -500,12 +494,11 @@ mod tests {
         let section = listed["sections"].as_array().expect("sections").iter().find(|found| found["key"] == "workflows");
         let templates: Vec<Value> = section.expect("workflows")["templates"].as_array().cloned().unwrap_or_default();
         let keys: Vec<&str> = templates.iter().filter_map(|template| template["key"].as_str()).collect();
-        assert_eq!(keys, ["general", "dev"]);
+        assert_eq!(keys, ["general"]);
         for (template, wanted, module) in [
             ("general", "draft({", "sdk/steps/draft.js"),
-            ("dev", "plan({", "packages/dev/steps/plan.js"),
-            ("other", "plan({", "packages/dev/steps/plan.js"),
-            ("", "plan({", "packages/dev/steps/plan.js"),
+            ("other", "draft({", "sdk/steps/draft.js"),
+            ("", "draft({", "sdk/steps/draft.js"),
         ] {
             let asked = if template.is_empty() { Value::Null } else { json!(template) };
             let made = run("create", json!({ "section": "workflows", "name": "Novo", "template": asked }));
@@ -588,15 +581,14 @@ mod tests {
 
     #[test]
     fn a_code_item_takes_the_whole_new_text_as_its_source() {
-        let source = String::from_utf8_lossy(crate::builtin("workflows/default.ts").expect("shipped")).into_owned();
-        let mut asking = about("workflows", "workflows/default.ts", &source, &[]);
+        let mut asking = about("workflows", "workflows/drafted.ts", WORKFLOW, &[]);
         asking["values"] = json!({});
         asking["body"] = Value::Null;
         asking["draft"] = json!("draft");
         asking["messages"] = json!([]);
         assert!(
             word(&run("assist", asking.clone())["prompt"])
-                .contains("<text name=\"workflows/default.ts\" language=\"typescript\">\ndraft\n</text>")
+                .contains("<text name=\"workflows/drafted.ts\" language=\"typescript\">\ndraft\n</text>")
         );
         asking["answer"] = json!("{\"reply\": \"ok\", \"text\": \"new\"}");
         let done = run("assisted", asking);
@@ -641,16 +633,16 @@ mod tests {
     #[test]
     fn a_workflow_gives_its_steps_with_the_agent_and_where_a_failure_goes_back() {
         let shipped = |path: &str| String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
-        let source = shipped("workflows/default.ts");
+        let source = WORKFLOW;
         let steps = run("outline", json!({ "section": "workflows", "source": source }))["steps"].clone();
-        assert_eq!((&steps[0]["name"], &steps[0]["agent"]), (&json!("plan"), &json!("planner")));
+        assert_eq!((&steps[0]["name"], &steps[0]["agent"]), (&json!("draft"), &json!("drafter")));
         assert!(
             steps[0]["line"]
                 .as_u64()
-                .is_some_and(|line| source.lines().nth(line as usize - 1).is_some_and(|text| text.contains("plan(")))
+                .is_some_and(|line| source.lines().nth(line as usize - 1).is_some_and(|text| text.contains("draft(")))
         );
         let checks = steps.as_array().expect("steps").iter().find(|step| step["name"] == "checks").expect("checks");
-        assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!(["↩ develop ×3"])));
+        assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!(["↩ draft ×3"])));
         assert_eq!(run("outline", json!({ "section": "agents", "source": source }))["steps"], json!([]));
         let style = run("open", about("styles", "output-styles/concise.md", &shipped("output-styles/concise.md"), &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
