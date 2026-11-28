@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use database::args;
-use domain::principal::LOCAL_USER;
+use domain::principal::{LOCAL_USER, UserId};
+use domain::tenancy::Owner;
 
 use crate::{ConnectionRecord, Result, Store};
 
@@ -60,7 +61,10 @@ impl Store {
     }
 
     pub fn connections_of(&self, owner: &str) -> Result<Vec<ConnectionRecord>> {
-        let theirs = self.kept_by(CONNECTION, owner)?;
+        let mut theirs = self.kept_by(CONNECTION, owner)?;
+        for held in self.memberships_of(&UserId(owner.to_owned()))? {
+            theirs.mine.extend(self.kept_by(CONNECTION, &Owner::Team(held.team).key())?.mine);
+        }
         Ok(self.connections()?.into_iter().filter(|record| theirs.contains(&record.id)).collect())
     }
 
@@ -106,5 +110,45 @@ pub struct OwnedIds {
 impl OwnedIds {
     pub fn contains(&self, id: &str) -> bool {
         self.mine.contains(id) || (self.local && !self.others.contains(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::principal::UserId;
+    use domain::tenancy::TeamRole;
+    use serde_json::json;
+
+    use super::CONNECTION;
+    use crate::{ConnectionRecord, Store};
+
+    fn record(id: &str) -> ConnectionRecord {
+        ConnectionRecord {
+            id: id.to_owned(),
+            provider: "jira".to_owned(),
+            label: id.to_owned(),
+            account: None,
+            capabilities: Vec::new(),
+            settings: json!({}),
+        }
+    }
+
+    #[test]
+    fn a_team_connection_is_used_by_its_members_and_not_by_the_others() {
+        let store = Store::in_memory(100).expect("store");
+        let ana = UserId("ana".into());
+        store.set_member("a", &ana, TeamRole::Member).expect("member");
+        store.save_connection(&record("team-jira")).expect("saved");
+        store.save_connection(&record("ana-jira")).expect("saved");
+        store.save_connection(&record("bia-jira")).expect("saved");
+        store.set_owner(CONNECTION, "team-jira", "team:a").expect("team owner");
+        store.set_owner(CONNECTION, "ana-jira", "ana").expect("person owner");
+        store.set_owner(CONNECTION, "bia-jira", "bia").expect("other owner");
+        let visible: Vec<String> =
+            store.connections_of("ana").expect("ana").into_iter().map(|record| record.id).collect();
+        assert_eq!(visible.len(), 2);
+        assert!(visible.contains(&"ana-jira".to_owned()) && visible.contains(&"team-jira".to_owned()));
+        let bia: Vec<String> = store.connections_of("bia").expect("bia").into_iter().map(|record| record.id).collect();
+        assert_eq!(bia, vec!["bia-jira".to_owned()]);
     }
 }

@@ -1,5 +1,6 @@
 use axum::http::{Method, StatusCode};
 use domain::principal::Principal;
+use domain::tenancy::{Access, Owner};
 use domain::workflow::ItemId;
 use store::ownership::{APPLICATION, ATTACHMENT, CONNECTION, SESSION};
 
@@ -160,9 +161,22 @@ pub fn check(shared: &Shared, person: &Principal, method: &Method, path: &str) -
         return Err(refused(grant));
     }
     match owner_of(shared, person, &parts)? {
-        Some(owner) if owner != person.owner() => Err(hidden()),
+        Some(owner) if !may_see(shared, person, &owner)? => Err(hidden()),
         _ => Ok(()),
     }
+}
+
+pub fn access_of(shared: &Shared, person: &Principal) -> ApiResult<Access> {
+    let memberships = shared.backend.store.memberships_of(&person.user)?;
+    Ok(Access { org_admin: is_admin(shared, person), memberships })
+}
+
+fn may_see(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<bool> {
+    if owner == person.owner() {
+        return Ok(true);
+    }
+    let Some(found) = Owner::parse(owner) else { return Ok(false) };
+    Ok(access_of(shared, person)?.can_use(&found))
 }
 
 pub fn live_filter(ctx: &crate::state::Ctx, owner: &str) -> crate::live::Allowed {
