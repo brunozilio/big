@@ -256,3 +256,20 @@ fn a_refused_code_fails_the_sign_in() {
     assert!(matches!(antigravity().sign_in(&host), Err(ProviderError::Unauthorized(_))));
     assert!(host.log.borrow().answered[0].starts_with("failed"));
 }
+
+#[test]
+fn each_bucket_reports_the_share_of_its_quota_already_used() {
+    let value = json!({"groups": [{"buckets": [
+        {"bucketId": "gemini-pro", "displayName": "Gemini Pro", "quotaInfo": {"remainingFraction": 0.75, "resetTime": "2026-11-29T00:00:00Z"}},
+        {"bucketId": "unmetered", "quotaInfo": {}}
+    ]}]});
+    let usage = antigravity().windows(&value, domain::Language::Portuguese).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(usage.windows.len(), 1);
+    assert_eq!(usage.windows[0].label, "Gemini Pro");
+    assert_eq!(usage.windows[0].used_percent, 25.0);
+}
+
+#[test]
+fn a_quota_body_that_is_not_an_object_is_refused() {
+    assert!(antigravity().windows(&json!([]), domain::Language::Portuguese).is_err());
+}

@@ -1,4 +1,4 @@
-import { type Config, type Model, type Tokens, browser, callback, capabilities, form, formRequest, option, parsed, positive, refreshable, standard, unauthorized, words } from "sdk/providers/index.ts";
+import { type Config, type Model, type Tokens, browser, callback, capabilities, form, formRequest, instant, invalid, number, option, parsed, positive, refreshable, standard, unauthorized, window, words } from "sdk/providers/index.ts";
 import { VERTEX } from "../prices/vertex.ts";
 import { PRICE_DATE } from "../prices/date.ts";
 
@@ -118,6 +118,36 @@ export function catalog({ config }: { config: Config }, ctx) {
     headers: signed(ctx, config.auth?.access_token ?? ""),
     body: JSON.stringify({ project: config.auth?.account_id ?? "" }),
   };
+}
+
+export function limits({ config }: { config: Config }, ctx) {
+  const root = config.base_url ? config.base_url.replace(/\/+$/, "") : ctx.config.api;
+  return {
+    url: `${root}/v1internal:retrieveUserQuotaSummary`,
+    headers: [
+      ["authorization", `Bearer ${config.auth?.access_token ?? ""}`],
+      ["content-type", "application/json"],
+      ["accept", "application/json"],
+      ["user-agent", userAgent(ctx)],
+    ] as [string, string][],
+    body: JSON.stringify({ project: config.auth?.account_id ?? "" }),
+  };
+}
+
+function bucketOf(ctx, bucket) {
+  const quota = bucket?.quotaInfo;
+  const remaining = number(quota?.remainingFraction);
+  if (remaining === undefined) return [];
+  const name = typeof bucket?.displayName === "string" && bucket.displayName.trim() !== "" ? bucket.displayName.trim() : String(bucket?.bucketId ?? "");
+  const id = String(bucket?.bucketId ?? name).trim() || name;
+  return [window(id, name, (1 - remaining) * 100, instant(ctx, quota?.resetTime))];
+}
+
+export function windows({ value }, ctx) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) invalid("Antigravity quota is not an object");
+  const groups = Array.isArray(value.groups) ? value.groups : [];
+  const found = groups.flatMap((group) => (Array.isArray(group?.buckets) ? group.buckets : []).flatMap((bucket) => bucketOf(ctx, bucket)));
+  return { plan: null, windows: found };
 }
 
 function modelOf(ctx, given: string, item): Model | null {
