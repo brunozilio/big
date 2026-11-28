@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
-pub type People = Arc<dyn Fn(&str) -> io::Result<u32> + Send + Sync>;
+pub type Identities = Arc<dyn Fn(&str) -> io::Result<u32> + Send + Sync>;
 
 pub const SYSTEM: &str = "";
 
@@ -37,17 +37,17 @@ impl Rules {
 
 struct Active {
     rules: Rules,
-    people: People,
+    identities: Identities,
 }
 
 static ACTIVE: OnceLock<Active> = OnceLock::new();
 
-pub fn activate(rules: Rules, people: People) -> Result<(), String> {
+pub fn activate(rules: Rules, identities: Identities) -> Result<(), String> {
     crate::system::may_confine()?;
     std::fs::create_dir_all(&rules.homes).map_err(|error| format!("{}: {error}", rules.homes.display()))?;
     crate::system::set_mode(&rules.homes, 0o711).map_err(|error| format!("{}: {error}", rules.homes.display()))?;
     crate::system::narrow_umask();
-    ACTIVE.set(Active { rules, people }).map_err(|_| "the agents are already confined".to_owned())
+    ACTIVE.set(Active { rules, identities }).map_err(|_| "the agents are already confined".to_owned())
 }
 
 pub fn active() -> bool {
@@ -56,8 +56,8 @@ pub fn active() -> bool {
 
 pub fn person(owner: Option<&str>) -> io::Result<Option<u32>> {
     let Some(active) = ACTIVE.get() else { return Ok(None) };
-    let number = (active.people)(owner.unwrap_or(SYSTEM))?;
-    let uid = active.rules.uid(number).ok_or_else(|| io::Error::other("there are more people than agent users"))?;
+    let number = (active.identities)(owner.unwrap_or(SYSTEM))?;
+    let uid = active.rules.uid(number).ok_or_else(|| io::Error::other("there are more identities than agent users"))?;
     Ok(Some(uid))
 }
 

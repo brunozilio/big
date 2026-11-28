@@ -481,7 +481,6 @@ pub async fn create(
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
     let workflow = workflow(&ctx, &body, &origin)?;
-    input[domain::principal::OWNER_FIELD] = json!(orchestrator::owners::workflow_identity(&ctx.backend.store, &workflow, person.owner())?);
     let shared = std::sync::Arc::clone(&ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;

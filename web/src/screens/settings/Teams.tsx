@@ -21,13 +21,21 @@ export interface ServiceAccount {
   owner: string
 }
 
-interface Listing {
+export interface Listing {
   teams: Team[]
   serviceAccounts: ServiceAccount[]
 }
 
 export const TEAMS = '/api/teams'
 export const SERVICE_ACCOUNTS = '/api/admin/service-accounts'
+
+export function listingOf(got: Partial<Listing> | null | undefined): Listing {
+  const teams = Array.isArray(got?.teams) ? got.teams : []
+  return {
+    teams: teams.map((team) => ({ ...team, members: team.members ?? [], grantsTo: team.grantsTo ?? [] })),
+    serviceAccounts: Array.isArray(got?.serviceAccounts) ? got.serviceAccounts : [],
+  }
+}
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.message ? error.message : fallback
@@ -192,7 +200,9 @@ export function TeamsView() {
   const t = useT()
   const [listing, setListing] = useState<Listing | null>(null)
   const load = useCallback(() => {
-    request<Listing>('GET', TEAMS).then(setListing).catch(() => setListing({ teams: [], serviceAccounts: [] }))
+    request<Partial<Listing> | null>('GET', TEAMS)
+      .then((got) => setListing(listingOf(got)))
+      .catch(() => setListing(listingOf(null)))
   }, [])
   useEffect(load, [load])
   return (

@@ -19,6 +19,7 @@ const CREATOR: &[&str] = &["creator.type"];
 const AGENT_VERSION: &[&str] = &["agent.version"];
 const EXECUTOR: &[&str] = &["executor"];
 const SCOPE: &[&str] = &["scope"];
+const APPLICATION: &[&str] = &["application"];
 const SURFACE: &str = "surface";
 const DENIED: &str = "denied";
 
@@ -38,6 +39,7 @@ pub fn filled(event: &mut AuditEvent, fields: &mut BTreeMap<String, Value>, reda
     });
     event.executor = taken(fields, EXECUTOR, redactor);
     event.scope = taken(fields, SCOPE, redactor);
+    event.application = taken(fields, APPLICATION, redactor);
     event.failure_stage = stage_of(event, fields, redactor);
     event.creator_type = creator_of(event, fields, redactor);
 }

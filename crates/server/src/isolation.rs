@@ -25,17 +25,17 @@ pub fn prepare(data: &Path, store: &Arc<Store>) -> Result<(), String> {
     let open = [WORKSPACES, WORKTREES].map(|name| data.join(name));
     let kept: Vec<PathBuf> = open.iter().cloned().chain([rules.homes.clone()]).collect();
     let store = Arc::clone(store);
-    let people: platform::confine::People = Arc::new(move |owner: &str| {
+    let identities: platform::confine::Identities = Arc::new(move |owner: &str| {
         let number = store.execution_number(owner).map_err(std::io::Error::other)?;
         u32::try_from(number).map_err(std::io::Error::other)
     });
-    platform::confine::activate(rules, people)?;
+    platform::confine::activate(rules, identities)?;
     closed(data, &kept).map_err(|error| format!("{}: {error}", data.display()))?;
     let [workspaces, worktrees] = open;
     let made = platform::confine::passable_dir(&workspaces).and_then(|()| platform::confine::shared_dir(&worktrees));
     made.map_err(|error| error.to_string())?;
     adopted(&workspaces, &worktrees).map_err(|error| error.to_string())?;
-    tracing::info!("each person's agents run as their own user");
+    tracing::info!("each execution identity runs as its own user");
     Ok(())
 }
 

@@ -243,6 +243,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE audit_trail ADD COLUMN agent TEXT;
     ALTER TABLE audit_trail ADD COLUMN executor TEXT;
     ALTER TABLE audit_trail ADD COLUMN scope TEXT;
+    ALTER TABLE audit_trail ADD COLUMN application TEXT;
     CREATE INDEX audit_trail_by_operation ON audit_trail (operation, at);
 ",
     "

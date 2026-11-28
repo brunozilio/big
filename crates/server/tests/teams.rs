@@ -103,13 +103,13 @@ async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administr
     let world = team_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
     send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
-    let body = json!({ "key": "service:workflow:entrega", "owner": "team:a" });
+    let body = json!({ "key": "service:workflow:default", "owner": "team:a" });
     let (status, _) = send(&world, &ana, Method::PUT, "/api/admin/service-accounts", Some(body.clone())).await;
     assert_eq!(status, 403);
     let (status, _) = send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(body)).await;
     assert_eq!(status, 204);
     assert_eq!(
-        world.store.service_owner("service:workflow:entrega").expect("read"),
+        world.store.service_owner("service:workflow:default").expect("read"),
         Some("team:a".to_owned())
     );
     let (status, _) = send(
@@ -117,7 +117,7 @@ async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administr
         &boss,
         Method::PUT,
         "/api/admin/service-accounts",
-        Some(json!({ "key": "service:workflow:entrega", "owner": "service:agent:dev" })),
+        Some(json!({ "key": "service:workflow:default", "owner": "service:agent:dev" })),
     )
     .await;
     assert_eq!(status, 400);
@@ -162,4 +162,31 @@ async fn a_grant_lets_another_team_see_the_connections_until_it_is_revoked() {
     assert_eq!(status, 204);
     let (_, revoked) = send(&world, &bia, Method::GET, "/api/connections", None).await;
     assert!(!revoked.to_string().contains("jira-a"), "{revoked}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_of_a_team_is_hidden_from_the_other_team_and_refused_on_action() {
+    let world = team_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    for team in ["a", "b"] {
+        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": team, "name": team }))).await;
+    }
+    world.store.set_member("a", &UserId("ana".into()), TeamRole::Lead).expect("ana leads a");
+    world.store.set_member("b", &UserId("bia".into()), TeamRole::Lead).expect("bia leads b");
+    let account = json!({ "key": "service:workflow:default", "owner": "team:a" });
+    send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(account)).await;
+    let made = json!({ "text": "Corrigir o login", "issue": null, "model": "auto", "attachments": [] });
+    let (status, item) = send(&world, &ana, Method::POST, "/api/items", Some(made)).await;
+    assert_eq!(status, 200, "{item}");
+    let id = item["id"].as_str().expect("id").to_owned();
+    let (status, _) = send(&world, &ana, Method::GET, &format!("/api/items/{id}/usage"), None).await;
+    assert_eq!(status, 200, "the team sees its item");
+    let (status, _) = send(&world, &bia, Method::GET, &format!("/api/items/{id}/usage"), None).await;
+    assert_eq!(status, 404, "the other team does not read it");
+    let (status, _) = send(&world, &bia, Method::POST, &format!("/api/items/{id}/rerun"), None).await;
+    assert_eq!(status, 404, "the other team cannot act on it");
+    let (_, mine) = send(&world, &ana, Method::GET, "/api/items", None).await;
+    assert!(mine.to_string().contains(&id), "{mine}");
+    let (_, listed) = send(&world, &bia, Method::GET, "/api/items", None).await;
+    assert!(!listed.to_string().contains(&id), "{listed}");
 }

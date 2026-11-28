@@ -142,6 +142,7 @@ impl Orchestrator {
         }
         if parent.is_none() {
             crate::factory::stamp(&self.shared, &resources, &mut input)?;
+            self.stamp_owner(workflow, &mut input)?;
         }
         self.stamp_language(&mut input, parent.as_ref())?;
         let id = ItemId::new();
@@ -162,6 +163,17 @@ impl Orchestrator {
             crate::naming::name(&self.shared, id.clone(), text, home, wanted);
         }
         Ok(id)
+    }
+
+    fn stamp_owner(&self, workflow: &str, input: &mut Value) -> Result<()> {
+        let Some(fields) = input.as_object_mut() else { return Ok(()) };
+        if fields.get(domain::principal::OWNER_FIELD).and_then(Value::as_str).is_some() {
+            return Ok(());
+        }
+        let creator = fields.get("creator").and_then(Value::as_str).unwrap_or(domain::principal::LOCAL_USER).to_owned();
+        let owner = crate::owners::workflow_identity(&self.shared.store, workflow, &creator)?;
+        fields.insert(domain::principal::OWNER_FIELD.to_owned(), Value::String(owner));
+        Ok(())
     }
 
     fn stamp_language(&self, input: &mut Value, parent: Option<&ItemId>) -> Result<()> {

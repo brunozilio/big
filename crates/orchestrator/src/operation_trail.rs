@@ -28,11 +28,12 @@ pub fn recorded(gated: &Gated<'_>, call: &Call, authorized: &Authorized, done: &
     let creator = CreatorType::Automation.word();
     let user = gated.item.input["creator"].as_str().unwrap_or_default();
     let scope = gated.shared.store.service_owner(gated.owner).ok().flatten().unwrap_or_else(|| gated.owner.to_owned());
+    let application = crate::application::id_of(&gated.item.input).unwrap_or_default();
     let (executor, step, code, wait) = (gated.owner, gated.key.step.as_str(), authorized.code(), authorized.waited_ms);
     match done {
         Ok(_) => tracing::info!(
             target: "audit",
-            surface, user, executor, scope, step, capability = %call.capability, connection = call.connection.as_deref(),
+            surface, user, executor, scope, application = %application, step, capability = %call.capability, connection = call.connection.as_deref(),
             operation.id = %tag.id, operation.version = version, operation.name = name,
             decision.code = code, authorized_by = %by, approval.wait_ms = wait, creator.type = creator,
             outcome = "success",
@@ -40,7 +41,7 @@ pub fn recorded(gated: &Gated<'_>, call: &Call, authorized: &Authorized, done: &
         ),
         Err(failure) => tracing::warn!(
             target: "audit",
-            surface, user, executor, scope, step, capability = %call.capability, connection = call.connection.as_deref(),
+            surface, user, executor, scope, application = %application, step, capability = %call.capability, connection = call.connection.as_deref(),
             operation.id = %tag.id, operation.version = version, operation.name = name,
             decision.code = code, authorized_by = %by, approval.wait_ms = wait, creator.type = creator,
             outcome = "failure", failure.stage = stage_of(failure).map(FailureStage::word), error.message = message_of(failure),

@@ -5,7 +5,7 @@ use crate::{Result, unsigned};
 
 pub(crate) const COLUMNS: &str = "seq, at, actor, subject, action, policy, outcome, detail, prev, hash, \
      schema_version, operation, friendly_name, policy_version, decision_code, layer, failure_stage, \
-     approval_wait_ms, authorized_by, creator_type, agent, executor, scope";
+     approval_wait_ms, authorized_by, creator_type, agent, executor, scope, application";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Stored {
@@ -32,6 +32,7 @@ pub(crate) struct Stored {
     pub agent: Option<String>,
     pub executor: Option<String>,
     pub scope: Option<String>,
+    pub application: Option<String>,
 }
 
 impl Stored {
@@ -60,6 +61,7 @@ impl Stored {
             agent: event.agent.clone(),
             executor: event.executor.clone(),
             scope: event.scope.clone(),
+            application: event.application.clone(),
         }
     }
 
@@ -89,6 +91,7 @@ impl Stored {
             agent: row.get(20)?,
             executor: row.get(21)?,
             scope: row.get(22)?,
+            application: row.get(23)?,
         })
     }
 
@@ -113,6 +116,7 @@ impl Stored {
             agent: self.agent.clone(),
             executor: self.executor.clone(),
             scope: self.scope.clone(),
+            application: self.application.clone(),
             detail: serde_json::from_str(&self.detail)?,
         })
     }
@@ -142,6 +146,7 @@ impl Stored {
             self.agent.value(),
             self.executor.value(),
             self.scope.value(),
+            self.application.value(),
         ]
     }
 }
