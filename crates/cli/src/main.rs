@@ -3,6 +3,7 @@ mod discovered;
 mod git_credential;
 mod http;
 mod instance;
+mod link;
 mod logging;
 mod mcp;
 mod runner;
@@ -44,6 +45,8 @@ enum Internal {
     Mcp(mcp::Args),
     #[command(about = "Install the workflow SDK as a local package, without publishing it")]
     Sdk(sdk::Args),
+    #[command(about = "Link a folder's agents, workflows and connectors into the content folder, without copying")]
+    Link(link::Args),
     #[command(about = "Run a workflow locally with fixtures in place of the connectors")]
     Workflow(workflow::Args),
     #[command(
@@ -78,6 +81,7 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::GitCredential(args)) => git_credential::run(args),
         Some(Internal::Mcp(args)) => data_dir().and_then(|data| mcp::run(args, data)),
         Some(Internal::Sdk(args)) => sdk::run(args),
+        Some(Internal::Link(args)) => link::run(args),
         Some(Internal::Workflow(args)) => workflow::run(args),
         Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
