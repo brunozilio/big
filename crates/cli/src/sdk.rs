@@ -1,0 +1,103 @@
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use serde_json::json;
+
+const CONTENT: &str = "content";
+const ENTRY: &str = "sdk/index.js";
+
+#[derive(Debug, clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum Action {
+    #[command(about = "Write the workflow SDK into a folder as a local package, to depend on it with `file:`")]
+    Install { folder: PathBuf },
+    #[command(about = "Create a workflow folder: the SDK in node_modules, a package.json, an example workflow and fixtures")]
+    Init { folder: PathBuf },
+}
+
+pub fn run(args: Args) -> Result<ExitCode, String> {
+    match args.action {
+        Action::Install { folder } => install(&folder).map(|name| {
+            println!("installed {name} into {}", folder.display());
+            ExitCode::SUCCESS
+        }),
+        Action::Init { folder } => init(&folder).map(|()| {
+            println!("created the workflow folder {}", folder.display());
+            ExitCode::SUCCESS
+        }),
+    }
+}
+
+pub fn package_name() -> String {
+    format!("@{}/sdk", brand::COMPANY.to_lowercase())
+}
+
+fn manifest() -> String {
+    json!({
+        "name": package_name(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "private": true,
+        "type": "module",
+        "main": format!("./{CONTENT}/{ENTRY}"),
+        "exports": { ".": format!("./{CONTENT}/{ENTRY}") },
+        "files": [CONTENT],
+    })
+    .to_string()
+}
+
+pub fn install(folder: &Path) -> Result<String, String> {
+    let files = content::builtin_files("");
+    if files.is_empty() || content::builtin(ENTRY).is_none() {
+        return Err("the workflow SDK is not built into this binary".to_owned());
+    }
+    write(&folder.join("package.json"), manifest().as_bytes())?;
+    for (path, bytes) in files {
+        write(&folder.join(CONTENT).join(path), &bytes)?;
+    }
+    Ok(package_name())
+}
+
+fn init(folder: &Path) -> Result<(), String> {
+    let name = install(&folder.join("node_modules").join(package_name()))?;
+    let package = json!({ "name": "workflows", "private": true, "type": "module", "dependencies": { name.clone(): "*" } });
+    write(&folder.join("package.json"), format!("{package:#}\n").as_bytes())?;
+    write(&folder.join("workflows/example.js"), example(&name).as_bytes())?;
+    write(&folder.join("fixtures/example.json"), b"{\n  \"tracker.comment\": { \"id\": \"c1\" }\n}\n")
+}
+
+fn example(name: &str) -> String {
+    format!(
+        "import {{ workflow, on }} from \"{name}\";\n\nworkflow({{\n  name: \"example\",\n  triggers: [on(\"tracker.issue.created\")],\n  async run(ctx, item) {{\n    const plan = await ctx.agent(\"planner\", `planeje ${{item.title}}`);\n    return {{ plan: plan.text }};\n  }},\n}});\n"
+    )
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    std::fs::write(path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_package_is_named_after_the_company_and_holds_the_sdk_entry() {
+        let folder = std::env::temp_dir().join(format!("sdk-install-{}", std::process::id()));
+        let name = install(&folder).expect("install");
+        assert_eq!(name, package_name());
+        assert!(folder.join(CONTENT).join(ENTRY).is_file());
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(folder.join("package.json")).expect("manifest"))
+                .expect("json");
+        assert_eq!(manifest["type"], "module");
+        assert_eq!(manifest["name"], package_name());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}
