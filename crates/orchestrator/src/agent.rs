@@ -323,6 +323,7 @@ impl AgentEffect<'_> {
         let item_owner = crate::owners::of(&self.shared.store, &state);
         let identity = crate::owners::agent_identity(&self.shared.store, &item_owner, &name)
             .map_err(|error| Failure::permanent(error.to_string()))?;
+        request.host.reach = self.shared.store.reach_of(&identity).map_err(|error| Failure::permanent(error.to_string()))?;
         request.host.owner = Some(identity);
         request.host.reads = domain::label::reads(&state);
         request.host.attribution = crate::spend::attribution(self.item, &self.key.step, self.command);

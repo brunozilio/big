@@ -88,6 +88,7 @@ mod tests {
 
     fn memory(lineage: Option<Lineage>) -> Memory {
         Memory {
+            owner: None,
             id: MemoryId(4),
             kind: MemoryKind::Semantic,
             text: "deploys skip review on fridays".into(),

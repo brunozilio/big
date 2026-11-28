@@ -32,7 +32,7 @@ fn remember(text: &str) -> MemoryEdit {
 }
 
 fn by_user() -> Provenance {
-    Provenance { author: Author::User, now: 5, origin: None, lineage: None }
+    Provenance { author: Author::User, now: 5, origin: None, lineage: None, owner: None }
 }
 
 fn ended(completed: bool) -> domain::memory::scorecard::RunOutcome {
@@ -157,9 +157,9 @@ fn what_an_agent_is_given_counts_as_used() {
 
     memories.brief(RunId::new(), &request(dir.path()), false);
     assert_eq!(uses(), vec![1, 1], "everything recalled");
-    memories.find(dir.path(), "wgpu", 5, &mut MemorySearches::default());
+    memories.find(dir.path(), "wgpu", 5, &mut MemorySearches::default(), &[]);
     assert_eq!(uses(), vec![2, 1], "only what the search found");
-    memories.find(dir.path(), "wgpu", 5, &mut MemorySearches::new([MemoryId(0)]));
+    memories.find(dir.path(), "wgpu", 5, &mut MemorySearches::new([MemoryId(0)]), &[]);
     assert_eq!(uses(), vec![2, 1], "what was already shown is not counted again");
 }
 
@@ -223,7 +223,7 @@ fn what_another_process_changed_is_read_not_what_this_one_remembers_reading() {
     elsewhere.edit(project, &[remember("Ships on Linux")], by_user()).expect("elsewhere");
 
     assert_eq!(listed(&here.load(project)).len(), 2, "the list");
-    let found = here.find(project, "linux", 5, &mut MemorySearches::default());
+    let found = here.find(project, "linux", 5, &mut MemorySearches::default(), &[]);
     assert!(matches!(&found, SearchAnswer::Found(found) if found[0].text == "Ships on Linux"), "{found:?}");
     let recalled = here.brief(RunId::new(), &request(project), false).host.memory.expect("brief").recalled;
     assert_eq!(recalled.len(), 2, "what a run is briefed with");
@@ -234,6 +234,6 @@ fn what_another_process_changed_is_read_not_what_this_one_remembers_reading() {
 
     elsewhere.edit(project, &[MemoryEdit::Forget { id: MemoryId(0) }], by_user()).expect("forget");
     assert_eq!(forgotten(&here.load(project)).len(), 1);
-    let found = here.find(project, "wgpu", 5, &mut MemorySearches::default());
+    let found = here.find(project, "wgpu", 5, &mut MemorySearches::default(), &[]);
     assert!(!matches!(&found, SearchAnswer::Found(found) if found.iter().any(|m| m.id == MemoryId(0))), "{found:?}");
 }

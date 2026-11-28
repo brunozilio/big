@@ -75,6 +75,12 @@ impl Store {
         Ok(theirs)
     }
 
+    pub fn reach_of(&self, owner: &str) -> Result<Vec<String>> {
+        let mut keys = vec![owner.to_owned()];
+        keys.extend(self.visible_owners(owner)?);
+        Ok(keys)
+    }
+
     fn visible_owners(&self, owner: &str) -> Result<Vec<String>> {
         if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
             return Ok(self.service_owner(owner)?.into_iter().collect());

@@ -9,10 +9,14 @@ fn personal(memories: &[Memory]) -> Vec<Memory> {
 }
 
 impl Memories {
-    pub fn find(&self, project: &Path, query: &str, limit: usize, searches: &mut MemorySearches) -> SearchAnswer {
+    pub fn find(&self, project: &Path, query: &str, limit: usize, searches: &mut MemorySearches, reach: &[String]) -> SearchAnswer {
         let shelves = self.shelves(project);
         let (kept, _) = self.known(&shelves);
-        let known: Vec<Memory> = kept.into_iter().chain(team::load(&self.gate(project), &self.redactor)).collect();
+        let known: Vec<Memory> = kept
+            .into_iter()
+            .chain(team::load(&self.gate(project), &self.redactor))
+            .filter(|memory| domain::memory::reachable(memory, reach))
+            .collect();
         let scores = search(query, &known);
         let mut order: Vec<usize> = (0..known.len()).filter(|&i| scores[i] > 0.0).collect();
         order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
@@ -47,7 +51,11 @@ impl Memories {
         let budget = if tool { RecallBudget::WITH_TOOL } else { RecallBudget::default() };
         let (kept, _) = self.known(&shelves);
         let held = kept.len();
-        let known: Vec<Memory> = kept.into_iter().chain(team::load_in(project, &self.redactor)).collect();
+        let known: Vec<Memory> = kept
+            .into_iter()
+            .chain(team::load_in(project, &self.redactor))
+            .filter(|memory| domain::memory::reachable(memory, &request.host.reach))
+            .collect();
         let recalled = recall(&request.prompt.text, &known, budget, now());
         self.mark_used(&shelves, &personal(&recalled));
         let anchored = if base.anchors {

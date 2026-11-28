@@ -5,6 +5,7 @@ use domain::label::SessionReads;
 use domain::memory::MemorySearches;
 use domain::{PromptRequest, RunId};
 
+use super::Viewer;
 use super::mcp::MemoryEndpoint;
 use crate::features::context::{Context, Finish};
 
@@ -27,7 +28,8 @@ pub fn prepare(context: &Context<'_>, run: RunId, request: PromptRequest) -> (Pr
         let shown = if first { brief.recalled.iter().map(|m| m.id).collect() } else { Vec::new() };
         let searches = MemorySearches::new(shown);
         let project = request.session.cwd.clone();
-        let endpoint = MemoryEndpoint::for_run(memories.clone(), project, searches, surface, Arc::clone(&reads));
+        let viewer = Viewer { owner: request.host.owner.clone(), reach: request.host.reach.clone() };
+        let endpoint = MemoryEndpoint::for_run(memories.clone(), project, searches, surface, Arc::clone(&reads), viewer);
         request.host.credentials.mcp.push(endpoint);
     }
     let kept = request.clone();

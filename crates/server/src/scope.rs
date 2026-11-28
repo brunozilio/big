@@ -203,6 +203,14 @@ fn said_owner_unknown() -> Spoken {
     )
 }
 
+pub fn viewer_of(shared: &Shared, owner: Option<&str>) -> ApiResult<app::Viewer> {
+    let reach = match owner {
+        Some(owner) => shared.backend.store.reach_of(owner)?,
+        None => Vec::new(),
+    };
+    Ok(app::Viewer { owner: owner.map(str::to_owned), reach })
+}
+
 pub fn access_of(shared: &Shared, person: &Principal) -> ApiResult<Access> {
     let memberships = shared.backend.store.memberships_of(&person.user)?;
     Ok(Access { org_admin: is_admin(shared, person), memberships })

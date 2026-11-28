@@ -32,6 +32,12 @@ pub use shelf::{ApplicationOf, ApplicationRef, MemoryShelf};
 
 type Books = HashMap<String, Revised>;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Viewer {
+    pub owner: Option<String>,
+    pub reach: Vec<String>,
+}
+
 #[derive(Clone)]
 pub struct Memories {
     store: Arc<dyn MemoryStore>,
@@ -261,7 +267,7 @@ impl Memories {
             return None;
         }
         let lineage = reading::lineage(Some(reads));
-        let by = Provenance { author: Author::Agent, now: now(), origin: brief.origin.clone(), lineage };
+        let by = Provenance { author: Author::Agent, now: now(), origin: brief.origin.clone(), lineage, owner: request.host.owner.clone() };
         let before = self.load(&request.session.cwd).memories;
         let applied = self.edit(&request.session.cwd, &edits, by);
         Some(applied.map(|listing| applied_since(&before, listing)))

@@ -28,6 +28,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let mut workspace = Workspace::new(dir.path());
         workspace.anchored_memories = vec![Memory {
+            owner: None,
             id: MemoryId(4),
             kind: MemoryKind::Semantic,
             text: "Keep retries at 4".into(),

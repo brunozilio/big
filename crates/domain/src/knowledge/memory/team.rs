@@ -58,6 +58,7 @@ pub fn parse(at: usize, name: &str, text: &str, redactor: &crate::redact::Redact
         touches,
         credit,
         lineage: None,
+        owner: None,
     })
 }
 

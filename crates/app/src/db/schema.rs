@@ -53,4 +53,6 @@ CREATE TABLE memory_undo_points (
 
 const MEMORY_LINEAGE: &str = "ALTER TABLE memories ADD COLUMN lineage TEXT";
 
-pub(super) const MIGRATIONS: &[&str] = &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE];
+const MEMORY_OWNER: &str = "ALTER TABLE memories ADD COLUMN owner TEXT";
+
+pub(super) const MIGRATIONS: &[&str] = &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER];

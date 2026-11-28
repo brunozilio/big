@@ -113,7 +113,9 @@ impl Asked<'_> {
                     super::session_reads::Session::Open(reads) => Some(reads),
                     _ => None,
                 };
-                Ok(self.ctx.backend.client.memory_mcp(&super::project(self.headers)?, ORIGIN, reads))
+                let owner = crate::scope::session_owner(self.ctx, self.id);
+                let viewer = crate::scope::viewer_of(self.ctx, owner.as_deref()).unwrap_or_default();
+                Ok(self.ctx.backend.client.memory_mcp(&super::project(self.headers)?, ORIGIN, reads, viewer))
             }
             _ => {
                 let told = format!(

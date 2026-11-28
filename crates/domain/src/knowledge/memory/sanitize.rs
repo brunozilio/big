@@ -20,6 +20,17 @@ pub fn sanitize(text: &str, redactor: &Redactor) -> Sanitized {
 }
 
 impl MemoryEdit {
+    pub fn named(&self) -> Option<super::MemoryId> {
+        match self {
+            Self::Forget { id }
+            | Self::Revise { id, .. }
+            | Self::Reclassify { id, .. }
+            | Self::Restore { id }
+            | Self::Purge { id } => Some(*id),
+            Self::Remember { .. } | Self::PurgeSource { .. } => None,
+        }
+    }
+
     pub fn redacted(&self, redactor: &Redactor) -> MemoryEdit {
         let mut edit = self.clone();
         if let MemoryEdit::Remember { text, .. } | MemoryEdit::Revise { text, .. } = &mut edit {

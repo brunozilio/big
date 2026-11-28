@@ -93,6 +93,8 @@ pub struct Policy {
 pub struct HostContext {
     #[serde(default)]
     pub memory: Option<MemoryBrief>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reach: Vec<String>,
     #[serde(default)]
     pub extensions: Option<Extensions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

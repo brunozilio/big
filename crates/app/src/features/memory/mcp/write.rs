@@ -82,15 +82,17 @@ fn target(edit: &MemoryEdit) -> Option<MemoryId> {
 pub(super) struct Writer<'a> {
     pub origin: &'a str,
     pub lineage: Option<Lineage>,
+    pub owner: Option<String>,
+    pub reach: &'a [String],
 }
 
 pub(super) fn applied(memories: &Memories, project: &Path, edit: MemoryEdit, writer: Writer<'_>) -> Value {
-    let known = memories.load(project).memories;
+    let known: Vec<_> = memories.load(project).memories.into_iter().filter(|memory| domain::memory::reachable(memory, writer.reach)).collect();
     if let Some(id) = target(&edit).filter(|id| !known.iter().any(|memory| memory.id == *id)) {
         return text_result(format!("There is no memory [{}] in this project; search for it first.", id.0), true);
     }
     let origin = Some(writer.origin.to_owned());
-    let by = Provenance { author: Author::Agent, now: now(), origin, lineage: writer.lineage };
+    let by = Provenance { author: Author::Agent, now: now(), origin, lineage: writer.lineage, owner: writer.owner };
     let listing = match memories.edit(project, std::slice::from_ref(&edit), by) {
         Ok(listing) => listing,
         Err(error) => return text_result(error, true),

@@ -225,11 +225,12 @@ fn send_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<()> {
     let agent = shared.backend.orchestrator.session_agent(session)?;
     let mode = session_view::free_mode(agent.as_ref(), &shown);
     let owner = crate::scope::session_owner(shared, session);
+    let reach = crate::scope::viewer_of(shared, owner.as_deref())?.reach;
     let mine = owner.as_deref().unwrap_or(domain::principal::LOCAL_USER);
     let style = shared.backend.store.output_style_for(mine);
     let language = shared.backend.store.language_for(mine).ok();
     let message =
-        Message { session, folder: row.folder, text: &text, model, effort, agent, mode, style, language, shown, owner };
+        Message { session, folder: row.folder, text: &text, model, effort, agent, mode, style, language, shown, owner, reach };
     shared.chats.send(&shared.backend.client, message, notify)
 }
 
@@ -254,6 +255,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         language: shared.backend.store.language().ok(),
         shown: Shown::default(),
         owner: crate::scope::session_owner(shared, session),
+        reach: crate::scope::viewer_of(shared, crate::scope::session_owner(shared, session).as_deref())?.reach,
     };
     let answer = crate::chats::Chats::side(&shared.backend.client, &message)?;
     Ok(json!({ "answer": answer }))

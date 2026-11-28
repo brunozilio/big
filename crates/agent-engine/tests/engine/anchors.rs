@@ -12,6 +12,7 @@ use crate::{Source, finish, model, start};
 
 fn retries() -> Memory {
     Memory {
+        owner: None,
         id: MemoryId(7),
         kind: MemoryKind::Semantic,
         text: "Keep defaultRetryMax at 4".into(),

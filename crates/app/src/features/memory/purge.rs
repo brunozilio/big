@@ -43,6 +43,7 @@ mod tests {
             label: None,
         });
         Memory {
+            owner: None,
             id: MemoryId(id),
             kind: MemoryKind::Semantic,
             text: format!("m{id}"),

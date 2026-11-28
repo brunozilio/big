@@ -3,15 +3,18 @@ use std::sync::Arc;
 
 use app::api::memory::MemoryListing;
 use app::{ApplicationOf, ApplicationRef, MemoryShelf};
+use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
+use domain::principal::Principal;
 use domain::{MemoryEdit, MemoryId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use store::{Application, Store};
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
+use crate::scope::viewer_of;
 use crate::state::Ctx;
 
 #[derive(Deserialize)]
@@ -79,29 +82,54 @@ fn kept(listing: &MemoryListing) -> Value {
     json!({ "memories": listing.memories, "forgotten": listing.forgotten })
 }
 
-fn application(client: &app::Client, application: &Application) -> Value {
+fn application(client: &app::Client, application: &Application, reach: &[String]) -> Value {
     let repositories: Vec<Value> = application
         .repositories
         .iter()
         .filter(|repository| !repository.directory.is_empty())
         .map(|repository| {
             let directory = PathBuf::from(&repository.directory);
-            let mut listed = kept(&client.memory_shelf(&MemoryShelf::Repository(directory.clone())));
+            let mut listed = kept(&client.memory_shelf(&MemoryShelf::Repository(directory.clone()), reach));
             listed["directory"] = json!(repository.directory);
             listed["team"] = json!(client.team_memories(&directory));
             listed
         })
         .collect();
-    let mut listed = kept(&client.memory_shelf(&MemoryShelf::Application(application.id.clone())));
+    let mut listed = kept(&client.memory_shelf(&MemoryShelf::Application(application.id.clone()), reach));
     listed["id"] = json!(application.id);
     listed["name"] = json!(application.name);
     listed["repositories"] = json!(repositories);
     listed
 }
 
-fn tree(client: &app::Client, store: &Store) -> ApiResult<Value> {
-    let applications: Vec<Value> = store.applications()?.iter().map(|it| application(client, it)).collect();
-    Ok(json!({ "global": kept(&client.memory_shelf(&MemoryShelf::Global)), "applications": applications }))
+fn tree(client: &app::Client, store: &Store, reach: &[String]) -> ApiResult<Value> {
+    let applications: Vec<Value> = store.applications()?.iter().map(|it| application(client, it, reach)).collect();
+    Ok(json!({ "global": kept(&client.memory_shelf(&MemoryShelf::Global, reach)), "applications": applications }))
+}
+
+fn visible_to(shared: &crate::state::Shared, owner: &str) -> ApiResult<Vec<String>> {
+    Ok(viewer_of(shared, Some(owner))?.reach)
+}
+
+fn scoped(edit: MemoryEdit, shelf: &app::api::memory::MemoryListing) -> ApiResult<Vec<MemoryEdit>> {
+    if let MemoryEdit::PurgeSource { source } = &edit {
+        return Ok(shelf
+            .memories
+            .iter()
+            .chain(shelf.forgotten.iter().map(|gone| &gone.memory))
+            .filter(|memory| memory.origin.as_deref() == Some(source.as_str()))
+            .map(|memory| MemoryEdit::Purge { id: memory.id })
+            .collect());
+    }
+    if let Some(id) = edit.named() {
+        ensure_visible(id, shelf)?;
+    }
+    Ok(vec![edit])
+}
+
+fn ensure_visible(id: MemoryId, shelf: &app::api::memory::MemoryListing) -> ApiResult<()> {
+    let found = shelf.memories.iter().chain(shelf.forgotten.iter().map(|gone| &gone.memory)).any(|memory| memory.id == id);
+    if found { Ok(()) } else { Err(unknown()) }
 }
 
 fn parsed<T: for<'de> Deserialize<'de>>(body: Value) -> ApiResult<T> {
@@ -114,23 +142,38 @@ fn parsed<T: for<'de> Deserialize<'de>>(body: Value) -> ApiResult<T> {
     })
 }
 
-pub async fn list(State(ctx): State<Ctx>) -> ApiResult<Response> {
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store)?))
+pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
+    let reach = visible_to(&ctx, person.owner())?;
+    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
 }
 
-pub async fn edit(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Response> {
+pub async fn edit(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
     let change: Change = parsed(body)?;
     let shelf = checked(&ctx.backend.store, change.shelf)?;
-    ctx.backend.client.edit_memory(&shelf, change.edit).map_err(ApiError::failed)?;
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store)?))
+    let reach = visible_to(&ctx, person.owner())?;
+    let listing = ctx.backend.client.memory_shelf(&shelf, &reach);
+    for edit in scoped(change.edit, &listing)? {
+        ctx.backend.client.edit_memory(&shelf, edit, Some(person.owner().to_owned())).map_err(ApiError::failed)?;
+    }
+    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
 }
 
-pub async fn moved(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Response> {
+pub async fn moved(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
     let wanted: Move = parsed(body)?;
     let from = checked(&ctx.backend.store, wanted.from)?;
     let to = checked(&ctx.backend.store, wanted.to)?;
+    let reach = visible_to(&ctx, person.owner())?;
+    ensure_visible(wanted.id, &ctx.backend.client.memory_shelf(&from, &reach))?;
     ctx.backend.client.move_memory(&from, wanted.id, &to).map_err(ApiError::bad)?;
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store)?))
+    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
 }
 
 #[cfg(test)]

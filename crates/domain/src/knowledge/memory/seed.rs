@@ -110,6 +110,7 @@ mod tests {
             session(&["use pnpm for every install here", "/model sonnet please now", "Why does use pnpm fail here?"]),
         ];
         let known = Memory {
+            owner: None,
             id: MemoryId(0),
             kind: MemoryKind::Procedural,
             text: "Use pnpm for every install".into(),

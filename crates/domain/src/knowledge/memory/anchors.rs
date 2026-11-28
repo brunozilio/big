@@ -87,6 +87,7 @@ mod tests {
 
     fn memory(id: u32, touches: &[&str]) -> Memory {
         Memory {
+            owner: None,
             id: MemoryId(id),
             kind: MemoryKind::Semantic,
             text: format!("m{id}"),

@@ -32,6 +32,7 @@ pub struct Headless {
     pub output_style: Option<String>,
     pub language: Option<domain::Language>,
     pub owner: Option<String>,
+    pub reach: Vec<String>,
 }
 
 impl Session {
@@ -112,6 +113,7 @@ impl Session {
     fn start(&self, mut request: PromptRequest) -> Result<Run, Error> {
         request.policy.max_turns = self.headless.max_turns;
         request.host.owner.clone_from(&self.headless.owner);
+        request.host.reach.clone_from(&self.headless.reach);
         request.session.append_system.clone_from(&self.headless.append_system);
         request.session.fallback_model.clone_from(&self.headless.fallback_model);
         request.session.teammate.clone_from(&self.headless.teammate);

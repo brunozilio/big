@@ -36,6 +36,7 @@ struct Resumed {
     style: Option<String>,
     language: Option<domain::Language>,
     owner: Option<String>,
+    reach: Vec<String>,
 }
 
 impl Resumed {
@@ -50,6 +51,7 @@ impl Resumed {
             output_style: self.style.clone(),
             language: self.language,
             owner: self.owner.clone(),
+            reach: self.reach.clone(),
             ..Headless::default()
         });
         session
@@ -82,6 +84,7 @@ pub struct Message<'a> {
     pub language: Option<domain::Language>,
     pub shown: Shown,
     pub owner: Option<String>,
+    pub reach: Vec<String>,
 }
 
 impl Chats {
@@ -117,6 +120,7 @@ impl Chats {
             style: message.style.clone(),
             language: message.language,
             owner: message.owner.clone(),
+            reach: message.reach.clone(),
         };
         resumed.session().side(message.text).and_then(app::Run::side_answer).map_err(ApiError::failed)
     }
@@ -144,6 +148,7 @@ impl Chats {
             style: message.style.clone(),
             language: message.language,
             owner: message.owner.clone(),
+            reach: message.reach.clone(),
         };
         let mut session = resumed.session();
         if let Some(effort) = message.effort {

@@ -122,3 +122,19 @@ async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administr
     .await;
     assert_eq!(status, 400);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_written_by_a_person_is_seen_by_that_person_only() {
+    let world = team_world().await;
+    let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
+    let remembered = json!({
+        "shelf": { "scope": "global" },
+        "edit": { "op": "remember", "kind": "semantic", "text": "a memória do boss", "tags": [] }
+    });
+    let (status, _) = send(&world, &boss, Method::POST, "/api/memories", Some(remembered)).await;
+    assert_eq!(status, 200);
+    let (_, mine) = send(&world, &boss, Method::GET, "/api/memories", None).await;
+    assert!(mine.to_string().contains("a memória do boss"), "{mine}");
+    let (_, theirs) = send(&world, &ana, Method::GET, "/api/memories", None).await;
+    assert!(!theirs.to_string().contains("a memória do boss"), "{theirs}");
+}

@@ -2,6 +2,7 @@ use super::*;
 
 fn memory(id: u32) -> Memory {
     Memory {
+        owner: None,
         id: MemoryId(id),
         kind: MemoryKind::Semantic,
         text: format!("Fact {id}"),

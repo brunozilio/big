@@ -89,6 +89,7 @@ fn a_budget_is_kept_only_while_its_flag_is_on() {
 
 fn anchor() -> Memory {
     Memory {
+        owner: None,
         id: MemoryId(7),
         kind: MemoryKind::Semantic,
         text: "Keep defaultRetryMax at 4".into(),

@@ -9,7 +9,7 @@ use domain::{Memory, MemoryKind};
 use platform::sync::Locked;
 use serde_json::{Value, json};
 
-use super::Memories;
+use super::{Memories, Viewer};
 use super::gate::{Gate, access_of};
 use super::reading::Noted;
 
@@ -93,6 +93,7 @@ pub struct MemoryEndpoint {
     project: PathBuf,
     searches: Mutex<MemorySearches>,
     writer: Option<String>,
+    viewer: Viewer,
     surface: Surface,
     reads: Option<Reads>,
 }
@@ -104,15 +105,16 @@ impl MemoryEndpoint {
         searches: MemorySearches,
         surface: Surface,
         reads: Reads,
+        viewer: Viewer,
     ) -> LocalMcp {
         let searches = Mutex::new(searches);
-        let endpoint = Self { memories, project, searches, writer: None, surface, reads: Some(reads) };
+        let endpoint = Self { memories, project, searches, writer: None, viewer, surface, reads: Some(reads) };
         LocalMcp::new(MEMORY_SERVER, Arc::new(endpoint))
     }
 
-    pub fn for_agent(memories: Memories, project: PathBuf, origin: String, reads: Option<Reads>) -> LocalMcp {
+    pub fn for_agent(memories: Memories, project: PathBuf, origin: String, reads: Option<Reads>, viewer: Viewer) -> LocalMcp {
         let searches = Mutex::new(MemorySearches::default());
-        let endpoint = Self { memories, project, searches, writer: Some(origin), surface: Surface::Mcp, reads };
+        let endpoint = Self { memories, project, searches, writer: Some(origin), viewer, surface: Surface::Mcp, reads };
         LocalMcp::new(MEMORY_SERVER, Arc::new(endpoint))
     }
 
@@ -138,7 +140,7 @@ impl MemoryEndpoint {
         if self.writer.is_some() {
             *searches = MemorySearches::default();
         }
-        let found = self.memories.find(&self.project, query, limit, &mut searches);
+        let found = self.memories.find(&self.project, query, limit, &mut searches, &self.viewer.reach);
         if let SearchAnswer::Found(memories) = &found {
             Noted { surface: self.surface, stage: "tools/call" }.read(self.reads.as_ref(), memories);
         }
@@ -163,7 +165,12 @@ impl McpEndpoint for MemoryEndpoint {
                 Some(Ok(edit)) => match self.gate("tools/call").listed(name, access_of(&edit)) {
                     Some(refused) => Ok(text_result(refused, true)),
                     None => {
-                        let by = write::Writer { origin, lineage: super::reading::lineage(self.reads.as_ref()) };
+                        let by = write::Writer {
+                            origin,
+                            lineage: super::reading::lineage(self.reads.as_ref()),
+                            owner: self.viewer.owner.clone(),
+                            reach: &self.viewer.reach,
+                        };
                         Ok(write::applied(&self.memories, &self.project, edit, by))
                     }
                 },

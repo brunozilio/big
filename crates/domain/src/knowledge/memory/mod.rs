@@ -62,6 +62,8 @@ pub struct Memory {
     pub credit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<Lineage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
@@ -123,6 +125,7 @@ pub struct Provenance {
     pub now: i64,
     pub origin: Option<String>,
     pub lineage: Option<Lineage>,
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -199,6 +202,7 @@ impl MemoryBook {
             touches,
             credit: None,
             lineage: by.lineage.clone(),
+            owner: by.owner.clone(),
         });
         Some(id)
     }
@@ -325,3 +329,30 @@ mod lifecycle_tests;
 mod searches_tests;
 #[cfg(test)]
 mod tests;
+
+pub fn reachable(memory: &Memory, reach: &[String]) -> bool {
+    memory.owner.as_ref().is_none_or(|owner| reach.contains(owner))
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    fn kept(owner: Option<&str>) -> Memory {
+        let by = Provenance { author: Author::Agent, now: 1, origin: None, lineage: None, owner: owner.map(str::to_owned) };
+        let mut book = MemoryBook::default();
+        let id = book.remember(MemoryKind::Semantic, "x", &[], &[], &by).expect("kept");
+        book.memories.into_iter().find(|memory| memory.id == id).expect("memory")
+    }
+
+    #[test]
+    fn a_person_memory_is_reached_only_by_that_identity_and_team_or_shared_ones_by_members() {
+        let reach = vec!["ana".to_owned(), "team:a".to_owned()];
+        assert!(reachable(&kept(None), &[]));
+        assert!(reachable(&kept(Some("ana")), &reach));
+        assert!(reachable(&kept(Some("team:a")), &reach));
+        assert!(!reachable(&kept(Some("bia")), &reach));
+        assert!(!reachable(&kept(Some("service:workflow:entrega")), &reach));
+        assert!(!reachable(&kept(Some("ana")), &["service:workflow:entrega".to_owned()]));
+    }
+}

@@ -33,6 +33,7 @@ mod tests {
     #[test]
     fn every_memory_is_listed_with_its_id_kind_and_tags() {
         let memory = |id, kind, tags: &[&str]| Memory {
+            owner: None,
             id: MemoryId(id),
             kind,
             text: format!("m{id}"),

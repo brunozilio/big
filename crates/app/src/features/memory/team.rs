@@ -47,6 +47,7 @@ mod tests {
     fn a_shared_memory_is_read_back_by_everyone_in_the_project() {
         let project = tempfile::tempdir().expect("project");
         let mine = Memory {
+            owner: None,
             id: MemoryId(4),
             kind: MemoryKind::Procedural,
             text: "Run make check before pushing.".into(),
