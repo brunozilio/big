@@ -230,9 +230,75 @@ fn the_smartbear_sign_in_is_the_default_and_an_api_token_the_alternative() {
         zephyr().alternatives(Language::Portuguese).try_into().unwrap_or_else(|_| panic!("not one alternative"));
     let AuthSpec::Token(spec) = alternative.auth else { panic!("not a token") };
     assert_eq!((alternative.key.as_str(), alternative.label.as_str()), (API_TOKEN, "Usar API token"));
-    assert_eq!(spec.fields[0].name, "token");
-    assert!(spec.fields[0].help.contains("Zephyr API Access Tokens"));
-    assert_eq!(spec.access_token(&json!({ "token": " zt-1 " }), Language::Portuguese), Ok("zt-1".to_owned()));
+    let names: Vec<&str> = spec.fields.iter().map(|field| field.name.as_str()).collect();
+    assert_eq!(names, ["region", "token"]);
+    assert_eq!(spec.fields[0].value, "us");
+    assert!(spec.fields[0].setting && spec.fields[0].help.contains("eu"));
+    assert!(spec.fields[1].help.contains("Zephyr API Access Tokens"));
+    let given = json!({ "region": "eu", "token": " zt-1 " });
+    assert_eq!(spec.access_token(&given, Language::Portuguese), Ok(r#"{"token":"zt-1"}"#.to_owned()));
+    assert_eq!(spec.settings(&given), json!({ "region": "eu" }));
+}
+
+const REST_TOKEN: &str = r#"{"token":"zt"}"#;
+
+fn rest(settings: Value) -> Credentials {
+    super::creds(REST_TOKEN, settings)
+}
+
+#[tokio::test]
+async fn an_api_token_reaches_the_rest_api_of_its_region_and_keeps_the_region() {
+    let page = r#"{"values":[{"id":10,"key":"BIG","name":"Big"}],"isLast":true}"#;
+    let http = FakeHttp::new().once(Method::Get, "/v2/projects?startAt=0&maxResults=50", 200, page);
+    let accounts = zephyr().accounts(&http, &rest(json!({ "region": "eu" }))).await;
+    let Ok([account]) = accounts.as_deref() else { panic!("{accounts:?}") };
+    assert_eq!(account.settings, json!({ "region": "eu", "project": "BIG", "shown": { "projects": ["BIG"] } }));
+    let sent = &http.sent()[0];
+    assert_eq!(sent.url, "https://eu.api.zephyrscale.smartbear.com/v2/projects?startAt=0&maxResults=50");
+    assert_eq!(sent.header_value("authorization"), Some("Bearer zt"));
+    let http = FakeHttp::new().once(Method::Get, "/projects", 200, page);
+    assert!(zephyr().accounts(&http, &rest(json!({}))).await.is_ok());
+    assert!(http.sent()[0].url.starts_with("https://api.zephyrscale.smartbear.com/v2/"));
+    let wrong = zephyr().accounts(&FakeHttp::new(), &rest(json!({ "region": "mars" }))).await;
+    assert!(wrong.is_err_and(|error| error.class == ErrorClass::Permanent && error.message.contains("us, eu")));
+}
+
+#[tokio::test]
+async fn over_rest_a_case_is_created_given_its_steps_and_linked_to_the_issue() {
+    let http = FakeHttp::new()
+        .once(Method::Get, "/issuelinks/BIG-1/testcases", 200, "[]")
+        .once(Method::Get, "/testcases/nextgen", 200, r#"{"values":[],"nextStartAtId":null,"limit":50}"#)
+        .once(Method::Post, "/testcases/BIG-T7/teststeps", 201, r#"{"id":1}"#)
+        .once(Method::Post, "/testcases/BIG-T7/links/issues", 201, r#"{"id":2}"#)
+        .once(Method::Post, "/testcases", 201, r#"{"id":7,"key":"BIG-T7"}"#);
+    let args = json!({ "title": "Login works", "issue": "BIG-1", "issue_id": "10001", "steps": [{ "action": "open", "expected": "in" }] });
+    let answer = zephyr().call(&http, &rest(json!({ "project": "BIG" })), "tests.create_case", &args, "k1").await;
+    assert_eq!(answer, Ok(json!({ "ref": "BIG-T7", "title": "Login works", "url": "", "created": true })));
+    let sent = http.sent();
+    let shown: Vec<String> = sent.iter().map(|request| format!("{} {}", request.method.as_str(), request.url)).collect();
+    let base = "https://api.zephyrscale.smartbear.com/v2";
+    assert_eq!(shown[0], format!("GET {base}/issuelinks/BIG-1/testcases"));
+    assert!(shown[1].starts_with(&format!("GET {base}/testcases/nextgen?projectKey=BIG&nameOrKey=Login+works&limit=50")), "{}", shown[1]);
+    assert_eq!(shown[2], format!("POST {base}/testcases"));
+    assert_eq!(sent[2].body_json()["projectKey"], "BIG");
+    assert_eq!(sent[3].body_json(), json!({ "mode": "OVERWRITE", "items": [{ "inline": { "description": "open", "expectedResult": "in" } }] }));
+    assert_eq!(sent[4].body_json(), json!({ "issueId": 10001 }));
+}
+
+#[tokio::test]
+async fn over_rest_a_cycle_is_finished_by_putting_it_back_with_the_new_status() {
+    let statuses = r#"{"values":[{"id":3,"name":"Done"}],"isLast":true}"#;
+    let cycle = r#"{"id":4,"key":"OPS-R4","name":"Sprint","project":{"id":1},"status":{"id":1}}"#;
+    let http = FakeHttp::new()
+        .once(Method::Get, "/statuses", 200, statuses)
+        .once(Method::Get, "/testcycles/OPS-R4", 200, cycle)
+        .once(Method::Put, "/testcycles/OPS-R4", 200, "");
+    let args = json!({ "cycle": "OPS-R4", "status": "done" });
+    let answer = zephyr().call(&http, &rest(json!({})), "tests.finish_cycle", &args, "").await;
+    assert_eq!(answer, Ok(json!({ "ref": "OPS-R4", "status": "Done" })));
+    let sent = http.sent();
+    assert!(sent[0].url.contains("projectKey=OPS") && sent[0].url.contains("statusType=TEST_CYCLE"), "{}", sent[0].url);
+    assert_eq!(sent[2].body_json(), json!({ "id": 4, "key": "OPS-R4", "name": "Sprint", "project": { "id": 1 }, "status": { "id": 3 } }));
 }
 
 fn no_more(field: &str) -> Value {

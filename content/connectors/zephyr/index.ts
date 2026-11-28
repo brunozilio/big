@@ -1,17 +1,23 @@
-import { type ConfigSchema, type Creds, type Language, optionalText, pick, setting, text, textAt, tokenAlternative, tokenField, unknownAction, useApiToken, words } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, fail, isObject, optionalText, pick, setting, settingField, text, textAt, tokenAlternative, tokenField, unknownAction, useApiToken, words } from "sdk/connectors/index.ts";
 import { binding, options, projectOptions, tests } from "sdk/connectors/contracts.ts";
 import { items } from "sdk/connectors/mcp.ts";
 import { cases, createCase, createCycle, finishCycle, record } from "./cases.ts";
 import { type Api, idOf, lastPage, MOST_PAGES, PAGE } from "./api.ts";
+import { REGION, baseOf, knownRegions, restTool } from "./rest.ts";
 
 export { messages } from "sdk/connectors/index.ts";
 
 export const API_TOKEN = "api_token";
 
-type Ctx = { config: { mcp_url: string; oauth_redirect: string; scopes: string } } & Record<string, any>;
+type Ctx = { config: { mcp_url: string; oauth_redirect: string; scopes: string; region: string; regions: string } } & Record<string, any>;
 
 export const config: ConfigSchema = {
   mcp_url: { required: true, description: "The Zephyr MCP server" },
+  region: { default: "us", description: "The REST API region used when none is entered" },
+  regions: {
+    default: "us=https://api.zephyrscale.smartbear.com/v2 eu=https://eu.api.zephyrscale.smartbear.com/v2",
+    description: "The REST API of each region as region=base URL, separated by spaces",
+  },
   oauth_redirect: { required: true, description: "Where the sign-in returns, on this computer" },
   scopes: { required: true, description: "The OAuth scopes, separated by spaces" },
 };
@@ -32,16 +38,33 @@ export function presentation({ language }: { language: Language }) {
   };
 }
 
-export function alternatives({ language }: { language: Language }) {
+function tokenHelp(language: Language) {
+  return pick(
+    language,
+    "Sign in to Jira as the service user this connection acts as (a dedicated Atlassian account with access to the Zephyr projects), open ⚙ → System settings → Apps → Zephyr API Access Tokens and click Generate access token. The token acts with that user's Zephyr permissions.",
+    "Entra en Jira con el usuario de servicio con el que actúa esta conexión (una cuenta de Atlassian dedicada con acceso a los proyectos de Zephyr), abre ⚙ → Configuración del sistema → Apps → Zephyr API Access Tokens y haz clic en Generar token de acceso. El token actúa con los permisos de Zephyr de ese usuario.",
+    "Entre no Jira com o usuário de serviço com que esta conexão age (uma conta Atlassian dedicada com acesso aos projetos do Zephyr), abra ⚙ → Configurações gerais → Apps → Zephyr API Access Tokens e clique em Gerar token de acesso. O token age com as permissões do Zephyr desse usuário.",
+  );
+}
+
+function regionField(language: Language, ctx: Ctx) {
+  const known = knownRegions(ctx.config.regions);
+  const label = pick(language, "Zephyr region", "Región de Zephyr", "Região do Zephyr");
   const help = pick(
     language,
-    "In Jira, open ⚙ → System settings → Apps → Zephyr API Access Tokens and click Generate access token.",
-    "En Jira, abre ⚙ → Configuración del sistema → Apps → Zephyr API Access Tokens y haz clic en Generar token de acceso.",
-    "No Jira, abra ⚙ → Configurações gerais → Apps → Zephyr API Access Tokens e clique em Gerar token de acesso.",
+    `Where your Zephyr data is hosted: ${known}. Use eu when Zephyr runs in the EU data center.`,
+    `Dónde están tus datos de Zephyr: ${known}. Usa eu cuando Zephyr corre en el centro de datos de la UE.`,
+    `Onde ficam seus dados do Zephyr: ${known}. Use eu quando o Zephyr roda no data center da UE.`,
   );
+  return settingField(REGION, label, help, ctx.config.region);
+}
+
+export function alternatives({ language }: { language: Language }, ctx: Ctx) {
   const label = pick(language, "Zephyr API token", "API token de Zephyr", "API token do Zephyr");
   const site = pick(language, "Zephyr", "de Zephyr", "do Zephyr");
-  return [tokenAlternative(language, API_TOKEN, useApiToken(language), site, [tokenField("token", label, help, true)], "bearer")];
+  const fields = [regionField(language, ctx), tokenField("token", label, tokenHelp(language), true)];
+  const alternative = tokenAlternative(language, API_TOKEN, useApiToken(language), site, fields, "json");
+  return [{ ...alternative, auth: { ...alternative.auth, holder: "service" } }];
 }
 
 const portOf = (redirect: string) => {
@@ -60,7 +83,25 @@ export const signIn = {
   refresh: ({ grant, now }, ctx: Ctx) => ctx.oauth.mcp.refresh({ ...flow(ctx), grant, now }),
 };
 
+function restToken(token: string): string | undefined {
+  try {
+    const parsed = JSON.parse(token);
+    const found = isObject(parsed) && typeof parsed.token === "string" ? parsed.token.trim() : "";
+    return found === "" ? undefined : found;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+function restBase(ctx: Ctx, creds: Creds): string {
+  const region = setting(creds, REGION) ?? ctx.config.region;
+  const base = baseOf(ctx.config.regions, region);
+  return base ?? fail("permanent", `${JSON.stringify(region)} is not a Zephyr region; use one of ${knownRegions(ctx.config.regions)}`);
+}
+
 function apiOf(ctx: Ctx, creds: Creds): Api {
+  const token = restToken(creds.token);
+  if (token !== undefined) return { tool: restTool(ctx, token, restBase(ctx, creds)), project: setting(creds, "project"), ctx };
   const url = ctx.config.mcp_url;
   return {
     tool: (name: string, args: unknown) => ctx.mcp.call({ url, token: creds.token, tool: name, arguments: args }),
@@ -112,6 +153,8 @@ export function accounts({ creds }: { creds: Creds }, ctx: Ctx) {
   const found = allProjects(apiOf(ctx, creds));
   const keys = found.map((project) => project.key);
   const settings: Record<string, unknown> = { shown: { projects: keys } };
+  const region = setting(creds, REGION);
+  if (region !== undefined) settings[REGION] = region;
   if (keys.length === 1) settings.project = keys[0];
   return [{ id: "zephyr", label: "Zephyr Scale", settings }];
 }

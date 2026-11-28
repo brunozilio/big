@@ -112,6 +112,45 @@
         { "method": "POST", "url": "/mcp", "body": { "jsonrpc": "2.0", "id": 3, "result": { "content": [], "structuredContent": {} } } }
       ],
       "expect": { "ok": { "ref": "BIG-R3", "status": "Done" } }
+    },
+    {
+      "name": "an API token lists the projects over REST",
+      "action": "accounts",
+      "creds": {"token": "{\"token\": \"zt-rest\"}", "settings": {"region": "us"}},
+      "http": [
+        {"method": "GET", "url": "https://api.zephyrscale.smartbear.com/v2/projects?startAt=0", "body": {"values": [{"id": 10, "key": "BIG", "name": "Big"}], "isLast": true}}
+      ],
+      "expect": {"ok": [{"id": "zephyr", "settings": {"region": "us", "project": "BIG", "shown": {"projects": ["BIG"]}}}]},
+      "sent": ["GET https://api.zephyrscale.smartbear.com/v2/projects?startAt=0&maxResults=50"]
+    },
+    {
+      "name": "over REST the cases of an issue carry their titles",
+      "action": "tests.cases",
+      "args": {"issue": "BIG-1"},
+      "creds": {"token": "{\"token\": \"zt-rest\"}", "settings": {"project": "BIG"}},
+      "http": [
+        {"method": "GET", "url": "https://api.zephyrscale.smartbear.com/v2/issuelinks/BIG-1/testcases", "body": [{"key": "BIG-T1", "version": 1}]},
+        {"method": "GET", "url": "https://api.zephyrscale.smartbear.com/v2/testcases/BIG-T1", "body": {"key": "BIG-T1", "name": "Login"}}
+      ],
+      "expect": {"ok": [{"ref": "BIG-T1", "title": "Login"}]}
+    },
+    {
+      "name": "over REST a result is recorded",
+      "action": "tests.record",
+      "args": {"case": "BIG-T1", "cycle": "BIG-R1", "status": "passed", "seconds": 2},
+      "creds": {"token": "{\"token\": \"zt-rest\"}", "settings": {"project": "BIG"}},
+      "http": [
+        {"method": "GET", "url": "https://api.zephyrscale.smartbear.com/v2/testexecutions/nextgen?projectKey=BIG", "body": {"values": [], "nextStartAtId": null, "limit": 50}},
+        {"method": "POST", "url": "https://api.zephyrscale.smartbear.com/v2/testexecutions", "status": 201, "body": {"id": 9, "key": "BIG-E9"}}
+      ],
+      "expect": {"ok": {"ref": "BIG-E9"}},
+      "sent": ["POST https://api.zephyrscale.smartbear.com/v2/testexecutions"]
+    },
+    {
+      "name": "an unknown region is refused without a request",
+      "action": "tests.projects",
+      "creds": {"token": "{\"token\": \"zt-rest\"}", "settings": {"region": "mars"}},
+      "expect": {"error": "permanent"}
     }
   ]
 }

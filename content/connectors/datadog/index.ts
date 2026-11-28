@@ -1,12 +1,14 @@
 import { type ConfigSchema, type Creds, type Language, entries, fail, pick, settingField, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { mcp } from "sdk/connectors/contracts.ts";
+import { API_KEY, APPLICATION_KEY, type Rest, actions as restActions, keysOf, names, offers, run, validate } from "./rest.ts";
 
 export const SITE = "site";
 
-type Ctx = { config: { site: string; sites: string; mcp_url: string } } & Record<string, any>;
+type Ctx = { config: { site: string; sites: string; mcp_url: string; api_url: string } } & Record<string, any>;
 
 export const config: ConfigSchema = {
   mcp_url: { required: true, description: "The MCP server, with {site} for the chosen site" },
+  api_url: { default: "https://api.{site}", description: "The REST API a service account reaches, with {site} for the chosen site" },
   site: { required: true, description: "The site used when none is entered" },
   sites: { required: true, description: "The known sites as site=label, separated by spaces" },
 };
@@ -22,6 +24,8 @@ export function siteOf(ctx: Ctx, entered: string, fallback: string): string | un
 }
 
 export const serverOf = (ctx: Ctx, site: string) => ctx.config.mcp_url.replace("{site}", site);
+
+export const apiOf = (ctx: Ctx, site: string) => ctx.config.api_url.replace("{site}", site);
 
 export function labelOf(ctx: Ctx, site: string): string {
   const region = sites(ctx).find(([known]) => known === site)?.[1];
@@ -43,9 +47,9 @@ export function provider() {
     schema_version: 2,
     name: "Datadog",
     logo: "logo.svg",
-    capabilities: ["mcp"],
+    capabilities: ["mcp", "observability"],
     auth: { kind: "loopback" },
-    actions: mcp(),
+    actions: [...mcp(), ...restActions()],
   };
 }
 
@@ -60,17 +64,32 @@ export function presentation({ language }: { language: Language }) {
   };
 }
 
-export function alternatives({ language }: { language: Language }, ctx: Ctx) {
-  const label = pick(language, "Datadog access token", "Token de acceso de Datadog", "Token de acesso do Datadog");
-  const help = pick(
+function keyHelp(language: Language) {
+  return pick(
     language,
-    "In Datadog, create a personal access token (or a service account token) with the mcp_read scope, and mcp_write if agents may change things.",
-    "En Datadog, crea un personal access token (o un token de service account) con el scope mcp_read, y mcp_write si los agentes pueden cambiar cosas.",
-    "No Datadog, crie um personal access token (ou um token de service account) com o scope mcp_read, e mcp_write se os agentes puderem alterar algo.",
+    "In Datadog, open Organization Settings → API Keys and click New Key. Name it after this service so it can be revoked on its own.",
+    "En Datadog, abre Organization Settings → API Keys y haz clic en New Key. Ponle el nombre de este servicio para poder revocarla por separado.",
+    "No Datadog, abra Organization Settings → API Keys e clique em New Key. Dê o nome deste serviço para poder revogá-la separadamente.",
   );
-  const way = pick(language, "Use an access token", "Usar un token de acceso", "Usar token de acesso");
+}
+
+function applicationHelp(language: Language) {
+  return pick(
+    language,
+    "An admin opens Organization Settings → Service Accounts → New Service Account and gives it the Datadog Read Only Role (or a custom role with the read permissions below). In the service account's panel, New Key creates the application key; copy it at once, it is shown only once. To narrow it, edit its scopes to: logs_read_data, timeseries_query, metrics_read, monitors_read, events_read, incident_read, apm_read, rum_apps_read, dashboards_read, notebooks_read, hosts_read and apm_service_catalog_read.",
+    "Un admin abre Organization Settings → Service Accounts → New Service Account y le da el rol Datadog Read Only Role (o un rol propio con los permisos de lectura de abajo). En el panel de la service account, New Key crea la application key; cópiala enseguida, se muestra una sola vez. Para restringirla, edita sus scopes a: logs_read_data, timeseries_query, metrics_read, monitors_read, events_read, incident_read, apm_read, rum_apps_read, dashboards_read, notebooks_read, hosts_read y apm_service_catalog_read.",
+    "Um admin abre Organization Settings → Service Accounts → New Service Account e dá o papel Datadog Read Only Role (ou um papel próprio com as permissões de leitura abaixo). No painel da service account, New Key cria a application key; copie na hora, ela aparece uma vez só. Para restringir, edite os scopes para: logs_read_data, timeseries_query, metrics_read, monitors_read, events_read, incident_read, apm_read, rum_apps_read, dashboards_read, notebooks_read, hosts_read e apm_service_catalog_read.",
+  );
+}
+
+export function alternatives({ language }: { language: Language }, ctx: Ctx) {
+  const api = pick(language, "Datadog API key", "API key de Datadog", "API key do Datadog");
+  const application = pick(language, "Service account application key", "Application key de la service account", "Application key da service account");
+  const way = pick(language, "Use a service account", "Usar una service account", "Usar service account");
   const site = pick(language, "Datadog", "de Datadog", "do Datadog");
-  return [tokenAlternative(language, "access_token", way, site, [siteField(ctx, language), tokenField("token", label, help, true)], "bearer")];
+  const fields = [siteField(ctx, language), tokenField(API_KEY, api, keyHelp(language), true), tokenField(APPLICATION_KEY, application, applicationHelp(language), true)];
+  const alternative = tokenAlternative(language, "access_token", way, site, fields, "json");
+  return [{ ...alternative, auth: { ...alternative.auth, holder: "service" } }];
 }
 
 export const signIn = {
@@ -99,7 +118,19 @@ function siteIn(ctx: Ctx, creds: Creds): string {
   return siteOf(ctx, entered, ctx.config.site) ?? fail("permanent", unknownSite(ctx, "en"));
 }
 
-export function call({ action, creds }: { action: string; creds: Creds }, ctx: Ctx) {
+function restOf(ctx: Ctx, creds: Creds): Rest | undefined {
+  const keys = keysOf(creds.token);
+  return keys === undefined ? undefined : { base: apiOf(ctx, siteIn(ctx, creds)), keys, ctx };
+}
+
+const throughMcp = (action: string) =>
+  fail("permanent", `the action \`${action}\` needs a service account; this Datadog connection goes through the MCP server, whose tools are offered directly`);
+
+export function call({ action, args, creds }: { action: string; args: Record<string, unknown>; creds: Creds }, ctx: Ctx) {
+  const rest = restOf(ctx, creds);
+  if (rest !== undefined && action === "mcp.tools") return names().map((name) => ({ name }));
+  if (rest !== undefined && offers(action)) return run(rest, action, args);
+  if (offers(action)) return throughMcp(action);
   if (action !== "mcp.tools") return unknownAction(action);
   const url = typeof creds.settings?.url === "string" && creds.settings.url !== "" ? creds.settings.url : fail("permanent", "the argument `url` is missing or has the wrong type");
   return ctx.mcp.tools({ url, token: creds.token }).map((name: string) => ({ name }));
@@ -107,6 +138,11 @@ export function call({ action, creds }: { action: string; creds: Creds }, ctx: C
 
 export function accounts({ creds }: { creds: Creds }, ctx: Ctx) {
   const site = siteIn(ctx, creds);
+  const rest = restOf(ctx, creds);
+  if (rest !== undefined) {
+    validate(rest);
+    return [{ id: site, label: labelOf(ctx, site), settings: { [SITE]: site, shown: { tools: names().length, host: site } } }];
+  }
   const url = serverOf(ctx, site);
   const found = ctx.mcp.tools({ url, token: creds.token });
   return [{ id: site, label: labelOf(ctx, site), settings: { url, [SITE]: site, shown: { tools: found.length, host: site } } }];

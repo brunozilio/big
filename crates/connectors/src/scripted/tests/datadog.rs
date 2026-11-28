@@ -40,7 +40,8 @@ fn the_person_picks_the_site_and_an_unknown_one_is_refused() {
     let refused = sign_in().entered(&json!({ "site": "ddog-gov.com" }), Language::Portuguese);
     assert!(refused.is_err_and(|told| told.contains("datadoghq.eu") && told.starts_with("Use um dos sites")));
     let provider = loaded("datadog");
-    assert_eq!(provider.descriptor().capabilities, vec![domain::connection::Capability::from("mcp")]);
+    let capabilities = provider.descriptor().capabilities.clone();
+    assert_eq!(capabilities, ["mcp", "observability"].map(domain::connection::Capability::from));
     assert!(!provider.presentation(Language::Portuguese).hidden);
     assert_eq!(provider.presentation(Language::English).button, "Continue on Datadog");
 }
@@ -92,23 +93,71 @@ async fn the_account_points_runs_at_the_site_mcp_server_and_lists_its_tools() {
     assert_eq!(http.sent()[0].header_value("mcp-session-id"), Some("s1"));
 }
 
+const KEYS: &str = r#"{"api_key":"ak","application_key":"pk"}"#;
+
 #[tokio::test]
-async fn an_access_token_is_the_bearer_and_the_site_typed_with_it_picks_the_server() {
+async fn a_service_account_enters_its_keys_and_is_checked_against_the_site_rest_api() {
     let provider = loaded("datadog");
     let [alternate] = provider.alternatives(Language::Portuguese).try_into().unwrap_or_else(|_| panic!("one"));
     assert_eq!(alternate.key, "access_token");
     let AuthSpec::Token(spec) = alternate.auth else { panic!("not a token") };
-    let given = json!({ "site": "app.datadoghq.eu", "token": " ddpat " });
-    assert_eq!(spec.access_token(&given, Language::Portuguese), Ok("ddpat".to_owned()));
-    assert_eq!(spec.settings(&given), json!({ "site": "app.datadoghq.eu" }));
-    let http = FakeHttp::new()
-        .respond(Method::Post, "/v1/mcp", HttpResponse::new(200, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#))
-        .once(Method::Post, "/v1/mcp", 202, "")
-        .once(Method::Post, "/v1/mcp", 200, r#"{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}"#);
-    let accounts = provider.accounts(&http, &creds("ddpat", spec.settings(&given))).await.unwrap_or_default();
-    assert_eq!(accounts.first().map(|account| account.label.as_str()), Some("Datadog EU1"));
-    assert_eq!(http.sent()[0].url, "https://mcp.datadoghq.eu/v1/mcp");
-    let wrong = provider.accounts(&FakeHttp::new(), &creds("ddpat", json!({ "site": "ddog-gov.com" }))).await;
+    let names: Vec<&str> = spec.fields.iter().map(|field| field.name.as_str()).collect();
+    assert_eq!(names, ["site", "api_key", "application_key"]);
+    assert!(spec.fields[2].help.contains("Service Accounts") && spec.fields[2].help.contains("logs_read_data"));
+    let given = json!({ "site": "app.datadoghq.eu", "api_key": " ak ", "application_key": "pk" });
+    let Ok(token) = spec.access_token(&given, Language::Portuguese) else { panic!("refused") };
+    let keys: Value = serde_json::from_str(&token).unwrap_or_default();
+    assert_eq!(keys, json!({ "api_key": "ak", "application_key": "pk" }));
+    let http = FakeHttp::new().once(Method::Get, "/api/v1/validate", 200, r#"{"valid":true}"#);
+    let accounts = provider.accounts(&http, &creds(&token, spec.settings(&given))).await;
+    let Ok([account]) = accounts.as_deref() else { panic!("{accounts:?}") };
+    assert_eq!(account.label, "Datadog EU1");
+    assert!(account.settings.get("url").is_none(), "{}", account.settings);
+    let sent = &http.sent()[0];
+    assert_eq!(sent.url, "https://api.datadoghq.eu/api/v1/validate");
+    assert_eq!((sent.header_value("dd-api-key"), sent.header_value("dd-application-key")), (Some("ak"), Some("pk")));
+    let wrong = provider.accounts(&FakeHttp::new(), &creds(KEYS, json!({ "site": "ddog-gov.com" }))).await;
     assert!(wrong.is_err());
-    let _: Value = json!(null);
+}
+
+#[tokio::test]
+async fn a_service_account_searches_logs_over_rest_and_an_mcp_connection_is_told_to_use_its_tools() {
+    let provider = loaded("datadog");
+    let found = r#"{"data":[{"id":"l1","attributes":{"message":"boom","service":"web"}}],"meta":{"page":{"after":"c2"}}}"#;
+    let http = FakeHttp::new().once(Method::Post, "/api/v2/logs/events/search", 200, found);
+    let args = json!({ "query": "service:web", "from": "now-1h", "limit": 5, "indexes": ["main"] });
+    let stored = creds(KEYS, json!({ "site": "datadoghq.com" }));
+    let answer = provider.call(&http, &stored, "observability.search", &args, "k").await;
+    assert_eq!(answer, Ok(json!({ "items": [{ "id": "l1", "message": "boom", "service": "web" }], "next": "c2" })));
+    let sent = &http.sent()[0];
+    assert_eq!(sent.url, "https://api.datadoghq.com/api/v2/logs/events/search");
+    assert_eq!(
+        sent.body_json(),
+        json!({ "filter": { "query": "service:web", "from": "now-1h", "to": "now", "indexes": ["main"] }, "page": { "limit": 5 }, "sort": "-timestamp" })
+    );
+    let spans = FakeHttp::new().once(Method::Post, "/api/v2/spans/events/search", 200, r#"{"data":[]}"#);
+    let traced = provider.call(&spans, &stored, "observability.trace", &json!({ "trace": "abc" }), "k").await;
+    assert_eq!(traced, Ok(json!({ "trace": "abc", "spans": [], "next": "" })));
+    let body = spans.sent()[0].body_json();
+    assert_eq!(body["data"]["type"], "search_request");
+    assert_eq!(body["data"]["attributes"]["filter"]["query"], "trace_id:abc");
+    let mcp = creds("at", json!({ "site": "datadoghq.com", "url": US1 }));
+    let refused = provider.call(&FakeHttp::new(), &mcp, "observability.search", &json!({}), "k").await;
+    assert!(refused.is_err_and(|error| error.message.contains("MCP")));
+}
+
+#[tokio::test]
+async fn a_metric_is_queried_in_epoch_seconds_from_relative_moments() {
+    let provider = loaded("datadog");
+    let series = r#"{"series":[{"metric":"m","scope":"*","expression":"avg:m{*}","pointlist":[[1,2]]}]}"#;
+    let http = FakeHttp::new().once(Method::Get, "/api/v1/query", 200, series);
+    let stored = creds(KEYS, json!({}));
+    let args = json!({ "query": "avg:m{*}", "from": "1700000000", "to": "1700003600000" });
+    let answer = provider.call(&http, &stored, "observability.metric", &args, "k").await;
+    let Ok(answer) = answer else { panic!("{answer:?}") };
+    assert_eq!(answer["series"][0]["points"], json!([[1, 2]]));
+    assert_eq!(
+        http.sent()[0].url,
+        "https://api.datadoghq.com/api/v1/query?from=1700000000&to=1700003600&query=avg%3Am%7B*%7D"
+    );
 }
