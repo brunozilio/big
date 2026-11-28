@@ -1,34 +1,369 @@
 {
   "schema_version": 1,
   "imports": [
-    { "from": "packages/config.ts", "to": "packages/dev/release.ts" },
-    { "from": "sdk/steps/plan.js", "to": "packages/dev/steps/plan.js" },
-    { "from": "sdk/steps/ticket.js", "to": "packages/dev/steps/ticket.js" },
-    { "from": "sdk/steps/cases.js", "to": "packages/dev/steps/cases.js" },
-    { "from": "sdk/steps/develop.js", "to": "packages/dev/steps/develop.js" },
-    { "from": "sdk/steps/checks.js", "to": "packages/dev/steps/checks.js" },
-    { "from": "sdk/steps/verify.js", "to": "packages/dev/steps/verify.js" },
-    { "from": "sdk/steps/e2e.js", "to": "packages/dev/steps/e2e.js" },
-    { "from": "sdk/steps/pr.js", "to": "packages/dev/steps/pr.js" },
-    { "from": "sdk/steps/ci.js", "to": "packages/dev/steps/ci.js" },
-    { "from": "sdk/steps/quality.js", "to": "packages/dev/steps/quality.js" },
-    { "from": "sdk/steps/review.js", "to": "packages/dev/steps/review.js" },
-    { "from": "sdk/steps/provision.js", "to": "packages/dev/steps/provision.js" },
-    { "from": "sdk/steps/merge.js", "to": "packages/dev/steps/merge.js" },
-    { "from": "sdk/steps/release.js", "to": "packages/dev/steps/release.js" },
-    { "from": "sdk/steps/security.js", "to": "packages/dev/steps/security.js" },
-    { "from": "sdk/steps/findings.js", "to": "packages/dev/steps/findings.js" }
+    {
+      "from": "packages/config.ts",
+      "to": "packages/dev/release.ts"
+    },
+    {
+      "from": "sdk/steps/plan.js",
+      "to": "packages/dev/steps/plan.js"
+    },
+    {
+      "from": "sdk/steps/ticket.js",
+      "to": "packages/dev/steps/ticket.js"
+    },
+    {
+      "from": "sdk/steps/cases.js",
+      "to": "packages/dev/steps/cases.js"
+    },
+    {
+      "from": "sdk/steps/develop.js",
+      "to": "packages/dev/steps/develop.js"
+    },
+    {
+      "from": "sdk/steps/checks.js",
+      "to": "packages/dev/steps/checks.js"
+    },
+    {
+      "from": "sdk/steps/verify.js",
+      "to": "packages/dev/steps/verify.js"
+    },
+    {
+      "from": "sdk/steps/e2e.js",
+      "to": "packages/dev/steps/e2e.js"
+    },
+    {
+      "from": "sdk/steps/pr.js",
+      "to": "packages/dev/steps/pr.js"
+    },
+    {
+      "from": "sdk/steps/ci.js",
+      "to": "packages/dev/steps/ci.js"
+    },
+    {
+      "from": "sdk/steps/quality.js",
+      "to": "packages/dev/steps/quality.js"
+    },
+    {
+      "from": "sdk/steps/review.js",
+      "to": "packages/dev/steps/review.js"
+    },
+    {
+      "from": "sdk/steps/provision.js",
+      "to": "packages/dev/steps/provision.js"
+    },
+    {
+      "from": "sdk/steps/merge.js",
+      "to": "packages/dev/steps/merge.js"
+    },
+    {
+      "from": "sdk/steps/release.js",
+      "to": "packages/dev/steps/release.js"
+    },
+    {
+      "from": "sdk/steps/security.js",
+      "to": "packages/dev/steps/security.js"
+    },
+    {
+      "from": "sdk/steps/findings.js",
+      "to": "packages/dev/steps/findings.js"
+    }
   ],
   "exports": [
     {
       "from": "sdk/steps/index.js",
       "to": "packages/dev/steps/index.js",
-      "names": ["plan", "ticket", "cases", "develop", "checks", "repoChecks", "e2e", "verifier", "pr", "ci", "quality", "review", "provision", "merge", "release", "security", "findings"],
-      "becomes": { "review": "sdk/steps/general.js" },
+      "names": [
+        "plan",
+        "ticket",
+        "cases",
+        "develop",
+        "checks",
+        "repoChecks",
+        "e2e",
+        "verifier",
+        "pr",
+        "ci",
+        "quality",
+        "review",
+        "provision",
+        "merge",
+        "release",
+        "security",
+        "findings"
+      ],
+      "becomes": {
+        "review": "sdk/steps/general.js"
+      },
       "alias": "sdk/steps/legacy.js"
     }
   ],
   "ids": [
-    { "from": "route:/mcp/browser", "to": null, "reason": "the browser is a resource of the generic MCP route, asked for in the mcp-resources header" }
+    {
+      "from": "route:/mcp/browser",
+      "to": null,
+      "reason": "the browser is a resource of the generic MCP route, asked for in the mcp-resources header"
+    },
+    {
+      "from": "action:github/code.branches",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.files_diff",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.git_credentials",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.merge",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.merge_branches",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.open_pull_request",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.pull_request",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.pull_requests",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.repos",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.resolve_thread",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.review_comments",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.submit_review",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.job_log",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.pending_deployments",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.review_deployment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.run",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.runs",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.attach",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.comment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.create_issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.fields",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.link_issues",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.schema",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.search",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.set_impediment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.statuses",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.transition",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.update_issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:sonarqube/quality.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:sonarqube/quality.report",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.findings",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.status",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:github",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:jira",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:sonarqube",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:veracode",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.deployment.waiting",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.closed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.merged",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.updated",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.review.submitted",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.run.finished",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.comment.added",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.impediment.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.issue.created",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.status.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    }
   ]
 }
