@@ -807,6 +807,7 @@ dependencies = [
  "axum",
  "brand",
  "clap",
+ "content",
  "domain",
  "futures-util",
  "platform",
