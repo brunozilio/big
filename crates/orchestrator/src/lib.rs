@@ -17,6 +17,7 @@ mod cloud;
 mod config;
 mod context;
 mod data_policy;
+mod defaults;
 mod editor;
 mod effects;
 mod error;

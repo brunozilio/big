@@ -214,7 +214,9 @@ export function gitOf(ctx, repository) {
 }
 
 export function issueOf(ctx, opts) {
-  return opts.issue ?? source(ctx, opts, "ticket").issue ?? ctx.item.issue ?? sourcesOf(ctx, "issue")[0]?.subject ?? null;
+  const named = object(opts.sources).issue;
+  const provided = named ? object(ctx.output(named)).issue : ctx.provided("issue");
+  return opts.issue ?? provided ?? ctx.item.issue ?? sourcesOf(ctx, "issue")[0]?.subject ?? null;
 }
 
 export function branchOf(ctx, opts) {

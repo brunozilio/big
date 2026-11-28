@@ -158,6 +158,7 @@ class Runtime {
     this.dropped = new Set();
     this.attempts = new Map();
     this.outputs = new Map();
+    this.provided = new Map();
     this.gotos = new Map();
     this.tries = new Map();
     this.groups = new Map();
@@ -312,6 +313,12 @@ class Ctx {
       if (outputs.has(key)) return outputs.get(key);
     }
     return null;
+  }
+
+  provided(name) {
+    const provided = this.runtime.provided;
+    if (provided.has(`${this.branch}|${name}`)) return provided.get(`${this.branch}|${name}`);
+    return provided.has(name) ? provided.get(name) : null;
   }
 
   flow(steps, options) {
@@ -597,8 +604,8 @@ async function quietStatus(work) {
 function statusIssue(scope) {
   const item = statusObject(scope.item);
   if (item.issue) return String(item.issue);
-  const ticket = statusObject(scope.output("ticket"));
-  return ticket.issue ? String(ticket.issue) : null;
+  const provided = scope.provided("issue");
+  return provided ? String(provided) : null;
 }
 
 function statusByType(wanted, type) {
@@ -636,11 +643,22 @@ export async function applyStatus(scope, value) {
   if (name) await scope.status(name);
 }
 
+function provide(ctx, call, data) {
+  const type = call.step ? registry.steps.get(call.step) : null;
+  const found = objectOf(data);
+  for (const name of type ? type.provides : []) {
+    if (found[name] === undefined || found[name] === null || found[name] === "") continue;
+    ctx.runtime.provided.set(name, found[name]);
+    ctx.runtime.provided.set(`${ctx.branch}|${name}`, found[name]);
+  }
+}
+
 async function closed(ctx, scope, call, result) {
   const data = dataOf(result);
   if (result.outcome !== "cancelled") {
     ctx.runtime.outputs.set(scope.step, data);
     ctx.runtime.outputs.set(`${ctx.branch}|${scope.step}`, data);
+    provide(ctx, call, data);
   }
   const finished = result.outcome === "passed" || result.outcome === "skipped";
   if (finished && call.options) await applyStatus(scope, call.options.doneStatus);
@@ -1053,6 +1071,7 @@ export function step(definition) {
     requires: definition.requires || (typeof definition.needs === "string" ? definition.needs : null),
     doing: definition.doing || null,
     delivers: definition.delivers && typeof definition.delivers === "object" ? plain(definition.delivers) : null,
+    provides: Object.freeze(providesOf(definition.provides)),
   });
   registry.steps.set(type.name, type);
   const named = typeof definition.id === "string" && definition.id ? definition.id : type.name;
@@ -1073,6 +1092,11 @@ export function step(definition) {
   Object.defineProperty(use, "stepName", { value: type.name });
   Object.defineProperty(use, "definition", { value: type });
   return use;
+}
+
+function providesOf(given) {
+  const listed = typeof given === "string" ? [given] : Array.isArray(given) ? given : [];
+  return listed.filter((name) => typeof name === "string" && name);
 }
 
 export function group(definition) {
@@ -1131,6 +1155,7 @@ export function workflow(definition) {
     type: "workflow",
     schema_version: definition.schema_version,
     name: definition.name,
+    default: definition.default === true,
     statuses: definition.statuses || [],
     triggers: definition.triggers || [],
     reconcile: definition.reconcile || {},
@@ -1287,6 +1312,7 @@ function describe() {
   const workflows = [...registry.workflows.values()].map((found) => ({
     schema_version: found.schema_version,
     name: found.name,
+    default: found.default,
     statuses: found.statuses,
     triggers: found.triggers,
     reconcile: found.reconcile,

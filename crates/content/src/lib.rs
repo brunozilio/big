@@ -29,7 +29,7 @@ pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use modules::{bytes_in, listed, listed_in, modules, modules_in};
 pub use place::{
-    Mode, folder, home, installs, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
+    Mode, folder, home, installs, is_linked, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
 };
 
 pub use render::{LIMIT, call, call_in, exports, render, render_export, render_export_in, render_in, value, value_in};

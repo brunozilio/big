@@ -1,0 +1,115 @@
+use domain::workflow::StepState;
+use serde_json::json;
+
+use super::*;
+
+const SHIPPED: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({ at: "shipped" }); } });
+export default workflow({ name: "shipped", default: true, steps: [noted()] });
+"#;
+
+const LOCAL: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({ at: "local" }); } });
+export default workflow({ name: "local", default: true, steps: [noted()] });
+"#;
+
+const PLAIN: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({ at: "plain" }); } });
+export default workflow({ name: "plain", steps: [noted()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_in_the_repository_that_declares_itself_the_default_beats_a_shipped_one() {
+    let mut world = World::new();
+    world.builtins.push(("workflows/shipped.ts", SHIPPED));
+    world.workflow("local", LOCAL);
+    world.workflow("plain", PLAIN);
+    let kernel = world.start().await;
+    assert_eq!(kernel.default_workflow().as_deref(), Some("local"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shipped_declaration_is_the_default_when_nothing_above_it_declares_one() {
+    let mut world = World::new();
+    world.builtins.push(("workflows/shipped.ts", SHIPPED));
+    world.workflow("plain", PLAIN);
+    let kernel = world.start().await;
+    assert_eq!(kernel.default_workflow().as_deref(), Some("shipped"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_declaration_the_name_in_the_configuration_is_the_default() {
+    let bare = World::new();
+    bare.workflow("plain", PLAIN);
+    assert_eq!(bare.start().await.default_workflow(), None);
+    let named = World::new();
+    named.workflow("plain", PLAIN);
+    let configured = PLAIN.replace("name: \"plain\"", &format!("name: {:?}", brand::workflow::DEFAULT));
+    named.workflow(brand::workflow::DEFAULT, &configured);
+    assert_eq!(named.start().await.default_workflow().as_deref(), Some(brand::workflow::DEFAULT));
+}
+
+const PROVIDED: &str = r#"
+import { workflow, step } from "sdk";
+import { issueOf } from "sdk/steps/context.js";
+const filed = step({
+  name: "filed",
+  provides: "issue",
+  async run(ctx) {
+    const made = await ctx.call("tracker", "create_issue", { project: "XP", title: ctx.item.title });
+    return ctx.pass({ issue: made.ref });
+  },
+});
+const unsaid = step({ name: "unsaid", async run(ctx) { return ctx.pass({ issue: "NOT-1" }); } });
+const read = step({ name: "read", async run(ctx, opts) { return ctx.pass({ seen: issueOf(ctx, opts) }); } });
+export default workflow({
+  name: "provided",
+  steps: [unsaid({ id: "ticket" }), filed({ id: "tracked" }), read({ id: "after", status: { category: "doing" } }), read({ id: "chosen", sources: { issue: "ticket" } })],
+});
+"#;
+
+const SILENT: &str = r#"
+import { workflow, step } from "sdk";
+import { issueOf } from "sdk/steps/context.js";
+const filed = step({ name: "filed", async run(ctx) { return ctx.pass({ issue: "XP-9" }); } });
+const read = step({ name: "read", async run(ctx, opts) { return ctx.pass({ seen: issueOf(ctx, opts) }); } });
+export default workflow({ name: "silent", steps: [filed({ id: "ticket" }), read({ id: "after" })] });
+"#;
+
+fn seen(item: &WorkItem, step: &str) -> Value {
+    item.step(step, Some("main")).map_or(Value::Null, |run| run.output["seen"].clone())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_step_that_declares_it_provides_the_issue_gives_it_to_the_steps_after_it_whatever_its_id() {
+    let world = World::new();
+    world.workflow("provided", PROVIDED);
+    world.provider.always("tracker.create_issue", json!({ "ref": "XP-1" }));
+    world.provider.always("tracker.issue", json!({ "type": "Task" }));
+    world.provider.always(
+        "tracker.schema",
+        json!({ "types": [{ "name": "Task", "statuses": [{ "name": "Em curso", "category": "doing" }] }] }),
+    );
+    let kernel = world.start().await;
+    let id = kernel.create_item("provided", json!({ "title": "Tela de pedidos" })).expect("item");
+    let item = until(&kernel, &id, |item| item.is_ended() || item.impediment.is_some()).await;
+    assert_eq!(item.step("chosen", Some("main")).map(|run| run.state), Some(StepState::Passed), "{:?}", item.steps);
+    assert_eq!(seen(&item, "after"), json!("XP-1"));
+    assert_eq!(seen(&item, "chosen"), json!("NOT-1"));
+    let calls = world.provider.calls.lock().expect("lock");
+    let moved = calls.iter().find(|(name, _, _)| name == "tracker.issue").map(|(_, args, _)| args.clone());
+    assert_eq!(moved.map(|args| args["issue"].clone()), Some(json!("XP-1")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_named_like_the_old_issue_step_provides_nothing_without_the_declaration() {
+    let world = World::new();
+    world.workflow("silent", SILENT);
+    let kernel = world.start().await;
+    let id = kernel.create_item("silent", json!({ "title": "Tela de pedidos" })).expect("item");
+    let item = until(&kernel, &id, |item| item.is_ended() || item.impediment.is_some()).await;
+    assert_eq!(seen(&item, "after"), Value::Null, "{:?}", item.steps);
+}

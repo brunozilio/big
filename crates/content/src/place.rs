@@ -36,6 +36,10 @@ fn linked(path: &str) -> Option<Vec<u8>> {
     links().iter().filter_map(|root| super::override_path(root, path)).find_map(|file| std::fs::read(file).ok())
 }
 
+pub fn is_linked(path: &str) -> bool {
+    !super::disabled(path) && links().iter().filter_map(|root| super::override_path(root, path)).any(|file| file.is_file())
+}
+
 static LINKED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
 
 const SKIPPED: &str = "node_modules";
@@ -159,6 +163,8 @@ mod tests {
         assert!(super::super::listed("agents/").contains(&"agents/linked-only.ts".to_owned()));
         let builtin = super::super::paths().into_iter().find(|path| path.starts_with("agents/")).expect("an agent");
         assert!(shipped(builtin).is_some(), "{builtin} is still shipped");
+        assert!(is_linked("agents/linked-only.ts"));
+        assert!(!is_linked(builtin), "{builtin} comes from the binary");
     }
 
     #[test]

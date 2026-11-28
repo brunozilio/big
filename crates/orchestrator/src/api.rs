@@ -13,6 +13,7 @@ use tokio::sync::broadcast;
 use crate::asks::PendingAsk;
 use crate::cards::AgentCard;
 use crate::config::Config;
+use crate::defaults::{self, Candidate};
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
 use crate::ledger::Ledger;
@@ -455,6 +456,21 @@ impl Orchestrator {
 
     pub fn loads(&self, workflow: &str) -> Result<()> {
         self.shared.script(workflow).map(|_| ())
+    }
+
+    pub fn default_workflow(&self) -> Option<String> {
+        let resources = &self.shared.config.resources;
+        let candidates: Vec<Candidate> = self
+            .workflows()
+            .into_iter()
+            .map(|name| {
+                let declared = self.shape(&name).is_some_and(|shape| shape["default"] == true);
+                let found = resources.workflow(&name);
+                let rank = found.map_or(u8::MAX, |found| defaults::rank(found.origin, content::is_linked(&found.path)));
+                Candidate { name, declared, rank }
+            })
+            .collect();
+        defaults::pick(&candidates, brand::workflow::DEFAULT)
     }
 
     pub fn accepts(&self, workflow: &str) -> Vec<String> {

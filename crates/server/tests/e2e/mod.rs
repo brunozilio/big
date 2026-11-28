@@ -56,6 +56,7 @@ const plan = step({
 
 const ticket = step({
   name: "ticket",
+  provides: "issue",
   async run(ctx) {
     if (ctx.item.issue) return ctx.pass({ issue: ctx.item.issue, created: false });
     const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });

@@ -66,7 +66,7 @@ const plan = step({ name: "plan", async run(ctx) {
   const done = await ctx.agent("planner", `Planeje: ${ctx.item.title}`, { mode: "plan" });
   return ctx.pass({ session: done.session });
 } });
-const ticket = step({ name: "ticket", async run(ctx) {
+const ticket = step({ name: "ticket", provides: "issue", async run(ctx) {
   const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
   return ctx.pass({ issue: made.ref });
 } });

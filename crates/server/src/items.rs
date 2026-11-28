@@ -19,7 +19,6 @@ use crate::item_view::{self, Known};
 use crate::marks::{iso, serving};
 use crate::state::{Ctx, Shared};
 
-const DEFAULT_WORKFLOW: &str = "default";
 const MOST_TITLE: usize = 120;
 const ISSUE: &str = "issue";
 const PULL_REQUEST: &str = "pull_request";
@@ -393,8 +392,10 @@ fn workflow(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Str
         .iter()
         .filter(|name| shared.backend.orchestrator.accepts(name).iter().any(|accepted| accepted == kind))
         .collect();
-    let preferred = accepting.iter().find(|name| name.as_str() == DEFAULT_WORKFLOW).or(accepting.first()).copied();
-    let fallback = || names.iter().find(|name| *name == DEFAULT_WORKFLOW).or(names.first());
+    let default = shared.backend.orchestrator.default_workflow();
+    let chosen = |name: &str| default.as_deref() == Some(name);
+    let preferred = accepting.iter().find(|name| chosen(name)).or(accepting.first()).copied();
+    let fallback = || names.iter().find(|name| chosen(name)).or(names.first());
     preferred.or_else(fallback).cloned().ok_or_else(|| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

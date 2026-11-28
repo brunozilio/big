@@ -762,6 +762,25 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
     assert_eq!(kept(&world, &item)["issue"], "K-1");
 }
 
+const DECLARED: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+export default workflow({ name: "declared", default: true, accepts: ["text"], steps: [look()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_item_without_a_workflow_goes_to_the_one_that_declares_itself_the_default() {
+    let world = World::with(&[("workflows/declared.ts", DECLARED)], Vec::new()).await;
+    let body = json!({ "text": "Exportar relatórios", "model": "auto", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], "declared");
+    let named = json!({ "text": "Exportar", "workflow": brand::workflow::DEFAULT, "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(named)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], brand::workflow::DEFAULT, "a workflow asked by name still wins");
+}
+
 async fn requested(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -> domain::PromptRequest {
     for _ in 0..200 {
         if let Some(found) = world.engine.requests().into_iter().rfind(|request| wanted(request)) {
