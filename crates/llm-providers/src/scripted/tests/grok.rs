@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use super::provider;
 use crate::testing::{Log, ScriptedHost};
 use crate::{Config, Provider, ProviderError, Tokens};
+use domain::Language;
 
 const CLIENT: &str = "b1a00492-073a-47ea-816f-4c329264a828";
 const CODE: &str = "https://auth.x.ai/oauth2/device/code";
@@ -227,4 +228,23 @@ fn the_provider_declares_the_levels_each_family_offers() {
     assert_eq!(offered("grok-4.5"), ["low", "medium", "high"]);
     assert_eq!(offered("grok-code"), crate::EFFORTS);
     assert!(offered("grok-2").is_empty());
+}
+
+#[test]
+fn the_credit_share_used_and_the_plan_are_read_from_the_billing_answer() {
+    let value = json!({"config": {"creditUsagePercent": 37.5, "currentPeriod": {"end": "2026-12-01T00:00:00Z"}}, "subscription_tier": "SuperGrok"});
+    let usage = grok().windows(&value, Language::Portuguese).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(usage.plan.as_deref(), Some("SuperGrok"));
+    assert_eq!(usage.windows.len(), 1);
+    assert_eq!(usage.windows[0].label, "Créditos");
+    assert_eq!(usage.windows[0].used_percent, 37.5);
+}
+
+#[test]
+fn the_billing_call_is_a_json_get_with_the_subscription_token() {
+    let config = Config { auth: Some(Tokens::bearer("a")), ..Config::default() };
+    let call = grok().limits(&config).unwrap_or_else(|| panic!("limits"));
+    assert_eq!(call.url, "https://cli-chat-proxy.grok.com/v1/billing?format=credits");
+    assert!(call.headers.contains(&("authorization".to_owned(), "Bearer a".to_owned())));
+    assert!(call.headers.contains(&("accept".to_owned(), "application/json".to_owned())));
 }

@@ -10,17 +10,23 @@ import {
   chosen,
   formRequest,
   get,
+  instant,
+  invalid,
   items,
   nearest,
+  number,
   option,
   parsed,
+  pick,
   positive,
   refreshable,
   standard,
   string,
   text,
+  titled,
   tryPost,
   unauthorized,
+  window,
 } from "sdk/providers/index.ts";
 import { XAI } from "../prices/xai.ts";
 import { PRICE_DATE } from "../prices/date.ts";
@@ -92,6 +98,29 @@ export function shape({ model, body, effort, intent }) {
   }
   body.reasoning = { effort: nearest(offered.length === 0 ? known(name) : offered, effort) };
   return body;
+}
+
+export function limits({ config }: { config: Config }, ctx) {
+  const sent = headers({ config }).filter(([name]) => name !== "accept");
+  return { url: ctx.config.usage_url, headers: [...sent, ["accept", "application/json"]] as [string, string][], body: null };
+}
+
+function usedOf(value): number | undefined {
+  const config = value?.config ?? value;
+  return number(config?.creditUsagePercent ?? config?.credit_usage_percent);
+}
+
+function resetOf(ctx, value): string | null {
+  const period = value?.config?.currentPeriod ?? value?.currentPeriod ?? value?.config?.current_period;
+  return instant(ctx, period?.end ?? period?.endsAt ?? period?.end_at);
+}
+
+export function windows({ value, language }: { value: unknown; language: string }, ctx) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) invalid("Grok billing is not an object");
+  const used = usedOf(value);
+  const label = pick(language, "Credits", "Créditos", "Créditos");
+  const found = used === undefined ? [] : [window("credits", label, used, resetOf(ctx, value))];
+  return { plan: titled(ctx, value.subscription_tier ?? value.subscriptionTier ?? value.config?.subscription_tier), windows: found };
 }
 
 export const catalog = ({ config }: { config: Config }, ctx) => get(config, ctx.config.api, headers({ config }), "/models");
