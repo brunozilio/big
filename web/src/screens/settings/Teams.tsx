@@ -13,6 +13,7 @@ export interface Team {
   id: string
   name: string
   members: TeamMember[]
+  grantsTo: string[]
 }
 
 export interface ServiceAccount {
@@ -90,7 +91,51 @@ function AddMember({ team, onChanged }: { team: string; onChanged: () => void })
   )
 }
 
-function TeamCard({ team, onChanged }: { team: Team; onChanged: () => void }) {
+function Sharing({ team, teams, onChanged }: { team: Team; teams: Team[]; onChanged: () => void }) {
+  const t = useT()
+  const [to, setTo] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const others = teams.filter((other) => other.id !== team.id && !team.grantsTo.includes(other.id))
+  const grant = (e: FormEvent) => {
+    e.preventDefault()
+    if (!to) return
+    request('PUT', `${TEAMS}/${encodeURIComponent(team.id)}/grants/${encodeURIComponent(to)}`)
+      .then(() => {
+        setTo('')
+        onChanged()
+      })
+      .catch((err: unknown) => setError(messageOf(err, t('auth.grantNotSaved'))))
+  }
+  const revoke = (other: string) => {
+    request('DELETE', `${TEAMS}/${encodeURIComponent(team.id)}/grants/${encodeURIComponent(other)}`).then(onChanged)
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-fg-muted">
+        {team.grantsTo.length > 0
+          ? t('auth.grantedTo', { teams: team.grantsTo.map((id) => teams.find((x) => x.id === id)?.name ?? id).join(', ') })
+          : t('auth.nothingGranted')}
+      </p>
+      {team.grantsTo.map((other) => (
+        <Button key={other} variant="ghost" onClick={() => revoke(other)}>{t('auth.revokeGrant')}</Button>
+      ))}
+      {others.length > 0 && (
+        <form onSubmit={grant} className="flex flex-wrap gap-2">
+          <select aria-label={t('auth.grantTo')} className="rounded-control bg-surface px-2 text-base text-fg shadow-card" value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">{t('auth.grantTo')}</option>
+            {others.map((other) => (
+              <option key={other.id} value={other.id}>{other.name}</option>
+            ))}
+          </select>
+          <Button type="submit">{t('auth.grant')}</Button>
+          {error && <p className="text-sm text-danger-fg">{error}</p>}
+        </form>
+      )}
+    </div>
+  )
+}
+
+function TeamCard({ team, teams, onChanged }: { team: Team; teams: Team[]; onChanged: () => void }) {
   const t = useT()
   const remove = (user: string) => {
     request('DELETE', `${TEAMS}/${encodeURIComponent(team.id)}/members/${encodeURIComponent(user)}`).then(onChanged)
@@ -107,6 +152,7 @@ function TeamCard({ team, onChanged }: { team: Team; onChanged: () => void }) {
         ))}
       </ul>
       <AddMember team={team.id} onChanged={onChanged} />
+      <Sharing team={team} teams={teams} onChanged={onChanged} />
     </li>
   )
 }
@@ -157,7 +203,7 @@ export function TeamsView() {
       {listing && listing.teams.length === 0 && <p className="text-sm text-fg-muted">{t('auth.noTeams')}</p>}
       <ul className="space-y-2">
         {(listing?.teams ?? []).map((team) => (
-          <TeamCard key={team.id} team={team} onChanged={load} />
+          <TeamCard key={team.id} team={team} teams={listing?.teams ?? []} onChanged={load} />
         ))}
       </ul>
       {listing && <Accounts accounts={listing.serviceAccounts} teams={listing.teams} onChanged={load} />}

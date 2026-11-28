@@ -20,6 +20,7 @@ fn teams() -> Router<Ctx> {
         .route("/api/admin/service-accounts", put(crate::teams::assign_service))
         .route("/api/teams", get(crate::teams::list).post(crate::teams::create))
         .route("/api/teams/{team}/members/{user}", put(crate::teams::set_member).delete(crate::teams::remove_member))
+        .route("/api/teams/{team}/grants/{to}", put(crate::teams::grant).delete(crate::teams::revoke))
 }
 
 fn api() -> Router<Ctx> {

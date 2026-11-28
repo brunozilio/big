@@ -4,6 +4,7 @@ use domain::effect::{EffectOutcome, IdempotencyKey};
 use domain::workflow::{Ending, ItemId, WorkItem, WorkflowEvent};
 
 use crate::error::Result;
+use store::Store;
 use crate::ledger::Ledger;
 use crate::protocol::{CHILD, Command, kind_of};
 use crate::shared::Shared;
@@ -14,12 +15,16 @@ pub fn child_id(parent: &ItemId, key: &IdempotencyKey) -> ItemId {
 
 fn child_owner(shared: &Arc<Shared>, parent: &WorkItem, workflow: &str) -> Result<String> {
     let parent_owner = crate::owners::of(&shared.store, parent);
-    let owner = crate::owners::workflow_identity(&shared.store, workflow, &parent_owner)?;
+    owner_of_child(&shared.store, &parent_owner, workflow)
+}
+
+pub fn owner_of_child(store: &Store, parent_owner: &str, workflow: &str) -> Result<String> {
+    let owner = crate::owners::workflow_identity(store, workflow, parent_owner)?;
     if owner == parent_owner {
         return Ok(owner);
     }
-    let account = shared.store.service_owner(&owner)?.unwrap_or_default();
-    if shared.store.reach_of(&parent_owner)?.contains(&account) {
+    let account = store.service_owner(&owner)?.unwrap_or_default();
+    if store.reach_of(parent_owner)?.contains(&account) {
         return Ok(owner);
     }
     Err(crate::error::Error::Script(format!(
@@ -78,4 +83,39 @@ pub fn sweep(shared: &Shared, parent: &ItemId, ledger: &Ledger) -> Result<()> {
         shared.resolve(parent, &key, outcome)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::tenancy::TeamRole;
+    use store::Store;
+
+    use super::*;
+
+    #[test]
+    fn a_child_of_a_person_runs_as_that_person_and_a_child_of_another_team_is_refused() {
+        let store = Store::in_memory(100).expect("store");
+        store.create_team("a", "A").expect("a");
+        store.create_team("b", "B").expect("b");
+        store.set_member("a", &domain::principal::UserId("ana".into()), TeamRole::Member).expect("ana");
+        store.set_service_owner("service:workflow:compra", "team:b").expect("compra belongs to b");
+        assert_eq!(owner_of_child(&store, "ana", "entrega").expect("personal"), "ana");
+        let refused = owner_of_child(&store, "ana", "compra");
+        assert!(matches!(refused, Err(crate::error::Error::Script(_))), "{refused:?}");
+    }
+
+    #[test]
+    fn a_child_is_allowed_once_the_owning_team_grants_the_caller_team() {
+        let store = Store::in_memory(100).expect("store");
+        store.create_team("a", "A").expect("a");
+        store.create_team("b", "B").expect("b");
+        store.set_service_owner("service:workflow:compra", "team:b").expect("compra belongs to b");
+        store.set_service_owner("service:workflow:entrega", "team:a").expect("entrega belongs to a");
+        assert!(owner_of_child(&store, "service:workflow:entrega", "compra").is_err());
+        store.grant("team:b", "team:a").expect("b grants a");
+        assert_eq!(
+            owner_of_child(&store, "service:workflow:entrega", "compra").expect("granted"),
+            "service:workflow:compra"
+        );
+    }
 }

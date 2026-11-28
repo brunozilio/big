@@ -178,6 +178,7 @@
     "route:/api/sessions/{id}/side",
     "route:/api/sessions/{id}/stop",
     "route:/api/teams",
+    "route:/api/teams/{team}/grants/{to}",
     "route:/api/teams/{team}/members/{user}",
     "route:/api/usage",
     "route:/api/usage/limits",

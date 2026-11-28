@@ -51,7 +51,8 @@ fn team_json(ctx: &Ctx, id: &str, name: &str) -> ApiResult<Value> {
         .into_iter()
         .map(|(user, role)| json!({ "user": user.as_str(), "role": role.key() }))
         .collect();
-    Ok(json!({ "id": id, "name": name, "members": members }))
+    let grants_to: Vec<String> = ctx.backend.store.grants_from(&Owner::Team(id.to_owned()).key())?;
+    Ok(json!({ "id": id, "name": name, "members": members, "grantsTo": grants_to }))
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
@@ -147,5 +148,42 @@ pub async fn assign_service(
     }
     ctx.backend.store.set_service_owner(&account.key, &owner.key())?;
     tracing::info!(target: "audit", account = %account.key, owner = %owner.key(), "service_accounts.owner_set");
+    Ok(done())
+}
+
+fn grantee_of(ctx: &Ctx, team: &str, to: &str) -> ApiResult<String> {
+    team_name(ctx, team)?;
+    team_name(ctx, to)?;
+    if team == to {
+        return Err(ApiError::bad(said(
+            "A team already uses its own assets.",
+            "Un equipo ya usa sus activos.",
+            "Um time já usa seus ativos.",
+        )));
+    }
+    Ok(Owner::Team(to.to_owned()).key())
+}
+
+pub async fn grant(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path((team, to)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    can_manage_team(&ctx, &person, &team)?;
+    let grantee = grantee_of(&ctx, &team, &to)?;
+    ctx.backend.store.grant(&Owner::Team(team.clone()).key(), &grantee)?;
+    tracing::info!(target: "audit", team = %team, to = %to, "teams.granted");
+    Ok(reply(team_json(&ctx, &team, &team_label(&ctx, &team)?)?))
+}
+
+pub async fn revoke(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path((team, to)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    can_manage_team(&ctx, &person, &team)?;
+    let grantee = Owner::Team(to.clone()).key();
+    ctx.backend.store.revoke(&Owner::Team(team.clone()).key(), &grantee)?;
+    tracing::info!(target: "audit", team = %team, to = %to, "teams.revoked");
     Ok(done())
 }

@@ -299,6 +299,12 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (team, \"user\")
     ) WITHOUT ROWID;
     CREATE INDEX team_members_by_user ON team_members (\"user\");
+    CREATE TABLE owner_grants (
+        grantor TEXT NOT NULL,
+        grantee TEXT NOT NULL,
+        PRIMARY KEY (grantor, grantee)
+    ) WITHOUT ROWID;
+    CREATE INDEX owner_grants_by_grantee ON owner_grants (grantee);
 ",
 ];
 

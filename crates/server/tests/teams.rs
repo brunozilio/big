@@ -138,3 +138,28 @@ async fn a_memory_written_by_a_person_is_seen_by_that_person_only() {
     let (_, theirs) = send(&world, &ana, Method::GET, "/api/memories", None).await;
     assert!(!theirs.to_string().contains("a memória do boss"), "{theirs}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_lets_another_team_see_the_connections_until_it_is_revoked() {
+    let world = team_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    for team in ["a", "b"] {
+        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": team, "name": team }))).await;
+    }
+    world.store.set_member("a", &UserId("ana".into()), TeamRole::Lead).expect("ana leads a");
+    world.store.set_member("b", &UserId("bia".into()), TeamRole::Member).expect("bia in b");
+    world.store.save_connection(&connection("jira-a")).expect("saved");
+    world.store.set_owner(CONNECTION, "jira-a", "team:a").expect("owned by a");
+    let (_, before) = send(&world, &bia, Method::GET, "/api/connections", None).await;
+    assert!(!before.to_string().contains("jira-a"), "{before}");
+    let (status, _) = send(&world, &bia, Method::PUT, "/api/teams/a/grants/b", None).await;
+    assert_eq!(status, 403, "only a lead of the owner grants");
+    let (status, granted) = send(&world, &ana, Method::PUT, "/api/teams/a/grants/b", None).await;
+    assert_eq!(status, 200, "{granted}");
+    let (_, after) = send(&world, &bia, Method::GET, "/api/connections", None).await;
+    assert!(after.to_string().contains("jira-a"), "{after}");
+    let (status, _) = send(&world, &ana, Method::DELETE, "/api/teams/a/grants/b", None).await;
+    assert_eq!(status, 204);
+    let (_, revoked) = send(&world, &bia, Method::GET, "/api/connections", None).await;
+    assert!(!revoked.to_string().contains("jira-a"), "{revoked}");
+}

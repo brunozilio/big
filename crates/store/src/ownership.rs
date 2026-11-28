@@ -82,13 +82,20 @@ impl Store {
     }
 
     fn visible_owners(&self, owner: &str) -> Result<Vec<String>> {
-        if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
-            return Ok(self.service_owner(owner)?.into_iter().collect());
+        let mut keys = if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
+            self.service_owner(owner)?.into_iter().collect()
+        } else {
+            let mut own = vec![owner.to_owned()];
+            own.extend(
+                self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Team(held.team).key()),
+            );
+            own
+        };
+        let mut granted = Vec::new();
+        for key in &keys {
+            granted.extend(self.grantors_of(key)?);
         }
-        let mut keys = vec![owner.to_owned()];
-        keys.extend(
-            self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Team(held.team).key()),
-        );
+        keys.extend(granted);
         Ok(keys)
     }
 
