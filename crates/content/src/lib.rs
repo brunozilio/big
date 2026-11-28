@@ -25,6 +25,7 @@ mod sdk_tests;
 mod security_tests;
 #[cfg(test)]
 mod stdlib_tests;
+pub mod workflow_run;
 
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};

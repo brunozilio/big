@@ -16,7 +16,9 @@ pub struct Args {
 enum Action {
     #[command(about = "Write the workflow SDK into a folder as a local package, to depend on it with `file:`")]
     Install { folder: PathBuf },
-    #[command(about = "Create a workflow folder: the SDK in node_modules, a package.json, an example workflow and fixtures")]
+    #[command(
+        about = "Create a workflow folder: the SDK in node_modules, a package.json, an example workflow and fixtures"
+    )]
     Init { folder: PathBuf },
 }
 
@@ -64,7 +66,8 @@ pub fn install(folder: &Path) -> Result<String, String> {
 
 fn init(folder: &Path) -> Result<(), String> {
     let name = install(&folder.join("node_modules").join(package_name()))?;
-    let package = json!({ "name": "workflows", "private": true, "type": "module", "dependencies": { name.clone(): "*" } });
+    let package =
+        json!({ "name": "workflows", "private": true, "type": "module", "dependencies": { name.clone(): "*" } });
     write(&folder.join("package.json"), format!("{package:#}\n").as_bytes())?;
     write(&folder.join("workflows/example.js"), example(&name).as_bytes())?;
     write(&folder.join("fixtures/example.json"), b"{\n  \"tracker.comment\": { \"id\": \"c1\" }\n}\n")

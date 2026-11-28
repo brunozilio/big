@@ -8,6 +8,7 @@ mod mcp;
 mod runner;
 mod sdk;
 mod teammate;
+mod workflow;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -43,7 +44,12 @@ enum Internal {
     Mcp(mcp::Args),
     #[command(about = "Install the workflow SDK as a local package, without publishing it")]
     Sdk(sdk::Args),
-    #[command(hide = true, about = "Sign the browser logic with a key file and write the signature and public key to a folder")]
+    #[command(about = "Run a workflow locally with fixtures in place of the connectors")]
+    Workflow(workflow::Args),
+    #[command(
+        hide = true,
+        about = "Sign the browser logic with a key file and write the signature and public key to a folder"
+    )]
     SignLogic { key: PathBuf, out: PathBuf },
 }
 
@@ -72,6 +78,7 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::GitCredential(args)) => git_credential::run(args),
         Some(Internal::Mcp(args)) => data_dir().and_then(|data| mcp::run(args, data)),
         Some(Internal::Sdk(args)) => sdk::run(args),
+        Some(Internal::Workflow(args)) => workflow::run(args),
         Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
     }
