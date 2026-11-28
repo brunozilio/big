@@ -119,7 +119,7 @@ function Header({ page, onHome, onPalette }: { page: Page; onHome: () => void; o
         </Tooltip>
         <Tooltip content={t('app.security')}>
           <button aria-label={t('app.security')} onClick={() => navigate(security ? '/' : '/security')} className={headerButton(security)}>
-            <Icon name="shield" size={19} />
+            <Icon name="hSecurityCheck" size={19} />
           </button>
         </Tooltip>
         <Tooltip content={t('app.settings')}>
