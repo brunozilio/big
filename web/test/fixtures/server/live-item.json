@@ -13,6 +13,7 @@
     "doneAt": null,
     "git": [],
     "group": "running",
+    "groups": false,
     "id": "item-1",
     "impediment": null,
     "issue": null,

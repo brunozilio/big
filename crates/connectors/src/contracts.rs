@@ -51,8 +51,6 @@ pub mod pipelines {
     pub const RUNS: &str = "pipelines.runs";
     pub const RUN: &str = "pipelines.run";
     pub const JOB_LOG: &str = "pipelines.job_log";
-    pub const PENDING_DEPLOYMENTS: &str = "pipelines.pending_deployments";
-    pub const REVIEW_DEPLOYMENT: &str = "pipelines.review_deployment";
 }
 
 pub const OPTIONS: &str = "options";

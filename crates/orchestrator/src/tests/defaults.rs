@@ -113,3 +113,39 @@ async fn a_step_named_like_the_old_issue_step_provides_nothing_without_the_decla
     let item = until(&kernel, &id, |item| item.is_ended() || item.impediment.is_some()).await;
     assert_eq!(seen(&item, "after"), Value::Null, "{:?}", item.steps);
 }
+
+const GATHERS: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({}); } });
+export default workflow({ name: "gathers", groups: true, steps: [noted()] });
+"#;
+
+const SHIPPED_GATHERS: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({}); } });
+export default workflow({ name: "shipped", groups: true, steps: [noted()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_that_declares_it_groups_items_is_the_one_bundles_are_made_in() {
+    let mut world = World::new();
+    world.builtins.push(("workflows/shipped.ts", SHIPPED_GATHERS));
+    world.workflow("gathers", GATHERS);
+    world.workflow("plain", PLAIN);
+    let kernel = world.start().await;
+    assert_eq!(kernel.grouping_workflow().as_deref(), Some("gathers"));
+    assert!(kernel.groups("gathers"));
+    assert!(kernel.groups("shipped"));
+    assert!(!kernel.groups("plain"));
+    assert!(!kernel.groups("absent"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_declaration_no_workflow_groups_items() {
+    let world = World::new();
+    world.workflow("plain", PLAIN);
+    world.workflow("local", LOCAL);
+    let kernel = world.start().await;
+    assert_eq!(kernel.grouping_workflow(), None);
+    assert!(!kernel.groups("local"));
+}

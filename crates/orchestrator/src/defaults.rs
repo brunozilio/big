@@ -17,15 +17,22 @@ pub(crate) fn rank(origin: Origin, linked: bool) -> u8 {
     }
 }
 
+fn highest(candidates: &[Candidate]) -> Option<&Candidate> {
+    candidates.iter().filter(|candidate| candidate.declared).min_by_key(|candidate| candidate.rank)
+}
+
+pub(crate) fn declared(candidates: &[Candidate]) -> Option<String> {
+    highest(candidates).map(|candidate| candidate.name.clone())
+}
+
 pub(crate) fn pick(candidates: &[Candidate], configured: &str) -> Option<String> {
-    let declared = candidates.iter().filter(|candidate| candidate.declared).min_by_key(|candidate| candidate.rank);
     let named = || candidates.iter().find(|candidate| candidate.name == configured);
-    declared.or_else(named).map(|candidate| candidate.name.clone())
+    highest(candidates).or_else(named).map(|candidate| candidate.name.clone())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Candidate, pick, rank};
+    use super::{Candidate, declared, pick, rank};
     use crate::resources::Origin;
 
     fn candidate(name: &str, declared: bool, origin: Origin, linked: bool) -> Candidate {
@@ -60,5 +67,17 @@ mod tests {
         assert_eq!(pick(&listed, "two").as_deref(), Some("two"));
         assert_eq!(pick(&listed, "absent"), None);
         assert_eq!(pick(&[], "two"), None);
+    }
+
+    #[test]
+    fn a_declaration_alone_names_the_workflow_and_nothing_is_named_without_one() {
+        let listed = [
+            candidate("plain", false, Origin::Repo, false),
+            candidate("linked", true, Origin::Builtin, true),
+            candidate("mine", true, Origin::User, false),
+        ];
+        assert_eq!(declared(&listed).as_deref(), Some("mine"));
+        assert_eq!(declared(&listed[..1]), None);
+        assert_eq!(declared(&[]), None);
     }
 }

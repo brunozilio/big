@@ -197,6 +197,7 @@
     "route:/api/teams/{team}/members/{user}",
     "route:/api/usage",
     "route:/api/usage/limits",
+    "route:/api/workflows/grouping",
     "route:/api/{*rest}",
     "route:/oauth/callback"
   ],

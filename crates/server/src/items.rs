@@ -30,6 +30,7 @@ struct Context {
     stale: Vec<String>,
     descriptors: Vec<ProviderDescriptor>,
     described: HashMap<String, Value>,
+    groups: HashMap<String, bool>,
     archived: HashMap<String, i64>,
 }
 
@@ -46,6 +47,7 @@ impl Context {
             connections,
             descriptors: shared.backend.connectors.descriptors().into_iter().cloned().collect(),
             described: HashMap::new(),
+            groups: HashMap::new(),
             archived: shared.backend.store.archived_items()?,
         })
     }
@@ -53,6 +55,10 @@ impl Context {
     fn described(&mut self, shared: &Shared, workflow: &str) -> Value {
         let found = self.described.entry(workflow.to_owned());
         found.or_insert_with(|| shared.backend.orchestrator.describe(workflow)).clone()
+    }
+
+    fn groups(&mut self, shared: &Shared, workflow: &str) -> bool {
+        *self.groups.entry(workflow.to_owned()).or_insert_with(|| shared.backend.orchestrator.groups(workflow))
     }
 
     fn item(&mut self, shared: &Shared, summary: &ItemSummary) -> ApiResult<Value> {
@@ -68,6 +74,7 @@ impl Context {
             language: shared.language(),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
+        value["groups"] = json!(self.groups(shared, &summary.workflow));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
         let (value, _) = shared.stamps.stamp(value);
@@ -347,6 +354,7 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         language: shared.language(),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
+    value["groups"] = json!(context.groups(shared, &summary.workflow));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));
     let (value, moved) = shared.stamps.stamp(value);
@@ -510,6 +518,10 @@ fn known(shared: &Shared, id: &ItemId) -> ApiResult<()> {
         Some(_) => Ok(()),
         None => Err(ApiError::missing(said("There is no such item.", "No existe ese ítem.", "Não há esse item."))),
     }
+}
+
+pub async fn grouping(State(ctx): State<Ctx>) -> ApiResult<Response> {
+    Ok(reply(json!({ "workflow": ctx.backend.orchestrator.grouping_workflow() })))
 }
 
 pub async fn rerun(State(ctx): State<Ctx>, Path(id): Path<String>, body: Option<Json<Value>>) -> ApiResult<Response> {

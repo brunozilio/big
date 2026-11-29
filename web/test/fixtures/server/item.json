@@ -33,6 +33,7 @@
   "doneAt": null,
   "git": [],
   "group": "you",
+  "groups": false,
   "id": "item-1",
   "impediment": null,
   "issue": null,

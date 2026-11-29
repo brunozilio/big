@@ -1,13 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/api'
 import type { Item } from '@/api/contract'
 import { errorText, getState, setItems } from '@/api/store'
 import { report } from '../parts'
 import { TRAY } from './PackageTray'
 
-export const PACKAGE_WORKFLOW = 'package'
-
 export interface PackageBoard {
+  bundles: boolean
   hidden: Set<string>
   draft: string[] | null
   members: (it: Item) => Item[]
@@ -20,7 +19,7 @@ export interface PackageBoard {
   build: (title: string, model: string) => Promise<string | null>
 }
 
-const grouping = (it: Item) => it.workflow === PACKAGE_WORKFLOW || (it.links?.length ?? 0) > 0
+const grouping = (it: Item) => !!it.groups || (it.links?.length ?? 0) > 0
 
 function send(item: Item, action: string, payload: unknown) {
   return api().input(item.id, item.current ?? '', { action, payload })
@@ -33,8 +32,23 @@ function ready(id: string, left = 200): Promise<Item> {
   return new Promise((resolve) => setTimeout(resolve, 300)).then(() => ready(id, left - 1))
 }
 
-async function create(title: string, model: string, ids: string[]): Promise<void> {
-  const it = await api().createItem({ workflow: PACKAGE_WORKFLOW, text: title, issue: null, model, effort: 'medium', fast: false, attachments: [] })
+function useGroupingWorkflow(): string | null {
+  const [workflow, setWorkflow] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    api()
+      .groupingWorkflow()
+      .then((found) => live && setWorkflow(found.workflow))
+      .catch(() => live && setWorkflow(null))
+    return () => {
+      live = false
+    }
+  }, [])
+  return workflow
+}
+
+async function create(workflow: string, title: string, model: string, ids: string[]): Promise<void> {
+  const it = await api().createItem({ workflow, text: title, issue: null, model, effort: 'medium', fast: false, attachments: [] })
   setItems((all) => (all.some((x) => x.id === it.id) ? all : [it, ...all]))
   const live = await ready(it.id)
   await send(live, 'link', { items: ids })
@@ -50,11 +64,13 @@ export function movable(it: Item, accepting: boolean): boolean {
 
 export function usePackageBoard(items: Item[]): PackageBoard {
   const [draft, setDraft] = useState<string[] | null>(null)
+  const workflow = useGroupingWorkflow()
   return useMemo(() => {
     const groups = items.filter((it) => grouping(it) && !it.archivedAt)
     const linked = new Set(groups.flatMap((it) => it.links ?? []))
     const loose = (it: Item) => !grouping(it) && !linked.has(it.id) && it.group === 'delivered' && !it.archivedAt
     return {
+      bundles: workflow !== null,
       hidden: new Set([...linked, ...(draft ?? [])]),
       draft,
       accepting: !!draft || groups.some((it) => it.joinable),
@@ -74,7 +90,8 @@ export function usePackageBoard(items: Item[]): PackageBoard {
       remove: (id) => setDraft((d) => d && d.filter((x) => x !== id)),
       build: (title, model) => {
         const ids = draft ?? []
-        return create(title, model, ids)
+        if (workflow === null) return Promise.resolve(null)
+        return create(workflow, title, model, ids)
           .then(() => {
             setDraft(null)
             return null
@@ -82,7 +99,7 @@ export function usePackageBoard(items: Item[]): PackageBoard {
           .catch((e: unknown) => errorText(e))
       },
     }
-  }, [items, draft])
+  }, [items, draft, workflow])
 }
 
 export { grouping }

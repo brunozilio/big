@@ -23,9 +23,10 @@ fn teams() -> Router<Ctx> {
         .route("/api/teams/{team}/grants/{to}", put(crate::teams::grant).delete(crate::teams::revoke))
 }
 
-fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes()).merge(teams())
+fn work() -> Router<Ctx> {
+    Router::new()
         .route("/api/items", get(items::list).post(items::create))
+        .route("/api/workflows/grouping", get(items::grouping))
         .route("/api/items/{id}/rerun", post(items::rerun))
         .route("/api/items/{id}/cancel", post(items::cancel))
         .route("/api/items/{id}/kill", post(crate::kill::item))
@@ -37,6 +38,10 @@ fn api() -> Router<Ctx> {
         .route("/api/items/{id}/archive", post(crate::archive::archive).delete(crate::archive::unarchive))
         .route("/api/items/{id}/steps/{step}", get(items::step))
         .route("/api/items/{id}/steps/{step}/input", post(crate::inbox::human))
+}
+
+fn api() -> Router<Ctx> {
+    crate::catalog::routes(crate::auth::routes()).merge(teams()).merge(work())
         .route("/api/sessions/{id}", get(sessions::open))
         .route("/api/sessions/{id}/messages", post(sessions::send))
         .route("/api/sessions/{id}/respond", post(sessions::respond))

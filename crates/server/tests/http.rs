@@ -14,7 +14,7 @@ fn keys(value: &Value) -> Vec<String> {
     keys
 }
 
-const ITEM_KEYS: [&str; 31] = [
+const ITEM_KEYS: [&str; 32] = [
     "accepting",
     "activity",
     "application",
@@ -27,6 +27,7 @@ const ITEM_KEYS: [&str; 31] = [
     "doneAt",
     "git",
     "group",
+    "groups",
     "id",
     "impediment",
     "issue",
@@ -792,6 +793,32 @@ async fn a_new_item_without_a_workflow_goes_to_the_one_that_declares_itself_the_
     let (status, item) = world.send(Method::POST, "/api/items", Some(named)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["workflow"], brand::workflow::DEFAULT, "a workflow asked by name still wins");
+}
+
+const GATHERS: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+export default workflow({ name: "gathers", groups: true, accepts: ["text"], steps: [look()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_workflow_that_declares_it_groups_items_is_exposed_and_its_items_say_they_group() {
+    let world = World::with(&[("workflows/gathers.ts", GATHERS), ("workflows/declared.ts", DECLARED)], Vec::new()).await;
+    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": "gathers" }));
+    let bundle = json!({ "text": "Entrega", "workflow": "gathers", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(bundle)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["groups"], true);
+    let plain = json!({ "text": "Exportar", "workflow": "declared", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(plain)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["groups"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_workflow_that_groups_items_there_is_no_grouping_workflow() {
+    let world = World::with(&[("workflows/declared.ts", DECLARED)], Vec::new()).await;
+    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": null }));
 }
 
 async fn requested(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -> domain::PromptRequest {

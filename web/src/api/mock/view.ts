@@ -9,6 +9,7 @@ import {
 
 export const EPOCH = Date.UTC(2026, 10, 22, 13, 0, 0)
 export const TICK_MS = 60_000
+export const GROUPING_WORKFLOW = 'bundle'
 
 export const iso = (tick: number) => new Date(EPOCH + tick * TICK_MS).toISOString()
 
@@ -103,6 +104,7 @@ export function toItem(it: SimItem): Omit<Item, 'updatedAt'> {
     id: String(it.id),
     title: it.title,
     workflow: it.workflow ?? 'sdlc',
+    groups: it.workflow === GROUPING_WORKFLOW,
     group: it.done ? 'delivered' : withYou(it) ? 'you' : 'running',
     status: it.done ? 'Done' : it.cur >= IDX.review ? 'In Review' : 'In Progress',
     issue: it.linked || it.states.ticket === 'passed' ? issueRef(it) : null,

@@ -233,6 +233,7 @@ const toggleClass = (on: boolean) => cn('hit-44 inline-flex h-8 items-center gap
 function BuildPackage({ board }: { board: PackageBoard }) {
   const t = useT()
   const on = board.draft !== null
+  if (!board.bundles) return null
   return (
     <button aria-pressed={on} onClick={on ? board.close : board.open} className={toggleClass(on)}>
       <Icon name="package" size={14} />
@@ -254,7 +255,7 @@ function Tray({ board, items }: { board: PackageBoard; items: Item[] }) {
   }
   return (
     <AnimatePresence initial={false}>
-      {board.draft !== null && <PackageTray chosen={chosen} busy={busy} onAdd={board.add} onReturn={board.remove} onCancel={board.close} onCreate={create} />}
+      {board.bundles && board.draft !== null && <PackageTray chosen={chosen} busy={busy} onAdd={board.add} onReturn={board.remove} onCancel={board.close} onCreate={create} />}
     </AnimatePresence>
   )
 }

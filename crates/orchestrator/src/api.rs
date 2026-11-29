@@ -458,19 +458,29 @@ impl Orchestrator {
         self.shared.script(workflow).map(|_| ())
     }
 
-    pub fn default_workflow(&self) -> Option<String> {
+    fn declaring(&self, flag: &str) -> Vec<Candidate> {
         let resources = &self.shared.config.resources;
-        let candidates: Vec<Candidate> = self
-            .workflows()
+        self.workflows()
             .into_iter()
             .map(|name| {
-                let declared = self.shape(&name).is_some_and(|shape| shape["default"] == true);
+                let declared = self.shape(&name).is_some_and(|shape| shape[flag] == true);
                 let found = resources.workflow(&name);
                 let rank = found.map_or(u8::MAX, |found| defaults::rank(found.origin, content::is_linked(&found.path)));
                 Candidate { name, declared, rank }
             })
-            .collect();
-        defaults::pick(&candidates, brand::workflow::DEFAULT)
+            .collect()
+    }
+
+    pub fn default_workflow(&self) -> Option<String> {
+        defaults::pick(&self.declaring("default"), brand::workflow::DEFAULT)
+    }
+
+    pub fn grouping_workflow(&self) -> Option<String> {
+        defaults::declared(&self.declaring("groups"))
+    }
+
+    pub fn groups(&self, workflow: &str) -> bool {
+        self.shape(workflow).is_some_and(|shape| shape["groups"] == true)
     }
 
     pub fn accepts(&self, workflow: &str) -> Vec<String> {
