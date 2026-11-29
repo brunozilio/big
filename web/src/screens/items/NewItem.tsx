@@ -15,7 +15,6 @@ import { CHIP, ChipPicker } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { tween } from '@/ui/motion'
-import { Popover } from '@/ui/overlay'
 import { configuredSpaces, rememberApplication, rememberedApplication, searchTargets, type Space } from './projects'
 
 interface Source {
@@ -291,62 +290,48 @@ function BranchList({ place, list, q, value, onChoose }: { place: Place; list: C
   )
 }
 
-function BasePicker({ places, branches, bases, effective, onChange }: { places: Place[]; branches: Record<string, CodeBranch[]>; bases: Record<string, string>; effective: Record<string, string>; onChange: (next: Record<string, string>) => void }) {
-  const [open, setOpen] = useState(false)
+function BranchPanel({ places, branches, bases, effective, onChange, onClose }: { places: Place[]; branches: Record<string, CodeBranch[]>; bases: Record<string, string>; effective: Record<string, string>; onChange: (next: Record<string, string>) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const t = useT()
-  const names = [...new Set(places.map((p) => effective[p.id]).filter(Boolean))]
-  const label = names.length > 1 ? t('items.source_branch') : names[0] ?? t('items.defaultBase')
-  const described = places.length > 1 ? places.map((p) => `${p.name} ${effective[p.id] || t('items.defaultBase')}`).join(', ') : label
   const listed = places.some((p) => branches[p.id])
   const choose = (place: string, name: string) => {
     onChange({ ...bases, [place]: name })
-    if (places.length === 1) setOpen(false)
-  }
-  const only = places.length === 1 ? places[0] : null
-  const onlyList = only ? branches[only.id] : undefined
-  if (only && onlyList) {
-    const options = onlyList.map((b) => ({ value: b.name, label: b.name, icon: <Icon name="branch" size={14} className="text-muted" /> }))
-    return (
-      <ChipPicker
-        label={t('items.baseBranch', { name: label })}
-        placeholder={t('items.searchBranch')}
-        empty={t('items.defaultBase')}
-        leading={<Icon name="branch" size={14} className="text-muted" />}
-        className="max-w-[200px]"
-        side="top"
-        value={effective[only.id] ?? ''}
-        options={options}
-        onChange={(name) => onChange({ ...bases, [only.id]: name })}
-      />
-    )
+    if (places.length === 1) onClose()
   }
   return (
-    <Popover
-      open={open}
-      onOpenChange={(o) => (setOpen(o), setQ(''))}
-      side="top"
-      align="start"
-      className="w-[320px] max-w-[calc(100vw-24px)] space-y-1 p-1.5"
-      trigger={
-        <button aria-label={t('items.baseBranch', { name: described })} title={described} className={cn(CHIP, 'max-w-[200px]')}>
-          <Icon name="branch" size={14} className="shrink-0 text-muted" />
-          <span className="truncate">{label}</span>
-        </button>
-      }
-    >
-      {listed && <div className="p-1"><SearchInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('items.searchBranch')} /></div>}
-      {places.map((p) => (
-        <div key={p.id} className="space-y-1">
-          {places.length > 1 && <p className="truncate px-2.5 pt-1.5 text-xs text-muted">{p.name}</p>}
-          {branches[p.id] ? (
-            <BranchList place={p} list={branches[p.id]} q={q} value={effective[p.id] ?? ''} onChoose={(name) => choose(p.id, name)} />
-          ) : (
-            <div className="p-1"><Input aria-label={t('items.baseBranchOf', { name: p.name })} value={bases[p.id] ?? ''} onChange={(e) => onChange({ ...bases, [p.id]: e.target.value })} placeholder={t('items.repositoryDefault')} /></div>
-          )}
-        </div>
-      ))}
-    </Popover>
+    <PickerCard label={t('items.chooseBranch')}>
+      {listed ? <PickerSearch value={q} onChange={setQ} onClose={onClose} placeholder={t('items.searchBranch')} /> : <div className="flex justify-end p-1"><IconButton tooltip={t('items.close')} size="sm" onClick={onClose}><Icon name="close" size={15} /></IconButton></div>}
+      <div className="mt-1 space-y-1">
+        {places.map((p) => (
+          <div key={p.id} className="space-y-1">
+            {places.length > 1 && <p className="truncate px-2.5 pt-1.5 text-xs text-muted">{p.name}</p>}
+            {branches[p.id] ? (
+              <BranchList place={p} list={branches[p.id]} q={q} value={effective[p.id] ?? ''} onChoose={(name) => choose(p.id, name)} />
+            ) : (
+              <div className="p-1"><Input aria-label={t('items.baseBranchOf', { name: p.name })} value={bases[p.id] ?? ''} onChange={(e) => onChange({ ...bases, [p.id]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onClose()} placeholder={t('items.repositoryDefault')} /></div>
+            )}
+          </div>
+        ))}
+      </div>
+    </PickerCard>
+  )
+}
+
+export function chosenBranches(bases: Record<string, string>, places: Place[]): string[] {
+  return [...new Set(places.map((p) => bases[p.id]?.trim()).filter((name): name is string => !!name))]
+}
+
+function BranchChip({ names, onOpen, onClear }: { names: string[]; onOpen: () => void; onClear: () => void }) {
+  const t = useT()
+  const label = names.length > 1 ? t('items.source_branch') : names[0]
+  return (
+    <span className={cn(CHIP, 'max-w-[220px] gap-1 pr-1')}>
+      <button onClick={onOpen} aria-label={t('items.baseBranch', { name: names.join(', ') })} className="flex min-w-0 items-center gap-1.5 outline-none">
+        <Icon name="branch" size={14} className="shrink-0 text-muted" />
+        <span className="truncate">{label}</span>
+      </button>
+      <IconButton tooltip={t('items.removeBranch')} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>
+    </span>
   )
 }
 
@@ -384,13 +369,16 @@ function PickedCards({ issue, pull, busy, onStart, onIssue, onPull }: { issue: P
   )
 }
 
-function useImports(sources: Source[], onPick: (what: 'issue' | 'pull') => void): ComposerImport[] {
+type Picking = 'issue' | 'pull' | 'branch'
+
+function useImports(sources: Source[], hasPull: boolean, onPick: (what: Picking) => void): ComposerImport[] {
   const code = useCodeConnections()
   const t = useT()
   const first = sources[0]
   const found: ComposerImport[] = []
   if (first) found.push({ key: 'issue', label: t('items.importIssue', { provider: first.provider.name }), icon: <ProviderLogo logo={first.provider.logo} name={first.provider.name} size={16} />, onSelect: () => onPick('issue') })
   if (code.length > 0) found.push({ key: 'pull', label: t('items.importPull'), icon: <Icon name="hGitPullRequest" size={16} />, onSelect: () => onPick('pull') })
+  if (code.length > 0 && !hasPull) found.push({ key: 'branch', label: t('items.chooseBranch'), icon: <Icon name="branch" size={16} />, onSelect: () => onPick('branch') })
   return found
 }
 
@@ -398,14 +386,14 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState<Picked | null>(null)
   const [pull, setPull] = useState<PickedPull | null>(null)
-  const [picking, setPicking] = useState<'issue' | 'pull' | null>(null)
+  const [picking, setPicking] = useState<Picking | null>(null)
   const navigate = useNavigate()
   const [bases, setBases] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const t = useT()
   const [remembered, setModel] = useRememberedModel()
   const sources = useTrackers()
-  const imports = useImports(sources, setPicking)
+  const imports = useImports(sources, !!pull, setPicking)
   const applications = useStore((s) => s.applications)
   const [chosenId, setChosenId] = useState<string | null>(() => rememberedApplication())
   const chosen = useMemo(() => {
@@ -422,6 +410,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   const linked = useMemo(() => linkedRepos(chosen), [chosen])
   const branches = useBranches(linked)
   const effective = basesOf(bases, branches, places)
+  const picked = chosenBranches(bases, places)
   const spaces = useMemo(() => configuredSpaces(chosen ? [chosen] : [], sources.map((s) => s.connection.id)), [chosen, sources])
   const models = useStore((s) => s.models)
   const defaultModel = models?.default ?? null
@@ -465,7 +454,8 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
       <PickedCards issue={issue} pull={pull} busy={busy} onStart={() => start('', [])} onIssue={() => setIssue(null)} onPull={() => setPull(null)} />
       <AnimatePresence initial={false}>
         {picking === 'issue' && <IssuePanel key="issue" sources={sources} spaces={spaces} onPick={(i) => (setIssue(i), setPicking(null))} onClose={() => setPicking(null)} />}
-        {picking === 'pull' && <PullPanel key="pull" application={chosen} onPick={(p) => (setPull(p), setPicking(null))} onClose={() => setPicking(null)} />}
+        {picking === 'pull' && <PullPanel key="pull" application={chosen} onPick={(p) => (setPull(p), setBases({}), setPicking(null))} onClose={() => setPicking(null)} />}
+        {picking === 'branch' && <BranchPanel key="branch" places={places} branches={branches} bases={bases} effective={effective} onChange={setBases} onClose={() => setPicking(null)} />}
       </AnimatePresence>
       <Composer
         autoFocus
@@ -480,7 +470,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
         leading={
           <>
             <ApplicationMenu applications={applications ?? []} chosen={chosen} onChoose={choose} onAdd={() => navigate('/settings/applications?edit=new')} />
-            {!pull && <BasePicker places={places} branches={branches} bases={bases} effective={effective} onChange={setBases} />}
+            {!pull && picked.length > 0 && <BranchChip names={picked} onOpen={() => setPicking('branch')} onClear={() => setBases({})} />}
           </>
         }
         onSubmit={(input) => start(input.text, input.attachments)}

@@ -37,9 +37,10 @@ export type Filter = { kind: Kind; archived: boolean; query?: string; applicatio
 export const isBtw = (it: Item) => !!it.aside
 
 function haystack(it: Item): string {
-  const sources = (it.sources ?? []).flatMap((s) => [s.key, s.repository])
-  const git = (it.git ?? []).flatMap((g) => [g.head, g.name])
-  return [it.title, it.issue?.key, it.change?.key, ...sources, ...git].filter(Boolean).join('\n').toLowerCase()
+  const sources = (it.sources ?? []).flatMap((s) => [s.key, s.repository, s.name])
+  const git = (it.git ?? []).flatMap((g) => [g.head, g.name, g.base, g.repository])
+  const refs = [it.issue, it.change].flatMap((r) => (r ? [r.key, r.name] : []))
+  return [it.title, it.recap, it.application?.name, ...refs, ...sources, ...git].filter(Boolean).join('\n').toLowerCase()
 }
 
 export function matchesQuery(it: Item, query: string): boolean {
