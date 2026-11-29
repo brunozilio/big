@@ -11,7 +11,7 @@ pub fn spawn<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 's
 mod tests {
     #[test]
     fn the_thread_carries_its_name() {
-        let name = super::spawn("lsp-sweep", || std::thread::current().name().map(str::to_owned));
-        assert_eq!(name.join().ok().flatten().as_deref(), Some("lsp-sweep"));
+        let name = super::spawn("process-sweep", || std::thread::current().name().map(str::to_owned));
+        assert_eq!(name.join().ok().flatten().as_deref(), Some("process-sweep"));
     }
 }

@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-test-support = ["llm-providers/test-support", "language-servers/test-support"]
+test-support = ["llm-providers/test-support"]
 
 [dependencies]
 script.workspace = true
@@ -15,7 +15,7 @@ content.workspace = true
 brand.workspace = true
 domain.workspace = true
 platform.workspace = true
-language-servers.workspace = true
+processes.workspace = true
 llm-providers.workspace = true
 serde.workspace = true
 serde_json.workspace = true

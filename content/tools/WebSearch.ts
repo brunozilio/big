@@ -2,6 +2,7 @@ const SHOWN = 10;
 
 export const spec = {
   name: "WebSearch",
+  clearable: true,
   input: {
     "additionalProperties": false,
     "properties": {

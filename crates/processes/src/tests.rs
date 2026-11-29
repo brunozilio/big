@@ -1,0 +1,289 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::*;
+
+const ECHO: &str = r#"n=0
+while IFS= read -r line; do
+  case "$line" in *'"method"'*) ;; *) continue ;; esac
+  method=${line#*\"method\":\"}; method=${method%%\"*}
+  id=""
+  case "$line" in *'"id":'*) id=${line#*\"id\":}; id=${id%%,*} ;; esac
+  params=null
+  case "$line" in *'"params":'*) params=${line#*\"params\":}; params=${params%\}} ;; esac
+  case "$method" in
+    echo) printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$params" ;;
+    fail) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such thing"}}\n' "$id" ;;
+    tell) n=$((n+1)); printf '{"jsonrpc":"2.0","method":"told","params":{"uri":"a","version":%s}}\n' "$n" ;;
+    ask) printf '{"jsonrpc":"2.0","id":"s1","method":"config","params":{"items":[1,2,3]}}\n'
+         IFS= read -r answer
+         printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$answer" ;;
+    die) echo "it broke down" >&2; exit 3 ;;
+    hello) printf '{"jsonrpc":"2.0","id":%s,"result":{"hi":%s}}\n' "$id" "$params" ;;
+    bye) echo bye >> "$SAID"; printf '{"jsonrpc":"2.0","id":%s,"result":null}\n' "$id" ;;
+    exit) echo exit >> "$SAID"; exit 0 ;;
+  esac
+done
+"#;
+
+const COUNTED: &str = r#"while IFS= read -r header; do
+  header=$(printf '%s' "$header" | tr -d '\r')
+  case "$header" in
+    Content-Length:*) length=${header#Content-Length: } ;;
+    "") body=$(dd bs=1 count="$length" 2>/dev/null)
+        case "$body" in *'"id":'*) ;; *) continue ;; esac
+        id=${body#*\"id\":}; id=${id%%,*}
+        reply=$(printf '{"jsonrpc":"2.0","id":%s,"result":"seen"}' "$id")
+        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply" ;;
+  esac
+done
+"#;
+
+struct Fake {
+    dir: tempfile::TempDir,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::write(dir.path().join("echo.sh"), ECHO).expect("echo");
+        std::fs::write(dir.path().join("counted.sh"), COUNTED).expect("counted");
+        Self { dir }
+    }
+
+    fn said(&self) -> PathBuf {
+        self.dir.path().join("said")
+    }
+
+    fn launch(&self, options: Value) -> Launch {
+        let mut given = json!({
+            "command": "/bin/sh",
+            "args": [self.dir.path().join("echo.sh")],
+            "env": { "SAID": self.said() },
+            "cwd": self.dir.path(),
+            "framing": "lines",
+        });
+        if let (Some(fields), Some(more)) = (given.as_object_mut(), options.as_object()) {
+            fields.extend(more.clone());
+        }
+        Launch::read(&given).expect("launch")
+    }
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn ready(pool: &Pool, key: &str, launch: &Launch) -> (Arc<Process>, bool, Vec<Value>) {
+    let never = AtomicBool::new(false);
+    match pool.open(key, launch, WAIT, &never).expect("opened") {
+        Opened::Ready { process, started, opened } => (process, started, opened),
+        Opened::Starting => panic!("still starting"),
+    }
+}
+
+fn asked(process: &Process, method: &str, params: Value) -> Result<Reply, RequestError> {
+    process.request(method, params, &AtomicBool::new(false), WAIT)
+}
+
+fn until(what: &str, met: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !met() {
+        assert!(Instant::now() < deadline, "never happened: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn requests_are_answered_by_their_own_id_and_errors_and_silence_say_so() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let (process, started, _) = ready(&pool, "echo", &fake.launch(json!({})));
+    assert!(started);
+    assert_eq!(asked(&process, "echo", json!({ "a": "ação" })), Ok(Reply::Result(json!({ "a": "ação" }))));
+    let replies: Vec<Result<Reply, RequestError>> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..8)
+            .map(|n| {
+                scope.spawn({
+                    let process = &process;
+                    move || asked(process, "echo", json!({ "n": n }))
+                })
+            })
+            .collect();
+        each.into_iter().map(|one| one.join().expect("joined")).collect()
+    });
+    for (n, reply) in replies.into_iter().enumerate() {
+        assert_eq!(reply, Ok(Reply::Result(json!({ "n": n }))));
+    }
+    let refused = asked(&process, "fail", Value::Null);
+    assert_eq!(refused, Ok(Reply::Error { code: Some(-32601), message: "no such thing".into() }));
+    let quiet = process.request("nothing", Value::Null, &AtomicBool::new(false), Duration::from_millis(100));
+    assert_eq!(quiet, Err(RequestError::Busy("echo did not answer in 0s".into())));
+    let cancelled = process.request("nothing", Value::Null, &AtomicBool::new(true), WAIT);
+    assert_eq!(cancelled, Err(RequestError::Failed("cancelled".into())));
+    let (again, started, _) = ready(&pool, "echo", &fake.launch(json!({})));
+    assert!(!started && Arc::ptr_eq(&process, &again), "the same key shares the process");
+}
+
+#[test]
+fn notifications_are_kept_by_their_field_waited_for_and_forgotten() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({ "keep": [{ "method": "told", "by": "uri" }] }));
+    let (process, _, _) = ready(&pool, "told", &launch);
+    let never = AtomicBool::new(false);
+    let matching =
+        |least: f64| Matching { equal: vec![("uri".into(), json!("a"))], at_least: vec![("version".into(), least)] };
+    assert_eq!(process.wait_for("told", &matching(1.0), Duration::from_millis(50), &never), None);
+    process.notify("tell", Value::Null).expect("told");
+    process.notify("tell", Value::Null).expect("told");
+    let found = process.wait_for("told", &matching(2.0), WAIT, &never);
+    assert_eq!(found, Some(json!({ "uri": "a", "version": 2 })));
+    assert_eq!(process.kept("told"), [json!({ "uri": "a", "version": 2 })]);
+    process.forget("told", &json!("a"));
+    assert!(process.kept("told").is_empty());
+    let unversioned = Matching { equal: vec![("uri".into(), json!("a"))], at_least: vec![("missing".into(), 9.0)] };
+    process.notify("tell", Value::Null).expect("told");
+    assert!(process.wait_for("told", &unversioned, WAIT, &never).is_some(), "a missing field passes");
+}
+
+#[test]
+fn a_request_from_the_process_gets_the_declared_answer_one_per_item() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({ "answers": { "config": { "each": "items", "result": null } } }));
+    let (process, _, _) = ready(&pool, "ask", &launch);
+    let Ok(Reply::Result(answer)) = asked(&process, "ask", Value::Null) else { panic!("no answer") };
+    assert_eq!(answer["result"], json!([null, null, null]));
+    assert_eq!(answer["id"], "s1");
+    let plain = fake.launch(json!({}));
+    let (other, _, _) = ready(&pool, "ask-plain", &plain);
+    let Ok(Reply::Result(answer)) = asked(&other, "ask", Value::Null) else { panic!("no answer") };
+    assert_eq!(answer["result"], Value::Null, "an undeclared request is answered with null");
+}
+
+#[test]
+fn a_process_that_dies_says_its_last_words_and_the_next_open_starts_it_again() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({}));
+    let (process, _, _) = ready(&pool, "mortal", &launch);
+    process.notify("die", Value::Null).expect("sent");
+    until("it died", || !process.is_alive());
+    let Err(RequestError::Failed(why)) = asked(&process, "echo", json!({})) else { panic!("it answered") };
+    assert_eq!(why, "mortal stopped: it broke down");
+    assert!(process.notify("echo", Value::Null).is_err());
+    assert_eq!(pool.status("mortal"), Status::Absent);
+    let (again, started, _) = ready(&pool, "mortal", &launch);
+    assert!(started && !Arc::ptr_eq(&process, &again));
+    assert_eq!(asked(&again, "echo", json!(1)), Ok(Reply::Result(json!(1))));
+}
+
+#[test]
+fn the_opening_runs_before_anyone_gets_the_process_and_the_closing_when_it_stops() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({
+        "opening": [{ "method": "hello", "params": { "from": "me" } }, { "method": "tell", "notify": true }],
+        "closing": [{ "method": "bye" }, { "method": "exit", "notify": true }],
+        "keep": [{ "method": "told", "by": "uri" }]
+    }));
+    let (process, _, opened) = ready(&pool, "polite", &launch);
+    assert_eq!(opened, [json!({ "hi": { "from": "me" } })]);
+    let never = AtomicBool::new(false);
+    assert!(process.wait_for("told", &Matching::default(), WAIT, &never).is_some());
+    drop(process);
+    pool.stop("polite");
+    assert_eq!(pool.status("polite"), Status::Absent);
+    until("it said goodbye", || std::fs::read_to_string(fake.said()).is_ok_and(|said| said == "bye\nexit\n"));
+}
+
+#[test]
+fn an_idle_process_is_stopped_by_the_sweep_but_not_while_someone_holds_it() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({ "idleSeconds": 0, "closing": [{ "method": "exit", "notify": true }] }));
+    let (process, _, _) = ready(&pool, "idle", &launch);
+    pool.sweep(Instant::now());
+    assert_eq!(pool.status("idle"), Status::Running, "held");
+    drop(process);
+    pool.sweep(Instant::now());
+    assert_eq!(pool.status("idle"), Status::Absent);
+    until("it was told to exit", || std::fs::read_to_string(fake.said()).is_ok_and(|said| said == "exit\n"));
+}
+
+#[test]
+fn a_start_that_fails_is_not_tried_again_right_away() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let missing = fake.launch(json!({ "command": "no-such-program-here", "retrySeconds": 1 }));
+    let never = AtomicBool::new(false);
+    let failed = pool.open("missing", &missing, WAIT, &never).expect_err("failed");
+    assert_eq!(failed, "no-such-program-here could not start: it is not on PATH");
+    assert_eq!(pool.status("missing"), Status::Failed);
+    assert_eq!(pool.open("missing", &missing, WAIT, &never).expect_err("too soon"), failed);
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(pool.status("missing"), Status::Absent);
+    let refusing = fake.launch(json!({ "opening": [{ "method": "fail" }] }));
+    let refused = pool.open("refusing", &refusing, WAIT, &never).expect_err("refused");
+    assert_eq!(refused, "refusing refused fail: no such thing");
+}
+
+#[test]
+fn a_caller_that_cannot_wait_leaves_the_start_going_on() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({ "opening": [{ "method": "hello" }] }));
+    let never = AtomicBool::new(false);
+    let first = pool.open("warm", &launch, Duration::ZERO, &never).expect("starting");
+    assert!(matches!(first, Opened::Starting));
+    until("it started", || pool.status("warm") == Status::Running);
+    let (process, started, opened) = ready(&pool, "warm", &launch);
+    assert!(!started && opened == [json!({ "hi": null })]);
+    assert!(pool.get("warm").is_some_and(|got| Arc::ptr_eq(&got, &process)));
+    assert!(pool.get("cold").is_none());
+}
+
+#[test]
+fn a_process_keeps_what_its_caller_stores_and_counts_for_it() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let (process, _, _) = ready(&pool, "memo", &fake.launch(json!({})));
+    assert_eq!(process.state(), Value::Null);
+    process.set_state(json!({ "open": ["a"] }));
+    assert_eq!(process.state(), json!({ "open": ["a"] }));
+    assert_eq!((process.next("a"), process.next("a"), process.next("b")), (1, 2, 1));
+}
+
+#[test]
+fn messages_can_be_framed_by_their_length() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({
+        "args": [fake.dir.path().join("counted.sh")], "framing": "content-length",
+        "opening": [{ "method": "initialize", "params": { "root": "é" } }, { "method": "initialized", "notify": true }]
+    }));
+    let (process, _, opened) = ready(&pool, "counted", &launch);
+    assert_eq!(opened, [json!("seen")]);
+    assert_eq!(asked(&process, "anything", json!({ "x": 1 })), Ok(Reply::Result(json!("seen"))));
+}
+
+#[test]
+fn a_raw_process_gets_a_free_port_and_takes_no_messages() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let out = fake.dir.path().join("port");
+    let launch = Launch::read(&json!({
+        "command": "/bin/sh", "args": ["-c", format!("echo {{port}} > '{}'; sleep 30", out.display())],
+        "cwd": fake.dir.path(), "port": true
+    }))
+    .expect("launch");
+    let (process, _, _) = ready(&pool, "raw", &launch);
+    let port = process.port().expect("a port");
+    until("it wrote its port", || std::fs::read_to_string(&out).is_ok_and(|said| said.trim() == port.to_string()));
+    assert_eq!(asked(&process, "echo", json!({})), Err(RequestError::Failed("raw takes no messages".into())));
+    assert!(which("sh").is_some() && which("/bin/sh") == Some(Path::new("/bin/sh").to_path_buf()));
+    assert_eq!(which("no-such-program-here"), None);
+}

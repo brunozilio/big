@@ -49,12 +49,25 @@ fn spawned(kind: &str) -> Result<SpawnKind, String> {
     }
 }
 
-fn install_for(file: &str, workspace: &Workspace) -> Option<Effect> {
-    let lsp = workspace.services.lsp.as_ref()?;
-    let file = workspace.resolve(file);
-    let what = lsp.pending_install(&file)?;
-    let server = domain::lsp::server_for(&file, &lsp.specs).map(|(spec, _)| spec.name.clone()).unwrap_or_default();
-    Some(Effect::Install { server, what })
+fn install(value: &Value, workspace: &Workspace) -> Result<Option<Effect>, String> {
+    let field = |name: &str| {
+        value.get(name).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("install.{name} must be a string"))
+    };
+    let (plugin, name, what) = (field("plugin")?, field("name")?, field("what")?);
+    let listed = |key: &str| -> Vec<String> {
+        let found = value.get("unless").and_then(|unless| unless.get(key)).and_then(Value::as_array);
+        found.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    };
+    if listed("commands").iter().any(|command| processes::which(command).is_some()) {
+        return Ok(None);
+    }
+    let installs = workspace.services.plugins.as_ref().and_then(|session| session.host.installs.as_ref());
+    if let Some(installs) = installs
+        && (installs.running(&plugin, &name) || listed("files").iter().any(|file| installs.exists(&plugin, file)))
+    {
+        return Ok(None);
+    }
+    Ok(Some(Effect::Install { plugin, name, what }))
 }
 
 fn effect(entry: &Value, workspace: &Workspace) -> Result<Option<Effect>, String> {
@@ -71,7 +84,6 @@ fn effect(entry: &Value, workspace: &Workspace) -> Result<Option<Effect>, String
             .ok_or_else(|| format!("{key}.{name} must be a string"))
     };
     Ok(Some(match key.as_str() {
-        "installFor" => return Ok(install_for(&text()?, workspace)),
         "read" => Effect::ReadPath(workspace.place(&text()?)),
         "readTree" => Effect::ReadTree(workspace.place(&text()?)),
         "write" => Effect::WritePath(workspace.place(&text()?)),
@@ -85,7 +97,7 @@ fn effect(entry: &Value, workspace: &Workspace) -> Result<Option<Effect>, String
         "session" => Effect::Session { to: text()? },
         "resource" => Effect::Resource { server: field("server")?, uri: field("uri")? },
         "remote" => Effect::Remote { server: text()? },
-        "install" => Effect::Install { server: field("server")?, what: field("what")? },
+        "install" => return install(value, workspace),
         other => return Err(format!("{other} is not an effect")),
     }))
 }

@@ -159,13 +159,22 @@ fn a_file_that_is_not_an_object_is_left_out_whole() {
 
 #[test]
 fn a_key_with_a_slash_or_a_number_is_found_by_its_name() {
-    let checked = checked_settings(json!({ "lspServers": { "a/b": { "args": 1 }, "7": { "disabled": 1 } } }));
+    let server = json!({ "type": "object", "properties": {
+        "args": { "type": ["array", "null"] }, "disabled": { "type": "boolean" } }, "additionalProperties": false });
+    let section = crate::plugins::Section {
+        key: "echoServers".into(),
+        description: String::new(),
+        schema: json!({ "type": "object", "additionalProperties": server }),
+    };
+    let validator = jsonschema::validator_for(&settings_with(&[section])).expect("compiles");
+    let given = json!({ "echoServers": { "a/b": { "args": 1 }, "7": { "disabled": 1 } } });
+    let checked = check::checked(Some(&validator), check::Whole::ListItem, given);
 
     assert_eq!(
         checked.problems,
-        ["lspServers.7.disabled: expected boolean, found 1", "lspServers.a/b.args: expected array or null, found 1"]
+        ["echoServers.7.disabled: expected boolean, found 1", "echoServers.a/b.args: expected array or null, found 1"]
     );
-    assert_eq!(checked.value, json!({ "lspServers": { "a/b": {}, "7": {} } }));
+    assert_eq!(checked.value, json!({ "echoServers": { "a/b": {}, "7": {} } }));
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Default)]
 pub struct Services {
     pub network: Option<Network>,
-    pub lsp: Option<crate::lsp::Lsp>,
+    pub plugins: Option<Arc<crate::plugins::Session>>,
     pub files: Option<Arc<crate::checkpoints::FileHistory>>,
     pub deferred: Option<Arc<crate::tools::tool_search::Deferred>>,
     pub search: Option<WebSearcher>,

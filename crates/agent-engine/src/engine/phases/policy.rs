@@ -36,13 +36,13 @@ impl Job {
         self.request.policy.budgets = budgets(&self.request);
         workspace.services.files = Some(Arc::default());
         let roles = roles::merged(&self.request.session.roles, settings);
+        workspace.session_id.clone_from(&session.0);
+        crate::plugins::equip(&self.plugins, &settings.plugin_settings, &mut workspace);
         toolbox.tools.retain(|tool| tool.offered(&workspace));
         workspace.agent_name = main.name().into();
-        workspace.session_id.clone_from(&session.0);
         let exposed = &mut workspace.credentials.exposed;
         exposed.get_or_insert_with(|| crate::labels::exposed(&session.0));
         workspace.anchored_memories = anchored(&self.request);
-        workspace.blast_radius = on(flags::BLAST_RADIUS);
         workspace.hooks = settings.hooks.clone();
         workspace.interceptors = settings.interceptors.clone();
         Ok(Governed { workspace, toolbox, main, roles })

@@ -110,14 +110,14 @@ mod tests {
         let mut workspace = Workspace::new(std::env::temp_dir());
         workspace.credentials.client = 78_001;
         let effects = [Effect::exec("echo hi; sleep 30")];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
         assert!(call(&reach, "spawn", &json!({ "command": "echo other" })).is_err());
         let id = call(&reach, "spawn", &json!({ "command": "echo hi; sleep 30" })).expect("spawn")["id"].clone();
         let listed = call(&reach, "list", &Value::Null).expect("list");
         assert_eq!(listed, json!([{ "id": id, "command": "echo hi; sleep 30", "running": true }]));
         let mut other = Workspace::new(std::env::temp_dir());
         other.credentials.client = 78_002;
-        let stranger = Reach { workspace: &other, fence: Fence::of(&effects), streams: None };
+        let stranger = Reach { workspace: &other, fence: Fence::of(&effects), streams: None, deadline: None };
         assert_eq!(call(&stranger, "read", &json!({ "id": id })), Ok(Value::Null));
         assert!(call(&stranger, "wait", &json!({ "id": id, "timeout": 10 })).is_err());
         assert_eq!(call(&stranger, "kill", &json!({ "id": id })), Ok(Value::Null));

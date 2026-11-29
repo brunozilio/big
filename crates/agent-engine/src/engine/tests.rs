@@ -104,7 +104,7 @@ fn staged(model: Option<Arc<ScriptedModel>>, edit: impl FnOnce(&mut PromptReques
         source: Arc::new(Account(model)),
         sessions: Arc::clone(&store) as Arc<dyn Sessions>,
         mcp: Arc::new(NetHttp),
-        lsp: Arc::new(LspPool::default()),
+        plugins: crate::plugins::Host::default(),
         control: Arc::new(Control::new(request.policy.permission, workspace.stop.clone())),
         gate: RunGate::new(RunId::new(), Arc::clone(&heard) as Arc<dyn EventSink>),
         request,

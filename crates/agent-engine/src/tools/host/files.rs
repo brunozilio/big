@@ -98,8 +98,7 @@ fn wrote(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let tests = crate::tools::builtin::shell::affected::start(workspace, &path);
     let others = workspace.claim(&path);
     let remembered = workspace.anchored(&path);
-    let callers = workspace.callers(&path, before, after);
-    let notes = [workspace.diagnosed(&path, after), callers, tests, others, remembered];
+    let notes = [workspace.plugin_notes(&path, before, after), tests, others, remembered];
     Ok(Value::String(notes.concat()))
 }
 
@@ -115,7 +114,7 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").expect("a");
         let workspace = Workspace::new(dir.path());
         let effects = [Effect::ReadPath(workspace.place("a.txt"))];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
         let a = json!({ "path": "a.txt" });
         assert_eq!(call(&reach, "place", &a).expect("place")["shown"], "a.txt");
         assert_eq!(call(&reach, "freshness", &a), Ok(json!("unread")));

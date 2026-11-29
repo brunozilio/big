@@ -83,71 +83,6 @@
         "hooks"
       ],
       "type": "object"
-    },
-    "languageServer": {
-      "additionalProperties": false,
-      "properties": {
-        "args": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "command": {
-          "description": "Program to start.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "disabled": {
-          "description": "true removes the server.",
-          "type": "boolean"
-        },
-        "env": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "extensionToLanguage": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "root": {
-          "description": "The marked folder that is the server's root: the closest to the file, or the outermost inside the working folder.",
-          "enum": [
-            "closest",
-            "outermost",
-            null
-          ],
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "rootMarkers": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -346,13 +281,6 @@
         "boolean",
         "null"
       ]
-    },
-    "lspServers": {
-      "additionalProperties": {
-        "$ref": "#/$defs/languageServer"
-      },
-      "description": "Adds, changes or disables language servers, by name.",
-      "type": "object"
     },
     "permissions": {
       "additionalProperties": false,

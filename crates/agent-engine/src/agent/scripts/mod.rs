@@ -164,6 +164,9 @@ impl Agent<'_> {
             "tools": self.tools.iter().map(|tool| tool.spec().name).collect::<Vec<_>>(),
             "skills": skills,
             "agents": self.agents.iter().map(|agent| json!({ "name": agent.name, "description": agent.description, "background": agent.config.background })).collect::<Vec<_>>(),
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "plugins": crate::tools::script_tool::plugin_facts(self.workspace),
         })
     }
 
@@ -275,7 +278,7 @@ impl Agent<'_> {
             ));
         }
         let fence = crate::tools::host::Fence::of(&script.effects);
-        let reach = crate::tools::host::Reach { workspace: self.workspace, fence, streams: Some(&script.streams) };
+        let reach = crate::tools::host::Reach { workspace: self.workspace, fence, streams: Some(&script.streams), deadline: None };
         crate::tools::host::call(&reach, function, arguments)
     }
 

@@ -179,11 +179,6 @@ fn the_documented_full_example_reads_without_a_notice() {
             "additionalDirectories": ["~/notes"]
         },
         "scripts": { "files": true, "processes": true, "network": false },
-        "lspServers": {
-            "zls": { "command": "zls", "args": [], "extensionToLanguage": { ".zig": "zig" },
-                     "rootMarkers": ["build.zig"], "env": { "A": "1" } },
-            "clangd": { "disabled": true }
-        },
         "hooks": {
             "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [
                 { "type": "command", "command": "cargo fmt", "timeout": 30, "status_message": "formatting" },
@@ -211,7 +206,6 @@ fn one_value_per_published_key() -> Vec<(&'static str, Value)> {
         ("jsonSchema", json!({ "type": "object" })),
         ("disabledMcpServers", json!(["sonar"])),
         ("hooks", json!({ "Stop": [{ "hooks": [{ "type": "command", "command": "true" }] }] })),
-        ("lspServers", json!({ "zls": { "command": "zls" } })),
         ("permissions", json!({ "additionalDirectories": ["~/notes"] })),
         ("scripts", json!({ "network": false })),
     ]

@@ -108,14 +108,14 @@ mod tests {
         std::fs::write(root.join("c.bin"), [0xff, 0xfe]).expect("bin");
         let workspace = Workspace::new(root);
         let effects = [Effect::ReadTree(workspace.place("."))];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
         let loaded = |path: &str| call(&reach, "load", &json!({ "path": path })).expect("load");
         assert_eq!(loaded("a.png")["image"]["media_type"], "image/png");
         assert_eq!(loaded("b.pdf"), json!({ "pdf": true }));
         assert_eq!(loaded("c.bin"), json!({ "binary": true }));
         assert_eq!(call(&reach, "load", &json!({ "path": "b.pdf", "plain": true })), Ok(json!({ "text": "%PDF-1.4" })));
         assert!(call(&reach, "load", &json!({ "path": "missing" })).is_err());
-        let fenced = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None };
+        let fenced = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
         assert!(call(&fenced, "load", &json!({ "path": "a.png" })).is_err());
     }
 }

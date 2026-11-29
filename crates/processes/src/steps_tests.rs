@@ -1,0 +1,279 @@
+use std::collections::VecDeque;
+use std::io::Read;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Instant;
+
+use super::super::install::{Installs, State, Wanted};
+use super::*;
+
+const ANOTHER: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+fn sum(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn gzip(content: &[u8]) -> Vec<u8> {
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    io::Write::write_all(&mut gzip, content).expect("gzip");
+    gzip.finish().expect("gzip")
+}
+
+fn zip_of(name: &str, content: &[u8]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    zip.start_file(name, zip::write::SimpleFileOptions::default()).expect("entry");
+    io::Write::write_all(&mut zip, content).expect("zip");
+    zip.finish().expect("zip").into_inner()
+}
+
+#[derive(Clone, Default)]
+struct Served {
+    bytes: Vec<u8>,
+    asked: Arc<Mutex<usize>>,
+    stalls: bool,
+    crashes: bool,
+}
+
+struct Stalling(VecDeque<io::Result<Vec<u8>>>);
+
+impl Read for Stalling {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.0.pop_front() {
+            Some(Ok(bytes)) => {
+                buf[..bytes.len()].copy_from_slice(&bytes);
+                Ok(bytes.len())
+            }
+            Some(Err(error)) => Err(error),
+            None => Ok(0),
+        }
+    }
+}
+
+struct Forever;
+
+impl Read for Forever {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(5));
+        Err(io::Error::new(io::ErrorKind::TimedOut, "waiting"))
+    }
+}
+
+impl Fetch for Served {
+    fn get(&self, _: &str) -> Result<(u16, Box<dyn io::Read + Send>), String> {
+        *self.asked.lock().expect("asked") += 1;
+        assert!(!self.crashes, "the fetch crashed");
+        if self.stalls {
+            return Ok((200, Box::new(Forever)));
+        }
+        Ok((200, Box::new(io::Cursor::new(self.bytes.clone()))))
+    }
+}
+
+fn pause() -> io::Result<Vec<u8>> {
+    Err(io::Error::new(io::ErrorKind::TimedOut, "waiting for stream"))
+}
+
+#[test]
+fn a_checksum_is_of_the_bytes_downloaded() {
+    let hashed = Hashed { inner: &b"abc"[..], hash: Sha256::new() };
+    hashed.matches("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").expect("known digest");
+}
+
+#[test]
+fn a_gzip_or_a_plain_body_is_the_program_and_a_zip_unpacks_into_the_folder() {
+    let staging = tempfile::tempdir().expect("staging");
+    let bytes = gzip(b"#!bin");
+    let program = staging.path().join("tool");
+    unpack(&bytes[..], Archive::Gzip, &sum(&bytes), staging.path(), &program).expect("gunzip");
+    assert_eq!(std::fs::read(&program).expect("program"), b"#!bin");
+    unpack(&b"plain"[..], Archive::None, &sum(b"plain"), staging.path(), &program).expect("plain");
+    assert_eq!(std::fs::read(&program).expect("program"), b"plain");
+    let bytes = zip_of("tool_1/bin/tool", b"elf");
+    let program = staging.path().join("tool_1/bin/tool");
+    unpack(&bytes[..], Archive::Zip, &sum(&bytes), staging.path(), &program).expect("unzip");
+    assert_eq!(std::fs::read(&program).expect("program"), b"elf");
+    assert!(!staging.path().join(".download.zip").exists());
+    assert!(unpack(&b"not a zip"[..], Archive::Zip, &sum(b"not a zip"), staging.path(), &program).is_err());
+}
+
+#[test]
+fn a_download_with_another_checksum_is_not_installed() {
+    let staging = tempfile::tempdir().expect("staging");
+    let program = staging.path().join("tool");
+    let refused = unpack(&gzip(b"#!bin")[..], Archive::Gzip, ANOTHER, staging.path(), &program).expect_err("gzip");
+    assert!(refused.contains("checksum") && refused.contains(ANOTHER), "{refused}");
+    assert!(!program.exists());
+    let bytes = zip_of("tool_1/bin/tool", b"elf");
+    unpack(&bytes[..], Archive::Zip, ANOTHER, staging.path(), &program).expect_err("zip");
+    assert_eq!(std::fs::read_dir(staging.path()).expect("list").count(), 0);
+}
+
+#[test]
+fn a_download_that_is_stopped_reads_no_further_and_quiet_moments_are_waited_through() {
+    let stop = AtomicBool::new(false);
+    let mut body = Stoppable { inner: &b"abcdef"[..], stop: &stop };
+    let mut some = [0_u8; 3];
+    body.read_exact(&mut some).expect("the start");
+    stop.store(true, Ordering::Relaxed);
+    assert_eq!(body.read_to_end(&mut Vec::new()).expect_err("stopped").to_string(), "it was stopped");
+    let mut read = Vec::new();
+    let stalling = Stalling([pause(), Ok(b"ab".to_vec()), pause(), Ok(b"c".to_vec())].into());
+    Patient { inner: stalling, quiet: Duration::from_secs(5) }.read_to_end(&mut read).expect("read");
+    assert_eq!(read, b"abc");
+    let silent = Stalling(std::iter::repeat_with(pause).take(1000).collect());
+    let error = Patient { inner: silent, quiet: Duration::ZERO }.read_to_end(&mut Vec::new()).expect_err("gave up");
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn an_install_lands_whole_or_not_at_all_and_one_finished_first_is_kept() {
+    let data = tempfile::tempdir().expect("data");
+    let home = data.path().join("tool");
+    std::fs::create_dir_all(&home).expect("home");
+    std::fs::write(home.join("old"), "").expect("old");
+    let broken = settle(&home, Path::new("new"), |staging| {
+        std::fs::write(staging.join("half"), "").map_err(|e| e.to_string())?;
+        Err("exit status 1".into())
+    });
+    assert_eq!(broken, Err("exit status 1".into()));
+    assert!(home.join("old").is_file());
+    assert_eq!(std::fs::read_dir(data.path()).expect("list").count(), 1);
+    settle(&home, Path::new("new"), |staging| std::fs::write(staging.join("new"), "").map_err(|e| e.to_string()))
+        .expect("settled");
+    assert!(home.join("new").is_file() && !home.join("old").exists());
+    settle(&home, Path::new("new"), |staging| {
+        std::fs::write(home.join("new"), "theirs").map_err(|e| e.to_string())?;
+        std::fs::write(staging.join("new"), "ours").map_err(|e| e.to_string())
+    })
+    .expect("already installed");
+    assert_eq!(std::fs::read_to_string(home.join("new")).expect("program"), "theirs");
+    assert_eq!(std::fs::read_dir(data.path()).expect("list").count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_command_ends_when_its_caller_stops_and_a_failed_one_says_its_last_lines() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stop);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        stopping.store(true, Ordering::Relaxed);
+    });
+    let started = Instant::now();
+    let mut slow = platform::command("/bin/sh");
+    assert_eq!(run(slow.args(["-c", "sleep 60"]), &stop), Err("it was stopped".into()));
+    assert!(started.elapsed() < Duration::from_secs(30), "it ran on for {:?}", started.elapsed());
+    assert_eq!(last_lines("a\n\nb\nc\n  \nd\ne\nf\n"), "b\nc\nd\ne\nf");
+}
+
+fn wanted() -> Wanted<'static> {
+    Wanted { plugin: "tools", name: "tool", program: "bin/tool" }
+}
+
+fn served(bytes: &[u8]) -> Served {
+    Served { bytes: bytes.to_vec(), ..Served::default() }
+}
+
+fn download(bytes: &[u8]) -> Vec<Step> {
+    vec![Step::Download { url: "https://example.test/tool".into(), sha256: sum(bytes), archive: Archive::None }]
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+#[test]
+fn an_install_runs_once_only_when_approved_and_then_reads_as_installed() {
+    let data = tempfile::tempdir().expect("data");
+    let fetch = served(b"program");
+    let installs = Installs::new(data.path().into(), Arc::new(fetch.clone()));
+    let never = AtomicBool::new(false);
+    assert_eq!(installs.status(&wanted()).expect("status").state, State::Absent);
+    let refused = installs.run(&wanted(), download(b"program"), false, WAIT, &never).expect_err("not approved");
+    assert!(refused.contains("not approved"), "{refused}");
+    let done = installs.run(&wanted(), download(b"program"), true, WAIT, &never).expect("installed");
+    assert_eq!(done.state, State::Installed);
+    assert_eq!(done.program, data.path().join("tools/tool/bin/tool"));
+    assert_eq!(std::fs::read(&done.program).expect("program"), b"program");
+    assert_eq!(
+        installs.run(&wanted(), download(b"program"), false, WAIT, &never).expect("again").state,
+        State::Installed
+    );
+    assert_eq!(*fetch.asked.lock().expect("asked"), 1);
+    assert!(installs.exists("tools", "tool/bin/tool") && !installs.exists("tools", "../x"));
+    let escaping = Wanted { program: "../../bin/sh", ..wanted() };
+    assert!(installs.status(&escaping).is_err());
+    assert!(installs.status(&Wanted { plugin: "../x", ..wanted() }).is_err());
+    assert!(installs.folder("tools").expect("folder").is_dir());
+}
+
+#[test]
+fn a_failed_install_is_tried_again_after_a_short_while_and_a_crash_fails_it() {
+    let data = tempfile::tempdir().expect("data");
+    let fetch = served(b"other");
+    let retry = Duration::from_millis(300);
+    let installs = Installs::new(data.path().into(), Arc::new(fetch.clone())).retrying_after(retry);
+    let never = AtomicBool::new(false);
+    let failed = installs.run(&wanted(), download(b"program"), true, WAIT, &never).expect("ran").state;
+    assert!(
+        matches!(&failed, State::Failed(why) if why.contains("Could not install tool") && why.contains("checksum")),
+        "{failed:?}"
+    );
+    assert!(matches!(installs.status(&wanted()).expect("status").state, State::Failed(_)));
+    assert!(matches!(
+        installs.run(&wanted(), download(b"program"), true, WAIT, &never).expect("ran").state,
+        State::Failed(_)
+    ));
+    assert_eq!(*fetch.asked.lock().expect("asked"), 1, "not again so soon");
+    std::thread::sleep(retry + Duration::from_millis(50));
+    assert_eq!(installs.status(&wanted()).expect("status").state, State::Absent);
+    let _ = installs.run(&wanted(), download(b"program"), true, WAIT, &never);
+    assert_eq!(*fetch.asked.lock().expect("asked"), 2);
+    let crashing = Installs::new(data.path().join("c"), Arc::new(Served { crashes: true, ..Served::default() }));
+    let crashed = crashing.run(&wanted(), download(b"x"), true, WAIT, &never).expect("ran").state;
+    assert!(matches!(&crashed, State::Failed(why) if why.contains("crashed")), "{crashed:?}");
+}
+
+#[test]
+fn an_install_ends_when_its_only_waiter_stops_and_the_next_call_starts_it_again() {
+    let data = tempfile::tempdir().expect("data");
+    let fetch = Served { stalls: true, ..Served::default() };
+    let installs = Arc::new(Installs::new(data.path().into(), Arc::new(fetch.clone())));
+    let never = AtomicBool::new(false);
+    let started = installs.run(&wanted(), download(b"x"), true, Duration::ZERO, &never).expect("started");
+    assert_eq!(started.state, State::Installing);
+    assert!(installs.running("tools", "tool"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stop);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        stopping.store(true, Ordering::Relaxed);
+    });
+    let stopped = installs.run(&wanted(), download(b"x"), false, WAIT, &stop).expect("waited").state;
+    assert_eq!(stopped, State::Failed("Stopped while tool was installing.".into()));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while installs.running("tools", "tool") || installs.status(&wanted()).expect("status").state != State::Absent {
+        assert!(Instant::now() < deadline, "the stopped install is never forgotten");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_step_runs_in_the_staging_folder_it_is_told_about() {
+    let data = tempfile::tempdir().expect("data");
+    let installs = Installs::new(data.path().into(), Arc::new(Served::default()));
+    let steps = vec![Step::Run {
+        command: "sh".into(),
+        args: vec!["-c".into(), "mkdir -p \"$TO/bin\" && printf ok > \"$TO/bin/tool\"".into()],
+        env: [("TO".to_owned(), "{dir}".to_owned())].into(),
+    }];
+    let never = AtomicBool::new(false);
+    let done = installs.run(&wanted(), steps, true, WAIT, &never).expect("ran");
+    assert_eq!(done.state, State::Installed);
+    assert_eq!(std::fs::read_to_string(&done.program).expect("program"), "ok");
+    use std::os::unix::fs::PermissionsExt;
+    assert_ne!(std::fs::metadata(&done.program).expect("meta").permissions().mode() & 0o111, 0);
+    let missing = vec![Step::Run { command: "no-such-tool-anywhere".into(), args: vec![], env: Default::default() }];
+    let other = Wanted { name: "other", ..wanted() };
+    let failed = installs.run(&other, missing, true, WAIT, &never).expect("ran").state;
+    assert!(matches!(&failed, State::Failed(why) if why.contains("`no-such-tool-anywhere` on PATH")), "{failed:?}");
+}

@@ -16,6 +16,14 @@ pub fn settings() -> Value {
     settings::schema()
 }
 
+pub fn settings_with(sections: &[crate::plugins::Section]) -> Value {
+    settings::with_sections(sections)
+}
+
+fn with_plugins() -> Value {
+    settings::with_sections(&crate::plugins::sections())
+}
+
 pub fn mcp() -> Value {
     mcp::schema()
 }
@@ -26,7 +34,7 @@ pub fn published() -> [(&'static str, Value); 2] {
 
 pub fn checked_settings(value: Value) -> Checked {
     static SETTINGS: OnceLock<Option<jsonschema::Validator>> = OnceLock::new();
-    check::checked(validator(&SETTINGS, settings), check::Whole::ListItem, value)
+    check::checked(validator(&SETTINGS, with_plugins), check::Whole::ListItem, value)
 }
 
 pub fn checked_mcp(value: Value) -> Checked {

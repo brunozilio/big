@@ -63,7 +63,6 @@ impl Job {
     pub(in crate::engine) fn equip(&mut self, brief: &Brief, mut workspace: Workspace) -> Result<Equipped, Stop> {
         workspace.rules.clone_from(&brief.rules);
         let mut tools = tools::standard();
-        self.offer_language_servers(brief, &mut workspace);
         if !brief.skills.is_empty() {
             tools.extend(tools::skill::tool(brief.skills.clone()));
         }
@@ -82,15 +81,6 @@ impl Job {
             self.request.prompt.text = expanded.map_err(Stop::failed)?;
         }
         Ok(Equipped { workspace, toolbox: Toolbox { tools, servers }, main })
-    }
-
-    fn offer_language_servers(&self, brief: &Brief, workspace: &mut Workspace) {
-        let specs = domain::lsp::servers(crate::lsp_catalog::shipped(), &brief.settings.lsp_servers);
-        let lsp = crate::lsp::Lsp { servers: Arc::clone(&self.lsp), specs: Arc::new(specs) };
-        if !lsp.available().is_empty() {
-            crate::lsp_warm::warm(&lsp, &workspace.cwd);
-            workspace.services.lsp = Some(lsp);
-        }
     }
 }
 

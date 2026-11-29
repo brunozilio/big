@@ -50,7 +50,7 @@ pub enum Effect {
     Remote { server: String },
     Operation(Operation),
     Declared(Declared),
-    Install { server: String, what: String },
+    Install { plugin: String, name: String, what: String },
     Memory(super::MemoryAccess),
 }
 

@@ -71,7 +71,7 @@ fn each_person_runs_as_their_own_user_and_reaches_nothing_of_the_server_or_of_th
     assert!(git.status().expect("git").success());
     assert_eq!(std::fs::metadata(anas.join(".git")).expect("repo").uid(), FIRST + 1);
 
-    let tools = place.path().join("closed").join("language-servers");
+    let tools = place.path().join("closed").join("plugins");
     std::fs::create_dir_all(tools.join("bin")).expect("tools");
     std::fs::write(tools.join("bin").join("server"), "#!/bin/sh\necho served\n").expect("server");
     std::fs::set_permissions(tools.join("bin").join("server"), std::fs::Permissions::from_mode(0o700)).expect("mode");
@@ -89,10 +89,10 @@ fn each_person_runs_as_their_own_user_and_reaches_nothing_of_the_server_or_of_th
     assert!(platform::confine::belongs_to(&old.join("repo"), Some("bia")).expect("checked"));
     assert!(!platform::confine::belongs_to(&anas, Some("bia")).expect("checked"));
 
-    let mut lsp = Command::new("id");
-    lsp.arg("-u");
-    platform::confine::confined_in(&mut lsp, &anas).expect("in ana's folder");
-    assert_eq!(said(lsp).1, (FIRST + 1).to_string());
+    let mut child = Command::new("id");
+    child.arg("-u");
+    platform::confine::confined_in(&mut child, &anas).expect("in ana's folder");
+    assert_eq!(said(child).1, (FIRST + 1).to_string());
     let mut elsewhere = Command::new("id");
     elsewhere.arg("-u");
     platform::confine::confined_in(&mut elsewhere, place.path()).expect("in the server's folder");

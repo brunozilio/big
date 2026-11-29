@@ -22,7 +22,7 @@ pub struct Settings {
     #[serde(default)]
     pub mcp_approval: domain::mcp_config::McpApproval,
     #[serde(default)]
-    pub lsp_servers: Vec<LspLayer>,
+    pub plugin_settings: Vec<(String, Value, bool)>,
     #[serde(default)]
     pub added_dirs: Vec<String>,
     pub scripts: crate::tools::script_tool::ScriptGrants,
@@ -34,7 +34,6 @@ pub struct Settings {
     pub bash_output: domain::output::OutputLimit,
 }
 
-pub type LspLayer = std::collections::BTreeMap<String, domain::lsp::ServerConfig>;
 fn model_name(value: &Value, key: &str) -> Result<Option<String>, String> {
     if value.is_null() {
         return Ok(None);
@@ -211,14 +210,10 @@ impl Layer<'_> {
             let hooks = crate::hooks::Hooks::parse(value).map_err(|e| self.located(format!("hooks: {e}")))?;
             merged.hooks.extend(&hooks);
         }
-        if let Some(value) = self.value.get("lspServers") {
-            let layer: LspLayer =
-                serde_json::from_value(value.clone()).map_err(|e| self.located(format!("lspServers: {e}")))?;
-            merged.lsp_servers.push(if self.owners {
-                layer
-            } else {
-                layer.into_iter().map(|(server, config)| (server, config.without_commands())).collect()
-            });
+        for section in crate::plugins::sections() {
+            if let Some(value) = self.value.get(&section.key) {
+                merged.plugin_settings.push((section.key, value.clone(), self.owners));
+            }
         }
         Ok(())
     }
@@ -228,9 +223,6 @@ impl Layer<'_> {
 pub(crate) fn load_trusted(cwd: &Path, home: Option<&Path>) -> Result<Settings, String> {
     load(&Scope::at(cwd, home))
 }
-#[cfg(test)]
-#[path = "settings_lsp_tests.rs"]
-mod lsp_tests;
 #[cfg(test)]
 #[path = "settings_schema_tests.rs"]
 mod schema_tests;

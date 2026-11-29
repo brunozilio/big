@@ -257,11 +257,24 @@ pub fn facts(workspace: &Workspace) -> Value {
         "cwd": workspace.cwd.display().to_string(),
         "codeMode": format!("{:?}", workspace.policy.code_mode).to_ascii_lowercase(),
         "services": {
-            "lsp": workspace.services.lsp.is_some(),
             "deferred": workspace.services.deferred.is_some(),
             "history": workspace.services.history.is_some(),
             "worklog": workspace.services.ledger.is_some(),
         },
+        "plugins": plugin_facts(workspace),
+    })
+}
+
+pub fn plugin_facts(workspace: &Workspace) -> Value {
+    workspace.services.plugins.as_ref().map_or_else(|| serde_json::json!({}), |session| session.facts())
+}
+
+pub fn quick_data(workspace: &Workspace) -> Value {
+    serde_json::json!({
+        "cwd": workspace.cwd.display().to_string(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "plugins": plugin_facts(workspace),
     })
 }
 
@@ -277,6 +290,7 @@ pub struct ScriptTool {
     pub serial: bool,
     pub deferred: bool,
     pub top_level_only: bool,
+    pub clearable: bool,
     pub skills: Vec<super::skill::FoundSkill>,
     pub interceptors: Vec<crate::intercept::Interceptor>,
     pub profile: Option<Profile>,
@@ -336,6 +350,7 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
         serial: spec["serial"].as_bool() == Some(true),
         deferred: spec["deferred"].as_bool() == Some(true),
         top_level_only: spec["topLevelOnly"].as_bool() == Some(true),
+        clearable: spec["clearable"].as_bool() == Some(true),
         source,
         path: path.to_path_buf(),
         trusted,
@@ -498,7 +513,7 @@ impl Tool for ScriptTool {
             }
             return declared;
         }
-        let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
+        let data = quick_data(workspace);
         let found = self
             .quick("effects", std::slice::from_ref(input), &data)
             .and_then(|value| super::contract::effects(&value, workspace));

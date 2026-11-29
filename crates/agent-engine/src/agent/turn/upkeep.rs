@@ -20,7 +20,9 @@ impl Agent<'_> {
             .and_then(|c| c.auto_compact_token_limit)
             .unwrap_or_else(|| measured.window.saturating_sub(measured.reserved));
         let mut used = turn.counted.used(measured.used, turn.history);
-        if used >= threshold && clear_old_results(turn.history) > 0 {
+        let clearable: Vec<String> =
+            self.tools.iter().filter(|tool| tool.clearable()).map(|tool| tool.spec().name).collect();
+        if used >= threshold && clear_old_results(turn.history, &clearable) > 0 {
             turn.counted.forget();
             self.workspace.forget_seen_files();
             used = measure(model, &self.request.system, &self.request.tools, turn.history).used;

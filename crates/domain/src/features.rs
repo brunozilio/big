@@ -8,7 +8,7 @@ mod tests {
 
     use super::*;
 
-    const ALL: [&str; 23] = [
+    const ALL: [&str; 22] = [
         flags::REDACT_SECRETS,
         flags::BUDGET,
         flags::ESCALATION,
@@ -29,7 +29,6 @@ mod tests {
         flags::CODE_MODE,
         flags::MEMORY_ANCHORS,
         flags::STRUCTURED_LEARNINGS,
-        flags::BLAST_RADIUS,
         flags::MEMORY_SCORECARD,
         flags::MEMORY_SEARCH,
     ];

@@ -158,7 +158,7 @@ fn the_search_stays_inside_the_tree_it_declared() {
     let dir = fixture();
     let workspace = crate::tools::Workspace::new(dir.path());
     let effects = [crate::tools::Effect::ReadTree(workspace.place("src"))];
-    let reach = Reach { workspace: &workspace, fence: super::super::Fence::of(&effects), streams: None };
+    let reach = Reach { workspace: &workspace, fence: super::super::Fence::of(&effects), streams: None, deadline: None };
     assert!(call(&reach, "grep", &json!({ "pattern": "hit" })).is_err());
     let asked = json!({ "pattern": "hit", "path": "src/deep", "mode": "count", "ignoreCase": true });
     let found = call(&reach, "grep", &asked).expect("grep");

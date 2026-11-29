@@ -96,7 +96,7 @@ mod tests {
     const SCHEDULES: [crate::tools::Effect; 1] = [crate::tools::Effect::Spawn(crate::tools::SpawnKind::Schedule)];
 
     fn reach_of(workspace: &Workspace) -> Reach<'_> {
-        Reach { workspace, fence: Fence::of(&SCHEDULES), streams: None }
+        Reach { workspace, fence: Fence::of(&SCHEDULES), streams: None, deadline: None }
     }
 
     #[test]
@@ -118,7 +118,7 @@ mod tests {
         assert!(scheduled["id"].as_str().is_some_and(|id| id.starts_with("wakeup_")), "{scheduled}");
         assert_eq!(schedules::list(9501).len(), 1);
         assert!(call(&reach, "schedule", &json!({ "prompt": "wake" })).is_err());
-        let fenced = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None };
+        let fenced = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
         assert!(
             call(&fenced, "schedule", &json!({ "prompt": "wake", "after": 90 })).is_err_and(|e| e.contains("Schedule"))
         );

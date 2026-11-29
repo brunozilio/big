@@ -244,7 +244,6 @@ web_empty_page_error = true
 code_mode = true
 memory_anchors = true
 structured_learnings = true
-blast_radius = true
 memory_scorecard = true
 memory_search = true
 

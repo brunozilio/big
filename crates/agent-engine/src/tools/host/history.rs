@@ -90,7 +90,7 @@ mod tests {
     }
 
     fn asked(workspace: &Workspace, name: &str, arguments: Value) -> Result<Value, String> {
-        call(&Reach { workspace, fence: Fence::of(&[]), streams: None }, name, &arguments)
+        call(&Reach { workspace, fence: Fence::of(&[]), streams: None, deadline: None }, name, &arguments)
     }
 
     #[test]

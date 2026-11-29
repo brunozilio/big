@@ -39,18 +39,6 @@ pub struct Instructions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct LanguageServer {
-    pub name: String,
-    pub extensions: Vec<String>,
-}
-
-impl LanguageServer {
-    pub fn of(spec: &domain::lsp::ServerSpec) -> Self {
-        Self { name: spec.name.clone(), extensions: spec.extension_to_language.keys().cloned().collect() }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Environment {
     pub cwd: PathBuf,
     pub added_dirs: Vec<PathBuf>,
@@ -59,7 +47,7 @@ pub struct Environment {
     pub time_zone: String,
     pub top_level: Option<Vec<String>>,
     pub model: String,
-    pub language_servers: Vec<LanguageServer>,
+    pub declared: Vec<String>,
     pub git: Option<GitSnapshot>,
     pub instructions: Vec<Instructions>,
     pub tools: Vec<String>,
@@ -99,9 +87,7 @@ impl Environment {
             "time_zone": self.time_zone,
             "top_level": self.top_level,
             "model": self.model,
-            "language_servers": self.language_servers.iter().map(|server| serde_json::json!({
-                "name": server.name, "extensions": server.extensions,
-            })).collect::<Vec<_>>(),
+            "declared": self.declared,
             "git": self.git.as_ref().map(|git| serde_json::json!({
                 "branch": git.branch, "status": git.status, "recent": git.recent,
             })),

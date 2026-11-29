@@ -240,16 +240,11 @@ fn a_teammate_is_not_given_the_lead_planner_s_instructions() {
 }
 
 #[test]
-fn names_the_language_servers_so_the_agent_reaches_for_the_lsp_tool() {
-    assert!(!system(&environment()).contains("Language servers"));
+fn lines_the_plugins_declare_join_the_environment_after_the_model() {
+    assert!(!system(&environment()).contains("Echo servers"));
     let mut served = environment();
-    served.language_servers = vec![
-        LanguageServer { name: "rust-analyzer".into(), extensions: vec![".rs".into()] },
-        LanguageServer { name: "typescript".into(), extensions: vec![".js".into(), ".ts".into()] },
-    ];
-    assert!(system(&served).contains(
-        "- Model: Qwen3.8 27B 8-bit\n- Language servers (the LSP tool; prefer it to Grep for definitions, references, callers and symbols, and its documentSymbol outline to reading a long file whole): rust-analyzer (.rs), typescript (.js, .ts)\n"
-    ));
+    served.declared = vec!["Echo servers: alpha (.alpha)".into(), "Second line".into()];
+    assert!(system(&served).contains("- Model: Qwen3.8 27B 8-bit\n- Echo servers: alpha (.alpha)\n- Second line\n"));
 }
 
 #[test]

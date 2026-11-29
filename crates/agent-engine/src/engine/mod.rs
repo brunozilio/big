@@ -21,7 +21,6 @@ use std::sync::Arc;
 use self::job::Job;
 use crate::boundary::{AgentEngine, EngineError, EventSink, RunGate, RunHandle};
 use crate::control::Control;
-use crate::lsp::{LanguageServers, LspPool};
 use crate::model::http::{Http, NetHttp};
 use crate::model::{ModelApi, ModelError};
 use crate::sessions::Sessions;
@@ -46,7 +45,7 @@ pub struct Engine {
     source: Arc<dyn ApiSource>,
     sessions: Arc<dyn Sessions>,
     mcp: Arc<dyn Http>,
-    lsp: Arc<dyn LanguageServers>,
+    plugins: crate::plugins::Host,
     pointers: Option<crate::tools::ContextPointers>,
     history: Option<crate::history::HostHistory>,
     launch: crate::tools::Launch,
@@ -68,7 +67,7 @@ impl Engine {
             source,
             sessions,
             mcp: Arc::new(NetHttp),
-            lsp: Arc::new(LspPool::default()),
+            plugins: crate::plugins::Host::default(),
             pointers: None,
             history: None,
             launch: crate::tools::Launch::default(),
@@ -83,8 +82,8 @@ impl Engine {
         self
     }
 
-    pub fn with_language_servers(mut self, lsp: Arc<dyn LanguageServers>) -> Self {
-        self.lsp = lsp;
+    pub fn with_plugin_data(mut self, folder: std::path::PathBuf) -> Self {
+        self.plugins = crate::plugins::Host::with_data(folder);
         self
     }
 
@@ -124,7 +123,7 @@ impl AgentEngine for Engine {
             source: Arc::clone(&self.source),
             sessions: Arc::clone(&self.sessions),
             mcp: Arc::clone(&self.mcp),
-            lsp: Arc::clone(&self.lsp),
+            plugins: self.plugins.clone(),
             request: request.clone(),
             control: Arc::clone(&control),
             gate: gate.clone(),

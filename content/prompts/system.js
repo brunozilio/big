@@ -129,9 +129,8 @@ export default function system(ctx) {
   if (ctx.model) {
     prompt += `- Model: ${ctx.model}\n`;
   }
-  if (ctx.language_servers.length > 0) {
-    const servers = ctx.language_servers.map((server) => `${server.name} (${server.extensions.join(", ")})`);
-    prompt += `- Language servers (the LSP tool; prefer it to Grep for definitions, references, callers and symbols, and its documentSymbol outline to reading a long file whole): ${servers.join(", ")}\n`;
+  for (const line of ctx.declared ?? []) {
+    prompt += `- ${line}\n`;
   }
   if (ctx.git) {
     prompt += git(ctx);

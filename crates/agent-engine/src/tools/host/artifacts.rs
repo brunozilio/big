@@ -113,7 +113,7 @@ mod tests {
         std::fs::write(&page, "<title>Vendas Q3</title><p>1</p>").expect("page");
         let workspace = workspace(cwd.path(), shelf.path());
         let effects = [Effect::ReadPath(workspace.place("q3.html"))];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
 
         let first = call(&reach, "publish", &json!({ "path": "q3.html" })).expect("published");
         std::fs::write(&page, "<p>2</p>").expect("page");
@@ -139,7 +139,7 @@ mod tests {
         std::fs::write(cwd.path().join("a.html"), "<p>").expect("file");
         let workspace = workspace(cwd.path(), shelf.path());
         let effects = [Effect::ReadPath(workspace.place("run.sh"))];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
 
         let refused = call(&reach, "publish", &json!({ "path": "run.sh" })).expect_err("unknown kind");
         let fenced = call(&reach, "publish", &json!({ "path": "a.html" }));

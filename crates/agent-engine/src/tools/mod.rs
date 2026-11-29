@@ -144,6 +144,10 @@ pub trait Tool: Send + Sync {
         self.script().is_some_and(|script| script.top_level_only)
     }
 
+    fn clearable(&self) -> bool {
+        self.script().is_some_and(|script| script.clearable)
+    }
+
     fn script(&self) -> Option<&script_tool::ScriptTool> {
         None
     }

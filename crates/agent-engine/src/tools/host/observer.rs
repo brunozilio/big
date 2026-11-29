@@ -35,7 +35,7 @@ mod tests {
         let mut workspace = Workspace::new(".");
         workspace.credentials.client = 97_901;
         workspace.agent_name = "critic".into();
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
         assert_eq!(call(&reach, "report", &json!({ "message": " You skipped beta. " })), Ok(Value::Null));
         assert_eq!(inbox::take(97_901), [domain::observer::report("critic", "You skipped beta.")]);
         assert!(call(&reach, "report", &json!({ "message": "  " })).is_err());

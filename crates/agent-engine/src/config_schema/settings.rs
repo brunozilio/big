@@ -3,14 +3,30 @@ use serde_json::{Map, Value, json};
 use super::{DRAFT, list_of, map_of, reference, reference_to};
 
 pub fn schema() -> Value {
+    with_sections(&[])
+}
+
+pub fn with_sections(sections: &[crate::plugins::Section]) -> Value {
+    let mut properties = properties();
+    for section in sections {
+        if properties.get(&section.key).is_some() {
+            tracing::warn!(key = section.key, "a plugin's settings section takes a name the app already uses");
+            continue;
+        }
+        let mut schema = section.schema.clone();
+        if !section.description.is_empty() && schema.get("description").is_none() {
+            schema["description"] = Value::String(section.description.clone());
+        }
+        properties[&section.key] = schema;
+    }
     json!({
         "$schema": DRAFT,
         "title": "Settings",
         "description": "A settings.json, settings.local.json or managed-settings.json file of the app.",
         "type": "object",
-        "properties": properties(),
+        "properties": properties,
         "additionalProperties": false,
-        "$defs": { "hookGroup": hook_group(), "hook": hook(), "languageServer": language_server() }
+        "$defs": { "hookGroup": hook_group(), "hook": hook() }
     })
 }
 
@@ -51,7 +67,6 @@ fn properties() -> Value {
         },
         "disabledMcpServers": names("MCP servers from the project's mcp.json that do not start."),
         "hooks": hooks(),
-        "lspServers": map_of(reference_to("languageServer"), "Adds, changes or disables language servers, by name."),
         "permissions": permissions(),
         "scripts": {
             "type": "object",
@@ -72,27 +87,6 @@ fn permissions() -> Value {
         "description": "Extra folders.",
         "properties": {
             "additionalDirectories": names("Folders the agent reads like the project. Read only from your own files.")
-        },
-        "additionalProperties": false
-    })
-}
-
-fn language_server() -> Value {
-    let text = json!({ "type": "string" });
-    json!({
-        "type": "object",
-        "properties": {
-            "command": { "type": ["string", "null"], "description": "Program to start." },
-            "args": { "type": ["array", "null"], "items": text },
-            "extensionToLanguage": { "type": ["object", "null"], "additionalProperties": text },
-            "rootMarkers": { "type": ["array", "null"], "items": text },
-            "env": { "type": ["object", "null"], "additionalProperties": text },
-            "root": {
-                "type": ["string", "null"],
-                "enum": ["closest", "outermost", null],
-                "description": "The marked folder that is the server's root: the closest to the file, or the outermost inside the working folder."
-            },
-            "disabled": switch("true removes the server.")
         },
         "additionalProperties": false
     })

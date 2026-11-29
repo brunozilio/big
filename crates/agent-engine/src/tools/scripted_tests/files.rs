@@ -264,22 +264,30 @@ fn a_part_read_or_changed_file_is_not_overwritten() {
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "head\ntail\nmore\n");
 }
 
+const NOTES: &str = r#"export const spec = { name: "notes", afterWrite: { timeoutSeconds: 2 } };
+export function afterWrite(event, ctx) {
+  if (!event.file.endsWith(".rs") && !event.file.endsWith(".py")) return null;
+  return `<notes>\n${event.file}: ${JSON.stringify(event.before)} -> ${JSON.stringify(event.after)}\n</notes>`;
+}
+"#;
+
+fn noted(workspace: &mut Workspace) {
+    let session = crate::plugins::session_of(crate::plugins::Host::default(), &[("plugins/notes.ts", NOTES)]);
+    workspace.services.plugins = Some(std::sync::Arc::new(session));
+}
+
 #[test]
-fn a_written_file_s_problems_follow_and_other_files_are_left_alone() {
+fn what_a_plugin_says_about_a_written_file_follows_and_other_files_are_left_alone() {
     let dir = tempfile::tempdir().expect("dir");
     let mut workspace = Workspace::new(dir.path());
-    let server = crate::lsp::fake::ScriptedServer::answering([]);
-    *server.diagnostics.lock().expect("diagnostics") = Some(vec![json!({"severity": 2, "message": "unused",
-        "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 3}}})]);
-    workspace.services.lsp = Some(server.lsp());
+    noted(&mut workspace);
     let written = write(&workspace, json!({"file_path": "src/a.py", "content": "import os\nx = 1\n"}));
     assert_eq!(
         written.content,
-        "Created src/a.py (2 lines).\n\n<diagnostics>\nsrc/a.py:2:1 warning: unused\n</diagnostics>"
+        "Created src/a.py (2 lines).\n\n<notes>\nsrc/a.py: \"\" -> \"import os\\nx = 1\\n\"\n</notes>"
     );
     let notes = write(&workspace, json!({"file_path": "notes.md", "content": "hi"}));
     assert_eq!(notes.content, "Created notes.md (1 lines).");
-    assert_eq!(server.synced.lock().expect("synced").len(), 1);
 }
 
 #[test]
@@ -379,21 +387,18 @@ fn a_file_changed_since_it_was_read_must_be_read_again_but_its_own_edits_do_not_
 }
 
 #[test]
-fn the_language_server_s_errors_follow_the_edit_and_the_diff_stays_the_same() {
-    let (dir, mut workspace) = setup("let a: u32 = 1;\n");
-    let server = crate::lsp::fake::ScriptedServer::answering([]);
-    *server.diagnostics.lock().expect("diagnostics") = Some(vec![json!({"severity": 1, "message": "mismatched types",
-        "range": {"start": {"line": 0, "character": 13}, "end": {"line": 0, "character": 16}}})]);
-    workspace.services.lsp = Some(server.lsp());
+fn what_a_plugin_says_follows_the_edit_and_the_diff_stays_the_same() {
+    let (_dir, mut workspace) = setup("let a: u32 = 1;\n");
+    noted(&mut workspace);
     let outcome = edit(&workspace, json!({"file_path": "f.rs", "old_string": "1", "new_string": "\"one\""}));
-    assert_eq!(outcome.content, "Edited f.rs.\n\n<diagnostics>\nf.rs:1:14 error: mismatched types\n</diagnostics>");
-    assert!(!outcome.shown.unwrap_or_default().contains("diagnostics"));
-    let synced = server.synced.lock().expect("synced");
-    assert_eq!(synced[0], (dir.path().join("f.rs"), "rust".to_owned(), "let a: u32 = \"one\";\n".to_owned()));
-    drop(synced);
-    *server.diagnostics.lock().expect("diagnostics") = Some(Vec::new());
-    let clean = edit(&workspace, json!({"file_path": "f.rs", "old_string": "\"one\"", "new_string": "2"}));
-    assert_eq!(clean.content, "Edited f.rs.");
+    assert_eq!(
+        outcome.content,
+        "Edited f.rs.\n\n<notes>\nf.rs: \"let a: u32 = 1;\\n\" -> \"let a: u32 = \\\"one\\\";\\n\"\n</notes>"
+    );
+    assert!(!outcome.shown.unwrap_or_default().contains("notes"));
+    workspace.services.plugins = None;
+    let plain = edit(&workspace, json!({"file_path": "f.rs", "old_string": "\"one\"", "new_string": "2"}));
+    assert_eq!(plain.content, "Edited f.rs.");
 }
 
 #[test]

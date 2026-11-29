@@ -6,6 +6,7 @@ const NOTEBOOK_OUTPUT = 4000;
 
 export const spec = {
   name: "Read",
+  clearable: true,
   input: {
     "additionalProperties": false,
     "properties": {

@@ -17,6 +17,7 @@ const JSON_DEPTH = 128;
 
 export const spec = {
   name: "WebFetch",
+  clearable: true,
   input: {
     "additionalProperties": false,
     "properties": {

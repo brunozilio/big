@@ -1,5 +1,4 @@
 mod anchors;
-mod blast;
 mod claims;
 mod launcher;
 mod models;
@@ -46,7 +45,6 @@ pub struct Workspace {
     pub owner: Option<String>,
     pub rules: Vec<crate::prompt::rules::Rule>,
     pub anchored_memories: Vec<domain::Memory>,
-    pub blast_radius: bool,
     pub worktree: Option<crate::agent_runtime::WorktreeState>,
     pub policy: Policy,
     pub models: Models,
@@ -77,7 +75,6 @@ impl Workspace {
             owner: None,
             rules: Vec::new(),
             anchored_memories: Vec::new(),
-            blast_radius: false,
             worktree: None,
             policy: Policy::default(),
             models: Models::default(),
@@ -132,7 +129,6 @@ impl Workspace {
             owner: self.owner.clone(),
             rules: self.rules.clone(),
             anchored_memories: self.anchored_memories.clone(),
-            blast_radius: self.blast_radius,
             worktree: None,
             policy: self.policy.fork(),
             models: self.models.clone(),
@@ -148,15 +144,6 @@ impl Workspace {
             path.display(),
             why.said()
         ))
-    }
-
-    pub fn language_servers(&self) -> Option<&crate::lsp::Lsp> {
-        self.services.lsp.as_ref()
-    }
-
-    pub fn diagnosed(&self, path: &Path, text: &str) -> String {
-        let problems = self.language_servers().and_then(|lsp| lsp.problems(path, text, &self.cwd, &self.stop));
-        problems.map(|block| format!("\n\n{block}")).unwrap_or_default()
     }
 
     pub fn rule_instructions(&self) -> String {

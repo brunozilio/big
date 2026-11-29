@@ -1,0 +1,26 @@
+[package]
+name = "processes"
+description = "Long-lived child processes that plugins declare: spawned with a command, environment and folder, spoken to over framed stdio (Content-Length or one JSON per line) with requests answered by id, kept in a pool by a key the plugin picks, restarted when they die and stopped when idle; plus installs into a plugin's data folder (checked downloads, archives, commands) and a free port with an HTTP readiness check."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+brand.workspace = true
+domain.workspace = true
+platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+flate2.workspace = true
+zip.workspace = true
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

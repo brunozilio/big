@@ -12,7 +12,7 @@ use crate::secrets::{InMemorySecretStore, SecretStore};
 use crate::settings::{FileSettingsStore, InMemorySettingsStore, SettingsStore};
 
 const SESSIONS: &str = "native-sessions";
-const LANGUAGE_SERVERS: &str = "lsp";
+const PLUGINS: &str = "plugins";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kept {
@@ -128,12 +128,12 @@ impl DataRoot {
             .collect()
     }
 
-    pub fn language_servers(&self) -> PathBuf {
-        self.local().join(LANGUAGE_SERVERS)
+    pub fn plugins(&self) -> PathBuf {
+        self.local().join(PLUGINS)
     }
 
     pub fn folders(&self) -> Vec<PathBuf> {
-        [self.users(), self.providers(), self.sessions(), self.language_servers()]
+        [self.users(), self.providers(), self.sessions(), self.plugins()]
             .into_iter()
             .chain(self.memory())
             .chain(self.secrets())
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(root.database(), Some(given.join("app.db")));
         assert_eq!(root.secrets(), Some(given.to_path_buf()));
         assert_eq!(root.sessions(), given.join("native-sessions"));
-        assert_eq!(root.language_servers(), given.join("lsp"));
+        assert_eq!(root.plugins(), given.join("plugins"));
     }
 
     #[test]
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(root.database(), app.map(|app| app.join("app.db")));
         assert_eq!(root.secrets(), local.clone());
         assert_eq!(root.sessions(), local.clone().unwrap_or_else(fallback).join("native-sessions"));
-        assert_eq!(root.language_servers(), local.unwrap_or_else(fallback).join("lsp"));
+        assert_eq!(root.plugins(), local.unwrap_or_else(fallback).join("plugins"));
     }
 
     #[test]

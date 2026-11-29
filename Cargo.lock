@@ -43,9 +43,9 @@ dependencies = [
  "ignore",
  "jiff",
  "jsonschema",
- "language-servers",
  "llm-providers",
  "platform",
+ "processes",
  "regex",
  "script",
  "serde",
@@ -2175,23 +2175,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "language-servers"
-version = "0.0.1"
-dependencies = [
- "brand",
- "crossbeam-channel",
- "domain",
- "flate2",
- "platform",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror",
- "tracing",
- "zip",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3424,6 +3407,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "processes"
+version = "0.0.1"
+dependencies = [
+ "brand",
+ "crossbeam-channel",
+ "domain",
+ "flate2",
+ "platform",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "zip",
 ]
 
 [[package]]

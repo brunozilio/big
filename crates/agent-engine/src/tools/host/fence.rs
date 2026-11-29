@@ -48,6 +48,12 @@ impl<'a> Fence<'a> {
         covered.then_some(()).ok_or_else(|| "this call did not declare that it runs a command".to_owned())
     }
 
+    pub fn installs(&self, plugin: &str, name: &str) -> bool {
+        self.effects.iter().any(|effect| {
+            matches!(effect, Effect::Install { plugin: declared, name: named, .. } if declared == plugin && named == name)
+        })
+    }
+
     pub fn spawns(&self, kind: crate::tools::SpawnKind) -> Result<(), String> {
         let covered = self.anything() || self.effects.contains(&Effect::Spawn(kind));
         covered.then_some(()).ok_or_else(|| format!("this call did not declare that it starts {kind:?}"))

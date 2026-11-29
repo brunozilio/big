@@ -1,4 +1,5 @@
 mod artifacts;
+mod content;
 mod crypto;
 mod fence;
 mod files;
@@ -7,11 +8,12 @@ mod git;
 mod history;
 mod hosted;
 mod http;
-mod lsp;
+mod install;
 mod mcp;
 mod media;
 mod observer;
 mod proc;
+mod process;
 mod schema;
 mod search;
 mod session;
@@ -29,6 +31,13 @@ pub struct Reach<'a> {
     pub workspace: &'a Workspace,
     pub fence: Fence<'a>,
     pub streams: Option<&'a crate::model::script_http::Streams>,
+    pub deadline: Option<std::time::Instant>,
+}
+
+impl Reach<'_> {
+    pub fn bounded(&self, asked: std::time::Duration) -> std::time::Duration {
+        self.deadline.map_or(asked, |deadline| asked.min(deadline.saturating_duration_since(std::time::Instant::now())))
+    }
 }
 
 type Space = fn(&Reach<'_>, &str, &Value) -> Result<Value, String>;
@@ -42,7 +51,9 @@ const SPACES: &[(&str, Space)] = &[
     (git::SPACE, git::call),
     (http::SPACE, http::call),
     (crypto::SPACE, crypto::call),
-    (lsp::SPACE, lsp::call),
+    (process::SPACE, process::call),
+    (install::SPACE, install::call),
+    (content::SPACE, content::call),
     (mcp::SPACE, mcp::call),
     (session::SPACE, session::call),
     (history::SPACE, history::call),
@@ -73,8 +84,8 @@ pub fn call(reach: &Reach<'_>, function: &str, arguments: &Value) -> Result<Valu
 pub fn run_alone(script: &super::script_tool::ScriptTool, input: &Value, workspace: &Workspace) -> super::Outcome {
     let effects = super::Tool::effects(script, input, workspace);
     let streams = crate::model::script_http::Streams::default();
-    let reach = Reach { workspace, fence: Fence::of(&effects), streams: Some(&streams) };
-    let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
+    let reach = Reach { workspace, fence: Fence::of(&effects), streams: Some(&streams), deadline: None };
+    let data = super::script_tool::quick_data(workspace);
     let stop = workspace.stop.flag();
     let loaded = match script.loaded() {
         Ok(loaded) => loaded,

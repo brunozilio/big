@@ -82,7 +82,6 @@ impl Job {
             let run = self.run_info(&workspace.cwd, snapshot.git.as_ref());
             recorder.opened(RunInfo { trace: workspace.trace.clone(), ..run });
         }
-        let language_servers = workspace.services.lsp.as_ref();
         Environment {
             cwd: workspace.cwd.clone(),
             added_dirs: workspace.added_dirs.clone(),
@@ -91,9 +90,7 @@ impl Job {
             time_zone: snapshot.time_zone,
             top_level: snapshot.top_level,
             model: self.request.session.model.label.clone(),
-            language_servers: language_servers
-                .map(|lsp| lsp.available().iter().map(prompt::LanguageServer::of).collect())
-                .unwrap_or_default(),
+            declared: workspace.services.plugins.as_ref().map(|session| session.lines.clone()).unwrap_or_default(),
             git: snapshot.git,
             instructions: moved_to.map_or_else(|| brief.instructions.clone(), |context| context.instructions.clone()),
             tools: toolbox.tools.iter().map(|tool| tool.spec().name).collect(),

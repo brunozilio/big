@@ -11,7 +11,7 @@ use crate::model::{BoxFuture, CancellationToken, ModelError, Searched};
 use crate::tools::{Effect, Network, WebSearcher, Workspace};
 
 fn on(workspace: &Workspace, effects: &[Effect], name: &str, arguments: &Value) -> Result<Value, String> {
-    let reach = Reach { workspace, fence: Fence::of(effects), streams: None };
+    let reach = Reach { workspace, fence: Fence::of(effects), streams: None, deadline: None };
     call(&reach, name, arguments)
 }
 
@@ -222,7 +222,7 @@ fn the_account_s_own_search_answers_first_and_duckduckgo_is_the_fallback() {
 
 fn streamed(workspace: &Workspace, effects: &[Effect], name: &str, arguments: &Value) -> Result<Value, String> {
     let streams = crate::model::script_http::Streams::default();
-    let reach = Reach { workspace, fence: Fence::of(effects), streams: Some(&streams) };
+    let reach = Reach { workspace, fence: Fence::of(effects), streams: Some(&streams), deadline: None };
     call(&reach, name, arguments)
 }
 
@@ -236,7 +236,7 @@ fn a_script_request_and_stream_go_through_the_fence_and_the_network() {
     assert_eq!(asked(&http), ["https://api.dev/x"]);
 
     let streams = crate::model::script_http::Streams::default();
-    let reach = Reach { workspace: &workspace, fence: Fence::of(&any), streams: Some(&streams) };
+    let reach = Reach { workspace: &workspace, fence: Fence::of(&any), streams: Some(&streams), deadline: None };
     let open = call(&reach, "stream.open", &json!({ "url": "https://api.dev/s", "body": "{}" })).unwrap_or_default();
     assert_eq!(call(&reach, "stream.next", &open["id"]), Ok(json!({ "event": "", "data": "one" })));
     assert_eq!(call(&reach, "stream.next", &open["id"]), Ok(Value::Null));
@@ -252,7 +252,7 @@ fn a_script_request_and_stream_go_through_the_fence_and_the_network() {
 fn crypto_is_a_host_space() {
     let workspace = Workspace::new("/tmp");
     let digest = super::super::call(
-        &Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None },
+        &Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None },
         "crypto.sha256",
         &json!({ "data": "" }),
     );

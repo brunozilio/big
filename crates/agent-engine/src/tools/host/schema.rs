@@ -31,7 +31,7 @@ mod tests {
     #[test]
     fn a_value_is_checked_against_a_schema_and_the_first_problem_is_said() {
         let workspace = Workspace::new(".");
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
         let schema = json!({ "type": "object", "properties": { "score": { "type": "number", "maximum": 1 } } });
         let valid = call(&reach, "validate", &json!({ "schema": schema, "value": { "score": 1 } }));
         assert_eq!(valid, Ok(json!({ "valid": true })));

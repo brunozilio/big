@@ -14,7 +14,7 @@ pub(super) struct Job {
     pub(super) source: Arc<dyn ApiSource>,
     pub(super) sessions: Arc<dyn Sessions>,
     pub(super) mcp: Arc<dyn Http>,
-    pub(super) lsp: Arc<dyn crate::lsp::LanguageServers>,
+    pub(super) plugins: crate::plugins::Host,
     pub(super) request: PromptRequest,
     pub(super) control: Arc<Control>,
     pub(super) gate: RunGate,

@@ -3,12 +3,11 @@ use std::collections::HashMap;
 use super::tokens;
 use crate::transcript::{Block, Message};
 
-const CLEARABLE: [&str; 8] = ["Read", "Grep", "Glob", "Bash", "BashOutput", "WebFetch", "WebSearch", "LSP"];
 const KEPT_RECENT: usize = 6;
 const WORTH_CLEARING: usize = 500;
 pub const CLEARED: &str = "[Old tool result cleared to save context; run the tool again if you need it.]";
 
-pub fn clear_old_results(history: &mut [Message]) -> u64 {
+pub fn clear_old_results(history: &mut [Message], clearable: &[String]) -> u64 {
     let names: HashMap<String, String> = history
         .iter()
         .flat_map(|message| message.tool_uses().map(|(id, name, _)| (id.to_owned(), name.to_owned())))
@@ -18,7 +17,7 @@ pub fn clear_old_results(history: &mut [Message]) -> u64 {
         .flat_map(|message| message.blocks.iter_mut())
         .filter_map(|block| match block {
             Block::ToolResult { id, content, .. } | Block::ToolResultRich { id, content, .. } => {
-                let clearable = names.get(id.as_str()).is_some_and(|name| CLEARABLE.contains(&name.as_str()));
+                let clearable = names.get(id.as_str()).is_some_and(|name| clearable.contains(name));
                 clearable.then_some(content)
             }
             _ => None,
@@ -49,6 +48,17 @@ mod tests {
         [Message::assistant(vec![call]), Message { role: crate::transcript::Role::User, blocks: vec![result] }]
     }
 
+    fn clearable() -> Vec<String> {
+        crate::tools::standard().iter().filter(|tool| tool.clearable()).map(|tool| tool.spec().name).collect()
+    }
+
+    #[test]
+    fn the_tools_that_declare_it_are_the_ones_whose_results_are_cleared() {
+        let mut names = clearable();
+        names.sort();
+        assert_eq!(names, ["Bash", "BashOutput", "Glob", "Grep", "Read", "WebFetch", "WebSearch"]);
+    }
+
     fn contents(history: &[Message]) -> Vec<String> {
         history
             .iter()
@@ -60,7 +70,7 @@ mod tests {
     #[test]
     fn old_large_reads_are_cleared_and_the_latest_ones_kept() {
         let mut history: Vec<Message> = (0..8).flat_map(|i| turn(&format!("t{i}"), "Read", 4_000)).collect();
-        let freed = clear_old_results(&mut history);
+        let freed = clear_old_results(&mut history, &clearable());
         let contents = contents(&history);
         assert_eq!(contents.iter().filter(|c| *c == CLEARED).count(), 2);
         assert_eq!(contents[0], CLEARED);
@@ -76,7 +86,7 @@ mod tests {
             .chain(turn("s", "Read", 100))
             .chain((0..6).flat_map(|i| turn(&format!("t{i}"), "Read", 4_000)))
             .collect();
-        assert_eq!(clear_old_results(&mut history), 0);
+        assert_eq!(clear_old_results(&mut history, &clearable()), 0);
         assert!(!contents(&history).contains(&CLEARED.to_owned()));
     }
 }

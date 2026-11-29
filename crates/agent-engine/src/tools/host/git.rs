@@ -85,10 +85,10 @@ mod tests {
         let mut workspace = Workspace::new(dir.path());
         workspace.services.files = Some(Arc::default());
         workspace.credentials.client = 77_001;
-        let quiet = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None };
+        let quiet = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
         assert!(call(&quiet, "snapshot", &Value::Null).is_err());
         let effects = [Effect::exec("touch made.txt")];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
         let id = call(&reach, "snapshot", &Value::Null).expect("snapshot")["id"].clone();
         let mut other = Workspace::new(dir.path());
         other.credentials.client = 77_002;

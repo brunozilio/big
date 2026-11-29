@@ -74,10 +74,14 @@ fn walk(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
         .map_err(|error| format!("Invalid pattern: {error}"))?
         .compile_matcher();
     let base = reach.workspace.resolve(root);
+    let depth = arguments.get("maxDepth").and_then(Value::as_u64).and_then(|depth| usize::try_from(depth).ok());
+    let most = arguments.get("most").and_then(Value::as_u64).and_then(|most| usize::try_from(most).ok());
     let found: Vec<Value> = ignore::WalkBuilder::new(&base)
         .hidden(false)
+        .max_depth(depth)
         .filter_entry(|entry| entry.file_name() != ".git")
         .build()
+        .take(most.unwrap_or(usize::MAX))
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .filter(|entry| entry.path().strip_prefix(&base).is_ok_and(|relative| matcher.is_match(relative)))
@@ -104,7 +108,7 @@ mod tests {
         std::fs::write(root.join("secret"), "s").expect("secret");
         let workspace = Workspace::new(root);
         let effects = [Effect::ReadTree(workspace.place("src")), Effect::WritePath(workspace.place("out/b.txt"))];
-        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None };
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&effects), streams: None, deadline: None };
         assert_eq!(call(&reach, "read", &json!({ "path": "src/a.rs" })), Ok(json!({ "text": "fn a() {}" })));
         assert!(call(&reach, "read", &json!({ "path": "secret" })).is_err());
         assert_eq!(call(&reach, "write", &json!({ "path": "out/b.txt", "text": "b" })), Ok(Value::Null));
@@ -112,6 +116,12 @@ mod tests {
         assert!(call(&reach, "write", &json!({ "path": "src/a.rs", "text": "x" })).is_err());
         let walked = call(&reach, "walk", &json!({ "root": "src", "glob": "**/*.rs" })).expect("walk");
         assert_eq!(walked[0]["path"].as_str().map(|path| path.replace('\\', "/")), Some("src/a.rs".to_owned()));
+        std::fs::create_dir_all(root.join("src/deep/er")).expect("deep");
+        std::fs::write(root.join("src/deep/er/b.rs"), "").expect("b");
+        let shallow = call(&reach, "walk", &json!({ "root": "src", "glob": "**/*.rs", "maxDepth": 2 })).expect("walk");
+        assert_eq!(shallow.as_array().map(Vec::len), Some(1));
+        let few = call(&reach, "walk", &json!({ "root": "src", "most": 1 })).expect("walk");
+        assert!(few.as_array().is_some_and(|found| found.len() <= 1));
         assert_eq!(call(&reach, "stat", &json!({ "path": "src/a.rs" })).expect("stat")["exists"], true);
     }
 }
