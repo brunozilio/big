@@ -17,11 +17,15 @@ pub fn source(connection: &Connection, action: &str) -> String {
 }
 
 impl Connectors {
-    pub fn labelled(&self, connection: &Connection, action: &str, value: Value, known: &Known) -> Labelled {
+    pub async fn labelled(&self, connection: &Connection, action: &str, value: Value, known: &Known) -> Labelled {
         let Ok(entry) = self.entry(&connection.provider) else {
             return Labelled { read: Read::new(source(connection, action), Trust::External, None), value };
         };
-        let spec = entry.descriptor.action(action);
+        let offered = entry.provider.offered(self.method(&connection.id).await.as_deref());
+        let spec = match &offered {
+            Some(way) => way.action(action),
+            None => entry.descriptor.action(action),
+        };
         let trust = spec.map_or(Trust::External, crate::ActionSpec::trusted);
         let declared = spec.and_then(|spec| spec.output_level.clone());
         let label = entry.provider.labelled(action, &value).or(declared);

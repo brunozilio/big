@@ -174,7 +174,7 @@ impl ConnectorTools {
                 .hub
                 .call_for(Some(&charged), &connection, &record.settings, &tool.action, &arguments, &key)
                 .await?;
-            Ok(self.hub.labelled(&connection, &tool.action, value, &self.known))
+            Ok(self.hub.labelled(&connection, &tool.action, value, &self.known).await)
         };
         let (name, levels) = (served(tool), app::labels::levels());
         let guarded = Guarded {

@@ -114,7 +114,7 @@
           "offers": {
             "actions": 1,
             "capabilities": [
-              "code"
+              "Código"
             ]
           },
           "signIn": "token",

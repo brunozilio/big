@@ -287,6 +287,13 @@ pub struct Presentation {
     pub hidden: bool,
     pub custom: bool,
     pub bindings: Vec<BindingSpec>,
+    pub capability_labels: std::collections::BTreeMap<String, String>,
+}
+
+impl Presentation {
+    pub fn capability_label<'a>(&'a self, capability: &'a str) -> &'a str {
+        self.capability_labels.get(capability).map_or(capability, String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

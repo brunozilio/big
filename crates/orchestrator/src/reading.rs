@@ -23,7 +23,7 @@ pub(crate) async fn labelled(shared: &Shared, who: Who<'_>, call: &Call, key: &s
         Some(reason) => Failure::Blocked(hub.told(&connection.provider, who.language, reason)),
         None => Failure::Class(error.class, error.message),
     })?;
-    Ok(hub.labelled(&connection, &call.action, value, &known(shared, who.space)))
+    Ok(hub.labelled(&connection, &call.action, value, &known(shared, who.space)).await)
 }
 
 fn known(shared: &Shared, input: &Value) -> Known {

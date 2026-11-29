@@ -80,6 +80,10 @@ export function presentation({ language }: { language: Language }) {
     site: pick(language, "Datadog", "de Datadog", "do Datadog"),
     choose_title: pick(language, "Datadog site", "Sitio de Datadog", "Site do Datadog"),
     hidden: false,
+    capability_labels: {
+      mcp: pick(language, "Datadog MCP tools", "herramientas MCP de Datadog", "ferramentas MCP do Datadog"),
+      observability: pick(language, "logs, metrics, monitors and incidents", "logs, métricas, monitores y incidentes", "logs, métricas, monitores e incidentes"),
+    },
   };
 }
 

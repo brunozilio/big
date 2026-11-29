@@ -51,6 +51,7 @@ export function presentation({ language }: { language: Language }) {
     button: pick(language, "Sign in with AWS", "Entrar con AWS", "Entrar com AWS"),
     site: pick(language, "AWS", "de AWS", "da AWS"),
     choose_title: pick(language, "Account and role", "Cuenta y rol", "Conta e papel"),
+    capability_labels: { cloud: pick(language, "cloud accounts and resources", "cuentas y recursos en la nube", "contas e recursos na nuvem") },
     hidden: false,
     bindings: [cloudBinding(language)],
   };

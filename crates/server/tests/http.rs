@@ -618,7 +618,10 @@ async fn an_api_token_connects_without_a_browser_and_is_kept_without_expiry() {
     let world = World::new().await;
     let listed = world.get("/api/connections").await;
     let web = listed["providers"].as_array().and_then(|all| all.iter().find(|p| p["key"] == "web")).cloned();
+    let main = web.as_ref().map(|web| web["offers"].clone()).unwrap_or_default();
+    assert_eq!(main, json!({ "capabilities": ["tracker"], "actions": 1 }), "the main way says what it offers");
     let alternative = web.map(|web| web["alternatives"][0].clone()).unwrap_or_default();
+    assert_eq!(alternative["offers"], json!({ "capabilities": ["Código"], "actions": 1 }), "named by the connector");
     assert_eq!(alternative["signIn"], "token", "{alternative}");
     assert_eq!(alternative["fields"][0]["secret"], true);
     assert_eq!(alternative["fields"][0]["help"], "Gere o token.");

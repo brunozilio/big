@@ -413,6 +413,11 @@ impl Provider for Web {
         descriptor
     }
 
+    fn presentation(&self, _: domain::Language) -> connectors::Presentation {
+        let declared = json!({ "capability_labels": { "code": "Código" } });
+        serde_json::from_value(declared).unwrap_or_default()
+    }
+
     fn offered(&self, method: Option<&str>) -> Option<connectors::Offered> {
         let (capability, action) =
             if method == Some("api_token") { ("code", "code.repos") } else { ("tracker", "tracker.search") };
