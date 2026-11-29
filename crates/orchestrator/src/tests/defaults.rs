@@ -28,7 +28,7 @@ async fn a_workflow_in_the_repository_that_declares_itself_the_default_beats_a_s
     world.workflow("local", LOCAL);
     world.workflow("plain", PLAIN);
     let kernel = world.start().await;
-    assert_eq!(kernel.default_workflow().as_deref(), Some("local"));
+    assert_eq!(kernel.default_workflow(&Value::Null).as_deref(), Some("local"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -37,19 +37,19 @@ async fn a_shipped_declaration_is_the_default_when_nothing_above_it_declares_one
     world.builtins.push(("workflows/shipped.ts", SHIPPED));
     world.workflow("plain", PLAIN);
     let kernel = world.start().await;
-    assert_eq!(kernel.default_workflow().as_deref(), Some("shipped"));
+    assert_eq!(kernel.default_workflow(&Value::Null).as_deref(), Some("shipped"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_declaration_the_name_in_the_configuration_is_the_default() {
     let bare = World::new();
     bare.workflow("plain", PLAIN);
-    assert_eq!(bare.start().await.default_workflow(), None);
+    assert_eq!(bare.start().await.default_workflow(&Value::Null), None);
     let named = World::new();
     named.workflow("plain", PLAIN);
     let configured = PLAIN.replace("name: \"plain\"", &format!("name: {:?}", brand::workflow::DEFAULT));
     named.workflow(brand::workflow::DEFAULT, &configured);
-    assert_eq!(named.start().await.default_workflow().as_deref(), Some(brand::workflow::DEFAULT));
+    assert_eq!(named.start().await.default_workflow(&Value::Null).as_deref(), Some(brand::workflow::DEFAULT));
 }
 
 const PROVIDED: &str = r#"
@@ -133,13 +133,13 @@ async fn a_workflow_that_declares_it_groups_items_is_the_one_bundles_are_made_in
     world.workflow("gathers", GATHERS);
     world.workflow("plain", PLAIN);
     let kernel = world.start().await;
-    assert_eq!(kernel.grouping_workflow().as_deref(), Some("gathers"));
-    let declared = kernel.groups("gathers").expect("gathers groups items");
+    assert_eq!(kernel.grouping_workflow(&Value::Null).as_deref(), Some("gathers"));
+    let declared = kernel.groups("gathers", &Value::Null).expect("gathers groups items");
     assert_eq!((declared.link.as_str(), declared.unlink.as_str()), ("join", "leave"));
-    let usual = kernel.groups("shipped").expect("groups: true still groups items");
+    let usual = kernel.groups("shipped", &Value::Null).expect("groups: true groups items with the SDK's commands");
     assert_eq!((usual.link.as_str(), usual.unlink.as_str()), ("link", "unlink"));
-    assert_eq!(kernel.groups("plain"), None);
-    assert_eq!(kernel.groups("absent"), None);
+    assert_eq!(kernel.groups("plain", &Value::Null), None);
+    assert_eq!(kernel.groups("absent", &Value::Null), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -148,9 +148,9 @@ async fn without_a_declaration_no_workflow_groups_items() {
     world.workflow("plain", PLAIN);
     world.workflow("local", LOCAL);
     let kernel = world.start().await;
-    assert_eq!(kernel.grouping_workflow(), None);
-    assert_eq!(kernel.groups("local"), None);
-    assert!(!kernel.aside("local"));
+    assert_eq!(kernel.grouping_workflow(&Value::Null), None);
+    assert_eq!(kernel.groups("local", &Value::Null), None);
+    assert!(!kernel.aside("local", &Value::Null));
 }
 
 const ASKS: &str = r#"
@@ -172,9 +172,56 @@ async fn the_workflow_that_declares_it_answers_side_questions_wins_by_its_layer(
     world.workflow("asks", ASKS);
     world.workflow("plain", PLAIN);
     let kernel = world.start().await;
-    assert_eq!(kernel.aside_workflow().as_deref(), Some("asks"));
-    assert!(kernel.aside("asks"));
-    assert!(kernel.aside("answers"));
-    assert!(!kernel.aside("plain"));
-    assert!(!kernel.aside("absent"));
+    assert_eq!(kernel.aside_workflow(&Value::Null).as_deref(), Some("asks"));
+    assert!(kernel.aside("asks", &Value::Null));
+    assert!(kernel.aside("answers", &Value::Null));
+    assert!(!kernel.aside("plain", &Value::Null));
+    assert!(!kernel.aside("absent", &Value::Null));
+}
+
+fn own(world: &World, name: &str, files: &[(&str, &str)]) -> Value {
+    let folder = world.dir.path().join(name);
+    for (path, text) in files {
+        let file = folder.join(brand::DIR).join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        std::fs::write(file, text).expect("write");
+    }
+    let repositories = json!([{ "id": name, "directory": folder.to_string_lossy() }]);
+    json!({ "application": { "id": name, "repositories": repositories } })
+}
+
+const OWN_DEFAULT: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({}); } });
+export default workflow({ name: "own", default: true, aside: true, groups: { link: "add", unlink: "drop" }, steps: [noted()] });
+"#;
+
+const SHARED_ALL: &str = r#"
+import { workflow, step } from "sdk";
+const noted = step({ name: "noted", async run(ctx) { return ctx.pass({}); } });
+export default workflow({ name: "shared", default: true, aside: true, groups: true, steps: [noted()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_application_s_own_workflows_win_its_choices_and_others_keep_the_shared_ones() {
+    let mut world = World::new();
+    world.builtins.push(("workflows/shared.ts", SHARED_ALL));
+    world.workflow("plain", PLAIN);
+    let mine = own(&world, "mine", &[("workflows/own.ts", OWN_DEFAULT)]);
+    let bare = own(&world, "bare", &[]);
+    let kernel = world.start().await;
+    assert_eq!(kernel.default_workflow(&mine).as_deref(), Some("own"));
+    assert_eq!(kernel.grouping_workflow(&mine).as_deref(), Some("own"));
+    assert_eq!(kernel.aside_workflow(&mine).as_deref(), Some("own"));
+    let commands = kernel.groups("own", &mine).expect("own groups items");
+    assert_eq!((commands.link.as_str(), commands.unlink.as_str()), ("add", "drop"));
+    assert!(kernel.aside("own", &mine));
+    assert!(kernel.workflows_within(&mine).contains(&"own".to_owned()));
+    for elsewhere in [&bare, &Value::Null] {
+        assert_eq!(kernel.default_workflow(elsewhere).as_deref(), Some("shared"));
+        assert_eq!(kernel.grouping_workflow(elsewhere).as_deref(), Some("shared"));
+        assert_ne!(kernel.aside_workflow(elsewhere).as_deref(), Some("own"));
+        assert_eq!(kernel.groups("own", elsewhere), None);
+        assert!(!kernel.workflows_within(elsewhere).contains(&"own".to_owned()));
+    }
 }

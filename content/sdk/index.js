@@ -73,7 +73,7 @@ export const members = (list, options) =>
   block("members", {
     items: Array.isArray(list) ? list : [],
     removable: Boolean(options && options.removable),
-    remove: options && typeof options.remove === "string" && options.remove ? options.remove : "unlink",
+    remove: options && typeof options.remove === "string" && options.remove ? options.remove : grouping(true).unlink,
   });
 export const tasks = (list, options) => {
   const chosen = options || {};
@@ -1153,10 +1153,10 @@ async function rooted(ctx, steps) {
   return result;
 }
 
-function groupingOf(declared) {
+export function grouping(declared) {
   if (declared !== true && (!declared || typeof declared !== "object")) return null;
   const named = (key) => (typeof declared[key] === "string" && declared[key] ? declared[key] : key);
-  return { link: named("link"), unlink: named("unlink") };
+  return Object.freeze({ link: named("link"), unlink: named("unlink") });
 }
 
 export function workflow(definition) {
@@ -1169,7 +1169,7 @@ export function workflow(definition) {
     schema_version: definition.schema_version,
     name: definition.name,
     default: definition.default === true,
-    groups: groupingOf(definition.groups),
+    groups: grouping(definition.groups),
     aside: definition.aside === true,
     statuses: definition.statuses || [],
     triggers: definition.triggers || [],
@@ -1243,7 +1243,7 @@ function statusesOf(calls, named, depth) {
 
 function declared(found) {
   const named = statusesOf(found.steps, [...found.statuses], 0);
-  return Object.freeze({ name: found.name, statuses: Object.freeze(named) });
+  return Object.freeze({ name: found.name, statuses: Object.freeze(named), groups: found.groups });
 }
 
 function target(activation, runtime) {

@@ -113,7 +113,7 @@ function useLists(items: Item[], view: ViewState, hidden: Set<string>): Lists {
 function Board({ onOpen, onConnect, fresh, view, onView }: BoardProps) {
   const items = useStore((s) => s.items)
   const t = useT()
-  const board = usePackageBoard(items)
+  const board = usePackageBoard(items, view.application || null)
   const lists = useLists(items, view, board.hidden)
   const archivedCount = useMemo(() => items.filter((it) => it.archivedAt).length, [items])
   const applications = useMemo(() => applicationsOf(items), [items])

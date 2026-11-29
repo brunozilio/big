@@ -3,9 +3,6 @@ use serde_json::Value;
 
 use crate::resources::Origin;
 
-pub(crate) const LINK: &str = "link";
-pub(crate) const UNLINK: &str = "unlink";
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Grouping {
     pub link: String,
@@ -13,14 +10,8 @@ pub struct Grouping {
 }
 
 pub(crate) fn grouping(declared: &Value) -> Option<Grouping> {
-    let named = |key: &str, fallback: &str| {
-        let given = declared[key].as_str().filter(|name| !name.is_empty());
-        given.unwrap_or(fallback).to_owned()
-    };
-    match declared {
-        Value::Bool(true) | Value::Object(_) => Some(Grouping { link: named(LINK, LINK), unlink: named(UNLINK, UNLINK) }),
-        _ => None,
-    }
+    let named = |key: &str| declared[key].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
+    Some(Grouping { link: named("link")?, unlink: named("unlink")? })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,13 +98,12 @@ mod tests {
     }
 
     #[test]
-    fn grouping_takes_the_declared_commands_and_true_keeps_the_usual_ones() {
-        let usual = Grouping { link: "link".into(), unlink: "unlink".into() };
-        assert_eq!(grouping(&json!(true)), Some(usual.clone()));
-        assert_eq!(grouping(&json!({})), Some(usual));
+    fn grouping_reads_only_the_commands_the_workflow_describes() {
         let named = grouping(&json!({ "link": "join", "unlink": "leave" }));
         assert_eq!(named, Some(Grouping { link: "join".into(), unlink: "leave".into() }));
-        assert_eq!(grouping(&json!({ "link": "join" })).map(|found| found.unlink).as_deref(), Some("unlink"));
+        assert_eq!(grouping(&json!({ "link": "join" })), None);
+        assert_eq!(grouping(&json!({ "link": "join", "unlink": "" })), None);
+        assert_eq!(grouping(&json!(true)), None);
         assert_eq!(grouping(&json!(false)), None);
         assert_eq!(grouping(&json!(null)), None);
     }

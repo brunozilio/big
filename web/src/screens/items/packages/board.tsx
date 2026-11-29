@@ -34,23 +34,29 @@ function ready(id: string, left = 200): Promise<Item> {
 
 const NONE: GroupingWorkflow = { workflow: null, commands: null }
 
-function useGroupingWorkflow(): GroupingWorkflow {
+function useGroupingWorkflow(application: string | null): GroupingWorkflow {
   const [workflow, setWorkflow] = useState<GroupingWorkflow>(NONE)
   useEffect(() => {
     let live = true
     api()
-      .groupingWorkflow()
+      .groupingWorkflow(application)
       .then((found) => live && setWorkflow(found))
       .catch(() => live && setWorkflow(NONE))
     return () => {
       live = false
     }
-  }, [])
+  }, [application])
   return workflow
 }
 
-async function create(workflow: string, commands: Grouping, title: string, model: string, ids: string[]): Promise<void> {
-  const it = await api().createItem({ workflow, text: title, issue: null, model, effort: 'medium', fast: false, attachments: [] })
+interface Bundle {
+  workflow: string
+  commands: Grouping
+  application: string | null
+}
+
+async function create({ workflow, commands, application }: Bundle, title: string, model: string, ids: string[]): Promise<void> {
+  const it = await api().createItem({ application, workflow, text: title, issue: null, model, effort: 'medium', fast: false, attachments: [] })
   setItems((all) => (all.some((x) => x.id === it.id) ? all : [it, ...all]))
   const live = await ready(it.id)
   await send(live, (live.groups ?? commands).link, { items: ids })
@@ -68,9 +74,9 @@ export function movable(it: Item, accepting: boolean): boolean {
   return accepting && !grouping(it) && it.group === 'delivered' && !it.archivedAt
 }
 
-export function usePackageBoard(items: Item[]): PackageBoard {
+export function usePackageBoard(items: Item[], application: string | null = null): PackageBoard {
   const [draft, setDraft] = useState<string[] | null>(null)
-  const declared = useGroupingWorkflow()
+  const declared = useGroupingWorkflow(application)
   return useMemo(() => {
     const { workflow, commands } = declared
     const groups = items.filter((it) => grouping(it) && !it.archivedAt)
@@ -100,7 +106,7 @@ export function usePackageBoard(items: Item[]): PackageBoard {
       build: (title, model) => {
         const ids = draft ?? []
         if (workflow === null || commands === null) return Promise.resolve(null)
-        return create(workflow, commands, title, model, ids)
+        return create({ workflow, commands, application }, title, model, ids)
           .then(() => {
             setDraft(null)
             return null
@@ -108,7 +114,7 @@ export function usePackageBoard(items: Item[]): PackageBoard {
           .catch((e: unknown) => errorText(e))
       },
     }
-  }, [items, draft, declared])
+  }, [items, draft, declared, application])
 }
 
 export { grouping }

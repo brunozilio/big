@@ -125,15 +125,23 @@ fn bound(given: Bindings) -> Bindings {
         .collect()
 }
 
+const UNSAVED: &str = "unsaved";
+
 pub struct Known {
     pub workflows: Vec<String>,
     pub skills: Vec<String>,
 }
 
 impl Known {
-    pub fn of(shared: &Shared) -> Known {
+    pub fn of(shared: &Shared, application: &Application) -> Known {
         let orchestrator = &shared.backend.orchestrator;
-        Known { workflows: orchestrator.workflows(), skills: orchestrator.skills() }
+        let listed: Vec<Value> = application
+            .repositories
+            .iter()
+            .map(|repository| serde_json::json!({ "id": UNSAVED, "directory": repository.directory.trim() }))
+            .collect();
+        let within = serde_json::json!({ "application": { "repositories": listed } });
+        Known { workflows: orchestrator.workflows_within(&within), skills: orchestrator.skills() }
     }
 }
 
@@ -231,7 +239,8 @@ pub async fn create(
     let mut application = parsed(body)?;
     application.id = random_id()?;
     let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
-    let application = checked(application, &Known::of(&ctx))?;
+    let known = Known::of(&ctx, &application);
+    let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;
     ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
     Ok(reply(application))
@@ -253,7 +262,8 @@ pub async fn update(
     let mut application = parsed(body)?;
     application.id = id;
     let application = crate::workspaces::cloned(&ctx, person.owner(), application).await?;
-    let application = checked(application, &Known::of(&ctx))?;
+    let known = Known::of(&ctx, &application);
+    let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;
     Ok(reply(application))
 }

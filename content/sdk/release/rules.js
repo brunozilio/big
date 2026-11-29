@@ -1,11 +1,12 @@
+import { grouping as declaredGrouping } from "sdk";
+
 export const PASSED = "passed";
 export const RUNNING = "running";
 export const WAITING = "waiting_human";
 export const PENDING = "pending";
 
 export function grouping(config) {
-  const named = (config && config.commands) || {};
-  return { link: named.link || "link", unlink: named.unlink || "unlink" };
+  return declaredGrouping((config && config.commands) || true);
 }
 
 export function environments(config) {

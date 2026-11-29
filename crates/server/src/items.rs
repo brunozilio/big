@@ -29,8 +29,8 @@ struct Context {
     connections: Vec<ConnectionRecord>,
     stale: Vec<String>,
     descriptors: Vec<ProviderDescriptor>,
-    described: HashMap<String, Value>,
-    roles: HashMap<String, Value>,
+    described: HashMap<(String, String), Value>,
+    roles: HashMap<(String, String), Value>,
     archived: HashMap<String, i64>,
 }
 
@@ -52,19 +52,20 @@ impl Context {
         })
     }
 
-    fn described(&mut self, shared: &Shared, workflow: &str) -> Value {
-        let found = self.described.entry(workflow.to_owned());
-        found.or_insert_with(|| shared.backend.orchestrator.describe(workflow)).clone()
+    fn described(&mut self, shared: &Shared, workflow: &str, within: &Value) -> Value {
+        let found = self.described.entry(keyed(workflow, within));
+        found.or_insert_with(|| shared.backend.orchestrator.describe_within(workflow, within)).clone()
     }
 
-    fn roles(&mut self, shared: &Shared, workflow: &str) -> Value {
-        let found = self.roles.entry(workflow.to_owned());
-        found.or_insert_with(|| roles(shared, workflow)).clone()
+    fn roles(&mut self, shared: &Shared, workflow: &str, within: &Value) -> Value {
+        let found = self.roles.entry(keyed(workflow, within));
+        found.or_insert_with(|| roles(shared, workflow, within)).clone()
     }
 
     fn item(&mut self, shared: &Shared, summary: &ItemSummary) -> ApiResult<Value> {
-        let described = self.described(shared, &summary.workflow);
         let item = shared.backend.orchestrator.item(&summary.id)?;
+        let within = within_item(item.as_ref());
+        let described = self.described(shared, &summary.workflow, &within);
         let output = item.as_ref().and_then(|item| shared.backend.orchestrator.output_of(item));
         let known = Known {
             connections: &self.connections,
@@ -75,7 +76,7 @@ impl Context {
             language: shared.language(),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
-        with_roles(&mut value, self.roles(shared, &summary.workflow));
+        with_roles(&mut value, self.roles(shared, &summary.workflow, &within));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
         let (value, _) = shared.stamps.stamp(value);
@@ -83,9 +84,22 @@ impl Context {
     }
 }
 
-fn roles(shared: &Shared, workflow: &str) -> Value {
+pub fn within(application: Option<&str>) -> Value {
+    application.filter(|id| !id.is_empty()).map_or(Value::Null, |id| json!({ "application": { "id": id } }))
+}
+
+fn within_item(item: Option<&domain::workflow::WorkItem>) -> Value {
+    item.map_or(Value::Null, |item| json!({ "application": item.input["application"] }))
+}
+
+fn keyed(workflow: &str, within: &Value) -> (String, String) {
+    let application = within["application"]["id"].as_str().unwrap_or_default();
+    (workflow.to_owned(), application.to_owned())
+}
+
+fn roles(shared: &Shared, workflow: &str, within: &Value) -> Value {
     let orchestrator = &shared.backend.orchestrator;
-    json!({ "groups": orchestrator.groups(workflow), "aside": orchestrator.aside(workflow) })
+    json!({ "groups": orchestrator.groups(workflow, within), "aside": orchestrator.aside(workflow, within) })
 }
 
 fn with_roles(value: &mut Value, roles: Value) {
@@ -353,8 +367,9 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         return Ok(None);
     }
     let mut context = Context::load(shared)?;
-    let described = context.described(shared, &summary.workflow);
     let item = shared.backend.orchestrator.item(id)?;
+    let within = within_item(item.as_ref());
+    let described = context.described(shared, &summary.workflow, &within);
     let output = item.as_ref().and_then(|item| shared.backend.orchestrator.output_of(item));
     let known = Known {
         connections: &context.connections,
@@ -365,7 +380,7 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         language: shared.language(),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
-    with_roles(&mut value, context.roles(shared, &summary.workflow));
+    with_roles(&mut value, context.roles(shared, &summary.workflow, &within));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));
     let (value, moved) = shared.stamps.stamp(value);
@@ -384,14 +399,16 @@ pub async fn list(
     Ok(reply(mine))
 }
 
-fn spaced(shared: &Shared, names: &[String], wanted: &str, kind: &str) -> Option<String> {
+fn spaced(shared: &Shared, names: &[String], wanted: &str, kind: &str, within: &Value) -> Option<String> {
     let known = names.iter().find(|name| name.as_str() == wanted)?;
-    let accepted = shared.backend.orchestrator.accepts(known);
+    let accepted = shared.backend.orchestrator.accepts(known, within);
     (accepted.is_empty() || accepted.iter().any(|name| name == kind)).then(|| known.clone())
 }
 
-fn workflow(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<String> {
-    let names = shared.backend.orchestrator.workflows();
+fn workflow(shared: &Shared, body: &Value, origin: &Origin<'_>, input: &Value) -> ApiResult<String> {
+    let within = json!({ "application": input["application"] });
+    let orchestrator = &shared.backend.orchestrator;
+    let names = orchestrator.workflows_within(&within);
     if let Some(wanted) = filled(&body["workflow"]) {
         let known = names.contains(&wanted);
         return known.then_some(wanted.clone()).ok_or_else(|| {
@@ -403,15 +420,15 @@ fn workflow(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Str
         });
     }
     let kind = origin.primary();
-    if let Some(chosen) = origin.application.and_then(|application| spaced(shared, &names, &application.workflow, kind))
-    {
+    let space = |application: &Application| spaced(shared, &names, &application.workflow, kind, &within);
+    if let Some(chosen) = origin.application.and_then(space) {
         return Ok(chosen);
     }
     let accepting: Vec<&String> = names
         .iter()
-        .filter(|name| shared.backend.orchestrator.accepts(name).iter().any(|accepted| accepted == kind))
+        .filter(|name| orchestrator.accepts(name, &within).iter().any(|accepted| accepted == kind))
         .collect();
-    let default = shared.backend.orchestrator.default_workflow();
+    let default = orchestrator.default_workflow(&within);
     let chosen = |name: &str| default.as_deref() == Some(name);
     let preferred = accepting.iter().find(|name| chosen(name)).or(accepting.first()).copied();
     let fallback = || names.iter().find(|name| chosen(name)).or(names.first());
@@ -500,7 +517,7 @@ pub async fn create(
     if input.get("language").is_none_or(Value::is_null) {
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
-    let workflow = workflow(&ctx, &body, &origin)?;
+    let workflow = workflow(&ctx, &body, &origin, &input)?;
     let shared = std::sync::Arc::clone(&ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;
@@ -531,10 +548,11 @@ fn known(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     }
 }
 
-pub async fn grouping(State(ctx): State<Ctx>) -> ApiResult<Response> {
+pub async fn grouping(State(ctx): State<Ctx>, Query(query): Query<HashMap<String, String>>) -> ApiResult<Response> {
     let orchestrator = &ctx.backend.orchestrator;
-    let workflow = orchestrator.grouping_workflow();
-    let commands = workflow.as_deref().and_then(|workflow| orchestrator.groups(workflow));
+    let within = within(query.get("application").map(String::as_str));
+    let workflow = orchestrator.grouping_workflow(&within);
+    let commands = workflow.as_deref().and_then(|workflow| orchestrator.groups(workflow, &within));
     Ok(reply(json!({ "workflow": workflow, "commands": commands })))
 }
 

@@ -1144,7 +1144,7 @@ export interface Api extends SettingsApi {
   step(item: string, step: string, attempt: number | null): Promise<StepView>
   input(item: string, step: string, input: HumanInput): Promise<void>
   itemUsage(item: string): Promise<ItemUsage>
-  groupingWorkflow(): Promise<GroupingWorkflow>
+  groupingWorkflow(application?: string | null): Promise<GroupingWorkflow>
   call<A extends CallAction>(connection: string, action: A, args: CallArgs<A>): Promise<CallResult<A>>
   session(id: string): Promise<Session>
   send(session: string, message: NewMessage): Promise<void>
@@ -1205,7 +1205,7 @@ export const ROUTES = {
   openFolders: (id: string) => `/api/items/${encodeURIComponent(id)}/open`,
   archive: (id: string) => `/api/items/${encodeURIComponent(id)}/archive`,
   itemUsage: (id: string) => `/api/items/${encodeURIComponent(id)}/usage`,
-  groupingWorkflow: '/api/workflows/grouping',
+  groupingWorkflow: (application?: string | null) => (application ? `/api/workflows/grouping?application=${encodeURIComponent(application)}` : '/api/workflows/grouping'),
   step: (id: string, step: string) => `/api/items/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}`,
   input: (id: string, step: string) => `/api/items/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}/input`,
   call: (connection: string) => `/api/connections/${encodeURIComponent(connection)}/call`,

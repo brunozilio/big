@@ -86,4 +86,33 @@ describe('pacotes declarados pelo workflow', () => {
     expect(sent).toEqual([['p1', { action: 'leave', payload: { item: 'm1' } }], ['p2', { action: 'attach', payload: { item: 'm1' } }]])
     expect(reached).toEqual([])
   })
+
+  test('o workflow que agrupa e o pacote montado seguem a aplicação escolhida', async () => {
+    const asked: (string | null | undefined)[] = []
+    const created: NewItem[] = []
+    const base = mockApi({ tickMs: 0, delayMs: 0 })
+    const api: Api = {
+      ...base,
+      groupingWorkflow: async (application) => {
+        asked.push(application)
+        return application === 'loja' ? { workflow: 'own', commands: { link: 'add', unlink: 'drop' } } : { workflow: null, commands: null }
+      },
+      createItem: async (input) => {
+        created.push(input)
+        return base.createItem(input)
+      },
+    }
+    setApi(api)
+    const { result, rerender } = renderHook(({ application }) => usePackageBoard([], application), { initialProps: { application: null as string | null } })
+    await waitFor(() => expect(asked).toEqual([null]))
+    expect(result.current.bundles).toBe(false)
+    rerender({ application: 'loja' })
+    await waitFor(() => expect(result.current.bundles).toBe(true))
+    expect(asked).toEqual([null, 'loja'])
+    act(() => result.current.open())
+    void result.current.build('Entrega', 'auto')
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).toMatchObject({ application: 'loja', workflow: 'own' })
+    expect(reached).toEqual([])
+  })
 })

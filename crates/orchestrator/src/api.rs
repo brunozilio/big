@@ -1,5 +1,5 @@
 use std::ops::Deref;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use connectors::ExternalEvent;
@@ -451,7 +451,11 @@ impl Orchestrator {
     }
 
     pub(crate) fn shape(&self, workflow: &str) -> Option<Value> {
-        let script = self.shared.script(workflow).ok()?;
+        self.shape_in(None, workflow)
+    }
+
+    fn shape_in(&self, home: Option<&Path>, workflow: &str) -> Option<Value> {
+        let script = self.shared.script_in(home, workflow).ok()?;
         let shapes = script.described["workflows"].as_array().cloned().unwrap_or_default();
         shapes.into_iter().find(|shape| shape["name"] == script.target["workflow"])
     }
@@ -460,12 +464,24 @@ impl Orchestrator {
         self.shared.script(workflow).map(|_| ())
     }
 
-    fn declaring(&self, declares: impl Fn(&Value) -> bool) -> Vec<Candidate> {
-        let resources = &self.shared.config.resources;
-        self.workflows()
+    pub fn workflows_within(&self, within: &Value) -> Vec<String> {
+        self.shared.resources_in(self.shared.home(within).as_deref()).workflows()
+    }
+
+    pub fn describe_within(&self, workflow: &str, within: &Value) -> Value {
+        let home = self.shared.home(within);
+        let script = self.shared.script_in(home.as_deref(), workflow);
+        script.map(|script| script.described.clone()).unwrap_or(Value::Null)
+    }
+
+    fn declaring(&self, within: &Value, declares: impl Fn(&Value) -> bool) -> Vec<Candidate> {
+        let home = self.shared.home(within);
+        let resources = self.shared.resources_in(home.as_deref());
+        resources
+            .workflows()
             .into_iter()
             .map(|name| {
-                let declared = self.shape(&name).is_some_and(|shape| declares(&shape));
+                let declared = self.shape_in(home.as_deref(), &name).is_some_and(|shape| declares(&shape));
                 let found = resources.workflow(&name);
                 let rank = found.map_or(u8::MAX, |found| defaults::rank(found.origin, content::is_linked(&found.path)));
                 Candidate { name, declared, rank }
@@ -473,28 +489,32 @@ impl Orchestrator {
             .collect()
     }
 
-    pub fn default_workflow(&self) -> Option<String> {
-        defaults::pick(&self.declaring(|shape| shape["default"] == true), brand::workflow::DEFAULT)
+    fn declared_within(&self, workflow: &str, within: &Value) -> Option<Value> {
+        self.shape_in(self.shared.home(within).as_deref(), workflow)
     }
 
-    pub fn grouping_workflow(&self) -> Option<String> {
-        defaults::declared(&self.declaring(|shape| defaults::grouping(&shape["groups"]).is_some()))
+    pub fn default_workflow(&self, within: &Value) -> Option<String> {
+        defaults::pick(&self.declaring(within, |shape| shape["default"] == true), brand::workflow::DEFAULT)
     }
 
-    pub fn groups(&self, workflow: &str) -> Option<crate::Grouping> {
-        self.shape(workflow).and_then(|shape| defaults::grouping(&shape["groups"]))
+    pub fn grouping_workflow(&self, within: &Value) -> Option<String> {
+        defaults::declared(&self.declaring(within, |shape| defaults::grouping(&shape["groups"]).is_some()))
     }
 
-    pub fn aside_workflow(&self) -> Option<String> {
-        defaults::declared(&self.declaring(|shape| shape["aside"] == true))
+    pub fn groups(&self, workflow: &str, within: &Value) -> Option<crate::Grouping> {
+        self.declared_within(workflow, within).and_then(|shape| defaults::grouping(&shape["groups"]))
     }
 
-    pub fn aside(&self, workflow: &str) -> bool {
-        self.shape(workflow).is_some_and(|shape| shape["aside"] == true)
+    pub fn aside_workflow(&self, within: &Value) -> Option<String> {
+        defaults::declared(&self.declaring(within, |shape| shape["aside"] == true))
     }
 
-    pub fn accepts(&self, workflow: &str) -> Vec<String> {
-        let Some(shape) = self.shape(workflow) else { return Vec::new() };
+    pub fn aside(&self, workflow: &str, within: &Value) -> bool {
+        self.declared_within(workflow, within).is_some_and(|shape| shape["aside"] == true)
+    }
+
+    pub fn accepts(&self, workflow: &str, within: &Value) -> Vec<String> {
+        let Some(shape) = self.declared_within(workflow, within) else { return Vec::new() };
         let listed = shape["accepts"].as_array().cloned().unwrap_or_default();
         listed.iter().filter_map(Value::as_str).map(str::to_owned).collect()
     }

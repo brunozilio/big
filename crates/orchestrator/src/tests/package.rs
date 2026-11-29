@@ -294,3 +294,21 @@ async fn without_a_change_tool_bound_a_person_approves_the_environment_here_and_
         .collect();
     assert_eq!(reached, Vec::<String>::new());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_package_takes_its_commands_from_what_its_workflow_declares_it_groups_with() {
+    let world = world();
+    let declared =
+        PACKAGE.replace("name: \"package\",", "name: \"package\",\n  groups: { link: \"join\", unlink: \"leave\" },");
+    world.workflow("package", &declared);
+    let kernel = world.start().await;
+    let first = merged(&kernel, "APP-1").await;
+    let automatic = packages(&kernel, 1).await.remove(0);
+    let item = until(&kernel, &automatic, |item| item.links == vec![first.clone()] && item.waiting_human()).await;
+    assert_eq!(block(&item, "members").expect("members")["remove"], "leave");
+    let manual = kernel.create_item("package", json!({ "title": "Pacote" })).expect("manual");
+    until(&kernel, &manual, WorkItem::waiting_human).await;
+    answer(&kernel, &automatic, "leave", json!({ "item": first.to_string() })).await;
+    let moved = answer(&kernel, &manual, "join", json!({ "items": [first.to_string()] })).await;
+    assert_eq!(moved.links, vec![first]);
+}

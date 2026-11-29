@@ -45,7 +45,8 @@ pub async fn ask(
         .ok_or_else(|| ApiError::bad(said("Write the question.", "Escribe la pregunta.", "Escreva a pergunta.")))?
         .to_owned();
     folder(&ctx, &body)?;
-    let workflow = ctx.backend.orchestrator.aside_workflow().ok_or_else(|| {
+    let within = crate::items::within(body["application"].as_str());
+    let workflow = ctx.backend.orchestrator.aside_workflow(&within).ok_or_else(|| {
         ApiError::bad(said(
             "No workflow answers side questions.",
             "Ningún workflow responde preguntas al margen.",

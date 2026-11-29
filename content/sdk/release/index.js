@@ -149,7 +149,7 @@ async function monitor(ctx, state, config) {
 }
 
 async function promotion(ctx, opts) {
-  const config = { ...opts, environments: environments(opts) };
+  const config = { ...opts, environments: environments(opts), commands: opts.commands || (ctx.workflow && ctx.workflow.groups) || null };
   const item = ctx.item;
   const state = fresh(config, item);
   const manual = !item.event;

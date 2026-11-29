@@ -807,7 +807,8 @@ export default workflow({ name: "gathers", groups: { link: "join" }, accepts: ["
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_workflow_that_declares_it_groups_items_is_exposed_and_its_items_say_they_group() {
-    let world = World::with(&[("workflows/gathers.ts", GATHERS), ("workflows/declared.ts", DECLARED)], Vec::new()).await;
+    let world =
+        World::with(&[("workflows/gathers.ts", GATHERS), ("workflows/declared.ts", DECLARED)], Vec::new()).await;
     let commands = json!({ "link": "join", "unlink": "unlink" });
     assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": "gathers", "commands": commands }));
     let bundle = json!({ "text": "Entrega", "workflow": "gathers", "attachments": [] });
@@ -897,6 +898,52 @@ async fn a_side_question_goes_to_the_workflow_that_declares_it_answers_them() {
     assert_eq!(item["aside"], true);
 }
 
+const MINE: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+export default workflow({
+  name: "mine", default: true, aside: true, groups: { link: "add", unlink: "drop" }, accepts: ["text"], steps: [look()],
+});
+"#;
+
+async fn owning(world: &World, workflow: &str) -> String {
+    let folder = world.dir.path().join("mine");
+    let file = folder.join(brand::DIR).join("workflows/mine.ts");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(file, workflow).expect("write");
+    let body =
+        json!({ "name": "Própria", "workflow": "mine", "repositories": [{ "directory": folder.to_string_lossy() }] });
+    let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    made["id"].as_str().expect("id").to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_application_s_own_workflow_is_accepted_and_wins_its_choices_over_the_shared_ones() {
+    let shared =
+        [("workflows/declared.ts", DECLARED), ("workflows/answers.ts", ANSWERS), ("workflows/gathers.ts", GATHERS)];
+    let world = World::with(&shared, Vec::new()).await;
+    let app = owning(&world, MINE).await;
+    let body = json!({ "text": "Exportar", "application": app, "model": "auto", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], "mine");
+    assert_eq!(item["groups"], json!({ "link": "add", "unlink": "drop" }));
+    assert_eq!(item["aside"], true);
+    let named = json!({ "text": "Exportar", "workflow": "mine", "attachments": [] });
+    assert_eq!(world.send(Method::POST, "/api/items", Some(named)).await.0, StatusCode::BAD_REQUEST);
+    let commands = json!({ "link": "add", "unlink": "drop" });
+    let own = world.get(&format!("/api/workflows/grouping?application={app}")).await;
+    assert_eq!(own, json!({ "workflow": "mine", "commands": commands }));
+    assert_eq!(world.get("/api/workflows/grouping").await["workflow"], "gathers");
+    let asked = json!({ "text": "qual porta?", "application": app, "model": "auto" });
+    let (status, item) = world.send(Method::POST, "/api/btw", Some(asked)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], "mine");
+    let plain = json!({ "text": "Exportar", "model": "auto", "attachments": [] });
+    assert_eq!(world.send(Method::POST, "/api/items", Some(plain)).await.1["workflow"], "declared");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_browser_can_be_turned_off_and_back_on() {
     let world = World::new().await;
@@ -925,7 +972,8 @@ async fn the_kill_switch_answers_for_an_item_and_for_an_agent() {
 async fn an_ai_provider_offers_its_subscription_and_the_api_key_way_it_declares() {
     let world = World::new().await;
     let listed = world.get("/api/connections").await;
-    let grok = listed["providers"].as_array().and_then(|all| all.iter().find(|p| p["key"] == "grok-subscription")).cloned();
+    let grok =
+        listed["providers"].as_array().and_then(|all| all.iter().find(|p| p["key"] == "grok-subscription")).cloned();
     let grok = grok.unwrap_or_default();
     assert_eq!((grok["signIn"].as_str(), grok.get("method")), (Some("device"), None), "{grok}");
     let way = grok["alternatives"][0].clone();
