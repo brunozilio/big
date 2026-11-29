@@ -71,7 +71,7 @@ pub fn pick(provider: ModelProvider, session: &str, configured: Option<&str>, ca
     }
     let found = crate::providers::find(provider);
     let configured = configured.map(|name| found.and_then(|provider| provider.alias(name)).unwrap_or(name));
-    let declared = found.and_then(|provider| provider.small_model());
+    let declared = found.and_then(|provider| provider.tier_model(domain::model_roles::SMALL));
     let offered: Vec<Offered> = catalog
         .iter()
         .filter(|model| model.provider == provider)

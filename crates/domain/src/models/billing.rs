@@ -127,9 +127,35 @@ pub struct ModelUsage {
     #[serde(default)]
     pub account: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<Box<UsageWay>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
     #[serde(default, flatten)]
     pub attribution: crate::origin::Attribution,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageWay {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl UsageWay {
+    pub fn of(key: &str, name: Option<String>) -> Option<Box<Self>> {
+        let key = key.trim();
+        (!key.is_empty()).then(|| Box::new(Self { key: key.to_owned(), name }))
+    }
+}
+
+impl ModelUsage {
+    pub fn way_key(&self) -> &str {
+        self.way.as_ref().map_or("", |way| way.key.as_str())
+    }
+
+    pub fn way_name(&self) -> Option<&str> {
+        self.way.as_ref().and_then(|way| way.name.as_deref()).map(str::trim).filter(|name| !name.is_empty())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -195,6 +221,7 @@ mod tests {
     fn call(model: &str, input: u64, cache_read: u64, cost: Option<f64>) -> ModelUsage {
         ModelUsage {
             rule: None,
+            way: None,
             model: model.into(),
             input,
             output: 10,

@@ -8,9 +8,11 @@ use domain::provider::ProviderKey;
 use domain::{ModelOption, ModelProvider, PromptRequest};
 use platform::sync::Locked;
 
+use agent_engine::model::pooled::{Account, Pooled, Serves};
 use agent_engine::model::{ModelApi, ModelError};
 use agent_engine::sessions::FileSessions;
 use agent_engine::{ApiSource, Engine};
+use domain::credentials::{OtherProvider, PoolAccount};
 
 use crate::providers::ModelProviders;
 
@@ -26,23 +28,35 @@ impl ProviderApis {
 }
 
 impl ProviderApis {
-    fn pinned(&self, pinned: &domain::credentials::PinnedModel) -> Result<Arc<dyn ModelApi>, String> {
-        let option = ModelOption::new(&pinned.model, &pinned.model).served_by(pinned.provider);
-        let accounts: Vec<(String, Arc<dyn ModelApi>)> = pinned
-            .accounts
+    fn client(&self, model: &ModelOption, key: &ProviderKey) -> Arc<dyn ModelApi> {
+        Arc::new(ProviderClient::for_model(model.clone(), Arc::clone(&self.http), Arc::new(key.clone())))
+    }
+
+    fn pooled(&self, main: &ModelOption, accounts: &[PoolAccount]) -> Pooled {
+        let accounts = accounts
             .iter()
-            .map(|(label, key)| {
-                let api: Arc<dyn ModelApi> =
-                    Arc::new(ProviderClient::for_model(option.clone(), Arc::clone(&self.http), Arc::new(key.clone())));
-                (label.clone(), api)
+            .map(|account| Account {
+                label: account.label.clone(),
+                api: self.client(&account.model, &account.key),
+                serves: Some(Serves {
+                    provider: account.model.provider,
+                    model: account.model.id.clone(),
+                    rule: account.rule.clone(),
+                }),
             })
             .collect();
-        if accounts.is_empty() {
-            return Err(pinned.refusal.clone().unwrap_or_else(|| {
-                agent_engine::providers::not_connected(pinned.provider, &pinned.model)
-            }));
+        Pooled::serving(&main.id, main.provider, accounts)
+    }
+
+    fn pinned(&self, pinned: &domain::credentials::PinnedModel) -> Result<Arc<dyn ModelApi>, String> {
+        if pinned.accounts.is_empty() {
+            return Err(pinned
+                .refusal
+                .clone()
+                .unwrap_or_else(|| agent_engine::providers::not_connected(pinned.provider, &pinned.model)));
         }
-        Ok(Arc::new(agent_engine::model::pooled::Pooled::new(accounts)))
+        let main = ModelOption::new(&pinned.model, &pinned.model).served_by(pinned.provider);
+        Ok(Arc::new(self.pooled(&main, &pinned.accounts)))
     }
 }
 
@@ -55,22 +69,14 @@ impl ApiSource for ProviderApis {
                 refused.unwrap_or_else(|| agent_engine::providers::not_connected(provider, &request.session.model.id)),
             )
         })?;
-        let client = |key: ProviderKey| -> Arc<dyn ModelApi> {
-            Arc::new(ProviderClient::for_model(request.session.model.clone(), Arc::clone(&self.http), Arc::new(key)))
-        };
         let pool = &request.host.credentials.model_pool;
-        let main = if pool.is_empty() {
-            client(key)
+        let main: Arc<dyn ModelApi> = if pool.is_empty() {
+            self.client(&request.session.model, &key)
         } else {
-            let named = &request.host.credentials.model_accounts;
-            let accounts = std::iter::once(key)
-                .chain(pool.iter().cloned())
-                .enumerate()
-                .map(|(at, key)| (named.get(at).cloned().unwrap_or_else(|| format!("account {}", at + 1)), client(key)))
-                .collect();
-            Arc::new(agent_engine::model::pooled::Pooled::new(accounts))
+            Arc::new(self.pooled(&request.session.model, pool))
         };
-        let pinned = request.host.credentials.pinned.iter().map(|pinned| (pinned.model.clone(), self.pinned(pinned))).collect();
+        let pinned =
+            request.host.credentials.pinned.iter().map(|pinned| (pinned.model.clone(), self.pinned(pinned))).collect();
         Ok(Arc::new(
             agent_engine::model::routed::Routed::new(
                 main,
@@ -108,12 +114,12 @@ pub fn keys_for(providers: &ModelProviders, model: &ModelOption) -> Vec<(String,
     providers.keys(model.provider).unwrap_or_default()
 }
 
-pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<(ModelProvider, ProviderKey)> {
+pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<OtherProvider> {
     agent_engine::providers::all()
         .into_iter()
         .map(|provider| ModelProvider::named(provider.id()))
         .filter(|provider| *provider != model.provider)
-        .filter_map(|provider| providers.usable_key(provider).ok().map(|key| (provider, key)))
+        .filter_map(|provider| providers.usable_key(provider).ok().map(|key| OtherProvider::new(provider, key)))
         .collect()
 }
 
@@ -208,7 +214,7 @@ mod tests {
         let http = Arc::new(ScriptedHttp::new((0..3).map(|_| (400, "{}".to_owned()))));
         let apis = ProviderApis::new(http.clone());
         let mut run = request(KEYED, Some("sk-one"));
-        run.host.credentials.other_models = vec![(KEYED_TOO, ProviderKey::new("sk-two"))];
+        run.host.credentials.other_models = vec![OtherProvider::new(KEYED_TOO, ProviderKey::new("sk-two"))];
         let api = apis.api(&run).expect("api");
         let ask = |model: &str| {
             let turn = TurnRequest {
@@ -261,7 +267,11 @@ mod tests {
         let http = Arc::new(ScriptedHttp::new([(401, "{}".to_owned()), (400, "{}".to_owned())]));
         let apis = ProviderApis::new(http.clone());
         let mut run = request(KEYED, Some("sk-one"));
-        run.host.credentials.model_pool = vec![ProviderKey::new("sk-two")];
+        let model = run.session.model.clone();
+        run.host.credentials.model_pool = vec![
+            PoolAccount::new("one", ProviderKey::new("sk-one"), &model),
+            PoolAccount::new("two", ProviderKey::new("sk-two"), &model),
+        ];
         let api = apis.api(&run).expect("api");
         let turn = TurnRequest {
             model: "model-a".into(),
@@ -276,6 +286,42 @@ mod tests {
         let keys: Vec<bool> =
             http.sent().iter().map(|sent| sent.headers.iter().any(|(_, value)| value.contains("sk-two"))).collect();
         assert_eq!(keys, [false, true], "the second account answered the same turn");
+    }
+
+    #[test]
+    fn a_hand_over_moves_the_turn_to_another_provider_with_that_account_s_own_model() {
+        let http = Arc::new(ScriptedHttp::new([(401, "{}".to_owned()), (400, "{}".to_owned())]));
+        let apis = ProviderApis::new(http.clone());
+        let mut run = request(KEYED, Some("sk-one"));
+        let near = run.session.model.clone();
+        let far = ModelOption::new("keyed-too:model-b", "B").served_by(KEYED_TOO);
+        let other =
+            PoolAccount { rule: Some("far".into()), ..PoolAccount::new("two", ProviderKey::new("sk-two"), &far) };
+        run.host.credentials.model_pool = vec![PoolAccount::new("one", ProviderKey::new("sk-one"), &near), other];
+        let api = apis.api(&run).expect("api");
+        let turn = TurnRequest {
+            model: "m".into(),
+            system: String::new(),
+            messages: Vec::new(),
+            tools: Vec::new(),
+            effort: domain::Effort::Low,
+            max_tokens: 1,
+            intent: Default::default(),
+        };
+        let mut told = Vec::new();
+        let _ = api.turn_blocking(&turn, &mut |delta| told.push(delta), &CancellationToken::new());
+        let sent = http.sent();
+        assert_eq!(
+            (sent[0].url.as_str(), sent[1].url.as_str()),
+            ("https://keyed.test/chat", "https://keyed-too.test/chat")
+        );
+        assert!(sent[1].body.contains("\"model-b\""), "{}", sent[1].body);
+        let switched = agent_engine::model::Delta::HandedOver {
+            from: "one".into(),
+            to: "two".into(),
+            model: Some("keyed-too:model-b".into()),
+        };
+        assert!(told.contains(&switched), "{told:?}");
     }
 
     #[test]

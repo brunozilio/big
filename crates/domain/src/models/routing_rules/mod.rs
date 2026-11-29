@@ -301,12 +301,20 @@ pub struct Skipped {
     pub skip: Skip,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pick {
+    pub account: String,
+    pub rule: String,
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Routing {
     pub matched: Vec<String>,
     pub rule: Option<String>,
     pub model: Option<String>,
     pub accounts: Vec<String>,
+    pub picks: Vec<Pick>,
     pub skipped: Vec<Skipped>,
     pub rotated: Vec<String>,
 }

@@ -54,6 +54,7 @@ pub struct ModelProviders {
     clock: Clock,
     used: routing::Used,
     rotations: routing::Turns,
+    models: routing::Models,
 }
 
 impl std::fmt::Debug for ModelProviders {
@@ -80,6 +81,7 @@ impl ModelProviders {
             clock: Arc::new(system_clock),
             used: Arc::default(),
             rotations: Arc::default(),
+            models: Arc::default(),
         }
     }
 

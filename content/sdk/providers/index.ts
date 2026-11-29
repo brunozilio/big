@@ -25,6 +25,8 @@ export type Tier = Rates & { above: number };
 export type Price = Rates & { tiers: Tier[]; laterDiscount?: number };
 export type Prices = Record<string, Price>;
 export type Basis = "subscription" | "api";
+export type WayUsage = { name?: string; prices?: Prices; priceDate?: string };
+export type TierModels = Record<string, string>;
 export type Training = "yes" | "no" | "unknown";
 export type Retention = number | "none" | "unknown";
 export type DataHandling = { training: Training; retention: Retention };
@@ -98,6 +100,7 @@ export function apiKeyWay(
     help: Spoken;
     key?: string;
     basis?: Basis;
+    usage?: WayUsage;
     extra?: Record<string, unknown>[];
   },
 ) {
@@ -106,6 +109,7 @@ export function apiKeyWay(
     key: way.key ?? API_KEY,
     holder: "service",
     basis: way.basis ?? "api",
+    ...(way.usage === undefined ? {} : { usage: way.usage }),
     label: said(way.label),
     name: pick(language, "API key", "Clave de API", "Chave de API"),
     button: pick(language, "Connect", "Conectar", "Conectar"),

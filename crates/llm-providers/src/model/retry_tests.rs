@@ -15,6 +15,7 @@ fn reply() -> Reply {
         account: None,
         batched: false,
         basis: None,
+        via: None,
     }
 }
 

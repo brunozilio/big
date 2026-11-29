@@ -109,7 +109,10 @@ impl ModelApi for ProviderClient {
                 ready.transport.config_under(false, cancel).await?
             };
             let mut reply = batch::marking(ready.api.turn(request, on, cancel)).await?;
-            reply.basis = Some(llm_providers::ways::basis(ready.transport.provider, &config));
+            let provider = ready.transport.provider;
+            reply.basis = Some(llm_providers::ways::basis(provider, &config));
+            let way = llm_providers::ways::method_of(provider, &config);
+            reply.via = Some(super::Via { provider: provider.id().to_owned(), model: request.model.clone(), rule: None, way });
             Ok(reply)
         })
     }

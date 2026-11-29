@@ -33,6 +33,13 @@ impl ModelProviders {
                 .filter_map(|provider| Some((provider, this.key(provider).ok()?)))
                 .collect();
             let mut models = list(this.catalog.as_ref(), accounts, &replies);
+            let mut providers: Vec<ModelProvider> = models.iter().map(|model| model.provider).collect();
+            providers.dedup();
+            for provider in providers {
+                let listed: Vec<ModelOption> =
+                    models.iter().filter(|model| model.provider == provider).cloned().collect();
+                this.remember_models(provider, &listed);
+            }
             models.extend(engine_models);
             replies.send(Reply::Models(models));
         });

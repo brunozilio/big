@@ -65,6 +65,10 @@ struct Declared {
     #[serde(default)]
     small_model: Option<String>,
     #[serde(default)]
+    tier_models: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    way_name: Value,
+    #[serde(default)]
     serves_all: bool,
     #[serde(default)]
     needs: Vec<String>,
@@ -108,6 +112,9 @@ pub struct ScriptedProvider {
     path: &'static str,
     framing: &'static str,
     small: Option<&'static str>,
+    tiers: Vec<(String, &'static str)>,
+    way_name: Value,
+    billing: std::sync::OnceLock<Vec<(String, crate::ways::WayBilling)>>,
     serves_all: bool,
     needs: Vec<String>,
     later_discount: Option<f64>,
@@ -207,6 +214,15 @@ impl ScriptedProvider {
             path: intern(&declared.path),
             framing: intern(&declared.framing),
             small: declared.small_model.as_deref().map(intern),
+            tiers: declared
+                .tier_models
+                .iter()
+                .map(|(tier, model)| (tier.trim().to_ascii_lowercase(), model.trim()))
+                .filter(|(tier, model)| !tier.is_empty() && !model.is_empty())
+                .map(|(tier, model)| (tier, intern(model)))
+                .collect(),
+            billing: std::sync::OnceLock::new(),
+            way_name: declared.way_name,
             serves_all: declared.serves_all,
             needs: declared.needs,
             later_discount: declared.later_discount.filter(|discount| (0.0..=1.0).contains(discount)),
@@ -263,6 +279,20 @@ impl ScriptedProvider {
         }
         let chosen: String = self.quiet(function, json!({ "model": model }));
         if chosen.is_empty() { fallback } else { intern(&chosen) }
+    }
+
+    fn own_tier(&self, tier: &str) -> Option<&'static str> {
+        self.tiers.iter().find(|(name, _)| name == tier).map(|(_, model)| *model)
+    }
+
+    fn billings(&self) -> Vec<(String, crate::ways::WayBilling)> {
+        let Value::Array(ways) = self.ways(Language::English) else { return Vec::new() };
+        ways.iter()
+            .filter_map(|way| {
+                let key = way["key"].as_str().map(str::trim).filter(|key| !key.is_empty())?;
+                Some((key.to_owned(), crate::ways::read_billing(way)?))
+            })
+            .collect()
     }
 
     fn optional_call(&self, function: &str, input: Value) -> Option<Call> {
@@ -412,7 +442,26 @@ impl Provider for ScriptedProvider {
         crate::serves(self, model)
     }
     fn small_model(&self) -> Option<&'static str> {
-        self.small
+        self.small.or_else(|| self.own_tier(domain::model_roles::SMALL))
+    }
+    fn tier_model(&self, tier: &str) -> Option<&'static str> {
+        let tier = tier.trim().to_ascii_lowercase();
+        self.own_tier(&tier).or_else(|| (tier == domain::model_roles::SMALL).then_some(self.small).flatten())
+    }
+    fn main_way_name(&self, language: Language) -> Option<String> {
+        let said = match &self.way_name {
+            Value::String(name) => name.as_str(),
+            Value::Object(by) => {
+                let of = |code: &str| by.get(code).and_then(Value::as_str).unwrap_or_default();
+                Some(language.pick(of("en"), of("es"), of("pt"))).filter(|name| !name.trim().is_empty()).unwrap_or(of("en"))
+            }
+            _ => "",
+        };
+        (!said.trim().is_empty()).then(|| said.trim().to_owned())
+    }
+    fn way_billing(&self, method: &str) -> Option<&crate::ways::WayBilling> {
+        let listed = self.billing.get_or_init(|| self.billings());
+        listed.iter().find(|(key, _)| key == method.trim()).map(|(_, billing)| billing)
     }
     fn handling(&self, model: &str) -> domain::data_policy::Handling {
         if !self.offers("handling") {

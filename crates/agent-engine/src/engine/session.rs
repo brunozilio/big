@@ -69,7 +69,7 @@ impl Job {
             model,
             calls: self.recorder.as_ref().map(|recorder| recorder.calls()),
             budgets: self.request.policy.budgets.clone(),
-            account: self.request.host.credentials.model_accounts.first().cloned().unwrap_or_default(),
+            account: self.request.host.credentials.model_pool.first().map(|account| account.label.clone()).unwrap_or_default(),
             rule: self.request.host.credentials.model_rule.clone(),
             attribution: self.request.host.attribution.clone(),
             owner: self.request.host.owner.clone().unwrap_or_default(),

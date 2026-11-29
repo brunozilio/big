@@ -4,7 +4,7 @@ use std::sync::Arc;
 use app::ProviderSummary;
 use axum::extract::{Query, State};
 use axum::response::Response;
-use domain::models::usage_report::{Tally, UNKNOWN, UsageReport, UsageTally};
+use domain::models::usage_report::{Tally, UNKNOWN, UsageReport, UsageTally, provider_of};
 use domain::{EngineEvent, Language};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -118,6 +118,7 @@ fn named(id: &str, providers: &[ProviderSummary], language: Language) -> (Value,
     if id == UNKNOWN {
         return (json!(unrecorded(language)), json!(UNKNOWN));
     }
+    let id = provider_of(id);
     match providers.iter().find(|summary| summary.provider.id() == id) {
         Some(summary) => {
             let described = crate::ai::provider_json(summary, language);
@@ -160,6 +161,7 @@ pub fn listing(
         .iter()
         .map(|ranked| {
             let (name, logo) = named(&ranked.id, providers, language);
+            let name = report.names.get(&ranked.id).map_or(name, |own| json!(own));
             counted(json!({ "id": ranked.id, "name": name, "logo": logo }), &ranked.tally)
         })
         .collect();

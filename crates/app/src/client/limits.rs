@@ -25,12 +25,12 @@ impl Client {
         let requires = Requires::default();
         let all = agent_engine::providers::all();
         let known: Vec<&str> = all.iter().map(|provider| provider.id()).collect();
-        let target = |model: Option<&str>| Target {
-            provider: model
-                .and_then(|model| domain::routing::route(model, &known).provider)
-                .map(domain::ModelProvider::named),
-            requires: &requires,
-            model: None,
+        let target = |model: Option<&str>| {
+            let prefix = model.and_then(|model| domain::routing::route(model, &known).provider);
+            match prefix.map(domain::ModelProvider::named) {
+                Some(provider) => Target::only(&requires, provider),
+                None => Target::anywhere(&requires, domain::ModelProvider::default()),
+            }
         };
         self.services.providers.route(book, facts, &target)
     }

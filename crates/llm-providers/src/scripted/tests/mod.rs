@@ -38,6 +38,42 @@ fn a_provider_declares_the_discount_of_its_low_priority_mode_and_none_is_the_def
 }
 
 #[test]
+fn a_way_declares_its_own_usage_name_and_prices_and_a_provider_its_models_per_tier() {
+    let root = std::env::temp_dir().join(format!("way-usage-{}", uuid::Uuid::new_v4()));
+    let folder = root.join("providers/twoway");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+    let declared = r#"export function provider() { return { id: "twoway", name: "Two Way", priceDate: "2026-01-01",
+  prices: { "m-1": { input: 9, output: 9, cacheRead: 9, cacheWrite: 0, tiers: [] } },
+  tierModels: { main: "m-1", Plan: "m-2" }, smallModel: "m-0", wayName: { en: "Plan", pt: "Plano" } }; }
+export function ways() { return [{ key: "sub", holder: "person" },
+  { key: "api_key", holder: "service", usage: { name: "Two Way API", priceDate: "2026-11-29",
+    prices: { "m-1": { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0, tiers: [] } } } }]; }"#;
+    std::fs::write(folder.join("index.ts"), declared).unwrap_or_else(|error| panic!("{error}"));
+    let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/twoway/index.ts");
+    let _ = std::fs::remove_dir_all(&root);
+    let loaded = loaded.unwrap_or_else(|error| panic!("{error}"));
+    let cache = crate::model::Cache::default();
+    let input = |way: &str| crate::priced_way(&loaded, way, "m-1", 0, cache).map(|rates| rates.input);
+    assert_eq!((input("api_key"), input("sub"), input("")), (Some(1_000_000), Some(9_000_000), Some(9_000_000)));
+    assert_eq!(
+        crate::priced_way(&loaded, "api_key", "m-9", 0, cache),
+        None,
+        "the way's own table replaces the provider's"
+    );
+    assert_eq!(crate::ways::shown_name(&loaded, "api_key").as_deref(), Some("Two Way API"));
+    assert_eq!(crate::ways::shown_name(&loaded, "sub"), None);
+    assert_eq!(
+        (crate::price_date(&loaded, "api_key"), crate::price_date(&loaded, "sub")),
+        ("2026-11-29".into(), "2026-01-01".into())
+    );
+    let tiers = ["main", "plan", "small", "explore"].map(|tier| loaded.tier_model(tier));
+    assert_eq!(tiers, [Some("m-1"), Some("m-2"), Some("m-0"), None]);
+    let named = [domain::Language::English, domain::Language::Spanish, domain::Language::Portuguese]
+        .map(|language| loaded.main_way_name(language));
+    assert_eq!(named, [Some("Plan".into()), Some("Plan".into()), Some("Plano".into())], "the main way's short name");
+}
+
+#[test]
 fn a_provider_declares_where_and_how_it_keeps_data_and_a_model_may_say_otherwise() {
     let root = std::env::temp_dir().join(format!("handling-{}", uuid::Uuid::new_v4()));
     let folder = root.join("providers/regional");

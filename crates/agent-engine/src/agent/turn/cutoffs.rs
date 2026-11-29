@@ -8,7 +8,7 @@ impl Agent<'_> {
     pub(super) fn take_reply(&self, turn: &mut TurnState<'_>, exchange: Exchange) -> Result<Next, Ending> {
         let Exchange { request, reply } = exchange;
         let reply = match self.intercept_reply(reply, &request, &mut turn.rejections)? {
-            Intercepted::Accepted(reply) => reply,
+            Intercepted::Accepted(reply) => *reply,
             Intercepted::Rejected => return Ok(Next::AskModel),
         };
         let calls: Vec<Call> = reply

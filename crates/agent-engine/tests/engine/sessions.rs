@@ -303,6 +303,7 @@ fn a_turn_that_ends_between_a_call_and_its_result_is_saved_with_the_call_closed(
         account: None,
         batched: false,
         basis: None,
+        via: None,
     });
     let engine = Engine::new(
         Arc::new(Source(Mutex::new(vec![Arc::new(ScriptedModel::new([refused]))]))),

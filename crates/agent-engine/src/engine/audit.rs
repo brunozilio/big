@@ -255,8 +255,8 @@ fn rest(session: &str, agent: Option<usize>, event: &EngineEvent) {
             let skipped = serde_json::to_string(&rerouted.skipped).unwrap_or_default();
             tracing::event!(target: "audit", tracing::Level::WARN, session.id = session, agent.index = agent, model.from = %rerouted.from, model.to = rerouted.to.as_deref(), error.kind = %rerouted.failure, model.skipped = %skipped, "agent.fallback.decision");
         }
-        EngineEvent::AccountSwitched { from, to } => {
-            tracing::event!(target: "audit", tracing::Level::WARN, session.id = session, agent.index = agent, account.from = %from, account.to = %to, "agent.account.switch");
+        EngineEvent::AccountSwitched { from, to, model } => {
+            tracing::event!(target: "audit", tracing::Level::WARN, session.id = session, agent.index = agent, account.from = %from, account.to = %to, model.to = model.as_deref(), "agent.account.switch");
         }
         other => {
             tracing::event!(target: "audit", tracing::Level::TRACE, session.id = session, agent.index = agent, event.kind = %kind(other), "agent.event");

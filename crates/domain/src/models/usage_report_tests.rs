@@ -153,3 +153,26 @@ fn use_is_split_by_origin_and_what_no_item_owns_is_counted_apart() {
     );
     assert_eq!((report.unattributed.calls, report.unattributed.cost.known_micros), (2, 2_125_000));
 }
+
+#[test]
+fn a_way_with_its_own_name_is_ranked_apart_from_its_provider() {
+    let mut tally = UsageTally::new(&window(), &["alpha"]);
+    tally.add("s1", "2026-11-22", &spent("alpha", "a", "m", Some(1.0)));
+    let keyed = ModelUsage {
+        way: crate::billing::UsageWay::of("api_key", Some("Alpha API".into())),
+        model: "m".into(),
+        estimated_cost_usd: Some(0.25),
+        provider: "alpha".into(),
+        account: "k".into(),
+        ..ModelUsage::default()
+    };
+    tally.add("s1", "2026-11-22", &EngineEvent::Usage(keyed));
+    let report = tally.report();
+    let ids: Vec<&str> = report.by_provider.iter().map(|ranked| ranked.id.as_str()).collect();
+    assert_eq!(ids, ["alpha", "alpha/api_key"]);
+    assert_eq!(report.names.get("alpha/api_key").map(String::as_str), Some("Alpha API"));
+    assert_eq!(provider_of("alpha/api_key"), "alpha");
+    assert_eq!(report.daily[1].by_provider.get("alpha/api_key"), Some(&0.25));
+    let accounts: Vec<&str> = report.by_account.iter().map(|ranked| ranked.provider.as_str()).collect();
+    assert_eq!(accounts, ["alpha", "alpha"], "accounts stay under their provider");
+}

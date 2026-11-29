@@ -135,5 +135,6 @@ fn built(answer: &Value) -> Option<Reply> {
         account: None,
         batched: false,
         basis: None,
+        via: None,
     })
 }

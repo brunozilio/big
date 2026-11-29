@@ -4,7 +4,6 @@ use domain::billing::{Basis, Cost, ModelUsage};
 use domain::origin::Attribution;
 use domain::{EngineEvent, ModelProvider};
 use llm_providers::model::Cache;
-use llm_providers::priced;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
@@ -57,52 +56,52 @@ impl ModelApi for Metered {
     }
 }
 
+struct Served {
+    provider: ModelProvider,
+    account: String,
+    model: String,
+    way: String,
+    rule: Option<String>,
+}
+
 impl Metered {
     fn record(&self, request: &TurnRequest, reply: &Reply) -> Result<(), ModelError> {
         if let Some(calls) = &self.calls {
             calls(request, reply);
         }
+        let served = self.served(request, reply);
         let u = reply.usage;
-        let provider = crate::providers::find(self.provider);
-        let cost = estimate_cached(
-            self.provider.id(),
-            &ModelUsage {
-                model: request.model.clone(),
-                input: u.input,
-                output: u.output,
-                cache_read: u.cache_read,
-                cache_write: u.cache_write,
-                searches: u.searches,
-                ..ModelUsage::default()
-            },
-            request.intent.cache,
-        );
-        let discount =
-            provider.filter(|_| reply.batched).and_then(|p| llm_providers::later_discount(p, &request.model));
+        let provider = crate::providers::find(served.provider);
+        let mut usage = ModelUsage {
+            model: served.model.clone(),
+            input: u.input,
+            output: u.output,
+            cache_read: u.cache_read,
+            cache_write: u.cache_write,
+            searches: u.searches,
+            ..ModelUsage::default()
+        };
+        usage.way = domain::billing::UsageWay::of(&served.way, None);
+        let cost = estimate_cached(served.provider.id(), &usage, request.intent.cache);
+        let discount = provider.filter(|_| reply.batched).and_then(|p| llm_providers::later_discount(p, &served.model));
         let cost = crate::model::intent::discounted(cost, request.intent, discount);
         self.ledger.costs.lock().map_err(|_| ModelError::Provider("usage ledger unavailable".into()))?.push(cost);
-        let served = self.served_by(request, reply);
         let attribution = self.attribution(request);
         let basis = reply.basis.or_else(|| provider.map(|provider| provider.basis())).unwrap_or(Basis::Unknown);
         crate::spend_sink::charge(&self.owner, &self.agent, &attribution, Cost::priced(cost, basis));
-        self.gate.emit(spent_by(
-            crate::agent::current::agent(),
-            ModelUsage {
-                model: request.model.clone(),
-                input: u.input,
-                output: u.output,
-                cache_read: u.cache_read,
-                cache_write: u.cache_write,
-                searches: u.searches,
-                estimated_cost_usd: cost,
-                basis: basis.label().into(),
-                price_date: provider.map_or("", |provider| provider.price_date()).into(),
-                rule: self.rule_of(request),
-                provider: served.0,
-                account: served.1,
-                attribution,
-            },
-        ));
+        usage.estimated_cost_usd = cost;
+        usage.basis = basis.label().into();
+        usage.price_date =
+            provider.map(|provider| llm_providers::price_date(provider, &served.way)).unwrap_or_default();
+        usage.way = domain::billing::UsageWay::of(
+            &served.way,
+            provider.and_then(|provider| llm_providers::ways::shown_name(provider, &served.way)),
+        );
+        usage.rule = served.rule;
+        usage.provider = served.provider.id().to_owned();
+        usage.account = served.account;
+        usage.attribution = attribution;
+        self.gate.emit(spent_by(crate::agent::current::agent(), usage));
         Ok(())
     }
 
@@ -110,22 +109,29 @@ impl Metered {
         request.intent.origin.map_or_else(|| self.attribution.clone(), |origin| self.attribution.as_origin(origin))
     }
 
-    fn rule_of(&self, request: &TurnRequest) -> Option<String> {
-        let known: Vec<&str> = crate::providers::all().iter().map(|provider| provider.id()).collect();
+    fn elsewhere(&self, request: &TurnRequest) -> Option<&'static str> {
+        let known: Vec<&'static str> = crate::providers::all().iter().map(|provider| provider.id()).collect();
         let main = self.provider.id();
-        match domain::routing::route(&request.model, &known).provider {
-            Some(other) if other != main => None,
-            _ => self.rule.clone(),
-        }
+        let routed = domain::routing::route(&request.model, &known).provider;
+        known.into_iter().find(|id| Some(*id) == routed && *id != main)
     }
 
-    fn served_by(&self, request: &TurnRequest, reply: &Reply) -> (String, String) {
-        let known: Vec<&str> = crate::providers::all().iter().map(|provider| provider.id()).collect();
-        let main = self.provider.id();
-        match domain::routing::route(&request.model, &known).provider {
-            Some(other) if other != main => (other.to_owned(), reply.account.clone().unwrap_or_default()),
-            _ => (main.to_owned(), reply.account.clone().unwrap_or_else(|| self.account.clone())),
-        }
+    fn served(&self, request: &TurnRequest, reply: &Reply) -> Served {
+        let via = reply.via.clone().unwrap_or_default();
+        let routed = self.elsewhere(request);
+        let provider = match (via.provider.trim(), routed) {
+            ("", Some(other)) => ModelProvider::named(other),
+            ("", None) => self.provider,
+            (named, _) => ModelProvider::named(named),
+        };
+        let account = match (&reply.account, provider == self.provider) {
+            (Some(account), _) => account.clone(),
+            (None, true) => self.account.clone(),
+            (None, false) => String::new(),
+        };
+        let model = if via.model.trim().is_empty() { request.model.clone() } else { via.model };
+        let rule = via.rule.or_else(|| routed.is_none().then(|| self.rule.clone()).flatten());
+        Served { provider, account, model, way: via.way, rule }
     }
 }
 pub fn estimate(provider: &str, usage: &ModelUsage) -> Option<f64> {
@@ -136,7 +142,7 @@ pub fn estimate_cached(provider: &str, usage: &ModelUsage, cache: Cache) -> Opti
     let provider = crate::providers::all().into_iter().find(|known| known.id() == provider)?;
     let searched = provider.search_price().map_or(0.0, |price| domain::billing::searches_cost(price, usage.searches));
     let prompt = usage.input + usage.cache_read + usage.cache_write;
-    priced(provider, &usage.model, prompt, cache)
+    llm_providers::priced_way(provider, usage.way_key(), &usage.model, prompt, cache)
         .map(|rate| rate.estimate(usage.input, usage.output, usage.cache_read, usage.cache_write) + searched)
 }
 
@@ -212,9 +218,10 @@ mod tests {
             intent: Default::default(),
         };
         let reply = meter.api.turn_blocking(&request, &mut |_| {}, &stop).expect("reply");
-        assert_eq!(meter.served_by(&request, &reply), ("scripted".to_owned(), "a@x.io".to_owned()));
+        let served = meter.served(&request, &reply);
+        assert_eq!((served.provider.id(), served.account.as_str()), ("scripted", "a@x.io"));
         let pooled = Reply { account: Some("b@x.io".into()), ..reply };
-        assert_eq!(meter.served_by(&request, &pooled), ("scripted".to_owned(), "b@x.io".to_owned()));
+        assert_eq!(meter.served(&request, &pooled).account, "b@x.io");
     }
 
     fn spent(usd: f64) -> Cost {
@@ -307,5 +314,69 @@ mod tests {
         let (now, batched) = (cost_of(false), cost_of(true));
         assert!(now > 0.0);
         assert!((batched - now * 0.5).abs() < 1e-12, "{batched} vs {now}");
+    }
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<EngineEvent>>);
+
+    impl EventSink for Heard {
+        fn emit(&self, _run: domain::RunId, event: EngineEvent) {
+            self.0.lock().expect("heard").push(event);
+        }
+    }
+
+    #[test]
+    fn a_call_is_charged_to_the_provider_model_way_and_rule_that_served_it() {
+        crate::providers::install_testing();
+        let heard = Arc::new(Heard::default());
+        let meter = Metered {
+            provider: ModelProvider::named("keyed"),
+            gate: RunGate::new(domain::RunId::new(), heard.clone()),
+            rule: Some("near".into()),
+            ..metered(None)
+        };
+        let request = TurnRequest {
+            model: "m".into(),
+            system: String::new(),
+            messages: Vec::new(),
+            tools: Vec::new(),
+            effort: domain::Effort::Medium,
+            max_tokens: 100,
+            intent: Default::default(),
+        };
+        let via = crate::model::Via {
+            provider: "keyed-too".into(),
+            model: "keyed-too:model-b".into(),
+            rule: Some("far".into()),
+            way: llm_providers::testing::METERED_WAY.into(),
+        };
+        let reply = ScriptedModel::reply(vec![Block::Text("ok".into())]).expect("reply");
+        let usage = llm_providers::transcript::Usage { input: 1_000_000, output: 1_000_000, ..Default::default() };
+        let handed = Reply { usage, via: Some(via), account: Some("b@x.io".into()), ..reply.clone() };
+        meter.record(&request, &handed).expect("recorded");
+        meter.record(&request, &reply).expect("recorded");
+        let spent: Vec<ModelUsage> = heard
+            .0
+            .lock()
+            .expect("heard")
+            .iter()
+            .filter_map(|event| match event {
+                EngineEvent::Usage(usage) => Some(usage.clone()),
+                _ => None,
+            })
+            .collect();
+        let far = &spent[0];
+        assert_eq!(
+            (far.provider.as_str(), far.model.as_str(), far.account.as_str()),
+            ("keyed-too", "keyed-too:model-b", "b@x.io")
+        );
+        assert_eq!((far.rule.as_deref(), far.way_name()), (Some("far"), Some("Keyed Too API")));
+        assert_eq!(
+            (far.estimated_cost_usd, far.price_date.as_str()),
+            (Some(3.0), "2026-11-29"),
+            "the way's own prices"
+        );
+        assert_eq!((spent[1].provider.as_str(), spent[1].rule.as_deref()), ("keyed", Some("near")));
+        assert_eq!(spent[1].way_name(), None);
     }
 }

@@ -52,7 +52,7 @@ impl Agent<'_> {
                 (self.emit)(EngineEvent::ToolResult { id: id.clone(), output: found, failed: false });
                 (self.emit)(EngineEvent::ToolFinished { id });
             }
-            Delta::HandedOver { from, to } => (self.emit)(EngineEvent::AccountSwitched { from, to }),
+            Delta::HandedOver { from, to, model } => (self.emit)(EngineEvent::AccountSwitched { from, to, model }),
         };
         self.api.turn_blocking(request, &mut on, self.control.token())
     }

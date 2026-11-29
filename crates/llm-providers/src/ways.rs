@@ -1,7 +1,36 @@
 use domain::billing::Basis;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{Config, Provider};
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WayBilling {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub prices: crate::prices::Prices,
+    #[serde(default)]
+    pub price_date: String,
+}
+
+pub fn read_billing(way: &Value) -> Option<WayBilling> {
+    let usage = way.get("usage").filter(|usage| usage.is_object())?;
+    serde_json::from_value(usage.clone())
+        .map_err(|error| tracing::warn!(%error, "a way's usage declaration is not valid"))
+        .ok()
+}
+
+pub fn billing<'a>(provider: &'a dyn Provider, method: &str) -> Option<&'a WayBilling> {
+    let method = method.trim();
+    if method.is_empty() { None } else { provider.way_billing(method) }
+}
+
+pub fn shown_name(provider: &dyn Provider, method: &str) -> Option<String> {
+    let name = billing(provider, method)?.name.as_deref()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
 
 pub const PERSON: &str = "person";
 pub const SERVICE: &str = "service";

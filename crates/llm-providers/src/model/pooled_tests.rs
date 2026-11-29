@@ -56,7 +56,7 @@ fn the_hand_over_is_told_with_both_accounts_names() {
     let mut seen = Vec::new();
     pooled.turn_blocking(&request(), &mut |delta| seen.push(delta), &CancellationToken::new()).expect("ok");
     seen.retain(|delta| matches!(delta, Delta::HandedOver { .. }));
-    assert_eq!(seen, [Delta::HandedOver { from: "a@x.io".into(), to: "b@x.io".into() }]);
+    assert_eq!(seen, [Delta::HandedOver { from: "a@x.io".into(), to: "b@x.io".into(), model: None }]);
 }
 
 #[test]
@@ -108,4 +108,56 @@ fn a_turn_that_already_streamed_text_is_not_asked_again_elsewhere() {
     let pooled = pool(vec![Arc::new(HalfAnswer) as Arc<dyn ModelApi>, second.clone()]);
     assert_eq!(ask(&pooled).map(|_| ()), Err(ModelError::Overloaded("cut".into())));
     assert!(second.asked().is_empty());
+}
+
+fn serving(rule: &str, provider: &'static str, model: &str, api: Arc<dyn ModelApi>, label: &str) -> Account {
+    let serves =
+        Serves { provider: domain::ModelProvider::new(provider), model: model.into(), rule: Some(rule.into()) };
+    Account { label: label.into(), api, serves: Some(serves) }
+}
+
+#[test]
+fn a_hand_over_to_another_rule_s_account_switches_provider_and_model_and_says_so() {
+    crate::testing::install();
+    let first = Arc::new(ScriptedModel::new([Err(ModelError::Overloaded("429".into()))]));
+    let second = Arc::new(ScriptedModel::new([answer("from the other"), answer("again")]));
+    let pooled = Pooled::serving(
+        "m",
+        domain::ModelProvider::new("keyed"),
+        vec![
+            serving("first", "keyed", "m", first.clone(), "a@x.io"),
+            serving("second", "keyed-too", "keyed-too:other", second.clone(), "b@x.io"),
+        ],
+    );
+    let mut seen = Vec::new();
+    let reply = pooled.turn_blocking(&request(), &mut |delta| seen.push(delta), &CancellationToken::new()).expect("ok");
+    seen.retain(|delta| matches!(delta, Delta::HandedOver { .. }));
+    let told = Delta::HandedOver { from: "a@x.io".into(), to: "b@x.io".into(), model: Some("keyed-too:other".into()) };
+    assert_eq!(seen, [told]);
+    let via = reply.via.expect("stamped");
+    assert_eq!((via.provider.as_str(), via.model.as_str()), ("keyed-too", "keyed-too:other"));
+    assert_eq!(via.rule.as_deref(), Some("second"));
+    assert_eq!(second.asked()[0].model, "keyed-too:other", "the account is asked with its own model");
+    ask(&pooled).expect("stays");
+    assert_eq!(first.asked().len(), 1, "the run stays on the account it handed over to");
+}
+
+#[test]
+fn a_model_the_current_account_cannot_serve_goes_to_one_that_can() {
+    crate::testing::install();
+    let home = Arc::new(ScriptedModel::new([answer("small from home")]));
+    let away = Arc::new(ScriptedModel::new([answer("main away")]));
+    let pooled = Pooled::serving(
+        "m",
+        domain::ModelProvider::new("keyed"),
+        vec![
+            serving("away", "keyed-too", "keyed-too:other", away.clone(), "b@x.io"),
+            serving("home", "keyed", "m", home.clone(), "a@x.io"),
+        ],
+    );
+    let small = TurnRequest { model: "tiny".into(), ..request() };
+    let reply = pooled.turn_blocking(&small, &mut |_| {}, &CancellationToken::new()).expect("served");
+    assert_eq!(text(&reply), "small from home");
+    assert_eq!(reply.via.and_then(|via| via.rule).as_deref(), Some("home"));
+    assert_eq!(text(&ask(&pooled).expect("main")), "main away", "the main model keeps the first account");
 }

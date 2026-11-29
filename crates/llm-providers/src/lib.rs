@@ -20,7 +20,7 @@ pub mod transcript;
 pub mod ways;
 pub mod web_search;
 
-pub use owners::{EFFORTS, efforts, later_discount, logo, maker, owner, owns, priced, serves};
+pub use owners::{EFFORTS, efforts, later_discount, logo, maker, owner, owns, price_date, priced, priced_way, serves};
 
 use domain::{Access, ModelOption};
 use serde_json::Value;
@@ -122,6 +122,18 @@ pub trait Provider: Sync {
     }
 
     fn small_model(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn tier_model(&self, tier: &str) -> Option<&'static str> {
+        if tier == domain::model_roles::SMALL { self.small_model() } else { None }
+    }
+
+    fn way_billing(&self, _method: &str) -> Option<&ways::WayBilling> {
+        None
+    }
+
+    fn main_way_name(&self, _language: domain::Language) -> Option<String> {
         None
     }
 

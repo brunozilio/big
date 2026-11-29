@@ -30,7 +30,7 @@ fn reference(providers: &ModelProviders, provider: ModelProvider) -> String {
 }
 
 fn anywhere(requires: &Requires) -> Target<'_> {
-    Target { provider: None, requires, model: None }
+    Target::anywhere(requires, KEYED)
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn the_last_plan_usage_read_marks_the_account_and_a_key_has_none() {
     let ids: Vec<(&str, &str)> = listed.windows.iter().map(|w| (w.id.as_str(), w.label.as_str())).collect();
     assert_eq!(ids, [("a", "A"), ("b", "B")]);
     assert_eq!(providers.standing(&reference(&providers, KEYED), anywhere(&requires)).used(None), None);
-    let elsewhere = Target { provider: Some(KEYED), requires: &requires, model: None };
+    let elsewhere = Target::only(&requires, KEYED);
     assert!(providers.standing(&device, elsewhere).elsewhere);
     assert!(providers.standing("keyed:gone", anywhere(&requires)).missing);
 }
@@ -112,4 +112,24 @@ fn a_rotating_rule_moves_on_only_when_a_run_takes_its_turn() {
     assert_eq!(tried().accounts[0], first, "reading the route does not take a turn");
     providers.advance(&tried().rotated);
     assert_eq!(tried().accounts[0], second);
+}
+
+#[test]
+fn an_account_serves_the_rule_s_model_or_the_one_asked_or_its_provider_s_model_for_the_tier() {
+    let providers = rig();
+    let requires = Requires::default();
+    let far = ModelProvider::new("keyed-too");
+    let asked = |model: Option<&str>, tier: Option<&str>| Target {
+        model: model.map(str::to_owned),
+        wanted: Some("m".into()),
+        tier: tier.map(str::to_owned),
+        ..Target::anywhere(&requires, KEYED)
+    };
+    assert_eq!(providers.serving(KEYED, &asked(None, Some("main"))).as_deref(), Some("m"));
+    assert_eq!(providers.serving(far, &asked(None, Some("main"))).as_deref(), Some("keyed-too:big-too"));
+    assert_eq!(providers.serving(far, &asked(None, None)), None, "nothing it can serve");
+    assert_eq!(providers.serving(far, &asked(Some("keyed:x"), Some("main"))), None, "the rule's model is elsewhere");
+    assert_eq!(providers.serving(far, &asked(Some("keyed-too:y"), None)).as_deref(), Some("keyed-too:y"));
+    let elsewhere = providers.standing(&reference(&providers, DEVICE), asked(None, Some("main")));
+    assert!(elsewhere.elsewhere, "a provider with no model for the tier is skipped");
 }

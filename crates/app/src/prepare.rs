@@ -45,12 +45,11 @@ impl Ending {
 }
 
 fn as_before(providers: &crate::providers::ModelProviders, request: &mut PromptRequest) {
-    let (model_accounts, mut keys): (Vec<String>, Vec<_>) =
-        crate::engine::keys_for(providers, &request.session.model).into_iter().unzip();
+    let keys = crate::engine::keys_for(providers, &request.session.model);
+    let pool = crate::routing::unrouted(&request.session.model, keys);
     let credentials = &mut request.host.credentials;
-    credentials.model = (!keys.is_empty()).then(|| keys.remove(0));
-    credentials.model_pool = keys;
-    credentials.model_accounts = model_accounts;
+    credentials.model = pool.first().map(|account| account.key.clone());
+    credentials.model_pool = pool;
     let provider = request.session.model.provider;
     let refused = credentials.model.is_none() && providers.refused(provider);
     credentials.model_refusal =

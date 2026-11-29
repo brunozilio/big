@@ -10,7 +10,7 @@ pub(super) const REQUEST: crate::hooks::HookEvent = crate::hooks::HookEvent::Mod
 pub(super) const RESPONSE: crate::hooks::HookEvent = crate::hooks::HookEvent::ModelResponse;
 
 pub(super) enum Intercepted {
-    Accepted(Reply),
+    Accepted(Box<Reply>),
     Rejected,
 }
 
@@ -67,7 +67,7 @@ impl Agent<'_> {
         rejections: &mut Rejections,
     ) -> Result<Intercepted, Ending> {
         if !self.holds_text() {
-            return Ok(Intercepted::Accepted(reply));
+            return Ok(Intercepted::Accepted(Box::new(reply)));
         }
         let calls: Vec<Value> =
             reply.message.tool_uses().map(|(_, name, input)| json!({"name": name, "input": input})).collect();
@@ -94,7 +94,7 @@ impl Agent<'_> {
         if !text.is_empty() {
             (self.emit)(EngineEvent::TextDelta(text));
         }
-        Ok(Intercepted::Accepted(reply))
+        Ok(Intercepted::Accepted(Box::new(reply)))
     }
 }
 

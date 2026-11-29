@@ -78,6 +78,27 @@ fn the_report_names_providers_and_counts_every_day() {
 }
 
 #[test]
+fn a_way_that_names_itself_is_listed_under_its_own_name_with_its_provider_s_logo() {
+    let window = window(jiff::civil::date(2026, 11, 23), 7);
+    let mut tally = UsageTally::new(&window, &["alpha"]);
+    let keyed = ModelUsage {
+        model: "m".into(),
+        estimated_cost_usd: Some(1.0),
+        provider: "alpha".into(),
+        way: domain::billing::UsageWay::of("api_key", Some("Alpha API".into())),
+        ..ModelUsage::default()
+    };
+    tally.add("s", "2026-11-23", &EngineEvent::Usage(keyed));
+    let providers = [summary("alpha", "Alpha", "alpha-logo")];
+    let listed = listing(7, &window, &tally.report(), &providers, domain::Language::default());
+    let row = &listed["byProvider"][0];
+    assert_eq!(
+        (row["id"].as_str(), row["name"].as_str(), row["logo"].as_str()),
+        (Some("alpha/api_key"), Some("Alpha API"), Some("alpha-logo"))
+    );
+}
+
+#[test]
 fn the_report_shows_the_known_part_and_how_many_calls_had_no_price() {
     let window = window(jiff::civil::date(2026, 11, 23), 7);
     let mut tally = UsageTally::new(&window, &["claude-subscription"]);
@@ -154,8 +175,7 @@ fn a_call_recorded_without_a_price_is_priced_from_its_tokens() {
     let mut served = unpriced("other-sub:ot-big", "other-sub");
     priced(&mut served);
     assert!(cost_of(&served).is_some_and(|cost| cost > 0.0));
-    let mut inferred =
-        EngineEvent::AgentEvent { index: 1, event: Box::new(unpriced("other-sub:ot-big", "")) };
+    let mut inferred = EngineEvent::AgentEvent { index: 1, event: Box::new(unpriced("other-sub:ot-big", "")) };
     priced(&mut inferred);
     assert_eq!(cost_of(&inferred), cost_of(&served));
 }

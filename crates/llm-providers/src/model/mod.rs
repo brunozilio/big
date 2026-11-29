@@ -59,7 +59,17 @@ pub enum Delta {
     ToolInput { name: String, piece: String },
     Searching { id: String, query: String },
     Searched { id: String, found: String },
-    HandedOver { from: String, to: String },
+    HandedOver { from: String, to: String, model: Option<String> },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Via {
+    pub provider: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub way: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -75,6 +85,8 @@ pub struct Reply {
     pub batched: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<domain::billing::Basis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

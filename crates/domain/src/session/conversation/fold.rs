@@ -84,9 +84,10 @@ impl Transcript {
                     self.notice(format!("Skipped {}: {}.", skipped.model, skipped.why));
                 }
             }
-            EngineEvent::AccountSwitched { from, to } => {
-                self.notice(format!("Account {from} is busy or signed out; going on with {to}."))
-            }
+            EngineEvent::AccountSwitched { from, to, model } => match model {
+                Some(model) => self.notice(format!("Account {from} is busy or signed out; going on with {to} on {model}.")),
+                None => self.notice(format!("Account {from} is busy or signed out; going on with {to}.")),
+            },
             EngineEvent::Refused { tool, reason } => {
                 self.push(Entry::Refused { tool: tool.clone(), reason: reason.clone() });
             }

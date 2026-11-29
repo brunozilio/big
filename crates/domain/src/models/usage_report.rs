@@ -6,6 +6,11 @@ use crate::origin::Origin;
 use crate::models::usage_runs::{RunTally, RunUsage};
 
 pub const UNKNOWN: &str = "unknown";
+pub const WAY: char = '/';
+
+pub fn provider_of(key: &str) -> &str {
+    key.split_once(WAY).map_or(key, |(provider, _)| provider)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Tally {
@@ -84,6 +89,7 @@ pub struct UsageReport {
     pub by_run: Vec<RunUsage>,
     pub by_item: BTreeMap<String, Cost>,
     pub unattributed: Tally,
+    pub names: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -101,6 +107,7 @@ pub struct UsageTally {
     runs: RunTally,
     items: BTreeMap<String, Cost>,
     unattributed: Tally,
+    names: BTreeMap<String, String>,
 }
 
 impl UsageTally {
@@ -136,9 +143,17 @@ impl UsageTally {
             return;
         };
         let (provider, model) = served(usage, &self.known);
+        let grouped = match usage.way_name() {
+            Some(name) if !usage.way_key().is_empty() => {
+                let key = format!("{provider}{WAY}{}", usage.way_key());
+                self.names.insert(key.clone(), name.to_owned());
+                key
+            }
+            _ => provider.clone(),
+        };
         let cost = Cost::of(usage);
         day.tally.add(usage);
-        *day.by_provider.entry(provider.clone()).or_default() += cost.known_usd();
+        *day.by_provider.entry(grouped.clone()).or_default() += cost.known_usd();
         *day.by_model.entry(model.clone()).or_default() += cost.known_usd();
         self.totals.cost.add(cost);
         self.totals.input += usage.input;
@@ -147,7 +162,7 @@ impl UsageTally {
         self.totals.cache_write += usage.cache_write;
         self.totals.calls += 1;
         self.sessions.insert(session.to_owned());
-        self.providers.entry(provider.clone()).or_default().add(usage);
+        self.providers.entry(grouped).or_default().add(usage);
         self.models.entry(model).or_default().add(usage);
         self.accounts.entry((provider, usage.account.clone())).or_default().add(usage);
         self.origins.entry(usage.attribution.origin).or_default().add(usage);
@@ -187,6 +202,7 @@ impl UsageTally {
             by_run: self.runs.report(),
             by_item: self.items,
             unattributed: self.unattributed,
+            names: self.names,
         }
     }
 }

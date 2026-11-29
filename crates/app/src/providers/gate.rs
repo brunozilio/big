@@ -57,8 +57,21 @@ pub fn way_named(ways: &serde_json::Value, way: &str) -> (String, String) {
     (text(found, "key"), name)
 }
 
+pub fn within_policy(provider: ModelProvider, model: &str) -> bool {
+    within(&domain::data_policy::Requires::configured(), provider, model)
+}
+
+fn within(requires: &domain::data_policy::Requires, provider: ModelProvider, model: &str) -> bool {
+    agent_engine::data_gate::unmet(requires, model, provider).is_none()
+}
+
 pub fn way_shown(provider: ModelProvider, way: &str, language: domain::Language) -> (String, String) {
-    let ways = agent_engine::providers::find(provider).map(|found| found.ways(language)).unwrap_or_default();
+    let found = agent_engine::providers::find(provider);
+    let main = found.and_then(|found| found.main_way_name(language)).filter(|_| way.trim().is_empty());
+    if let Some(name) = main {
+        return (String::new(), name);
+    }
+    let ways = found.map(|found| found.ways(language)).unwrap_or_default();
     way_named(&ways, way)
 }
 
@@ -66,7 +79,17 @@ pub fn way_shown(provider: ModelProvider, way: &str, language: domain::Language)
 mod tests {
     use serde_json::json;
 
-    use super::way_named;
+    use super::{way_named, within};
+
+    #[test]
+    fn a_model_is_offered_only_where_the_data_policy_allows_it() {
+        llm_providers::testing::install();
+        let eu = domain::data_policy::Requires { regions: Some(vec!["eu".into()]), ..Default::default() };
+        let (near, far) = (domain::ModelProvider::new("keyed"), domain::ModelProvider::new("keyed-too"));
+        assert!(!within(&eu, near, "m"), "outside the region");
+        assert!(within(&eu, far, "m"));
+        assert!(within(&domain::data_policy::Requires::default(), near, "m"), "no policy, every model");
+    }
 
     #[test]
     fn a_way_is_shown_by_the_short_name_or_the_label_its_provider_declares() {

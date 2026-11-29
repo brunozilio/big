@@ -103,17 +103,28 @@ fn skipped_accounts_say_why_and_the_next_rule_takes_over() {
 }
 
 #[test]
-fn later_rules_are_checked_against_the_model_the_first_usable_rule_fixed() {
-    let mut rules = book(vec![rule("first", Vec::new(), &["q:1"]), rule("next", Vec::new(), &["r:1"])]);
+fn each_rule_s_accounts_are_checked_against_that_rule_s_own_model_and_keep_it() {
+    let mut rules = book(vec![
+        rule("first", Vec::new(), &["q:1"]),
+        rule("next", Vec::new(), &["r:1", "q:2"]),
+        rule("bare", Vec::new(), &["s:1"]),
+    ]);
     rules.rules[0].model = Some("q:mini".into());
     rules.rules[1].model = Some("r:mini".into());
     let check = |model: Option<&str>, account: &str| Standing {
-        elsewhere: model.and_then(|model| model.split(':').next()) != account.split(':').next(),
+        elsewhere: model.is_some_and(|model| model.split(':').next() != account.split(':').next()),
         ..Standing::default()
     };
     let routing = routed(&rules, &ana(), &check);
-    assert_eq!((routing.accounts.clone(), routing.model.as_deref()), (vec!["q:1".to_owned()], Some("q:mini")));
-    assert_eq!(routing.skipped[0].skip, Skip::Elsewhere);
+    assert_eq!(routing.accounts, ["q:1", "r:1", "s:1"]);
+    assert_eq!((routing.rule.as_deref(), routing.model.as_deref()), (Some("first"), Some("q:mini")));
+    let picks: Vec<(&str, &str, Option<&str>)> = routing
+        .picks
+        .iter()
+        .map(|pick| (pick.account.as_str(), pick.rule.as_str(), pick.model.as_deref()))
+        .collect();
+    assert_eq!(picks, [("q:1", "first", Some("q:mini")), ("r:1", "next", Some("r:mini")), ("s:1", "bare", None)]);
+    assert_eq!((routing.skipped[0].account.as_str(), routing.skipped[0].skip), ("q:2", Skip::Elsewhere));
 }
 
 #[test]

@@ -158,7 +158,7 @@ fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) 
     let models: Vec<Value> = seen
         .models
         .iter()
-        .filter(|model| model.provider == account.provider)
+        .filter(|model| model.provider == account.provider && app::within_policy(model.provider, &model.id))
         .map(|model| json!({ "id": model.id, "label": model.label }))
         .collect();
     let mut shown = json!({

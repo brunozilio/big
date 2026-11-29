@@ -18,6 +18,8 @@ pub static BROWSER: Stand =
 pub static DEVICE: Stand = Stand { id: "device-sub", name: "Device Subscription", access: Access::Code, rank: 203 };
 pub static FAMILY: Stand = Stand { id: "family-key", name: "Family Key", access: Access::Key, rank: 204 };
 
+pub const METERED_WAY: &str = "metered";
+
 const FAMILY_OWNS: &[&str] = &["claude-"];
 const FAMILY_ALIASES: [(&str, &str); 3] =
     [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5")];
@@ -53,6 +55,23 @@ impl Provider for Stand {
     }
     fn small_model(&self) -> Option<&'static str> {
         self.alias("haiku")
+    }
+    fn tier_model(&self, tier: &str) -> Option<&'static str> {
+        match (self.id, tier) {
+            ("keyed-too", "main") => Some("big-too"),
+            ("keyed-too", "small") => Some("mini-too"),
+            _ if tier == domain::model_roles::SMALL => self.small_model(),
+            _ => None,
+        }
+    }
+    fn way_billing(&self, method: &str) -> Option<&crate::ways::WayBilling> {
+        static METERED: std::sync::OnceLock<crate::ways::WayBilling> = std::sync::OnceLock::new();
+        let declared = || {
+            let rates = serde_json::json!({ "input": 1.0, "output": 2.0, "cacheRead": 0.5, "cacheWrite": 0.0 });
+            let usage = serde_json::json!({ "name": "Keyed Too API", "prices": { "model-b": rates }, "priceDate": "2026-11-29" });
+            serde_json::from_value(usage).unwrap_or_default()
+        };
+        (self.id == "keyed-too" && method == METERED_WAY).then(|| METERED.get_or_init(declared))
     }
     fn handling(&self, _model: &str) -> domain::data_policy::Handling {
         let region = match self.id {

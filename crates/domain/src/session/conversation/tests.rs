@@ -175,7 +175,7 @@ fn a_model_left_out_by_the_data_policy_is_named_with_the_reason() {
 #[test]
 fn an_account_switch_names_both_accounts() {
     let mut transcript = Transcript::default();
-    transcript.apply(&EngineEvent::AccountSwitched { from: "a@x.io".into(), to: "b@x.io".into() });
+    transcript.apply(&EngineEvent::AccountSwitched { from: "a@x.io".into(), to: "b@x.io".into(), model: None });
     assert_eq!(
         transcript.entries,
         [Entry::Notice("Account a@x.io is busy or signed out; going on with b@x.io.".into())]

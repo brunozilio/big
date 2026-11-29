@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 
 use domain::billing::{AccountLimits, PlanLimits};
 use domain::data_policy::Requires;
+use domain::ModelOption;
 use domain::provider::{ModelProvider, ProviderAccount, ProviderKey};
 use domain::routing_rules::{self, Facts, Routing, RoutingBook, Run, Standing, Window};
 use platform::sync::Locked;
@@ -44,10 +45,35 @@ pub struct RoutingAccount {
 
 #[derive(Debug, Clone)]
 pub struct Target<'a> {
-    pub provider: Option<ModelProvider>,
     pub requires: &'a Requires,
+    pub only: Option<ModelProvider>,
+    pub home: ModelProvider,
     pub model: Option<String>,
+    pub wanted: Option<String>,
+    pub tier: Option<String>,
+    pub last: Option<String>,
 }
+
+impl<'a> Target<'a> {
+    pub fn anywhere(requires: &'a Requires, home: ModelProvider) -> Self {
+        Self { requires, only: None, home, model: None, wanted: None, tier: None, last: None }
+    }
+
+    pub fn only(requires: &'a Requires, provider: ModelProvider) -> Self {
+        Self { only: Some(provider), ..Self::anywhere(requires, provider) }
+    }
+}
+
+fn fits(model: &str, provider: ModelProvider, home: ModelProvider) -> bool {
+    let all = agent_engine::providers::all();
+    let known: Vec<&str> = all.iter().map(|provider| provider.id()).collect();
+    match domain::routing::route(model, &known).provider {
+        Some(prefix) => prefix == provider.id(),
+        None => provider == home || agent_engine::providers::find(provider).is_some_and(|found| found.serves(model)),
+    }
+}
+
+pub(crate) type Models = Arc<std::sync::Mutex<HashMap<ModelProvider, Vec<ModelOption>>>>;
 
 fn former_ref(provider: ModelProvider, account: &ProviderAccount) -> String {
     let key = if account.id.is_empty() { &account.label } else { &account.id };
@@ -131,18 +157,63 @@ impl ModelProviders {
             return Standing { missing: true, ..Standing::default() };
         };
         let way = self.way_of(provider, account);
-        let unmet = target
-            .model
+        let serving = self.serving(provider, &target);
+        let unmet = serving
             .as_deref()
+            .filter(|model| !model.is_empty())
             .is_some_and(|model| agent_engine::data_gate::unmet(target.requires, model, provider).is_some());
         Standing {
             missing: false,
-            elsewhere: target.provider.is_some_and(|wanted| wanted != provider),
+            elsewhere: serving.is_none(),
             blocked: !super::gate::allows(provider, &way),
             unmet,
             lapsed: account.lapsed,
             windows: self.windows(provider, account),
         }
+    }
+
+    pub fn serving(&self, provider: ModelProvider, target: &Target<'_>) -> Option<String> {
+        if let Some(only) = target.only {
+            return (only == provider).then(String::new);
+        }
+        if target.model.is_none() && target.wanted.is_none() && target.tier.is_none() && target.last.is_none() {
+            return Some(String::new());
+        }
+        if let Some(model) = target.model.as_deref() {
+            return fits(model, provider, target.home).then(|| model.to_owned());
+        }
+        if let Some(wanted) = target.wanted.as_deref().filter(|wanted| fits(wanted, provider, target.home)) {
+            return Some(wanted.to_owned());
+        }
+        let declared = target.tier.as_deref().and_then(|tier| agent_engine::providers::find(provider)?.tier_model(tier));
+        if let Some(declared) = declared {
+            let own = provider == target.home || declared.starts_with(&format!("{}:", provider.id()));
+            return Some(if own { declared.to_owned() } else { format!("{}:{declared}", provider.id()) });
+        }
+        target.last.as_deref().filter(|last| fits(last, provider, target.home)).map(str::to_owned)
+    }
+
+    pub fn described(&self, provider: ModelProvider, model: &str, key: &ProviderKey) -> ModelOption {
+        let known = self.models.locked().get(&provider).cloned();
+        let listed = known.unwrap_or_else(|| match self.catalog.models(provider, key.clone()) {
+            Ok(listed) => {
+                self.models.locked().insert(provider, listed.clone());
+                listed
+            }
+            Err(error) => {
+                tracing::warn!(%error, model, "the provider's catalog could not be read to describe a routed model");
+                Vec::new()
+            }
+        });
+        let bare = model.split_once(':').filter(|(prefix, _)| *prefix == provider.id()).map_or(model, |(_, rest)| rest);
+        match listed.iter().find(|known| known.is_named(model) || known.is_named(bare)) {
+            Some(found) => ModelOption { id: model.to_owned(), ..found.clone() }.served_by(provider),
+            None => ModelOption::new(model, model).served_by(provider),
+        }
+    }
+
+    pub(crate) fn remember_models(&self, provider: ModelProvider, listed: &[ModelOption]) {
+        self.models.locked().insert(provider, listed.to_vec());
     }
 
     pub fn route<'r>(
@@ -162,6 +233,13 @@ impl ModelProviders {
         for rule in rules {
             *turns.entry(rule.clone()).or_default() += 1;
         }
+    }
+
+    pub fn routed_account(&self, id: &str) -> Option<(ModelProvider, String, ProviderKey)> {
+        let book = self.store.load();
+        let (provider, account) = book.by_handle(id)?;
+        let key = self.account_key(provider, &account.id).ok()?;
+        Some((provider, account.label.clone(), key))
     }
 
     pub fn routed_key(&self, id: &str) -> Option<(String, ProviderKey)> {

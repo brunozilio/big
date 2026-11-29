@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use platform::sync::Locked;
 
-use domain::provider::ProviderKey;
+use domain::credentials::OtherProvider;
 use domain::{ModelOption, ModelProvider};
 
 use super::client::ProviderClient;
@@ -16,14 +16,14 @@ pub struct Routed {
     main: Arc<dyn ModelApi>,
     provider: ModelProvider,
     http: Arc<dyn Http>,
-    others: Vec<(ModelProvider, ProviderKey)>,
+    others: Vec<OtherProvider>,
     built: Mutex<HashMap<(ModelProvider, String), Arc<dyn ModelApi>>>,
     pinned: Vec<Pinned>,
 }
 
 impl std::fmt::Debug for Routed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let others: Vec<ModelProvider> = self.others.iter().map(|(provider, _)| *provider).collect();
+        let others: Vec<ModelProvider> = self.others.iter().map(|other| other.provider).collect();
         f.debug_struct("Routed").field("provider", &self.provider).field("others", &others).finish_non_exhaustive()
     }
 }
@@ -33,7 +33,7 @@ impl Routed {
         main: Arc<dyn ModelApi>,
         provider: ModelProvider,
         http: Arc<dyn Http>,
-        others: Vec<(ModelProvider, ProviderKey)>,
+        others: Vec<OtherProvider>,
     ) -> Self {
         Self { main, provider, http, others, built: Mutex::default(), pinned: Vec::new() }
     }
@@ -43,19 +43,19 @@ impl Routed {
         self
     }
 
-    fn other(&self, provider: ModelProvider, model: &str) -> Result<Arc<dyn ModelApi>, ModelError> {
-        let mut built = self.built.locked();
-        if let Some(api) = built.get(&(provider, model.to_owned())) {
-            return Ok(Arc::clone(api));
-        }
-        let Some((_, key)) = self.others.iter().find(|(connected, _)| *connected == provider) else {
+    fn other(&self, provider: ModelProvider, model: &str) -> Result<(Arc<dyn ModelApi>, Option<String>), ModelError> {
+        let Some(other) = self.others.iter().find(|other| other.provider == provider) else {
             return Err(ModelError::Unauthorized(crate::providers::not_connected(provider, model)));
         };
+        let mut built = self.built.locked();
+        if let Some(api) = built.get(&(provider, model.to_owned())) {
+            return Ok((Arc::clone(api), other.rule.clone()));
+        }
         let option = ModelOption::new(model, model).served_by(provider);
         let api: Arc<dyn ModelApi> =
-            Arc::new(ProviderClient::for_model(option, Arc::clone(&self.http), Arc::new(key.clone())));
+            Arc::new(ProviderClient::for_model(option, Arc::clone(&self.http), Arc::new(other.key.clone())));
         built.insert((provider, model.to_owned()), Arc::clone(&api));
-        Ok(api)
+        Ok((api, other.rule.clone()))
     }
 }
 
@@ -75,7 +75,10 @@ impl ModelApi for Routed {
             let route = domain::routing::route(&request.model, &known);
             match route.provider.map(ModelProvider::named) {
                 Some(provider) if provider != self.provider => {
-                    self.other(provider, &request.model)?.turn(request, on, cancel).await
+                    let (api, rule) = self.other(provider, &request.model)?;
+                    let reply = api.turn(request, on, cancel).await?;
+                    let via = reply.via.map(|via| super::Via { rule: rule.clone(), ..via });
+                    Ok(Reply { via, ..reply })
                 }
                 _ => self.main.turn(request, on, cancel).await,
             }

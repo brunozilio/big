@@ -25,7 +25,7 @@ pub use agent_engine::labels;
 pub use agent_engine::tools::env_secrets;
 pub use agent_engine::policy_gate;
 pub use agent_engine::spend_sink::install as install_spend;
-pub use providers::gate::{holder as way_holder, install as install_ai_gate, shared as way_shared, way_shown};
+pub use providers::gate::{holder as way_holder, install as install_ai_gate, shared as way_shared, way_shown, within_policy};
 pub use agent_engine::prompt::output_style::{OutputStyle, all as output_styles};
 pub use api::{Backend, BackendError, BackgroundJob, Wake};
 pub(crate) use catalog::SessionCatalog;

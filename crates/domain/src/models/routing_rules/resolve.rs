@@ -1,4 +1,4 @@
-use super::{AiRule, Facts, Routing, RoutingBook, Skipped, Spread, Standing};
+use super::{AiRule, Facts, Pick, Routing, RoutingBook, Skipped, Spread, Standing};
 
 pub type Check<'a> = dyn Fn(Option<&str>, &str) -> Standing + 'a;
 pub type Turn<'a> = dyn Fn(&str) -> u64 + 'a;
@@ -59,17 +59,18 @@ pub fn resolve(book: &RoutingBook, facts: &Facts, check: &Check<'_>, turn: &Turn
         if rule.spread == Spread::Rotate {
             routing.rotated.push(rule.id.clone());
         }
-        let model = if routing.rule.is_some() { routing.model.clone() } else { rule.model.clone() };
-        let kept = usable(book, rule, model.as_deref(), check, &mut routing);
+        let kept = usable(book, rule, rule.model.as_deref(), check, &mut routing);
         let more = spread(kept, book, rule, turn);
         if more.is_empty() {
             continue;
         }
         if routing.rule.is_none() {
             routing.rule = Some(rule.id.clone());
-            routing.model = model;
+            routing.model.clone_from(&rule.model);
         }
         routing.skipped.retain(|skipped| !more.contains(&skipped.account));
+        let picked = more.iter().map(|account| Pick { account: account.clone(), rule: rule.id.clone(), model: rule.model.clone() });
+        routing.picks.extend(picked);
         routing.accounts.extend(more);
     }
     Some(routing)

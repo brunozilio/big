@@ -29,6 +29,6 @@ fn a_run_tells_when_another_account_takes_over() {
     request.policy.reviewer = domain::Reviewer::Nobody;
     let events = finish(&start(&engine, &request));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
-    let switched = EngineEvent::AccountSwitched { from: "a@x.io".into(), to: "b@x.io".into() };
+    let switched = EngineEvent::AccountSwitched { from: "a@x.io".into(), to: "b@x.io".into(), model: None };
     assert!(events.contains(&switched), "{events:?}");
 }

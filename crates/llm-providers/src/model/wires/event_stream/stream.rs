@@ -151,6 +151,7 @@ impl Folder {
             account: None,
             batched: false,
             basis: None,
+            via: None,
         })
     }
 }

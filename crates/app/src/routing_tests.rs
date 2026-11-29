@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use domain::provider::ProviderKey;
 use domain::routing_rules::{AiRule, Facts, RoutingBook, Run};
 use domain::{ModelOption, ModelProvider, PromptRequest};
 
 use super::*;
-use crate::providers::InMemoryProviderStore;
+use crate::providers::{InMemoryProviderStore, ModelCatalog};
 use crate::secrets::InMemorySecretStore;
 
 const KEYED: ModelProvider = ModelProvider::new("keyed");
@@ -30,6 +31,15 @@ impl crate::AiRouting for Fixed {
     }
 }
 
+struct Listed;
+
+impl ModelCatalog for Listed {
+    fn models(&self, provider: ModelProvider, _key: ProviderKey) -> Result<Vec<ModelOption>, String> {
+        let big = ModelOption::new(format!("{}:big-too", provider.id()), "Big Too").served_by(provider);
+        Ok(vec![big.with_window(4242)])
+    }
+}
+
 fn rules(rules: Vec<AiRule>) -> Arc<Fixed> {
     Arc::new(Fixed(RoutingBook { rules, ..RoutingBook::default() }))
 }
@@ -37,7 +47,8 @@ fn rules(rules: Vec<AiRule>) -> Arc<Fixed> {
 fn rig() -> (ModelProviders, String, String, String) {
     llm_providers::testing::install();
     let providers =
-        ModelProviders::new(Arc::new(InMemoryProviderStore::default()), Arc::new(InMemorySecretStore::default()));
+        ModelProviders::new(Arc::new(InMemoryProviderStore::default()), Arc::new(InMemorySecretStore::default()))
+            .with_catalog(Arc::new(Listed));
     providers.connect(KEYED, "sk-key-0123456789aaaa");
     providers.connect(KEYED, "sk-key-0123456789bbbb");
     providers.connect(KEYED_TOO, "sk-key-0123456789cccc");
@@ -55,6 +66,13 @@ fn run(owner: &str) -> PromptRequest {
     request
 }
 
+fn pooled(accounts: &[domain::credentials::PoolAccount]) -> Vec<(&str, &str, &str)> {
+    accounts
+        .iter()
+        .map(|account| (account.label.as_str(), account.model.id.as_str(), account.rule.as_deref().unwrap_or_default()))
+        .collect()
+}
+
 #[test]
 fn rules_route_the_session_and_a_role_to_their_own_accounts() {
     let (providers, first, second, other) = rig();
@@ -68,24 +86,85 @@ fn rules_route_the_session_and_a_role_to_their_own_accounts() {
     let mut request = run("ana");
     assert_eq!(apply(&providers, &mut request), Applied::All);
     let credentials = &request.host.credentials;
-    assert_eq!(credentials.model_accounts, ["…bbbb", "…aaaa"], "the rule's order");
+    assert_eq!(pooled(&credentials.model_pool), [("…bbbb", "m", "team"), ("…aaaa", "m", "team")], "the rule's order");
     assert_eq!(credentials.model_rule.as_deref(), Some("team"));
     assert_eq!(request.session.roles.get("small"), Some("keyed-too:mini"));
     let pinned = &credentials.pinned[0];
     assert_eq!((pinned.model.as_str(), pinned.provider), ("keyed-too:mini", KEYED_TOO));
-    assert_eq!(pinned.accounts.iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>(), ["…cccc"]);
+    let recourse = [("…cccc", "keyed-too:mini", "small"), ("…bbbb", "m", "team"), ("…aaaa", "m", "team")];
+    assert_eq!(pooled(&pinned.accounts), recourse, "the rules below stay as the recourse");
+}
+
+#[test]
+fn a_later_rule_s_account_on_another_provider_joins_the_pool_with_the_model_it_must_use() {
+    let (providers, first, _, other) = rig();
+    let near = rule(&format!(r#"{{"id":"near","use":[{{"account":"{first}"}}]}}"#));
+    let far = rule(&format!(r#"{{"id":"far","use":[{{"account":"{other}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![near, far]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    let pool = &request.host.credentials.model_pool;
+    assert_eq!(pooled(pool), [("…aaaa", "m", "near"), ("…cccc", "keyed-too:big-too", "far")]);
+    assert_eq!(pool[1].model.provider, KEYED_TOO, "the provider's declared model for the session's tier");
+    assert_eq!(pool[1].model.window, Some(4242), "described from the provider's catalog");
+    assert_eq!(request.session.model.id, "m", "the run starts on the first rule's account");
+}
+
+#[test]
+fn a_rule_s_own_model_on_another_provider_is_looked_up_in_that_provider_s_catalog() {
+    let (providers, _, _, other) = rig();
+    let far = rule(&format!(r#"{{"id":"far","use":[{{"account":"{other}"}}],"model":"keyed-too:big-too"}}"#));
+    crate::install_ai_routing(rules(vec![far]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    let model = &request.session.model;
+    assert_eq!((model.id.as_str(), model.provider, model.window), ("keyed-too:big-too", KEYED_TOO, Some(4242)));
+    assert_eq!(model.label, "Big Too");
+}
+
+#[test]
+fn a_role_rule_without_a_model_uses_its_accounts_with_the_tier_s_declared_model() {
+    let (providers, first, _, other) = rig();
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    let small = rule(&format!(r#"{{"id":"cheap","when":[{{"field":"role","values":["small"]}}],"use":[{{"account":"{other}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![small, team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    assert_eq!(request.session.roles.get("small"), Some("keyed-too:mini-too"));
+    let pinned = request.host.credentials.pinned.iter().find(|pinned| pinned.model == "keyed-too:mini-too");
+    let pinned = pinned.expect("the small role is pinned to its rule's accounts");
+    let pool = pooled(&pinned.accounts);
+    assert_eq!(
+        pool,
+        [("…cccc", "keyed-too:mini-too", "cheap"), ("…aaaa", "m", "team")],
+        "the rule below is the recourse"
+    );
+    assert_eq!(pinned.provider, KEYED_TOO);
+}
+
+#[test]
+fn calls_on_another_provider_carry_the_rule_that_chose_its_account() {
+    let (providers, first, _, other) = rig();
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}},{{"account":"{other}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    let others = &request.host.credentials.other_models;
+    let far = others.iter().find(|other| other.provider == KEYED_TOO).expect("the other provider");
+    assert_eq!(far.rule.as_deref(), Some("team"));
 }
 
 #[test]
 fn a_rule_with_no_usable_account_refuses_the_run_and_says_why() {
-    let (providers, _, _, other) = rig();
-    let only = rule(&format!(r#"{{"id":"x","name":"Elsewhere","use":[{{"account":"{other}"}}]}}"#));
+    let (providers, first, ..) = rig();
+    let only = rule(&format!(r#"{{"id":"x","name":"Elsewhere","use":[{{"account":"{first}"}}]}}"#));
     crate::install_ai_routing(rules(vec![only]));
     let mut request = run("bia");
+    request.session.model = ModelOption::new("x", "X").served_by(KEYED_TOO);
     assert_eq!(apply(&providers, &mut request), Applied::All);
     assert!(request.host.credentials.model.is_none());
     let said = request.host.credentials.model_refusal.clone().unwrap_or_default();
-    assert!(said.contains("Elsewhere") && said.contains("cccc"), "{said}");
+    assert!(said.contains("Elsewhere") && said.contains("aaaa"), "{said}");
 }
 
 #[test]
