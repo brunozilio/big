@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::modules::Source;
 
@@ -7,6 +7,7 @@ pub type Graph = (String, Vec<(String, String)>);
 const MARK: &str = "?layers=";
 const ENTRY: &str = "&entry=";
 const SPLIT: char = ',';
+const NEAR: char = '@';
 const SDK: &str = "sdk";
 const OVERRIDABLE: [&str; 2] = ["steps/", "views/"];
 const SCRIPT_EXTENSIONS: [&str; 2] = ["ts", "js"];
@@ -92,8 +93,58 @@ fn decoded(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+fn plain_absolute(path: &Path) -> bool {
+    path.is_absolute()
+        && path.components().all(|part| matches!(part, Component::RootDir | Component::Prefix(_) | Component::Normal(_)))
+}
+
+fn relative(from: &Path, to: &Path) -> Option<String> {
+    if !plain_absolute(from) || !plain_absolute(to) {
+        return None;
+    }
+    let (from, to): (Vec<Component>, Vec<Component>) = (from.components().collect(), to.components().collect());
+    let common = from.iter().zip(&to).take_while(|(one, other)| one == other).count();
+    if common == 0 {
+        return None;
+    }
+    let ups = std::iter::repeat_n(Some(".."), from.len() - common);
+    let downs = to.get(common..).unwrap_or_default().iter().map(|part| part.as_os_str().to_str());
+    let parts: Option<Vec<&str>> = ups.chain(downs).collect();
+    parts.map(|parts| parts.join("/"))
+}
+
+fn rooted(base: &Path, relative: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for part in relative.split('/').filter(|part| !part.is_empty()) {
+        if part == ".." {
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
+    out
+}
+
+fn near_of(runs: &str) -> Option<&Path> {
+    Path::new(runs).parent().filter(|base| plain_absolute(base))
+}
+
+fn root_encoded(near: Option<&Path>, root: &Path) -> String {
+    let whole = encoded(&root.display().to_string());
+    let close = near.and_then(|base| relative(base, root)).map(|rel| format!("{NEAR}{}", encoded(&rel)));
+    close.filter(|close| close.len() < whole.len()).unwrap_or(whole)
+}
+
+fn root_decoded(near: Option<&Path>, root: &str) -> Option<PathBuf> {
+    match root.strip_prefix(NEAR) {
+        Some(rel) => Some(rooted(near?, &decoded(rel)?)),
+        None => decoded(root).map(PathBuf::from),
+    }
+}
+
 pub fn scoped(runs: &str, roots: &Roots, entry: &str) -> String {
-    let roots: Vec<String> = roots.0.iter().map(|root| encoded(&root.display().to_string())).collect();
+    let near = near_of(runs);
+    let roots: Vec<String> = roots.0.iter().map(|root| root_encoded(near, root)).collect();
     format!("{runs}{MARK}{}{ENTRY}{}", roots.join(&SPLIT.to_string()), encoded(entry))
 }
 
@@ -102,9 +153,10 @@ pub fn unscoped(file: &str) -> &str {
 }
 
 pub fn scope_of(file: &str) -> Option<(Roots, String)> {
-    let (_, rest) = file.split_once(MARK)?;
+    let (runs, rest) = file.split_once(MARK)?;
     let (roots, entry) = rest.split_once(ENTRY)?;
-    let roots = roots.split(SPLIT).filter(|root| !root.is_empty()).map(|root| decoded(root).map(PathBuf::from));
+    let near = near_of(runs);
+    let roots = roots.split(SPLIT).filter(|root| !root.is_empty()).map(|root| root_decoded(near, root));
     Some((Roots(roots.collect::<Option<Vec<_>>>()?), decoded(entry)?))
 }
 
@@ -144,5 +196,26 @@ mod tests {
         assert_eq!((entry.as_str(), names), ("agents/zz.js", vec!["agents/lib/a.js", "agents/zz.js"]));
         assert!(scoped_modules("/disk/plain.js").is_none(), "a plain path is read from disk");
         assert!(scope_of("/disk/a.js?layers=%zz&entry=a.js").is_none(), "a broken scope is not guessed");
+        assert!(scope_of("builtin:a.js?layers=@..&entry=a.js").is_none(), "a near root needs a path on disk");
+    }
+
+    #[test]
+    fn roots_near_the_file_are_written_from_it_and_read_back_whole() {
+        let home = Path::new("/home/someone");
+        let repo = home.join("src/loja/.zz");
+        let far = PathBuf::from("/opt/zz-shared/layer");
+        let roots = Roots(vec![repo.clone(), home.join(".zz/factory/acme"), home.join(".zz"), far.clone(), "rel/dir".into()]);
+        let runs = repo.join("agents/zz.ts").display().to_string();
+        let file = scoped(&runs, &roots, "agents/zz.ts");
+        let (_, layers) = file.split_once(MARK).expect("layers");
+        let (layers, _) = layers.split_once(ENTRY).expect("entry");
+        let written: Vec<&str> = layers.split(SPLIT).collect();
+        assert_eq!(written, vec!["@..", "@../../../../.zz/factory/acme", "@../../../../.zz", "/opt/zz-shared/layer", "rel/dir"]);
+        assert_eq!(scope_of(&file), Some((roots, "agents/zz.ts".to_owned())));
+        let odd = Roots(vec![home.join("a,b@c"), home.join("x/../y")]);
+        let file = scoped(&runs, &odd, "agents/zz.ts");
+        assert_eq!(scope_of(&file).map(|(roots, _)| roots), Some(odd));
+        let builtin = scoped("builtin:agents/zz.ts", &Roots(vec![repo.clone()]), "agents/zz.ts");
+        assert_eq!(scope_of(&builtin).map(|(roots, _)| roots), Some(Roots(vec![repo])));
     }
 }

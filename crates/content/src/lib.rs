@@ -31,6 +31,8 @@ mod sdk_tests;
 #[cfg(test)]
 mod steps_tests;
 pub mod workflow_run;
+#[cfg(test)]
+mod workflow_run_conformance;
 
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};

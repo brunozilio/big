@@ -91,13 +91,15 @@ fn rounds(fixtures: &Value) -> u64 {
     fixtures.get("replies").and(fixtures["rounds"].as_u64()).unwrap_or(ROUNDS)
 }
 
-enum Answer {
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
     Ok(Value),
     Failed(Value),
     Held,
 }
 
-struct Replies<'a> {
+#[derive(Debug)]
+pub struct Replies<'a> {
     map: &'a Value,
     used: HashMap<String, usize>,
 }
@@ -114,12 +116,17 @@ pub fn matches(pattern: &Value, actual: &Value) -> bool {
         (Value::Array(wanted), Value::Array(given)) => {
             wanted.iter().all(|value| given.iter().any(|found| matches(value, found)))
         }
+        (Value::Number(wanted), Value::Number(given)) => wanted.as_f64() == given.as_f64(),
         _ => pattern == actual,
     }
 }
 
-impl Replies<'_> {
-    fn answer(&mut self, command: &Value) -> Result<Answer, String> {
+impl<'a> Replies<'a> {
+    pub fn new(fixtures: &'a Value) -> Self {
+        Replies { map: replies(fixtures), used: HashMap::new() }
+    }
+
+    pub fn answer(&mut self, command: &Value) -> Result<Answer, String> {
         let name = key(command);
         let kind = command["kind"].as_str().unwrap_or("");
         let found = [name.as_str(), kind, "*"].into_iter().find_map(|at| self.map.get(at).map(|entry| (at, entry)));
@@ -184,7 +191,7 @@ fn waiting(pending: &[Value]) -> String {
 pub fn run(modules: &[(String, String)], name: &str, fixtures: &Value, item: &Value) -> Result<Outcome, String> {
     let target = json!({ "workflow": name });
     let mut journal: Vec<Value> = Vec::new();
-    let mut replies = Replies { map: replies(fixtures), used: HashMap::new() };
+    let mut replies = Replies::new(fixtures);
     let mut pending: Vec<Value> = Vec::new();
     let mut answered_keys: Vec<String> = Vec::new();
     let most = rounds(fixtures);
