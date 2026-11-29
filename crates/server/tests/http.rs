@@ -1038,3 +1038,15 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
     let unknown = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "nada" })))).await;
     assert_eq!(unknown.0, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_asks_the_code_connection_for_the_credential_of_a_clone() {
+    let world = World::new().await;
+    let owner = world.store.owner_of(store::ownership::CONNECTION, "c1").expect("owner");
+    world.store.put_git_token("tok", &owner, "c1").expect("token");
+    let (status, body) = world.send(Method::GET, "/api/git/credentials/tok?url=https://code.test/acme/web", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, Value::String("username=x-access-token\npassword=segredo\n".into()));
+    let sent = world.provider.calls.lock().expect("calls").clone();
+    assert!(sent.iter().any(|(action, args)| action == "code.git_credentials" && args["url"] == "https://code.test/acme/web"));
+}

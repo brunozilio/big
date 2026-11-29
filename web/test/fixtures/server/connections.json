@@ -27,7 +27,7 @@
       "multiple": true,
       "name": "Fake",
       "offers": {
-        "actions": 13,
+        "actions": 14,
         "capabilities": [
           "tracker",
           "code",

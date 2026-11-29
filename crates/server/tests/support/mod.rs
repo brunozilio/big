@@ -125,7 +125,8 @@ pub struct FakeProvider {
     pub calls: Mutex<Vec<(String, Value)>>,
 }
 
-const ACTIONS: [&str; 12] = [
+const ACTIONS: [&str; 13] = [
+    "code.git_credentials",
     "quality.report",
     "security.findings",
     "vault.lease",
@@ -192,6 +193,7 @@ impl Provider for FakeProvider {
                 "type": "Bug", "description": "texto", "subtasks": [], "attachments": [], "comments": [] })
             }
             "tracker.search" => json!({ "issues": [{ "ref": "K-1", "title": "Corrigir", "status": "A fazer" }] }),
+            "code.git_credentials" => json!({ "username": "x-access-token", "password": "segredo" }),
             "tracker.projects" => json!([
                 { "id": "1", "key": "APP", "name": "Aplicativo", "avatar": "https://tracker.test/app.png" },
                 { "id": "2", "key": "OPS", "name": "Operações" },

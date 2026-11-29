@@ -123,7 +123,10 @@ pub async fn credentials(
         return Err(missing());
     }
     let url = query.get("url").cloned().unwrap_or_default();
-    let found = crate::calls::run(&ctx, &record, code::GIT_CREDENTIALS, &json!({ "url": url })).await?;
+    let key = format!("{}:{}", brand::connectors::MARKER, random_id()?);
+    let hub = &ctx.backend.connectors;
+    let asked = json!({ "url": url });
+    let found = hub.call(&crate::calls::connection(&record), &record.settings, code::GIT_CREDENTIALS, &asked, &key).await?;
     let (user, password) =
         (found["username"].as_str().unwrap_or_default(), found["password"].as_str().unwrap_or_default());
     if user.is_empty() || password.is_empty() {
