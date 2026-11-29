@@ -253,19 +253,6 @@ export interface AiRouting {
   subjects: { people: AiNamed[]; teams: AiNamed[] }
 }
 
-export interface AiPreviewAsk {
-  person: string
-  role: string | null
-  application?: string
-}
-
-export interface AiPreview {
-  rule: string | null
-  accounts: string[]
-  skipped: { ref: string; reason: string }[]
-  refusal?: string
-}
-
 export interface SettingsApi {
   authMethods(): Promise<AuthMethods>
   me(): Promise<Me | null>
@@ -306,7 +293,6 @@ export interface SettingsApi {
   assignServiceAccount(key: string, owner: string): Promise<void>
   aiRouting(): Promise<AiRouting>
   saveAiRouting(rules: AiRule[]): Promise<AiRouting>
-  previewAiRouting(ask: AiPreviewAsk): Promise<AiPreview>
   artifactText(source: string): Promise<string>
 }
 
@@ -343,5 +329,4 @@ export const SETTINGS_ROUTES = {
   grant: (id: string, to: string) => `${team(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',
   aiRouting: '/api/ai/routing',
-  aiPreview: '/api/ai/routing/preview',
 }

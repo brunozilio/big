@@ -3,8 +3,6 @@ import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
 import { mockApi } from '../src/api/mock'
-import { previewOf } from '../src/api/mock/routing'
-import type { AiAccount, AiRule } from '../src/api/settingsContract'
 import { boot, stop } from '../src/api/store'
 import { connectTab, tabShown } from '../src/app/settingsNav'
 import { AiProvidersView } from '../src/screens/settings/AiProviders'
@@ -116,47 +114,5 @@ describe('provedores de IA no modo mock', () => {
     fireEvent.click(view.getByRole('button', { name: 'Salvar regras' }))
     expect((await view.findByRole('alert', {}, wait)).textContent).toContain('precisa de pelo menos uma conta')
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
-  })
-
-  test('o teste mostra a regra que vale, as contas em ordem e as puladas', async () => {
-    await started()
-    const view = shown(<AiProvidersView onConnect={() => undefined} />)
-    await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
-    const panel = view.getByRole('heading', { name: 'Testar regra' }).closest('section') as HTMLElement
-    await pick(view, panel, 'Papel', 'Planejamento')
-    fireEvent.click(within(panel).getByRole('button', { name: 'Testar' }))
-    const outcome = await within(panel).findByRole('status', {}, wait)
-    expect(outcome.textContent).toContain('Loja planeja com Opus')
-    const used = within(outcome).getByRole('list', { name: 'Contas que seriam usadas' })
-    expect(within(used).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['PrincipalClaude · Claude Team', 'Reserva 1Grok · xAI API'])
-    const skipped = within(outcome).getByRole('list', { name: 'Contas puladas' })
-    expect(skipped.textContent).toContain('Kiro')
-    expect(skipped.textContent).toContain('as execuções não usam esta assinatura pessoal')
-  })
-})
-
-describe('precedência do teste no mock', () => {
-  const accounts: AiAccount[] = [
-    { ref: 'a:1', provider: 'a', providerName: 'A', label: 'um', way: 'subscription', status: 'ok' },
-    { ref: 'b:2', provider: 'b', providerName: 'B', label: 'dois', way: 'api', status: 'blocked', reason: 'bloqueada' },
-  ]
-  const rule = (id: string, subjects: AiRule['subjects'], refs: string[], fallsBack = false, role: string | null = null): AiRule => ({ id, name: id, subjects, role, accounts: refs, model: null, spread: 'order', usageCap: 90, fallsBack })
-
-  test('pessoa vence time, que vence organização; no mesmo nível vale a de cima', () => {
-    const list = [rule('org', [{ kind: 'org' }], ['a:1']), rule('loja', [{ kind: 'team', id: 'loja' }], ['a:1']), rule('ana', [{ kind: 'person', id: 'u-ana' }], ['a:1']), rule('ana2', [{ kind: 'person', id: 'u-ana' }], ['a:1'])]
-    expect(previewOf(list, accounts, { person: 'u-ana', role: null }).rule).toBe('ana')
-    expect(previewOf(list, accounts, { person: 'u-bia', role: null }).rule).toBe('loja')
-    expect(previewOf(list, accounts, { person: 'u-caio', role: null }).rule).toBe('org')
-  })
-
-  test('o papel filtra, a conta bloqueada é pulada e sem saída vem a recusa', () => {
-    const list = [rule('plan', [{ kind: 'person', id: 'u-ana' }], ['b:2'], false, 'plan'), rule('org', [{ kind: 'org' }], ['a:1'])]
-    expect(previewOf(list, accounts, { person: 'u-ana', role: 'main' }).rule).toBe('org')
-    const refused = previewOf(list, accounts, { person: 'u-ana', role: 'plan' })
-    expect(refused).toMatchObject({ rule: 'plan', accounts: [], skipped: [{ ref: 'b:2', reason: 'bloqueada' }] })
-    expect(refused.refusal).toBeTruthy()
-    list[0] = { ...list[0], fallsBack: true }
-    expect(previewOf(list, accounts, { person: 'u-ana', role: 'plan' })).toEqual({ rule: 'plan', accounts: ['a:1'], skipped: [{ ref: 'b:2', reason: 'bloqueada' }] })
-    expect(previewOf([list[0]], accounts, { person: 'u-bia', role: 'plan' }).rule).toBeNull()
   })
 })

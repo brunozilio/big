@@ -9,7 +9,6 @@ import { GridSkeleton, ListSkeleton } from '@/ui/display'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
 import { accountsOf, ConnectionCard } from './ConnectionCard'
-import { AiPreviewPanel } from './AiPreview'
 import { RuleList } from './AiRuleList'
 import { blankRule } from './aiRules'
 
@@ -136,7 +135,6 @@ function RoutingSection({ routing, onSaved }: { routing: AiRouting; onSaved: (ro
         <Button size="sm" variant="ghost" disabled={!dirty || busy} onClick={() => change(routing.rules)}>{t('routing.discard')}</Button>
         <Button size="sm" variant="primary" disabled={!dirty} loading={busy} onClick={save}>{t('routing.save')}</Button>
       </div>
-      <AiPreviewPanel routing={routing} dirty={dirty} />
     </section>
   )
 }
