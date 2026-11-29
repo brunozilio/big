@@ -41,7 +41,7 @@ pub use domain::{
 pub use features::memory::{ApplicationOf, ApplicationRef, MemoryShelf, Viewer};
 pub use handler::local::LocalBackend;
 pub(crate) use homes::{Homes, OwnerHome};
-pub use keyed::KeyedEngine;
+pub use keyed::{KeyedEngine, Watcher};
 pub use llm_providers::{efforts, logo, maker};
 pub(crate) use mcp_auth::McpAuth;
 pub use providers::routing::{AiRouting, RoutingAccount, install as install_ai_routing};

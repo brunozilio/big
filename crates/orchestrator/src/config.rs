@@ -87,6 +87,7 @@ pub struct Config {
     pub schedules: crate::schedules::Schedules,
     pub deadlines: crate::deadlines::Deadlines,
     pub watch: Arc<std::sync::OnceLock<Watch>>,
+    pub focused: bool,
 }
 
 impl fmt::Debug for Config {
@@ -119,7 +120,15 @@ impl Config {
             schedules: crate::schedules::Schedules::from_config(),
             deadlines: crate::deadlines::Deadlines::from_config(),
             watch: Arc::default(),
+            focused: false,
         }
+    }
+
+    #[must_use]
+    pub fn focused(mut self) -> Config {
+        self.focused = true;
+        self.sync = false;
+        self
     }
 
     #[must_use]

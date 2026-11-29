@@ -398,6 +398,7 @@ pub struct World {
     pub git: bool,
     pub parallel: usize,
     pub sync: bool,
+    pub focused: bool,
     pub vault: bool,
     pub builtins: Vec<(&'static str, &'static str)>,
 }
@@ -457,6 +458,7 @@ impl World {
             git: false,
             parallel: 4,
             sync: false,
+            focused: false,
             vault: false,
             builtins: Vec::new(),
         };
@@ -538,6 +540,9 @@ impl World {
         }
         if !self.sync {
             config = config.without_sync();
+        }
+        if self.focused {
+            config = config.focused();
         }
         Orchestrator::start(config).expect("start")
     }

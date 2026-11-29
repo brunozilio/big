@@ -8,9 +8,12 @@ use platform::sync::Locked;
 use crate::catalog::Listing;
 use crate::services::LocalServices;
 
+pub type Watcher = Arc<dyn Fn(RunId, &EngineEvent) + Send + Sync>;
+
 pub struct KeyedEngine {
     services: LocalServices,
     known: Mutex<Vec<ModelOption>>,
+    watcher: Option<Watcher>,
 }
 
 impl std::fmt::Debug for KeyedEngine {
@@ -21,7 +24,13 @@ impl std::fmt::Debug for KeyedEngine {
 
 impl KeyedEngine {
     pub fn new(services: LocalServices) -> KeyedEngine {
-        KeyedEngine { services, known: Mutex::default() }
+        KeyedEngine { services, known: Mutex::default(), watcher: None }
+    }
+
+    #[must_use]
+    pub fn watched(mut self, watcher: Watcher) -> KeyedEngine {
+        self.watcher = Some(watcher);
+        self
     }
 
     pub fn remember(&self, models: Vec<ModelOption>) {
@@ -33,6 +42,7 @@ struct Listed {
     listing: Option<Listing>,
     ending: crate::prepare::Ending,
     inner: Arc<dyn EventSink>,
+    watcher: Option<Watcher>,
 }
 
 impl EventSink for Listed {
@@ -45,6 +55,9 @@ impl EventSink for Listed {
         }
         if event.is_terminal() {
             agent_engine::tools::peers::forget(self.ending.client());
+        }
+        if let Some(watcher) = &self.watcher {
+            watcher(run, &event);
         }
         self.inner.emit(run, event);
     }
@@ -69,7 +82,8 @@ impl AgentEngine for KeyedEngine {
         let client = request.host.credentials.client;
         let prepared = crate::prepare::prepare(&self.services, client, run, &request);
         let listing = Listing::of(&self.services, &prepared.request);
-        let sink = Arc::new(Listed { listing, ending: prepared.ending, inner: sink });
+        let watcher = self.watcher.clone();
+        let sink = Arc::new(Listed { listing, ending: prepared.ending, inner: sink, watcher });
         self.services.engine.start(run, &prepared.request, sink)
     }
 }
@@ -101,6 +115,24 @@ mod tests {
         assert!(sent.iter().any(|sent| sent.host.credentials.model.is_some()), "the key went with the run");
         assert!(sent.iter().all(|sent| sent.host.credentials.client == 7), "the run keeps the client it was given");
         assert!(sent.iter().all(|sent| sent.host.credentials.mcp_tokens.is_some()), "the run carries its MCP tokens");
+    }
+
+    #[test]
+    fn a_watcher_sees_every_event_the_run_emits() {
+        let model = ModelOption::new("m", "M");
+        let engine = FakeEngine::new(vec![model.clone()], vec![EngineEvent::TextDelta("oi".into())]);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&seen);
+        let watcher: Watcher = Arc::new(move |_, event: &EngineEvent| kept.locked().push(event.clone()));
+        let keyed = KeyedEngine::new(LocalServices::with_engine(Arc::new(engine))).watched(watcher);
+        let request = PromptRequest::plain(Path::new("/work").to_path_buf(), "oi", model);
+        let sink: Arc<dyn EventSink> = Arc::new(|_: RunId, _: EngineEvent| {});
+        assert!(keyed.start(RunId::new(), &request, sink).is_ok());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while seen.locked().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(seen.locked().contains(&EngineEvent::TextDelta("oi".into())), "{:?}", seen.locked());
     }
 
     #[test]

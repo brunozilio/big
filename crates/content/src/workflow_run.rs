@@ -189,6 +189,16 @@ fn waiting(pending: &[Value]) -> String {
 }
 
 pub fn run(modules: &[(String, String)], name: &str, fixtures: &Value, item: &Value) -> Result<Outcome, String> {
+    run_watched(modules, name, fixtures, item, &mut |_, _| {})
+}
+
+pub fn run_watched(
+    modules: &[(String, String)],
+    name: &str,
+    fixtures: &Value,
+    item: &Value,
+    answered_now: &mut dyn FnMut(&Value, &str),
+) -> Result<Outcome, String> {
     let target = json!({ "workflow": name });
     let mut journal: Vec<Value> = Vec::new();
     let mut replies = Replies::new(fixtures);
@@ -210,6 +220,7 @@ pub fn run(modules: &[(String, String)], name: &str, fixtures: &Value, item: &Va
                 Answer::Failed(error) => json!({ "seq": seq, "kind": kind, "error": error, "at": at }),
                 Answer::Held => continue,
             };
+            answered_now(&entry, &key(command));
             journal.push(entry);
             answered_keys.push(key(command));
             answered = true;
@@ -265,6 +276,17 @@ workflow({
         assert_eq!(outcome.result["state"], "completed");
         assert_eq!(outcome.result["result"]["plan"], "o plano");
         assert_eq!(outcome.journal.len(), 1);
+    }
+
+    #[test]
+    fn each_answer_is_told_as_it_is_given() {
+        let fixtures = json!({ "agent": { "text": "o plano" } });
+        let mut told = Vec::new();
+        let outcome =
+            run_watched(&plain(), "plan", &fixtures, &item(), &mut |entry, named| told.push((named.to_owned(), entry["ok"].clone())))
+                .expect("run");
+        assert_eq!(outcome.result["state"], "completed");
+        assert_eq!(told, [("agent".to_owned(), json!({ "text": "o plano" }))]);
     }
 
     #[test]

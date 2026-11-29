@@ -361,3 +361,23 @@ async fn a_changed_workflow_diverging_in_an_earlier_run_of_a_step_that_ran_again
     let item = ended(&kernel, &id).await;
     assert!(item.impediment.is_none(), "{:?}", item.impediment);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_focused_kernel_leaves_earlier_items_alone_and_runs_only_the_ones_it_creates() {
+    let mut world = World::new();
+    let marker = world.dir.path().join("marker");
+    let command = format!("if [ -f {m} ]; then printf done; else touch {m}; sleep 30; fi", m = marker.display());
+    let body = format!("const r = await ctx.exec({}); return ctx.pass({{ out: r.stdout }});", json!(command));
+    world.workflow("exec", &single("exec", &body));
+    let kernel = world.start().await;
+    let earlier = kernel.create_item("exec", json!({ "title": "t" })).expect("item");
+    until(&kernel, &earlier, |_| marker.exists()).await;
+    crash(kernel).await;
+    world.focused = true;
+    let focused = world.start().await;
+    let fresh = focused.create_item("exec", json!({ "title": "novo" })).expect("item");
+    let item = ended(&focused, &fresh).await;
+    assert_eq!(output(&item)["data"], json!({ "out": "done" }));
+    let left = focused.item(&earlier).expect("read").expect("earlier");
+    assert!(!left.is_ended(), "the earlier item waits for the kernel that owns it");
+}

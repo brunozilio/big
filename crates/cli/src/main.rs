@@ -1,14 +1,18 @@
+mod agent;
+mod ask;
 mod discovered;
 mod git_credential;
 mod http;
 mod instance;
 mod lease;
 mod link;
+mod live;
 mod logging;
 mod mcp;
 mod runner;
 mod sdk;
 mod teammate;
+mod trace;
 mod workflow;
 
 use std::ffi::OsString;
@@ -47,8 +51,10 @@ enum Internal {
     Sdk(sdk::Args),
     #[command(about = "Link a folder of agents, workflows and connectors so they load with the built-in content")]
     Link(link::Args),
-    #[command(about = "Run a workflow locally with fixtures in place of the connectors")]
+    #[command(about = "Run a workflow on this computer, for real or rehearsed with fixtures, showing its trace as it goes")]
     Workflow(workflow::Args),
+    #[command(about = "Talk to an agent in the terminal with any connected model, showing its trace as it goes")]
+    Agent(agent::Args),
 }
 
 fn main() -> ExitCode {
@@ -81,6 +87,7 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::Sdk(args)) => sdk::run(args),
         Some(Internal::Link(args)) => link::run(args),
         Some(Internal::Workflow(args)) => workflow::run(args),
+        Some(Internal::Agent(args)) => agent::run(args),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
     }
 }

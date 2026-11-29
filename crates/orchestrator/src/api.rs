@@ -82,18 +82,20 @@ pub(crate) fn settle_ended(
 
 impl Orchestrator {
     pub fn start(config: Config) -> Result<Handle> {
-        let syncing = config.sync;
+        let (syncing, focused) = (config.sync, config.focused);
         let shared = Arc::new(Shared::new(config));
         if syncing {
             start_sync(&shared);
         }
-        crate::asks::restore(&shared)?;
-        crate::factory::watch(&shared);
         crate::progress::watch(&shared);
-        crate::schedules::watch(&shared);
-        crate::deadlines::watch(&shared);
-        for item in shared.store.active_items()? {
-            ensure(&shared, &item.id);
+        if !focused {
+            crate::asks::restore(&shared)?;
+            crate::factory::watch(&shared);
+            crate::schedules::watch(&shared);
+            crate::deadlines::watch(&shared);
+            for item in shared.store.active_items()? {
+                ensure(&shared, &item.id);
+            }
         }
         Ok(Handle { orchestrator: Orchestrator { shared } })
     }

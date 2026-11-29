@@ -22,6 +22,7 @@ content.workspace = true
 domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+jiff.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "signal", "macros", "process", "io-util", "net", "sync"] }
 axum.workspace = true
 futures-util.workspace = true
