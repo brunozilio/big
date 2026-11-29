@@ -184,16 +184,16 @@ export default workflow({
   async run(ctx) { return await ctx.waitHuman([]); },
 });"#;
 
-async fn policies_of(kernel: &Handle) -> Vec<(Value, sync::FieldPolicy)> {
+async fn policies_of(kernel: &Handle) -> Vec<(Value, Option<sync::FieldPolicy>)> {
     use sync::ItemView as _;
     let declared = Arc::new(crate::sink::DeclaredPolicies::new(Arc::downgrade(&kernel.shared)));
     let view = sync::StoreView::declared_by(Arc::clone(&kernel.shared.store), declared);
     let active = view.active().await.expect("active");
-    let mut found: Vec<(Value, sync::FieldPolicy)> = active
+    let mut found: Vec<(Value, Option<sync::FieldPolicy>)> = active
         .iter()
         .map(|desired| {
             let item = kernel.item(&desired.item).expect("store").expect("item");
-            (item.input["application"]["id"].clone(), desired.policy.status)
+            (item.input["application"]["id"].clone(), desired.policy.field("status").map(|field| field.rule))
         })
         .collect();
     found.sort_by_key(|(application, _)| application.to_string());
@@ -218,11 +218,37 @@ async fn the_reconcile_policy_comes_from_the_workflow_of_the_item_s_own_applicat
     assert_eq!(
         found,
         vec![
-            (json!("far"), sync::FieldPolicy::Remote),
-            (json!("near"), sync::FieldPolicy::Local),
-            (Value::Null, sync::FieldPolicy::Local),
+            (json!("far"), Some(sync::FieldPolicy::Remote)),
+            (json!("near"), Some(sync::FieldPolicy::Local)),
+            (Value::Null, Some(sync::FieldPolicy::Local)),
         ]
     );
+}
+
+const OWN_FIELDS: &str = r#"import { workflow } from "sdk";
+export default workflow({
+  name: "fielded",
+  reconcile: { size: { kind: "value", on: "issue", remote: "/fields/size", local: "/size", rule: "remote" }, pipeline: null },
+  async run(ctx) { return await ctx.waitHuman([]); },
+});"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_declares_its_own_reconcile_fields_over_the_sdk_defaults() {
+    use sync::ItemView as _;
+    let world = World::new();
+    world.workflow("fielded", OWN_FIELDS);
+    let kernel = world.start().await;
+    kernel.create_item("fielded", json!({ "title": "t", "size": "small" })).expect("item");
+    let declared = Arc::new(crate::sink::DeclaredPolicies::new(Arc::downgrade(&kernel.shared)));
+    let view = sync::StoreView::declared_by(Arc::clone(&kernel.shared.store), declared);
+    let active = view.active().await.expect("active");
+    let policy = &active[0].policy;
+    let size = policy.field("size").expect("declared");
+    assert_eq!((size.kind.as_str(), size.rule), ("value", sync::FieldPolicy::Remote));
+    assert_eq!(policy.field("status").map(|field| field.rule), Some(sync::FieldPolicy::Event));
+    assert_eq!(policy.field("impediment").map(|field| field.rule), Some(sync::FieldPolicy::Local));
+    assert!(policy.field("pipeline").is_none());
+    assert_eq!(active[0].values.get("size"), Some(&json!("small")));
 }
 
 const SWEPT: &str = r#"import { workflow, on } from "sdk";
@@ -259,4 +285,33 @@ async fn an_application_s_own_schedule_per_repository_carries_only_the_targeted_
     let current = crate::application::current(&kernel.shared.store, &kept.input);
     assert_eq!(ids(&current["repositories"]), ["scanned"]);
     assert_eq!(kernel.shared.homes(&kept.input), vec![holder, scanned]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_the_agent_adds_joins_the_scope_of_an_item_limited_to_one_repository() {
+    use agent_engine::tools::{Workspace, clients, hosted};
+    let world = World::new();
+    world.workflow("settled", &SETTLED.replace("STATUS", "local"));
+    let first = folder(&world, "first", &[]);
+    let second = folder(&world, "second", &[]);
+    let added = folder(&world, "added", &[]);
+    let application = tracked("shop", vec![repository("first", &first), repository("second", &second)]);
+    world.store().save_application(&application).expect("shop");
+    let kernel = world.start().await;
+    let input = json!({ "title": "t", "application": { "id": "shop" }, "repositories": ["first"] });
+    let id = kernel.create_item("settled", input).expect("item");
+    let client = clients::fresh();
+    let joined = crate::application::joining(&kernel.shared, &id);
+    crate::application::offer(client, &kernel.shared.store, "shop".into(), Some(joined));
+    let tools = hosted::tools(client);
+    let tool = tools.iter().find(|tool| tool.spec().name == crate::application::ADD_REPOSITORY).expect("offered");
+    let mut workspace = Workspace::new(&first);
+    workspace.credentials.client = client;
+    let outcome = tool.run(&json!({ "directory": added.to_string_lossy() }), &workspace);
+    clients::release(client);
+    assert!(!outcome.is_error, "{}", outcome.content);
+    let kept = kernel.item(&id).expect("store").expect("item");
+    let names: Vec<String> = kernel.shared.checkouts(&kept).into_iter().map(|checkout| checkout.name).collect();
+    assert_eq!(names, ["first", "added"]);
+    assert_eq!(kept.input["repositories"].as_array().map(Vec::len), Some(2));
 }

@@ -19,7 +19,7 @@ fn repository(world: &World, id: &str, security: bool) -> Repository {
         id: id.into(),
         directory: world.repo().to_string_lossy().into_owned(),
         bindings: Bindings::from_iter(
-            [("code".to_owned(), Binding::new("gh", &format!("acme/{id}")))]
+            [("forge".to_owned(), Binding::new("gh", &format!("acme/{id}")))]
                 .into_iter()
                 .chain(security.then(|| ("security".to_owned(), Binding::new("c1", &format!("guid-{id}"))))),
         ),
@@ -39,7 +39,7 @@ fn application(world: &World, id: &str, security: bool) -> Application {
 const SWEEP: &str = r#"import { workflow, on } from "sdk";
 export default workflow({
   name: "sweep",
-  triggers: [on("schedule", { cron: "0 5 * * *", applications: "security", zone: "America/Sao_Paulo", title: "Varredura" })],
+  triggers: [on("schedule", { cron: "0 5 * * *", applications: "security", zone: "America/Sao_Paulo", title: "Varredura", label: "forge" })],
   async run(ctx) { return await ctx.waitHuman([]); },
 });"#;
 
@@ -121,4 +121,17 @@ async fn a_schedule_opens_one_item_per_repository_with_the_choice_holding_only_t
             ("Varredura · App shop · acme/web · 2026-11-24".to_owned(), vec!["web".to_owned()]),
         ]
     );
+}
+
+#[test]
+fn a_repository_is_labelled_by_the_binding_the_schedule_names_or_else_by_its_folder() {
+    let repository = Repository {
+        id: "r".into(),
+        directory: "/src/shopfront/".into(),
+        bindings: Bindings::from([("forge".to_owned(), Binding::new("c", "acme/shop"))]),
+        ..Repository::default()
+    };
+    assert_eq!(super::label_of(&repository, Some("forge")), "acme/shop");
+    assert_eq!(super::label_of(&repository, Some("elsewhere")), "shopfront");
+    assert_eq!(super::label_of(&repository, None), "shopfront");
 }

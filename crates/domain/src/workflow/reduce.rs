@@ -112,12 +112,20 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
         }
         WorkflowEvent::Accepting { on } => item.accepting = *on,
         WorkflowEvent::Bound { binding, keep } => bind(&mut item.bindings, binding, *keep),
+        WorkflowEvent::Scoped { repository } => scope(&mut item.input, repository),
         WorkflowEvent::Notified { .. }
         | WorkflowEvent::Acked { .. }
         | WorkflowEvent::Escalated { .. }
         | WorkflowEvent::Expired { .. } => super::deadlines::apply(&mut item, event),
     }
     item
+}
+
+fn scope(input: &mut Value, repository: &str) {
+    let Some(targeted) = input.get_mut(super::TARGETED).and_then(Value::as_array_mut) else { return };
+    if !targeted.iter().any(|known| known == repository) {
+        targeted.push(Value::String(repository.to_owned()));
+    }
 }
 
 fn run_mut<'a>(item: &'a mut WorkItem, id: &str, branch: Option<&str>) -> &'a mut StepRun {

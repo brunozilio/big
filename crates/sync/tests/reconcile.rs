@@ -5,8 +5,8 @@ mod support;
 use connectors::contracts::{pipelines, tracker};
 use domain::workflow::WorkflowEvent;
 use serde_json::json;
-use support::{HOST_CONNECTION, call, harness, standard_item, wait};
-use sync::{FieldPolicy, ReconcilePolicy, desired_of};
+use support::{HOST_CONNECTION, call, declared, harness, standard_item, wait};
+use sync::{ReconcilePolicy, desired_of};
 
 fn pull_state(h: &support::Harness) -> Option<String> {
     desired_of(&h.item("i1"), ReconcilePolicy::default()).pulls[0].state.clone()
@@ -67,7 +67,7 @@ async fn a_status_changed_by_a_person_goes_to_the_workflow_when_a_rule_listens()
 async fn the_workflow_policy_can_adopt_the_remote_status_and_the_impediment_stays_local() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.view.set_policy("flow", ReconcilePolicy { status: FieldPolicy::Remote, ..ReconcilePolicy::default() });
+    h.view.set_policy("flow", declared(json!({ "status": "remote" })));
     h.fake.world().issues.insert("K-1".into(), ("Done".into(), true));
     let report = h.sync.reconcile_now().await.unwrap();
     assert_eq!(report.corrections, 2);
@@ -148,4 +148,55 @@ async fn ended_items_are_not_reconciled() {
     h.add("i1", &[WorkflowEvent::Finished { output: json!(null), delivered: None }]);
     h.fake.world().issues.insert("K-1".into(), ("Done".into(), false));
     assert_eq!(h.sync.reconcile_now().await.unwrap().items, 0);
+}
+
+#[tokio::test]
+async fn a_field_only_the_workflow_declares_is_compared_and_adopted_then_settles() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.add(
+        "i1",
+        &[WorkflowEvent::StepFinished {
+            step: "plan".into(),
+            branch: None,
+            state: domain::workflow::StepState::Passed,
+            output: json!({ "size": "small" }),
+        }],
+    );
+    let size = json!({ "kind": "value", "on": "issue", "remote": "/fields/size", "local": "/size", "rule": "remote" });
+    h.view.set_policy("flow", declared(json!({ "size": size })));
+    h.fake.world().fields.insert("K-1".into(), json!({ "size": "large" }));
+    let report = h.sync.reconcile_now().await.unwrap();
+    assert_eq!(report.corrections, 1, "{report:?}");
+    assert_eq!(h.sink.reconciled(), [("size".into(), "adopted".into())]);
+    let item = h.item("i1");
+    let seen: Vec<_> = item.observed.values().filter(|seen| seen.kind == "tracker.size.changed").collect();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].data["to"], "large");
+    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
+}
+
+#[tokio::test]
+async fn a_declared_field_kept_local_is_reapplied_through_the_action_it_names() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    let size = json!({ "kind": "value", "on": "issue", "remote": "/fields/size", "local": "/issue", "rule": "local", "reapply": tracker::TRANSITION });
+    h.view.set_policy("flow", declared(json!({ "size": size })));
+    h.fake.world().fields.insert("K-1".into(), json!({ "size": "other" }));
+    h.sync.reconcile_now().await.unwrap();
+    let writes = h.fake.writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].1, json!({ "issue": "K-1", "field": "size", "value": "K-1" }));
+    assert_eq!(writes[0].2, "i1/reconcile/size");
+}
+
+#[tokio::test]
+async fn a_field_left_out_of_the_declaration_is_never_reconciled() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.view.set_policy("flow", ReconcilePolicy::from_workflow(&json!({ "impediment": "local" })));
+    h.fake.world().issues.insert("K-1".into(), ("Done".into(), false));
+    h.fake.world().pulls.insert("o/r#7".into(), "merged".into());
+    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
+    assert!(h.fake.writes().is_empty());
 }

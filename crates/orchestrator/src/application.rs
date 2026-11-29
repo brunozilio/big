@@ -12,7 +12,7 @@ pub fn id_of(input: &Value) -> Option<String> {
     input["application"]["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
-pub const TARGETED: &str = "repositories";
+pub const TARGETED: &str = domain::workflow::TARGETED;
 
 fn targeted(input: &Value) -> Option<Vec<&str>> {
     let ids: Vec<&str> = input[TARGETED].as_array()?.iter().filter_map(Value::as_str).collect();
@@ -52,13 +52,37 @@ pub fn environment(store: &Store, input: &Value) -> Vec<(String, String)> {
     found.map(|application| application.env.into_iter().collect()).unwrap_or_default()
 }
 
-pub fn offer(client: u64, store: &Arc<Store>, application: String) {
+pub type Joined = Arc<dyn Fn(&str) + Send + Sync>;
+
+pub fn offer(client: u64, store: &Arc<Store>, application: String, joined: Option<Joined>) {
     let store = Arc::clone(store);
     tools::hosted::offer(
         client,
         ADD_REPOSITORY,
-        Arc::new(move |input, workspace| save(&store, &application, input, workspace).map(Value::String)),
+        Arc::new(move |input, workspace| {
+            let (text, repository) = save(&store, &application, input, workspace)?;
+            if let (Some(joined), Some(repository)) = (&joined, repository) {
+                joined(&repository);
+            }
+            Ok(Value::String(text))
+        }),
     );
+}
+
+pub fn is_targeted(input: &Value) -> bool {
+    targeted(input).is_some()
+}
+
+pub fn joining(shared: &Arc<crate::shared::Shared>, item: &domain::workflow::ItemId) -> Joined {
+    let shared = Arc::downgrade(shared);
+    let item = item.clone();
+    Arc::new(move |repository: &str| {
+        let Some(shared) = shared.upgrade() else { return };
+        let event = domain::workflow::WorkflowEvent::Scoped { repository: repository.to_owned() };
+        if let Err(error) = shared.append_open(&item, &[event], || {}) {
+            tracing::warn!(%error, %item, "the repository could not join the item's scope");
+        }
+    })
 }
 
 #[derive(Debug, Default)]
@@ -214,7 +238,12 @@ fn folder_note(folder: &str) -> String {
     if folder.is_empty() { String::new() } else { format!(" (in {folder})") }
 }
 
-fn save(store: &Store, application: &str, input: &Value, workspace: &Workspace) -> Result<String, String> {
+fn save(
+    store: &Store,
+    application: &str,
+    input: &Value,
+    workspace: &Workspace,
+) -> Result<(String, Option<String>), String> {
     let wanted = wanted(input, workspace)?;
     let found = store.application(application).map_err(|error| error.to_string())?;
     let mut application = found.ok_or("The application of this task no longer exists.")?;
@@ -224,7 +253,9 @@ fn save(store: &Store, application: &str, input: &Value, workspace: &Workspace) 
     }
     let added = apply(&mut application, wanted);
     store.save_application(&application).map_err(|error| error.to_string())?;
-    Ok(described(&application, &directory, added))
+    let saved = application.repositories.iter().find(|repository| repository.directory == directory);
+    let id = saved.map(|repository| repository.id.clone());
+    Ok((described(&application, &directory, added), id))
 }
 
 #[cfg(test)]

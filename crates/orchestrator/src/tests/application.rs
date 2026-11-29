@@ -28,7 +28,7 @@ fn stored(web: &str) -> Arc<Store> {
 
 fn call(store: &Arc<Store>, cwd: &std::path::Path, input: &serde_json::Value) -> agent_engine::tools::Outcome {
     let client = clients::fresh();
-    offer(client, store, "app".into());
+    offer(client, store, "app".into(), None);
     let tools = hosted::tools(client);
     let tool = tools.iter().find(|tool| tool.spec().name == ADD_REPOSITORY).expect("offered");
     let mut workspace = Workspace::new(cwd);

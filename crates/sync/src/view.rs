@@ -39,7 +39,7 @@ impl StoreView {
     }
 
     pub fn policy(&self, workflow: &str) -> ReconcilePolicy {
-        self.policies.read().unwrap_or_else(PoisonError::into_inner).get(workflow).copied().unwrap_or_default()
+        self.policies.read().unwrap_or_else(PoisonError::into_inner).get(workflow).cloned().unwrap_or_default()
     }
 }
 
@@ -69,7 +69,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::policy::FieldPolicy;
+    use crate::policy::{DeclaredField, FieldPolicy};
+
+    fn status(rule: FieldPolicy) -> ReconcilePolicy {
+        ReconcilePolicy::default().with("state", DeclaredField::ruled("status", rule))
+    }
+
+    fn rule_of(desired: &Desired) -> Option<FieldPolicy> {
+        desired.policy.field("state").map(|field| field.rule)
+    }
 
     fn created(id: &str, workflow: &str) -> WorkflowEvent {
         WorkflowEvent::ItemCreated { id: ItemId::from(id), workflow: workflow.into(), parent: None, input: json!({}) }
@@ -83,11 +91,11 @@ mod tests {
         let done = [created("b", "w2"), WorkflowEvent::Finished { output: json!(null), delivered: None }];
         assert!(store.append(&ItemId::from("b"), &done).is_ok());
         let view = StoreView::new(store);
-        view.set_policy("w1", ReconcilePolicy { status: FieldPolicy::Local, ..ReconcilePolicy::default() });
+        view.set_policy("w1", status(FieldPolicy::Local));
         let Ok(active) = view.active().await else { panic!("active") };
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].item, ItemId::from("a"));
-        assert_eq!(active[0].policy.status, FieldPolicy::Local);
+        assert_eq!(rule_of(&active[0]), Some(FieldPolicy::Local));
         assert_eq!(view.policy("unknown"), ReconcilePolicy::default());
     }
 
@@ -96,7 +104,7 @@ mod tests {
 
     impl Policies for ByInput {
         fn policy_of(&self, item: &WorkItem) -> Option<ReconcilePolicy> {
-            (item.input["owner"] == "x").then(|| ReconcilePolicy { status: FieldPolicy::Remote, ..ReconcilePolicy::default() })
+            (item.input["owner"] == "x").then(|| status(FieldPolicy::Remote))
         }
     }
 
@@ -113,10 +121,13 @@ mod tests {
         assert!(store.append(&ItemId::from("a"), &[owned]).is_ok());
         assert!(store.append(&ItemId::from("b"), &[created("b", "w")]).is_ok());
         let view = StoreView::declared_by(store, Arc::new(ByInput));
-        view.set_policy("w", ReconcilePolicy { status: FieldPolicy::Local, ..ReconcilePolicy::default() });
+        view.set_policy("w", status(FieldPolicy::Local));
         let Ok(active) = view.active().await else { panic!("active") };
-        let found: Vec<(String, FieldPolicy)> =
-            active.iter().map(|desired| (desired.item.to_string(), desired.policy.status)).collect();
-        assert_eq!(found, vec![("a".to_owned(), FieldPolicy::Remote), ("b".to_owned(), FieldPolicy::Local)]);
+        let found: Vec<(String, Option<FieldPolicy>)> =
+            active.iter().map(|desired| (desired.item.to_string(), rule_of(desired))).collect();
+        assert_eq!(
+            found,
+            vec![("a".to_owned(), Some(FieldPolicy::Remote)), ("b".to_owned(), Some(FieldPolicy::Local))]
+        );
     }
 }

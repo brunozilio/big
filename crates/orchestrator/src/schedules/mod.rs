@@ -59,16 +59,17 @@ struct Target {
     label: Option<String>,
 }
 
-fn label_of(repository: &Repository) -> String {
+fn label_of(repository: &Repository, named: Option<&str>) -> String {
     let folder = repository.directory.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or_default();
-    repository.bound(connectors::contracts::CODE).map_or_else(|| folder.to_owned(), |code| code.value.clone())
+    let bound = named.and_then(|kind| repository.bound(kind)).filter(|binding| !binding.value.is_empty());
+    bound.map_or_else(|| folder.to_owned(), |binding| binding.value.clone())
 }
 
 fn whole(application: Application) -> Target {
     Target { application, repository: None, label: None }
 }
 
-fn expand(application: Application, field: Option<&str>) -> Vec<Target> {
+fn expand(application: Application, field: Option<&str>, label: Option<&str>) -> Vec<Target> {
     let Some(field) = field else { return vec![whole(application)] };
     if application.bound(field).is_some() {
         return vec![whole(application)];
@@ -79,7 +80,7 @@ fn expand(application: Application, field: Option<&str>) -> Vec<Target> {
         .map(|repository| Target {
             application: Application { repositories: vec![repository.clone()], ..application.clone() },
             repository: Some(repository.id.clone()),
-            label: several.then(|| label_of(repository)),
+            label: several.then(|| label_of(repository, label)),
         })
         .collect()
 }
@@ -93,7 +94,10 @@ fn chosen(filter: &Value, scope: Option<&Application>, only_here: bool) -> Vec<O
         Some(application) if everywhere => {
             if only_here { vec![Some(whole(application.clone()))] } else { Vec::new() }
         }
-        Some(application) => expand(application.clone(), wanted.as_str()).into_iter().map(Some).collect(),
+        Some(application) => {
+            let label = filter["label"].as_str().filter(|kind| !kind.is_empty());
+            expand(application.clone(), wanted.as_str(), label).into_iter().map(Some).collect()
+        }
     }
 }
 

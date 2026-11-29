@@ -2,7 +2,9 @@ use connectors::ExternalEvent;
 use connectors::contracts::{code, pipelines, tracker};
 use domain::connection::Connection;
 use domain::effect::{Call, Effect, EffectOutcome};
-use domain::workflow::{EffectEntry, Impediment, ItemId, WorkItem};
+use std::collections::BTreeMap;
+
+use domain::workflow::{EffectEntry, Impediment, ItemId, Observed, WorkItem};
 use serde_json::Value;
 
 use crate::policy::ReconcilePolicy;
@@ -92,6 +94,7 @@ pub struct Desired {
     pub runs: Vec<RunRef>,
     pub waits: Vec<Wait>,
     pub policy: ReconcilePolicy,
+    pub values: BTreeMap<String, Value>,
     pub owner: String,
 }
 
@@ -266,6 +269,7 @@ pub fn desired_of(item: &WorkItem, policy: ReconcilePolicy) -> Desired {
         pulls: Vec::new(),
         runs: Vec::new(),
         waits: Vec::new(),
+        values: BTreeMap::new(),
         policy,
         owner: domain::principal::owner_in(&item.input).to_owned(),
     };
@@ -293,7 +297,26 @@ pub fn desired_of(item: &WorkItem, policy: ReconcilePolicy) -> Desired {
     let mut seen: Vec<_> = item.observed.values().collect();
     seen.sort_by_key(|seen| seen.at);
     seen.iter().for_each(|seen| desired.observe(&seen.names(), &seen.subject, &seen.data));
+    desired.values = declared_values(item, &desired.policy, &seen);
     desired
+}
+
+fn declared_values(item: &WorkItem, policy: &ReconcilePolicy, seen: &[&Observed]) -> BTreeMap<String, Value> {
+    let mut values = BTreeMap::new();
+    for (name, field) in policy.values() {
+        let Some(pointer) = field.local.as_deref() else { continue };
+        let outputs = item.steps.iter().rev().map(|step| &step.output);
+        let mut found = outputs.chain(std::iter::once(&item.input)).find_map(|place| place.pointer(pointer)).cloned();
+        let mut adopted =
+            seen.iter().filter(|seen| seen.data["reconciled"] == Value::Bool(true) && seen.data["field"] == name);
+        if let Some(last) = adopted.next_back() {
+            found = Some(last.data["to"].clone());
+        }
+        if let Some(value) = found {
+            values.insert(name.to_owned(), value);
+        }
+    }
+    values
 }
 
 #[cfg(test)]

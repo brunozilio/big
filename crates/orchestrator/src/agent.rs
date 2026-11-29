@@ -312,7 +312,9 @@ impl AgentEffect<'_> {
         let client = Client(clients::fresh(), Arc::clone(self.shared));
         request.host.credentials.client = client.0;
         if let Some(application) = crate::application::id_of(&state.input) {
-            crate::application::offer(client.0, &self.shared.store, application);
+            let joined = crate::application::is_targeted(&state.input)
+                .then(|| crate::application::joining(self.shared, self.item));
+            crate::application::offer(client.0, &self.shared.store, application, joined);
         }
         let hub = &self.shared.config.connectors;
         request.session.requires =

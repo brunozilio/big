@@ -23,5 +23,7 @@ pub use deadlines::slot;
 pub use sla::{Deadline, Due, Mark, Sla};
 pub use slug::slug;
 
+pub const TARGETED: &str = "repositories";
+
 #[cfg(test)]
 mod tests;

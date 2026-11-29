@@ -136,6 +136,9 @@ pub enum WorkflowEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keep: bool,
     },
+    Scoped {
+        repository: String,
+    },
 }
 
 const RETIRED: &[&str] = &["heads_up"];

@@ -1173,7 +1173,7 @@ export function workflow(definition) {
     aside: definition.aside === true,
     statuses: definition.statuses || [],
     triggers: definition.triggers || [],
-    reconcile: definition.reconcile || {},
+    reconcile: reconcileOf(definition.reconcile),
     accepts: Array.isArray(definition.accepts) ? definition.accepts : [],
     output: definition.output && typeof definition.output === "object" ? plain(definition.output) : delivered(steps, 0) || registered(),
     steps,
@@ -1183,6 +1183,27 @@ export function workflow(definition) {
   });
   registry.workflows.set(shape.name, shape);
   return shape;
+}
+
+const RECONCILE = {
+  status: { kind: "status", rule: "event" },
+  impediment: { kind: "impediment", rule: "local" },
+  pull_request: { kind: "pull_request", rule: "event" },
+  pipeline: { kind: "pipeline", rule: "event" },
+};
+
+function reconcileOf(declared) {
+  const fields = Object.fromEntries(Object.entries(RECONCILE).map(([name, field]) => [name, { ...field }]));
+  for (const [name, given] of Object.entries(objectOf(declared))) {
+    if (given === null || given === false) {
+      delete fields[name];
+      continue;
+    }
+    const known = fields[name] || { kind: name };
+    if (typeof given === "string") fields[name] = { ...known, rule: given };
+    else if (given && typeof given === "object") fields[name] = { ...known, ...plain(given) };
+  }
+  return fields;
 }
 
 function delivered(calls, depth) {
@@ -1338,7 +1359,7 @@ function describe() {
     steps: tree(found.steps, "", nodes, 0),
     code: found.code,
   }));
-  return { workflows, steps: [...registry.steps.keys()], labels, nodes };
+  return { workflows, steps: [...registry.steps.keys()], labels, nodes, reconcile: reconcileOf(null) };
 }
 
 const BRANCH_FIELDS = ["head", "base", "method"];

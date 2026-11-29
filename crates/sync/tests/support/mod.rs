@@ -15,7 +15,7 @@ use domain::effect::{Call, Effect, EffectOutcome, EffectRequest, IdempotencyKey}
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
-use sync::{EventSink, StoreView, SyncConfig, Synchronizer};
+use sync::{EventSink, ReconcilePolicy, StoreView, SyncConfig, Synchronizer};
 
 #[derive(Debug, Default)]
 pub struct World {
@@ -24,6 +24,7 @@ pub struct World {
     pub issues: HashMap<String, (String, bool)>,
     pub pulls: HashMap<String, String>,
     pub runs: HashMap<String, String>,
+    pub fields: HashMap<String, Value>,
     pub calls: Vec<(String, Value, String)>,
     pub fail: Option<ActionError>,
 }
@@ -53,9 +54,11 @@ fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, Action
     match action {
         tracker::ISSUE => {
             let (status, flagged) = world.issues.get(&text("issue")).cloned().unwrap_or_default();
-            Ok(
-                json!({"ref": text("issue"), "title": "", "status": status, "impediment": {"on": flagged, "reason": null}}),
-            )
+            let fields = world.fields.get(&text("issue")).cloned().unwrap_or_else(|| json!({}));
+            Ok(json!({
+                "ref": text("issue"), "title": "", "status": status,
+                "impediment": {"on": flagged, "reason": null}, "fields": fields,
+            }))
         }
         tracker::TRANSITION => {
             let entry = world.issues.entry(text("issue")).or_default();
@@ -279,8 +282,17 @@ pub async fn harness_with(store: Arc<Store>, fake: &'static Fake, config: SyncCo
     let connectors = Arc::new(Connectors::with_providers(&[provider], Arc::new(FakeHttp::new()), keeper));
     let sink = Arc::new(FakeSink::new(store.clone()));
     let view = Arc::new(StoreView::new(store.clone()));
+    view.set_policy("flow", declared(json!({})));
     let sync = Synchronizer::new(store.clone(), connectors, sink.clone(), view.clone(), config);
     Harness { fake, store, sink, view, tokens, sync }
+}
+
+pub fn declared(more: Value) -> ReconcilePolicy {
+    let mut fields = json!({ "status": "event", "impediment": "local", "pull_request": "event", "pipeline": "event" });
+    for (name, field) in more.as_object().into_iter().flatten() {
+        fields[name] = field.clone();
+    }
+    ReconcilePolicy::from_workflow(&fields)
 }
 
 pub async fn harness() -> Harness {
