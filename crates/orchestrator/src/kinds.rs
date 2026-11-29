@@ -140,7 +140,11 @@ pub fn listed(language: Language) -> Vec<RepositoryKind> {
 
 #[cfg(test)]
 pub(crate) fn declared_for_tests() {
-    let _ = content::use_folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places"));
+    let Ok(folder) = tempfile::tempdir().map(tempfile::TempDir::keep) else { return };
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places").join(FILE);
+    if std::fs::copy(fixture, folder.join(FILE)).is_ok() {
+        let _ = content::use_folder(folder);
+    }
 }
 
 #[cfg(test)]

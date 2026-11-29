@@ -37,7 +37,9 @@ async fn the_first_run_starts_without_any_application() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn applications_are_created_changed_checked_and_removed() {
-    let declared = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places");
+    let declared = tempfile::tempdir().map(tempfile::TempDir::keep).expect("declared");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places/repository-kinds.ts");
+    std::fs::copy(example, declared.join("repository-kinds.ts")).expect("declared");
     let _ = content::use_folder(declared);
     let world = World::new().await;
     let (web, api) = (folder(&world, "web"), folder(&world, "api"));
