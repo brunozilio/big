@@ -8,11 +8,10 @@ mod tests {
 
     use super::*;
 
-    const ALL: [&str; 25] = [
+    const ALL: [&str; 24] = [
         flags::REDACT_SECRETS,
         flags::BUDGET,
         flags::ESCALATION,
-        flags::AUTO_REVIEW,
         flags::FOLLOW_THROUGH,
         flags::AFFECTED_TESTS,
         flags::SESSION_CLAIMS,

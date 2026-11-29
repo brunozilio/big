@@ -3,7 +3,7 @@ use agent_engine::transcript::{Block, Message, Role};
 use domain::{SessionCommand, SessionId};
 use serde_json::json;
 
-use crate::models::{call, no_findings, says};
+use crate::models::{call, says};
 use crate::stage::Stage;
 
 #[test]
@@ -64,7 +64,7 @@ fn a_session_cut_between_a_call_and_its_result_resumes_with_the_call_closed_as_i
 
 fn two_prompts_that_write(stage: &Stage) -> SessionId {
     let writes = |file: &'static str| {
-        [call("w1", "Write", json!({"file_path": file, "content": "written\n"})), says("Written."), no_findings()]
+        [call("w1", "Write", json!({"file_path": file, "content": "written\n"})), says("Written.")]
     };
     stage.script(writes("notes.txt"));
     stage.script(writes("more.txt"));

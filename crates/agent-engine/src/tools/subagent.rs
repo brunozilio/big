@@ -101,7 +101,7 @@ pub fn parsed(stem: &str, text: &str, namespace: Option<&str>, privileged: bool)
 
 pub fn chosen<'a>(agents: &'a [FoundAgent], input: &Value) -> Result<Option<&'a FoundAgent>, String> {
     let chosen = match input["subagent_type"].as_str().filter(|kind| !kind.is_empty() && *kind != GENERAL) {
-        None => Ok(None),
+        None => Ok(agents.iter().find(|agent| agent.name == GENERAL)),
         Some(kind) => agents.iter().find(|agent| agent.name == kind).map(Some).ok_or_else(|| {
             format!("There is no agent named {kind}. Leave subagent_type out for a general-purpose agent.")
         }),
@@ -128,13 +128,25 @@ pub fn offer(tools: &mut Vec<Box<dyn Tool>>, agents: &[FoundAgent]) {
 
 pub fn system(parent: &str, agent: Option<&FoundAgent>) -> String {
     let agent = agent.map(|agent| serde_json::json!({ "name": agent.name, "instructions": agent.instructions }));
-    let data = serde_json::json!({ "parent": parent, "agent": agent, "general": GENERAL });
+    let data = serde_json::json!({ "parent": parent, "agent": agent, "general": GENERAL, "generalInstructions": super::builtin_agents::general() });
     crate::prompt::render("prompts/sub-agent.js", &data)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_agent_uses_the_discovered_definition() {
+        let agent = parsed(GENERAL, "---\nname: general-purpose\n---\nUse the project's research method.", None, true);
+        let agents = vec![agent];
+        for input in [json!({}), json!({"subagent_type": GENERAL})] {
+            let selected = chosen(&agents, &input).expect("selection").expect("default agent");
+            let prompt = system("Parent.", Some(selected));
+            assert!(prompt.ends_with("Use the project's research method."));
+            assert!(!prompt.contains("Your strengths:"));
+        }
+    }
 
     #[test]
     fn finds_custom_agents_and_picks_the_one_asked_for() {
@@ -160,7 +172,10 @@ mod tests {
         assert!(description.contains("- fork: "));
         let reviewer = chosen(&agents, &json!({ "subagent_type": "reviewer" })).expect("known").expect("custom");
         assert_eq!(reviewer.instructions, "Be strict.");
-        assert_eq!(chosen(&agents, &json!({ "subagent_type": "general-purpose" })), Ok(None));
+        assert_eq!(
+            chosen(&agents, &json!({ "subagent_type": GENERAL })).expect("known").map(|agent| agent.name.as_str()),
+            Some(GENERAL)
+        );
         assert!(chosen(&agents, &json!({ "subagent_type": "ghost" })).is_err());
         let prompt = system("Parent.", Some(reviewer));
         assert!(prompt.starts_with("Parent.\n\n# You are a sub-agent"));

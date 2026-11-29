@@ -9,7 +9,7 @@ pub fn fork_preamble() -> String {
 }
 
 pub fn general() -> String {
-    content::text("prompts/agent-general.js")
+    content::render("agents/general-purpose.ts", &content::with_brand(&serde_json::Value::Null)).trim().to_owned()
 }
 
 pub fn is_fork(input: &serde_json::Value) -> bool {
@@ -74,6 +74,16 @@ mod tests {
         assert!(!explore.config.allows("Edit") && !explore.config.allows("Write") && !explore.config.allows("Agent"));
         assert!(explore.config.omit_instructions);
         assert!(named(FORK).config.allows("Edit"), "a fork keeps the parent's tools");
+    }
+
+    #[test]
+    fn general_tasks_use_the_shipped_agent_definition() {
+        let agents = all();
+        let agent = agents.iter().find(|agent| agent.name == "general-purpose").expect("general agent");
+        assert_eq!(agent.instructions, general());
+        assert!(agent.config.error.is_none());
+        let chosen = super::super::subagent::chosen(&agents, &serde_json::json!({})).expect("default");
+        assert_eq!(chosen.map(|agent| agent.name.as_str()), Some("general-purpose"));
     }
 
     #[test]

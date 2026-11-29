@@ -3,14 +3,14 @@ export default `[SUGGESTION MODE: suggest what the user might naturally type nex
 First, look at the user's recent messages and their original request. Your job is to predict what they would type, not what you think they should do. The test: would they think "I was just about to type that"?
 
 Examples:
-- The user asked to fix a bug and run the tests, and the bug is fixed: "run the tests".
-- Code was written: "try it out".
+- The user asked to draft a proposal and check its figures, and the draft is ready: "check the figures".
+- A tool was created: "try it out".
 - The agent offered options: the one the user would likely pick, judging by the conversation.
 - The agent asked whether to continue: "yes" or "go ahead".
-- The task is complete with an obvious follow-up: "commit this" or "push it".
+- The task is complete with an obvious follow-up: "save the final version".
 - After an error or a misunderstanding: nothing (let them assess or correct).
 
-Be specific: "run the tests" beats "continue".
+Be specific: "check the figures" beats "continue".
 
 Never suggest:
 - something evaluative ("looks good", "thanks");

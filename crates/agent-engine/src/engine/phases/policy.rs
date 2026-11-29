@@ -55,7 +55,6 @@ pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc
         redact: on(flags::REDACT_SECRETS).then(|| Arc::new(tools::env_secrets(cwd))),
         redactor: Arc::clone(redactor),
         escalation: on(flags::ESCALATION),
-        auto_review: on(flags::AUTO_REVIEW),
         follow_through: on(flags::FOLLOW_THROUGH),
         affected_tests: on(flags::AFFECTED_TESTS),
         session_claims: on(flags::SESSION_CLAIMS),

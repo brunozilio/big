@@ -1,7 +1,7 @@
 use domain::Decision;
 use serde_json::json;
 
-use crate::models::{Held, call, no_findings, says};
+use crate::models::{Held, call, says};
 use crate::stage::{PATIENCE, Stage};
 
 #[test]
@@ -9,7 +9,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
     let stage = Stage::new();
     let (model, gate) = Held::before_turn(
         1,
-        [call("w1", "Bash", json!({"command": "printf 'written\\n' > out.txt"})), says("Written."), no_findings()],
+        [call("w1", "Bash", json!({"command": "printf 'written\\n' > out.txt"})), says("Written.")],
     );
     stage.model(model);
     let mut request = stage.request("Write the file");

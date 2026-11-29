@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::models::{call, no_findings, says};
+use crate::models::{call, says};
 use crate::stage::Stage;
 
 fn git(stage: &Stage, args: &[&str]) {
@@ -22,7 +22,6 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
     stage.script([
         call("w1", "Write", json!({"file_path": "work.txt", "content": "isolated\n"})),
         says("Created."),
-        no_findings(),
     ]);
     let mut request = stage.request("Create the work file");
     request.policy.reviewer = domain::Reviewer::Nobody;
@@ -49,11 +48,6 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         ToolResult w1 ok "Created work.txt · Wrote 1 lines\n    1 + isolated"
         Text "Created."
         Usage model=claude-opus-5-5 input=10 output=5 cost=none
-        AgentSpawned #0 kind=review summary="Reviewing the changes" prompt="# Task\nCreate the work file\n\n# Changed files\n- work.txt"
-        AgentUpdate #0 Running(0) summary=None
-        Agent #0 | Usage model=claude-opus-5-5 input=10 output=5 cost=none
-        AgentUpdate #0 Done(<seconds>) summary=Some("0 findings")
-        Reviewed([])
         Notice("Changes retained in worktree: <project>/.<brand>/worktrees/<uuid>")
         Completed duration=<ms> cost=none
         == prompt: conversation ==
@@ -84,12 +78,6 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         called model=claude-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
-        event AgentSpawned
-        event AgentUpdate
-        called model=claude-opus-5-5 stop=EndTurn messages=1 agent=#0
-        event Agent #0 | Usage
-        event AgentUpdate
-        event Reviewed
         event Notice
         event Completed
         == files ==

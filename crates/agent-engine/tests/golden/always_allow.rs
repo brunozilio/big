@@ -1,7 +1,7 @@
 use domain::Decision;
 use serde_json::json;
 
-use crate::models::{call, no_findings, says};
+use crate::models::{call, says};
 use crate::stage::Stage;
 
 #[test]
@@ -11,7 +11,6 @@ fn a_command_always_allowed_is_remembered_and_not_asked_again() {
         call("w1", "Bash", json!({"command": "printf 'written\\n' > out.txt"})),
         call("w2", "Bash", json!({"command": "printf 'written\\n' > out.txt"})),
         says("Done."),
-        no_findings(),
     ]);
     let mut request = stage.request("Write the file twice");
     request.policy.reviewer = domain::Reviewer::Human;

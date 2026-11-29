@@ -1,7 +1,6 @@
 #![allow(clippy::expect_used, reason = "a failed setup step stops the test")]
 
 mod background_reports;
-mod code_review;
 mod compaction;
 mod custom_agents;
 mod data_policy;

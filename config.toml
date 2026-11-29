@@ -224,7 +224,6 @@ previous_key_file = ""
 redact_secrets = true
 budget = true
 escalation = true
-auto_review = true
 follow_through = true
 affected_tests = true
 session_claims = true

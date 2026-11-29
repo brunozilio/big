@@ -16,14 +16,13 @@ fn request() -> PromptRequest {
 
 type Reads = fn(&Policy) -> bool;
 
-const SWITCHES: [(&str, Reads); 17] = [
+const SWITCHES: [(&str, Reads); 16] = [
     (flags::WEB_LINKS, |policy| policy.web.links),
     (flags::WEB_SMALL_PAGES_DIRECT, |policy| policy.web.small_pages_direct),
     (flags::WEB_FORMATS, |policy| policy.web.formats),
     (flags::WEB_EMPTY_PAGE_ERROR, |policy| policy.web.empty_page_error),
     (flags::REDACT_SECRETS, |policy| policy.redact.is_some()),
     (flags::ESCALATION, |policy| policy.escalation),
-    (flags::AUTO_REVIEW, |policy| policy.auto_review),
     (flags::FOLLOW_THROUGH, |policy| policy.follow_through),
     (flags::AFFECTED_TESTS, |policy| policy.affected_tests),
     (flags::SESSION_CLAIMS, |policy| policy.session_claims),
@@ -82,7 +81,10 @@ fn flags_set_no_code_mode_detach() {
 #[test]
 fn a_budget_is_kept_only_while_its_flag_is_on() {
     let mut request = request();
-    request.policy.budgets = vec![domain::budget::Budget::session(2.0, domain::billing::Cost::priced(Some(0.5), domain::billing::Basis::Api))];
+    request.policy.budgets = vec![domain::budget::Budget::session(
+        2.0,
+        domain::billing::Cost::priced(Some(0.5), domain::billing::Basis::Api),
+    )];
     let kept = budgets(&request);
     assert_eq!(kept, if on(flags::BUDGET) { request.policy.budgets.clone() } else { Vec::new() });
 }

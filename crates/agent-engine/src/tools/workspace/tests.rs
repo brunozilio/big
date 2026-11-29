@@ -14,7 +14,6 @@ fn a_forked_policy_keeps_its_settings_and_scripts() {
         redact: Some(Arc::new(domain::redact::Known::default())),
         redactor: Arc::default(),
         escalation: true,
-        auto_review: true,
         follow_through: true,
         affected_tests: true,
         session_claims: true,

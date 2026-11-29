@@ -81,7 +81,7 @@ Brief it like the peer it is: state the goal and what you already ruled out, poi
 - Its report is not shown to the user: pass on what matters.
 - \`run_in_background\` runs it while you go on; collect its report with TaskOutput. Never make up or predict a pending agent's result; if the user asks before it arrives, say it is still running.
 - Each kind's model, effort and tools come from its definition (\`${ctx.brand.DIR}/agents/*.ts\` \`spec\`, or \`*.md\` frontmatter).`;
-    text += "\n\nAgents available through `subagent_type`:\n- general-purpose: researching complex questions, searching for code and carrying out tasks of several steps (the default).";
+    text += "\n\nAgents available through `subagent_type`:";
     for (const agent of known(ctx.agents)) {
       text += `\n- ${agent.name}: ${agent.description}`;
     }

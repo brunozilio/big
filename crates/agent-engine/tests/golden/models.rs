@@ -16,10 +16,6 @@ pub fn says(text: &str) -> Scripted {
     ScriptedModel::reply(vec![Block::Text(text.into())])
 }
 
-pub fn no_findings() -> Scripted {
-    says("{\"findings\": []}")
-}
-
 pub fn calls(uses: impl IntoIterator<Item = (&'static str, &'static str, Value)>) -> Scripted {
     ScriptedModel::reply(
         uses.into_iter().map(|(id, name, input)| Block::ToolUse { id: id.into(), name: name.into(), input }).collect(),
