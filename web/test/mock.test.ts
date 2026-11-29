@@ -153,7 +153,7 @@ describe('adaptador mock', () => {
     const listed = await api.models()
     expect(listed.models[0]).toMatchObject({ id: 'claude-opus', fast: false })
     expect(listed.models.every((m) => Array.isArray(m.efforts))).toBe(true)
-    await api.disconnect('c-claude')
+    for (const id of ['c-claude', 'c-claude-dev', 'c-claude-ops']) await api.disconnect(id)
     await api.disconnect('c-copilot')
     expect(await api.models()).toEqual({ models: [], default: null })
   })

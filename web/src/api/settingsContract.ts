@@ -205,30 +205,26 @@ export interface TeamListing {
   serviceAccounts: ServiceAccount[]
 }
 
-export type AiSubjectKind = 'person' | 'team' | 'org'
+export type AiSpread = 'order' | 'rotate' | 'headroom'
 
-export interface AiSubject {
-  kind: AiSubjectKind
-  id?: string
+export interface AiCondition {
+  field: string
+  values: string[]
 }
-
-export type AiSpread = 'order' | 'rotate'
 
 export interface AiRule {
   id: string
   name: string
-  subjects: AiSubject[]
-  role: string | null
-  accounts: string[]
+  when: AiCondition[]
+  use: string[]
   model: string | null
   spread: AiSpread
-  usageCap: number
-  fallsBack: boolean
 }
 
-export interface AiRole {
-  key: string
-  label: string
+export interface AiPool {
+  id: string
+  name: string
+  accounts: string[]
 }
 
 export interface AiAccount {
@@ -239,18 +235,37 @@ export interface AiAccount {
   way: 'subscription' | 'api'
   status: 'ok' | 'error' | 'blocked'
   reason?: string
+  usageCap: number | null
+  usage: number | null
 }
 
-export interface AiNamed {
+export interface AiFieldValue {
   id: string
-  name: string
+  label: string
+}
+
+export interface AiField {
+  key: string
+  label: string
+  values: AiFieldValue[]
 }
 
 export interface AiRouting {
   rules: AiRule[]
-  roles: AiRole[]
+  pools: AiPool[]
   accounts: AiAccount[]
-  subjects: { people: AiNamed[]; teams: AiNamed[] }
+  fields: AiField[]
+}
+
+export interface AiLimit {
+  ref: string
+  usageCap: number | null
+}
+
+export interface AiRoutingChange {
+  rules: AiRule[]
+  pools: AiPool[]
+  accounts: AiLimit[]
 }
 
 export interface SettingsApi {
@@ -292,7 +307,7 @@ export interface SettingsApi {
   revokeTeam(team: string, to: string): Promise<void>
   assignServiceAccount(key: string, owner: string): Promise<void>
   aiRouting(): Promise<AiRouting>
-  saveAiRouting(rules: AiRule[]): Promise<AiRouting>
+  saveAiRouting(change: AiRoutingChange): Promise<AiRouting>
   artifactText(source: string): Promise<string>
 }
 

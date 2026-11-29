@@ -48,7 +48,7 @@ export function settingsHttp(call: Call, fetcher: Fetch, signedOut: (error: unkn
     revokeTeam: (team, to) => call('DELETE', R.grant(team, to)),
     assignServiceAccount: (key, owner) => call('PUT', R.serviceAccounts, { key, owner }),
     aiRouting: () => call('GET', R.aiRouting),
-    saveAiRouting: (rules) => call('PUT', R.aiRouting, { rules }),
+    saveAiRouting: (change) => call('PUT', R.aiRouting, change),
     artifactText: (source) => fetcher(source).then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText)))),
   }
 }

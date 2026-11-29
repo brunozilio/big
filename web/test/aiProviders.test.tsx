@@ -45,6 +45,13 @@ function shown(screen: JSX.Element) {
 
 type View = ReturnType<typeof shown>
 
+async function opened() {
+  const api = await started()
+  const view = shown(<AiProvidersView onConnect={() => undefined} />)
+  await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+  return { api, view }
+}
+
 async function pick(view: View, scope: HTMLElement, name: string, option: RegExp | string) {
   fireEvent.keyDown(within(scope).getByRole('combobox', { name }), { key: 'Enter' })
   fireEvent.keyDown(await view.findByRole('option', { name: option }), { key: 'Enter' })
@@ -54,19 +61,46 @@ function rules(view: View): HTMLElement {
   return view.getByRole('list', { name: 'Regras' })
 }
 
+function rule(view: View, id: string): HTMLElement {
+  return rules(view).querySelector(`[data-rule="${id}"]`) as HTMLElement
+}
+
+async function saved(view: View) {
+  fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(view.queryByRole('alert')?.textContent ?? (view.queryByText('Alterações não salvas') ? 'unsaved' : 'saved')).toBe('saved'), wait)
+}
+
+const OLD_HINTS = [
+  /Decidem qual conta/,
+  /Arraste ou use as setas/,
+  /As contas de IA que os agentes podem usar/,
+  /Só vale para contas de assinatura/,
+  /A primeira é a principal/,
+  /Só aparecem modelos/,
+  /A regra vale para qualquer um/,
+  /Alterna entre as contas/,
+  /regra da organização/,
+]
+
 describe('provedores de IA no modo mock', () => {
-  test('as contas de IA ficam na aba nova, com o motivo da conta bloqueada, e somem das conexões', async () => {
+  test('as contas de IA ficam na aba nova, cada uma com uso e limite, sem parágrafos de explicação', async () => {
     await started()
     const ai = shown(<SettingsView tab="ai" onTab={() => undefined} onConnect={() => undefined} />)
-    await waitFor(() => expect(ai.container.querySelector('[data-ai-provider="claude"]')).toBeTruthy(), wait)
-    expect(ai.container.querySelector('[data-ai-provider="github"]')).toBeNull()
-    expect(ai.getByText(/as execuções não usam esta assinatura pessoal/)).toBeTruthy()
     await waitFor(() => expect(ai.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+    expect(ai.container.querySelector('[data-ai-provider="github"]')).toBeNull()
+    const claude = ai.getByRole('list', { name: 'Contas de Claude' })
+    expect(within(claude).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(claude).getByText('62% usado')).toBeTruthy()
+    expect((ai.getByLabelText('Limite de Claude · Claude Team') as HTMLInputElement).value).toBe('80')
+    expect((ai.getByLabelText('Limite de Claude · Claude Max · dev') as HTMLInputElement).value).toBe('')
+    expect(ai.getByText(/as execuções não usam esta assinatura pessoal/)).toBeTruthy()
+    expect(ai.getByText('Sempre')).toBeTruthy()
+    expect(ai.getByLabelText('Nome do pool')).toBeTruthy()
+    for (const hint of OLD_HINTS) expect(ai.queryByText(hint)).toBeNull()
     cleanup()
     const connections = shown(<SettingsView tab="connections" onTab={() => undefined} onConnect={() => undefined} />)
     await waitFor(() => expect(connections.container.querySelector('[data-provider="github"]')).toBeTruthy(), wait)
     expect(connections.container.querySelector('[data-provider="claude"]')).toBeNull()
-    expect(connections.container.querySelector('[data-provider="kiro"]')).toBeNull()
     expect(reached).toEqual([])
   })
 
@@ -77,42 +111,76 @@ describe('provedores de IA no modo mock', () => {
     expect(connectTab('jira', [{ key: 'claude', ai: true }, { key: 'jira' }])).toBe('connections')
   })
 
-  test('cria, reordena e salva uma regra', async () => {
-    const api = await started()
-    const view = shown(<AiProvidersView onConnect={() => undefined} />)
-    await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+  test('uma regra só com uma conta salva', async () => {
+    const { api, view } = await opened()
     fireEvent.click(view.getByRole('button', { name: 'Nova regra' }))
     const editor = rules(view).querySelector('li') as HTMLElement
-    fireEvent.change(within(editor).getByLabelText('Nome'), { target: { value: 'Caio explora com Grok' } })
-    await pick(view, editor, 'Para quem', 'Caio Prado')
-    fireEvent.keyDown(view.getByRole('option', { name: 'Caio Prado' }), { key: 'Escape' })
-    await pick(view, editor, 'Papel', 'Exploração')
-    await pick(view, editor, 'Adicionar conta', /xAI API/)
-    await pick(view, editor, 'Adicionar conta', /Claude Team/)
-    const chain = within(editor).getByRole('list', { name: 'Contas de Caio explora com Grok' })
-    expect(within(chain).getAllByRole('listitem').map((li) => li.textContent?.includes('Principal') && li.textContent.includes('xAI API'))[0]).toBe(true)
-    fireEvent.click(within(chain).getByRole('button', { name: 'Subir Claude · Claude Team' }))
-    expect(within(chain).getAllByRole('listitem')[0]?.textContent).toContain('Claude Team')
-    fireEvent.click(view.getByRole('button', { name: 'Descer Caio explora com Grok' }))
-    expect(rules(view).children[1]?.getAttribute('data-rule')).toMatch(/^rule-/)
-    fireEvent.click(view.getByRole('button', { name: 'Salvar regras' }))
-    await waitFor(() => expect(view.queryByText('Alterações não salvas') === null).toBe(true), wait)
-    const saved = (await api.aiRouting()).rules
-    expect(saved.map((r) => r.name)).toEqual(['Loja planeja com Opus', 'Caio explora com Grok', 'Padrão da organização'])
-    expect(saved[1]).toMatchObject({ subjects: [{ kind: 'person', id: 'u-caio' }], role: 'explore', accounts: ['claude:c-claude', 'grok:c-grok-api'], model: null, spread: 'order', usageCap: 90, fallsBack: true })
+    await pick(view, editor, 'Adicionar conta ou pool', /xAI API/)
+    await saved(view)
+    const first = (await api.aiRouting()).rules[0]
+    expect(first).toMatchObject({ name: '', when: [], use: ['grok:c-grok-api'], model: null, spread: 'order' })
     expect(reached).toEqual([])
   })
 
+  test('cria um pool e o usa numa regra com uma condição a mais', async () => {
+    const { api, view } = await opened()
+    fireEvent.click(view.getByRole('button', { name: 'Novo pool' }))
+    const card = view.container.querySelectorAll('[data-pool]')[1] as HTMLElement
+    fireEvent.change(within(card).getByLabelText('Nome do pool'), { target: { value: 'Reserva' } })
+    await pick(view, card, 'Adicionar conta', /Claude Max · dev/)
+    fireEvent.click(view.getByRole('button', { name: /^Loja planeja com Opus/ }))
+    const editor = rule(view, 'r-store-plans')
+    fireEvent.click(within(editor).getByRole('button', { name: 'Condição' }))
+    await pick(view, editor, 'Pessoa', 'Ana Souza')
+    const still = view.queryAllByRole('option')[0]
+    if (still) fireEvent.keyDown(still, { key: 'Escape' })
+    await pick(view, editor, 'Adicionar conta ou pool', 'Reserva')
+    fireEvent.click(within(editor).getByRole('tab', { name: 'Mais folga' }))
+    await saved(view)
+    const routing = await api.aiRouting()
+    const pool = routing.pools.find((p) => p.name === 'Reserva')
+    expect(pool?.accounts).toEqual(['claude:c-claude-dev'])
+    expect(routing.rules[0]).toMatchObject({
+      id: 'r-store-plans',
+      when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }, { field: 'person', values: ['u-ana'] }],
+      use: ['claude:c-claude', `pool:${pool?.id}`],
+      spread: 'headroom',
+    })
+  })
+
+  test('o limite fica na conta e sai com o mesmo salvar', async () => {
+    const { api, view } = await opened()
+    fireEvent.change(view.getByLabelText('Limite de Claude · Claude Max · dev'), { target: { value: '70' } })
+    fireEvent.change(view.getByLabelText('Limite de Claude · Claude Team'), { target: { value: '' } })
+    expect(view.getByText('Alterações não salvas')).toBeTruthy()
+    await saved(view)
+    const caps = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.ref, a.usageCap]))
+    expect(caps['claude:c-claude-dev']).toBe(70)
+    expect(caps['claude:c-claude']).toBeNull()
+    expect(caps['claude:c-claude-ops']).toBe(90)
+  })
+
+  test('reordena regras e contas do pool, e descarta', async () => {
+    const { api, view } = await opened()
+    fireEvent.click(view.getByRole('button', { name: 'Descer Loja planeja com Opus' }))
+    expect(rules(view).children[1]?.getAttribute('data-rule')).toBe('r-store-plans')
+    const pool = view.getByRole('list', { name: 'Contas de Claude produção' })
+    fireEvent.click(within(pool).getByRole('button', { name: 'Subir Claude · Claude Max · ops' }))
+    fireEvent.click(view.getByRole('button', { name: 'Descartar' }))
+    expect(rules(view).children[0]?.getAttribute('data-rule')).toBe('r-store-plans')
+    fireEvent.click(view.getByRole('button', { name: 'Descer Loja planeja com Opus' }))
+    fireEvent.click(within(pool).getByRole('button', { name: 'Subir Claude · Claude Max · ops' }))
+    await saved(view)
+    const routing = await api.aiRouting()
+    expect(routing.rules.map((r) => r.id)).toEqual(['r-caio', 'r-store-plans', 'r-always'])
+    expect(routing.pools[0]?.accounts).toEqual(['claude:c-claude', 'claude:c-claude-ops', 'claude:c-claude-dev'])
+  })
+
   test('o erro de validação do servidor aparece', async () => {
-    await started()
-    const view = shown(<AiProvidersView onConnect={() => undefined} />)
-    await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+    const { view } = await opened()
     fireEvent.click(view.getByRole('button', { name: 'Nova regra' }))
-    const editor = rules(view).querySelector('li') as HTMLElement
-    await pick(view, editor, 'Para quem', 'Organização')
-    fireEvent.keyDown(view.getByRole('option', { name: 'Organização' }), { key: 'Escape' })
-    fireEvent.click(view.getByRole('button', { name: 'Salvar regras' }))
-    expect((await view.findByRole('alert', {}, wait)).textContent).toContain('precisa de pelo menos uma conta')
+    fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
+    expect((await view.findByRole('alert', {}, wait)).textContent).toContain('precisa usar pelo menos uma conta ou pool')
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
   })
 })

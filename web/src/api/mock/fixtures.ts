@@ -113,6 +113,8 @@ export const initialConnections = (): ConnectionState[] => [
   { id: 'c-sonar', provider: 'sonar', label: 'SonarQube Cloud', account: 'acme', capabilities: ['quality'] },
   { id: 'c-veracode', provider: 'veracode', label: 'Veracode', account: 'API · acme', capabilities: ['security'] },
   { id: 'c-claude', provider: 'claude', label: 'Claude Team', account: 'Claude Team · ti@acme.com.br', capabilities: ['ai'] },
+  { id: 'c-claude-dev', provider: 'claude', label: 'Claude Max · dev', account: 'Claude Max · dev@acme.com.br', capabilities: ['ai'] },
+  { id: 'c-claude-ops', provider: 'claude', label: 'Claude Max · ops', account: 'Claude Max · ops@acme.com.br', capabilities: ['ai'] },
   { id: 'c-copilot', provider: 'copilot', label: 'Copilot Business', account: 'Copilot Business · acme', capabilities: ['ai'], status: 'error' },
   { id: 'c-grok-api', provider: 'grok', label: 'xAI API', account: 'API key · acme', capabilities: ['ai'], way: 'api' },
   { id: 'c-kiro', provider: 'kiro', label: 'Kiro', account: 'Kiro Pro · bruno@acme.com.br', capabilities: ['ai'], status: 'blocked', reason: say('personalNotUsed', { name: 'Kiro' }) },

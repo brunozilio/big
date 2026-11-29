@@ -44,7 +44,7 @@ describe('seletor de modelo', () => {
   })
 
   test('sem provedor de IA pede conexão e bloqueia o envio', async () => {
-    await started(['c-claude', 'c-copilot'])
+    await started(['c-claude', 'c-claude-dev', 'c-claude-ops', 'c-copilot'])
     const view = composer()
     expect(view.queryByLabelText('Modelo: Claude Opus')).toBeNull()
     expect(view.getByText('Conecte um provedor de IA')).toBeTruthy()
