@@ -4,15 +4,13 @@ use std::path::{Path, PathBuf};
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use connectors::contracts::{self, code};
+use connectors::contracts::code;
 use serde_json::json;
 use store::{Application, Repository};
 
 use crate::attachments::random_id;
 use crate::error::{ApiError, ApiResult, said};
 use crate::state::{Ctx, Shared};
-
-const REMOTE: &str = "remote";
 
 pub const CREDENTIALS_PATH: &str = "/api/git/credentials/";
 pub const HELPER_COMMAND: &str = "git-credential";
@@ -25,8 +23,8 @@ pub fn root(shared: &Shared, owner: &str) -> PathBuf {
     shared.backend.data.join("workspaces").join(owner)
 }
 
-fn wants_clone(repository: &Repository) -> bool {
-    !repository.text(REMOTE).trim().is_empty()
+fn wants_clone(repository: &Repository, remote: &str) -> bool {
+    !repository.text(remote).trim().is_empty()
         && (repository.directory.trim().is_empty() || !Path::new(&repository.directory).is_dir())
 }
 
@@ -42,13 +40,16 @@ pub fn https_only(remote: &str) -> ApiResult<()> {
     )))
 }
 
-fn code_connection(shared: &Shared, owner: &str, application: &Application, repository: &Repository) -> Option<String> {
-    let bound = repository.bound(contracts::CODE).or_else(|| application.bound(contracts::CODE));
+fn lending(shared: &Shared, owner: &str, application: &Application, repository: &Repository, capability: &str) -> Option<String> {
+    if capability.is_empty() {
+        return None;
+    }
+    let bound = repository.bound(capability).or_else(|| application.bound(capability));
     if let Some(binding) = bound {
         return Some(binding.connection.clone());
     }
     let theirs = shared.backend.store.connections_of(owner).ok()?;
-    theirs.into_iter().find(|record| record.capabilities.iter().any(|name| name == contracts::CODE)).map(|r| r.id)
+    theirs.into_iter().find(|record| record.capabilities.iter().any(|name| name == capability)).map(|r| r.id)
 }
 
 fn helper(shared: &Shared, owner: &str, connection: Option<&str>) -> ApiResult<String> {
@@ -84,20 +85,22 @@ fn clone(remote: &str, folder: &Path, helper: &str, owner: &str) -> ApiResult<()
 }
 
 pub async fn cloned(shared: &Shared, owner: &str, mut application: Application) -> ApiResult<Application> {
+    let declared = orchestrator::kinds::fields(shared.language());
+    let Some(field) = declared.into_iter().find(|field| field.kind == orchestrator::kinds::REMOTE) else { return Ok(application) };
     let base = root(shared, owner);
     let mut work = Vec::new();
     let found = application.clone();
-    for repository in application.repositories.iter_mut().filter(|repository| wants_clone(repository)) {
-        https_only(repository.text(REMOTE).trim())?;
+    for repository in application.repositories.iter_mut().filter(|repository| wants_clone(repository, &field.key)) {
+        https_only(repository.text(&field.key).trim())?;
         if repository.id.trim().is_empty() {
             repository.id = random_id()?;
         }
         let folder = base.join(&repository.id);
-        let connection = code_connection(shared, owner, &found, repository);
+        let connection = lending(shared, owner, &found, repository, &field.suggests);
         let helper = helper(shared, owner, connection.as_deref())?;
         repository.directory = folder.to_string_lossy().into_owned();
         if !folder.join(".git").exists() {
-            work.push((repository.text(REMOTE).trim().to_owned(), folder, helper));
+            work.push((repository.text(&field.key).trim().to_owned(), folder, helper));
         }
     }
     for (remote, folder, helper) in work {
@@ -144,9 +147,9 @@ mod tests {
 
     #[test]
     fn a_repository_with_a_remote_and_no_folder_is_cloned() {
-        let mut repository = Repository { fields: [(REMOTE.to_owned(), serde_json::json!("https://x/y"))].into(), ..Repository::default() };
-        assert!(wants_clone(&repository));
-        repository.fields.remove(REMOTE);
-        assert!(!wants_clone(&repository));
+        let mut repository = Repository { fields: [("remote".to_owned(), serde_json::json!("https://x/y"))].into(), ..Repository::default() };
+        assert!(wants_clone(&repository, "remote"));
+        repository.fields.remove("remote");
+        assert!(!wants_clone(&repository, "remote"));
     }
 }

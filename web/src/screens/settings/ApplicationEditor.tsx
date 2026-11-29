@@ -10,7 +10,7 @@ import { Collapse } from '@/ui/motion'
 import { toast } from '@/ui/toast'
 import { useT, type T } from '@/i18n'
 import { cleanOf, draftOf, editingOf, folderName, parentOf, reduce, sameDraft, withFolders, type Change, type Editing, type Row, type Variable } from './applicationDraft'
-import { useKinds } from './applicationFacts'
+import { useKinds, fieldText, useFields } from './applicationFacts'
 import { saveApplication, saveOptimistically } from './applicationSave'
 import { BindingFields, groupedBySection, missingOf, suggested, useBindingFields, type BindingField, type BindingProblem, type FieldGroup } from './bindings'
 import { FolderPopover } from './FolderDialog'
@@ -146,21 +146,22 @@ function useSaving({ application, optimistic, onSaved, onSubmitted }: EditorProp
 }
 
 function useFolderActions(editing: Editing, own: BindingField[], kind: string | undefined, change: (change: Change) => void) {
+  const remote = useFields().find((f) => f.type === 'remote')?.key
   const latest = useRef({ editing, own, kind })
   latest.current = { editing, own, kind }
   const suggest = useCallback((listing: DirListing, current: Bindings | undefined) => {
     const now = latest.current
-    change({ type: 'remote', path: listing.path, remote: listing.remote.url ?? '' })
+    if (remote) change({ type: 'field', path: listing.path, key: remote, value: listing.remote.url ?? '' })
     void suggested(listing.remote.ref, now.own, current, [folderName(listing.path), now.editing.name]).then((bindings) => change({ type: 'suggested', path: listing.path, bindings }))
-  }, [change])
+  }, [change, remote])
   const onFolder = useCallback((key: string, listing: DirListing) => {
     const rows = latest.current.editing.repositories
     const row = rows.find((r) => r.key === key)
     if (!row) return
-    change({ type: 'repository', key, change: (r) => ({ ...r, directory: listing.path, remote: listing.remote.url ?? '' }) })
+    change({ type: 'repository', key, change: (r) => ({ ...r, directory: listing.path, ...(remote ? { [remote]: listing.remote.url ?? '' } : {}) }) })
     if (rows[0]?.key === key) change({ type: 'named', path: listing.path })
     suggest(listing, row.value.bindings)
-  }, [change, suggest])
+  }, [change, suggest, remote])
   const onAdded = useCallback((paths: string[]) => {
     const now = latest.current
     const before = now.editing.repositories.map((r) => r.value)
@@ -171,7 +172,7 @@ function useFolderActions(editing: Editing, own: BindingField[], kind: string | 
     for (const repository of fresh) {
       void api().dirs(repository.directory).then((listing) => suggest(listing, repository.bindings)).catch(() => undefined)
     }
-  }, [change, suggest])
+  }, [change, suggest, remote])
   return { onFolder, onAdded }
 }
 
@@ -410,7 +411,9 @@ export function ApplicationEditor(props: EditorProps) {
     if (confirming) stay()
     else leave()
   }
-  const ready = !props.needsFolder || (editing.name.trim() !== '' && Boolean(editing.repositories[0]?.value.directory || editing.repositories[0]?.value.remote))
+  const remoteKey = useFields().find((f) => f.type === 'remote')?.key
+  const first = editing.repositories[0]?.value
+  const ready = !props.needsFolder || (editing.name.trim() !== '' && Boolean(first?.directory || (remoteKey && first && fieldText(first, remoteKey))))
   const body = (
     <div ref={root} tabIndex={-1} onKeyDown={keyed} className="outline-none" data-testid="application-editor">
       {!bare && <h3 className="px-4 pb-1 pt-3.5 text-md font-medium text-fg">{application ? t('settings.app_edit') : t('settings.app_new')}</h3>}

@@ -743,6 +743,7 @@ export interface Connections {
   providers: Provider[]
   connections: Connection[]
   repositoryKinds?: RepositoryKind[]
+  repositoryFields?: PlaceField[]
 }
 
 export type UsageDays = 7 | 30 | 90
@@ -955,6 +956,20 @@ export interface RepositoryKind {
   label: string
 }
 
+export type PlaceFieldType = 'lines' | 'text' | 'subfolder' | 'remote'
+
+export interface PlaceField {
+  key: string
+  type: PlaceFieldType | (string & {})
+  label: string
+  placeholder?: string
+  icon?: string
+  brief?: string
+  describe?: string
+  within?: string
+  suggests?: string
+}
+
 export type BindingScope = 'application' | 'repository'
 
 export interface BindingSpec {
@@ -998,13 +1013,9 @@ export interface ApplicationRepository {
   id: string
   directory: string
   kind?: string
-  run?: string[]
-  verify?: string[]
-  e2e?: string[]
-  e2eDirectory?: string
   bindings?: Bindings
   readOnly?: boolean
-  remote?: string
+  [field: string]: unknown
 }
 
 export interface Application {

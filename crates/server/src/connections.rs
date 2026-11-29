@@ -174,7 +174,8 @@ pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
         records.iter().map(|record| record_json(record, status(shared, record, &lapsed))).collect();
     connections.extend(ai.iter().flat_map(|summary| crate::ai::connections_of(summary, shared.language())));
     let kinds = orchestrator::kinds::listed(shared.language());
-    Ok(json!({ "providers": providers, "connections": connections, "repositoryKinds": kinds }))
+    let fields = orchestrator::kinds::fields(shared.language());
+    Ok(json!({ "providers": providers, "connections": connections, "repositoryKinds": kinds, "repositoryFields": fields }))
 }
 
 pub fn announce(shared: &Shared) {

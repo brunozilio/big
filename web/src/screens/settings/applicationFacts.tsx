@@ -1,8 +1,8 @@
 import { type ReactNode } from 'react'
-import type { ApplicationRepository, Binding, Bindings, RepositoryKind } from '@/api/contract'
+import type { ApplicationRepository, Binding, Bindings, PlaceField, RepositoryKind } from '@/api/contract'
 import { useStore } from '@/api/store'
 import { ProviderLogo } from '@/ui/domain'
-import { Icon } from '@/ui/icon'
+import { Icon, isIconName, type IconName } from '@/ui/icon'
 import { useT } from '@/i18n'
 import { useBoundLook } from './bindings'
 
@@ -44,7 +44,7 @@ export function BoundFacts({ bindings }: { bindings: Bindings | undefined }) {
   )
 }
 
-function CommandChips({ icon, label, commands }: { icon: 'play' | 'check' | 'sTest'; label: string; commands: string[] }) {
+function CommandChips({ icon, label, commands }: { icon: IconName; label: string; commands: string[] }) {
   return (
     <>
       {commands.filter((c) => c.trim()).map((c, i) => (
@@ -57,18 +57,50 @@ function CommandChips({ icon, label, commands }: { icon: 'play' | 'check' | 'sTe
   )
 }
 
+const NO_FIELDS: PlaceField[] = []
+
+export function useFields(): PlaceField[] {
+  return useStore((s) => s.connections?.repositoryFields) ?? NO_FIELDS
+}
+
+export function fieldLines(repository: ApplicationRepository, key: string): string[] {
+  const value = repository[key]
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : []
+  return Array.isArray(value) ? value.filter((line): line is string => typeof line === 'string' && line.trim() !== '') : []
+}
+
+export function fieldText(repository: ApplicationRepository, key: string): string {
+  const value = repository[key]
+  return typeof value === 'string' ? value : ''
+}
+
+function DeclaredFacts({ repository, fields }: { repository: ApplicationRepository; fields: PlaceField[] }) {
+  const within = new Set(fields.map((f) => f.within).filter(Boolean))
+  return (
+    <>
+      {fields.map((field) => {
+        if (field.type === 'lines') {
+          const folder = field.within ? fieldText(repository, field.within) : ''
+          const commands = fieldLines(repository, field.key).map((c) => (folder ? `${folder}: ${c}` : c))
+          return <CommandChips key={field.key} icon={field.icon && isIconName(field.icon) ? field.icon : 'play'} label={field.label} commands={commands} />
+        }
+        if (field.type === 'text' && !within.has(field.key) && fieldText(repository, field.key)) return <Fact key={field.key} label={field.label} value={fieldText(repository, field.key)} />
+        return null
+      })}
+    </>
+  )
+}
+
 export function RepositoryFacts({ repository }: { repository: ApplicationRepository }) {
   const t = useT()
   const kinds = useKinds()
-  const e2e = (repository.e2e ?? []).map((c) => (repository.e2eDirectory ? `${repository.e2eDirectory}: ${c}` : c))
+  const fields = useFields()
   return (
     <>
       {repository.kind && <Fact label={t('settings.app_kind')} value={kindLabel(kinds, repository.kind)} />}
       {repository.readOnly && <Fact label={t('settings.app_access')} value={t('settings.app_readOnly')} />}
       <BoundFacts bindings={repository.bindings} />
-      <CommandChips icon="play" label={t('settings.app_run')} commands={repository.run ?? []} />
-      <CommandChips icon="check" label={t('settings.app_verify')} commands={repository.verify ?? []} />
-      <CommandChips icon="sTest" label={t('settings.app_e2e')} commands={e2e} />
+      <DeclaredFacts repository={repository} fields={fields} />
     </>
   )
 }

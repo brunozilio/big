@@ -16,7 +16,7 @@ fn trimmed(text: &str) -> String {
     text.trim().to_owned()
 }
 
-fn repository(found: Repository) -> ApiResult<Repository> {
+fn repository(found: Repository, declared: &[orchestrator::kinds::PlaceField]) -> ApiResult<Repository> {
     let directory = trimmed(&found.directory);
     if directory.is_empty() {
         return Err(ApiError::bad(said(
@@ -33,40 +33,16 @@ fn repository(found: Repository) -> ApiResult<Repository> {
         )));
     }
     let id = Some(trimmed(&found.id)).filter(|id| !id.is_empty()).map_or_else(random_id, Ok)?;
-    let mut fields: BTreeMap<String, Value> = found.fields.into_iter().filter_map(|(name, value)| Some((name, cleaned(value)?))).collect();
-    if let Some(Value::String(folder)) = fields.get(E2E_DIRECTORY) {
-        let checked = inside(folder)?;
-        fields.insert(E2E_DIRECTORY.to_owned(), Value::String(checked));
+    let mut fields: BTreeMap<String, Value> = BTreeMap::new();
+    for (name, value) in &found.fields {
+        let kept = orchestrator::kinds::normalized(declared, name, value).map_err(|why| ApiError::bad(said(why.clone(), why.clone(), why)))?;
+        if let Some(kept) = kept {
+            fields.insert(name.clone(), kept);
+        }
     }
     Ok(Repository { id, directory, kind: trimmed(&found.kind), bindings: bound(found.bindings), read_only: found.read_only, fields })
 }
 
-const E2E_DIRECTORY: &str = "e2eDirectory";
-
-fn cleaned(value: Value) -> Option<Value> {
-    match value {
-        Value::String(text) => Some(trimmed(&text)).filter(|text| !text.is_empty()).map(Value::String),
-        Value::Array(listed) if listed.iter().all(Value::is_string) => {
-            let kept: Vec<String> = listed.iter().filter_map(Value::as_str).map(trimmed).filter(|line| !line.is_empty()).collect();
-            Some(Value::from(kept))
-        }
-        Value::Null => None,
-        other => Some(other),
-    }
-}
-
-fn inside(folder: &str) -> ApiResult<String> {
-    let folder = trimmed(folder).trim_matches('/').to_owned();
-    let path = Path::new(&folder);
-    if path.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
-        return Ok(folder);
-    }
-    Err(ApiError::bad(said(
-        format!("The E2E folder {folder} must be a path inside the repository."),
-        format!("La carpeta E2E {folder} debe ser una ruta dentro del repositorio."),
-        format!("A pasta do E2E {folder} precisa ser um caminho dentro do repositório."),
-    )))
-}
 
 fn variable_name(name: &str) -> bool {
     let mut chars = name.chars();
@@ -134,6 +110,7 @@ const UNSAVED: &str = "unsaved";
 pub struct Known {
     pub workflows: Vec<String>,
     pub skills: Vec<String>,
+    pub fields: Vec<orchestrator::kinds::PlaceField>,
 }
 
 impl Known {
@@ -145,7 +122,11 @@ impl Known {
             .map(|repository| serde_json::json!({ "id": UNSAVED, "directory": repository.directory.trim() }))
             .collect();
         let within = serde_json::json!({ "application": { "repositories": listed } });
-        Known { workflows: orchestrator.workflows_within(&within), skills: orchestrator.skills_within(&within) }
+        Known {
+            workflows: orchestrator.workflows_within(&within),
+            skills: orchestrator.skills_within(&within),
+            fields: orchestrator::kinds::fields(shared.language()),
+        }
     }
 }
 
@@ -195,7 +176,7 @@ pub fn checked(mut application: Application, known: &Known) -> ApiResult<Applica
     application.env = environment(application.env)?;
     let mut kept: Vec<Repository> = Vec::new();
     for found in application.repositories {
-        let mut found = repository(found)?;
+        let mut found = repository(found, &known.fields)?;
         if kept.iter().any(|known| known.id == found.id) {
             found.id = random_id()?;
         }

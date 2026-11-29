@@ -9,6 +9,7 @@ const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 const strOrNull = (v: unknown) => v === null || str(v)
 const arr = <T>(v: unknown, each: (x: unknown) => x is T): v is T[] => Array.isArray(v) && v.every(each)
 const isRepositoryKind = (v: unknown): v is { key: string; label: string } => obj(v) && str(v.key) && str(v.label)
+const isPlaceField = (v: unknown): v is { key: string; type: string; label: string } => obj(v) && str(v.key) && str(v.type) && str(v.label)
 
 export function isItem(v: unknown): v is Item {
   if (!obj(v)) return false
@@ -119,7 +120,7 @@ export function isLiveEvent(v: unknown): v is LiveEvent {
     case 'session.suggestion':
       return str(v.session) && (v.suggestion === null || str(v.suggestion))
     case 'connections':
-      return obj(v.connections) && Array.isArray(v.connections.providers) && Array.isArray(v.connections.connections) && (v.connections.repositoryKinds === undefined || arr(v.connections.repositoryKinds, isRepositoryKind))
+      return obj(v.connections) && Array.isArray(v.connections.providers) && Array.isArray(v.connections.connections) && (v.connections.repositoryKinds === undefined || arr(v.connections.repositoryKinds, isRepositoryKind)) && (v.connections.repositoryFields === undefined || arr(v.connections.repositoryFields, isPlaceField))
     case 'branding':
       return obj(v.branding) && str(v.branding.name) && (v.branding.language === undefined || ['en', 'es', 'pt-BR'].includes(String(v.branding.language)))
     case 'resync':
@@ -140,7 +141,7 @@ const bindings = (v: unknown) => v === undefined || (obj(v) && Object.values(v).
 const variables = (v: unknown) => v === undefined || (obj(v) && Object.values(v).every(str))
 
 function isRepository(v: unknown): v is Application['repositories'][number] {
-  return obj(v) && str(v.id) && str(v.directory) && (v.kind === undefined || str(v.kind)) && (v.run === undefined || arr(v.run, str)) && (v.verify === undefined || arr(v.verify, str)) && (v.e2e === undefined || arr(v.e2e, str)) && (v.e2eDirectory === undefined || str(v.e2eDirectory)) && bindings(v.bindings)
+  return obj(v) && str(v.id) && str(v.directory) && (v.kind === undefined || str(v.kind)) && bindings(v.bindings)
 }
 
 export function isApplication(v: unknown): v is Application {

@@ -147,7 +147,8 @@ describe('aba Aplicações', () => {
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(getState().applications?.length).toBe(2))
     const made = getState().applications?.[1]
-    expect(made?.repositories[0]).toMatchObject({ directory: `${MOCK_HOME}/projetos/web`, bindings: { code: { connection: 'c-github', value: 'acme/web' } }, kind: 'application', run: [], verify: [], e2e: [] })
+    expect(made?.repositories[0]).toMatchObject({ directory: `${MOCK_HOME}/projetos/web`, bindings: { code: { connection: 'c-github', value: 'acme/web' } }, kind: 'application' })
+    expect(made?.repositories[0].run).toBeUndefined()
     expect(made?.env).toEqual({ CYPRESS_BASE_URL: 'http://localhost:3000' })
     await waitFor(() => expect(view.getByRole('button', { name: 'Remover web' })).toBeTruthy())
     fireEvent.click(view.getByRole('button', { name: 'Remover web' }))
@@ -654,5 +655,17 @@ describe('aplicações no composer', () => {
     await waitFor(() => expect(created.length).toBe(1))
     expect(created[0].application).toBe(infra?.id ?? '')
     expect(Object.keys(created[0])).not.toContain('project')
+  })
+})
+
+describe('campos declarados do repositório', () => {
+  test('os fatos do repositório saem dos campos que o conteúdo declara, com a pasta de dentro', async () => {
+    const { fieldLines, fieldText } = await import('../src/screens/settings/applicationFacts')
+    const repository = { id: 'r', directory: '/w', run: ' bun dev ', verify: ['bun test', ''], e2e: ['npx cypress run'], e2eDirectory: 'e2e', mine: 'x' }
+    expect(fieldLines(repository, 'run')).toEqual(['bun dev'])
+    expect(fieldLines(repository, 'verify')).toEqual(['bun test'])
+    expect(fieldLines(repository, 'nada')).toEqual([])
+    expect(fieldText(repository, 'e2eDirectory')).toBe('e2e')
+    expect(fieldText(repository, 'verify')).toBe('')
   })
 })

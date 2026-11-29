@@ -96,35 +96,17 @@ struct Wanted {
 }
 
 const OWN: [&str; 4] = ["directory", "repo", "kind", "readOnly"];
-const E2E_DIRECTORY: &str = "e2eDirectory";
 
 fn text(input: &Value, name: &str) -> Option<String> {
     input[name].as_str().map(str::trim).map(str::to_owned)
 }
 
-fn cleaned(value: &Value) -> Value {
-    match value {
-        Value::String(text) => Value::String(text.trim().to_owned()),
-        Value::Array(listed) if listed.iter().all(Value::is_string) => {
-            let kept: Vec<&str> = listed.iter().filter_map(Value::as_str).map(str::trim).filter(|line| !line.is_empty()).collect();
-            Value::from(kept)
-        }
-        other => other.clone(),
-    }
-}
-
-fn inside(folder: &str) -> Result<String, String> {
-    let folder = folder.trim_matches('/').to_owned();
-    let normal = std::path::Path::new(&folder).components().all(|part| matches!(part, std::path::Component::Normal(_)));
-    if normal { Ok(folder) } else { Err(format!("`{E2E_DIRECTORY}` {folder} must be a folder inside the repository.")) }
-}
-
 fn fields(input: &Value) -> Result<BTreeMap<String, Value>, String> {
-    let listed = input.as_object().into_iter().flatten().filter(|(name, _)| !OWN.contains(&name.as_str()));
-    let mut found: BTreeMap<String, Value> = listed.map(|(name, value)| (name.clone(), cleaned(value))).collect();
-    if let Some(Value::String(folder)) = found.get(E2E_DIRECTORY) {
-        let checked = inside(folder)?;
-        found.insert(E2E_DIRECTORY.to_owned(), Value::String(checked));
+    let declared = crate::kinds::fields(domain::Language::English);
+    let mut found = BTreeMap::new();
+    for (name, value) in input.as_object().into_iter().flatten().filter(|(name, _)| !OWN.contains(&name.as_str())) {
+        let kept = crate::kinds::normalized(&declared, name, value)?;
+        found.insert(name.clone(), kept.unwrap_or(Value::Null));
     }
     Ok(found)
 }

@@ -14,7 +14,7 @@ export function parentOf(directory: string): string | null {
 }
 
 export function blankRepository(directory = '', kind = ''): ApplicationRepository {
-  return { id: '', directory, kind, run: [], verify: [], e2e: [], e2eDirectory: '', bindings: {} }
+  return { id: '', directory, kind, bindings: {} }
 }
 
 export function withFolders(repositories: ApplicationRepository[], paths: string[], kind = ''): ApplicationRepository[] {
@@ -62,12 +62,8 @@ function envOf(rows: Variable[]): Record<string, string> {
   return Object.fromEntries(rows.map(([name, value]): Variable => [name.trim(), value]).filter(([name]) => name))
 }
 
-const commands = (list: string[] | undefined) => (list ?? []).map((c) => c.trim()).filter(Boolean)
-
 function cleanRepository(repository: ApplicationRepository): ApplicationRepository {
-  const e2e = repository.e2e === undefined ? {} : { e2e: commands(repository.e2e) }
-  const folder = repository.e2eDirectory === undefined ? {} : { e2eDirectory: repository.e2eDirectory.trim() }
-  return { ...repository, run: commands(repository.run), verify: commands(repository.verify), ...e2e, ...folder }
+  return { ...repository, directory: repository.directory.trim() }
 }
 
 export function cleanOf(editing: Editing, base: ApplicationDraft): ApplicationDraft {
@@ -88,7 +84,7 @@ export type Change =
   | { type: 'folders'; paths: string[]; kind?: string }
   | { type: 'blank'; kind?: string }
   | { type: 'suggested'; path: string; bindings: Bindings }
-  | { type: 'remote'; path: string; remote: string }
+  | { type: 'field'; path: string; key: string; value: string }
 
 function withFolderRows(rows: Row[], paths: string[], kind?: string): Row[] {
   const next = withFolders(rows.map((r) => r.value), paths, kind)
@@ -115,7 +111,7 @@ export function reduce(state: Editing, change: Change): Editing {
       return { ...state, repositories: withFolderRows(state.repositories, change.paths, change.kind) }
     case 'suggested':
       return { ...state, repositories: state.repositories.map((r) => (r.value.directory === change.path ? { key: r.key, value: { ...r.value, bindings: { ...change.bindings, ...r.value.bindings } } } : r)) }
-    case 'remote':
-      return { ...state, repositories: state.repositories.map((r) => (r.value.directory === change.path ? { key: r.key, value: { ...r.value, remote: change.remote } } : r)) }
+    case 'field':
+      return { ...state, repositories: state.repositories.map((r) => (r.value.directory === change.path ? { key: r.key, value: { ...r.value, [change.key]: change.value } } : r)) }
   }
 }

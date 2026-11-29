@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import type { ApplicationRepository, Bindings, CodeRepo, DirListing, RepositoryKind } from '@/api/contract'
+import type { ApplicationRepository, Bindings, CodeRepo, DirListing, PlaceField, RepositoryKind } from '@/api/contract'
 import { api } from '@/api'
 import { useStore } from '@/api/store'
 import { IconButton } from '@/ui/button'
@@ -10,7 +10,7 @@ import { Icon } from '@/ui/icon'
 import { Collapse } from '@/ui/motion'
 import { useT } from '@/i18n'
 import { folderName, shortPath, withAccess, type Change, type Row } from './applicationDraft'
-import { kindLabel, RepositoryFacts } from './applicationFacts'
+import { fieldText, kindLabel, RepositoryFacts, useFields } from './applicationFacts'
 import { BindingFields, groupedBySection, type BindingField, type BindingProblem } from './bindings'
 import { FolderPopover } from './FolderDialog'
 
@@ -75,17 +75,16 @@ function useCodeRepos(connection: string | undefined): CodeRepo[] {
   return repos
 }
 
-export function RemoteField({ value, onChange }: { value: string; onChange: (remote: string) => void }) {
-  const t = useT()
+export function RemoteField({ field, value, onChange }: { field: PlaceField; value: string; onChange: (remote: string) => void }) {
   const connections = useStore((s) => s.connections)?.connections ?? []
-  const repos = useCodeRepos(connections.find((c) => c.capabilities.includes('code'))?.id)
+  const repos = useCodeRepos(field.suggests ? connections.find((c) => c.capabilities.includes(field.suggests ?? ''))?.id : undefined)
   const options = useMemo(() => {
     const listed = repos.filter((repo) => repo.url).map((repo) => ({ value: repo.url as string, label: repo.ref }))
     return value && !listed.some((option) => option.value === value) ? [...listed, { value, label: value }] : listed
   }, [repos, value])
   return (
-    <Field label={t('settings.app_remote')}>
-      <Select label={t('settings.app_remote')} className="w-full" value={value} options={options} placeholder={t('settings.app_remotePlaceholder')} onValueChange={onChange} />
+    <Field label={field.label}>
+      <Select label={field.label} className="w-full" value={value} options={options} placeholder={field.placeholder} onValueChange={onChange} />
     </Field>
   )
 }
@@ -105,10 +104,11 @@ function RepositoryBody({ value, fields, kinds, problem, edit, onChoose }: BodyP
   const bound = useCallback((bindings: Bindings) => edit((r) => ({ ...r, bindings })), [edit])
   const shared = useShared()
   const admin = useAdmin()
+  const remote = useFields().find((f) => f.type === 'remote')
   return (
     <div className="space-y-5 border-t px-3 py-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        {shared && <RemoteField value={value.remote ?? ''} onChange={(remote) => edit((r) => ({ ...r, remote }))} />}
+        {shared && remote && <RemoteField field={remote} value={fieldText(value, remote.key)} onChange={(next) => edit((r) => ({ ...r, [remote.key]: next }))} />}
         {admin && !shared && <DirectoryField value={value.directory} onChoose={onChoose} />}
         <BindingFields fields={groups[0].fields} bindings={value.bindings} problem={problem} onChange={bound} />
         <KindSelect value={value.kind} kinds={kinds} onChange={(kind) => edit((r) => ({ ...r, kind }))} />

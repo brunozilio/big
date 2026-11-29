@@ -1,3 +1,12 @@
+import { fields, kinds } from "../../repository-kinds.ts";
+
+function declared() {
+  const listed = fields({ language: "en" }).filter((field) => field.describe);
+  return Object.fromEntries(listed.map((field) => [field.key, field.type === "lines"
+    ? { description: field.describe, items: { type: "string" }, type: "array" }
+    : { description: field.describe, type: "string" }]));
+}
+
 export const spec = {
   name: "AddRepository",
   serial: true,
@@ -13,35 +22,11 @@ export const spec = {
         "type": "string"
       },
       "kind": {
-        "description": "What the repository holds: application (the code of the product), library (code other repositories depend on), configuration (settings and deploy configuration), infrastructure (infrastructure as code: Terraform, CloudFormation, Helm...) or tests (an end-to-end or test suite kept apart).",
-        "enum": ["application", "library", "configuration", "infrastructure", "tests"],
+        "description": `What the repository holds: ${kinds({ language: "en" }).map((kind) => (kind.describe ? `${kind.key} (${kind.describe})` : kind.key)).join(", ")}.`,
+        "enum": kinds({ language: "en" }).map((kind) => kind.key),
         "type": "string"
       },
-      "run": {
-        "description": "The commands that run the application in this repository, one per process.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "verify": {
-        "description": "The commands that check a change in this repository (tests, lint).",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "e2e": {
-        "description": "The commands that run the end-to-end suite (Cypress, Playwright...) that lives in this repository.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "e2eDirectory": {
-        "description": "The folder of the end-to-end suite, relative to the repository root. Empty when it is the root.",
-        "type": "string"
-      },
+      ...declared(),
       "readOnly": {
         "description": "true when the repository must only be consulted (shared configuration, another team's code): later steps read it, but never edit, branch, commit or push in it. Only the person can make a read-only repository writable again.",
         "type": "boolean"
@@ -56,7 +41,7 @@ export const spec = {
   profile: { effects: ["write"], risk: "low", reversible: true, untrusted: false, sensitive: false },
 };
 
-type Input = { directory?: string; repo?: string; kind?: string; run?: string[]; verify?: string[]; e2e?: string[]; e2eDirectory?: string; readOnly?: boolean };
+type Input = { directory?: string; repo?: string; kind?: string; readOnly?: boolean } & Record<string, unknown>;
 
 export function effects(_input: Input | null) {
   return [{ edits: true }];

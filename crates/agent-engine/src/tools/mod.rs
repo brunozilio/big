@@ -281,7 +281,7 @@ mod declared_tests {
         assert!(scripts.len() > 30, "{}", scripts.len());
         for (path, source) in &scripts {
             for export in ["execute", "effects", "summary"] {
-                assert!(script::exports(path, source, export), "{path} does not export {export}");
+                assert!(content::exports(path, export), "{path} does not export {export}");
             }
             assert!(!source.contains("ctx.builtin("), "{path} still calls into a Rust tool");
             assert!(!source.lines().any(|line| line.trim_start().starts_with("access:")), "{path} declares access");

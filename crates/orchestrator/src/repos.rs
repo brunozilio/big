@@ -119,6 +119,7 @@ pub fn described(worktrees: &[Worktree]) -> Option<String> {
     if worktrees.iter().all(|worktree| worktree.checkout.id.is_empty()) {
         return None;
     }
+    let fields = crate::kinds::fields(domain::Language::English);
     let mut text = String::from("## Repositories of this task\n");
     for worktree in worktrees {
         let checkout = &worktree.checkout;
@@ -126,29 +127,29 @@ pub fn described(worktrees: &[Worktree]) -> Option<String> {
         if checkout.read_only {
             text.push_str(READ_ONLY_NOTE);
         }
-        let run = checkout.lines("run");
-        if !run.is_empty() {
-            let _ = write!(text, "\n  - To run: {}", quoted(&run));
-        }
-        let verify = checkout.lines("verify");
-        if !verify.is_empty() {
-            let _ = write!(text, "\n  - To verify: {}", quoted(&verify));
-        }
-        let e2e = checkout.lines("e2e");
-        if !e2e.is_empty() {
-            let folder = checkout.text("e2eDirectory");
-            let place = if folder.is_empty() { String::new() } else { format!(" in `{folder}`") };
-            let _ = write!(text, "\n  - End-to-end suite{place}: {}", quoted(&e2e));
+        for field in fields.iter().filter(|field| !field.brief.is_empty()) {
+            text.push_str(&brief(checkout, field));
         }
     }
-    let _ = write!(
-        text,
-        "\n\nWhen a repository has no command listed, discover from its files how it runs, is verified and runs its \
-         end-to-end suite. If you create a repository or service that is not in this list, or find out how one of \
-         them runs or is verified, record it with `{}` before you finish.",
-        crate::application::ADD_REPOSITORY
-    );
+    let closing = crate::kinds::closing();
+    if !closing.is_empty() {
+        let _ = write!(text, "\n\n{closing}");
+    }
     Some(text)
+}
+
+fn brief(checkout: &Checkout, field: &crate::kinds::PlaceField) -> String {
+    let shown = if field.kind == crate::kinds::LINES {
+        quoted(&checkout.lines(&field.key))
+    } else {
+        Some(checkout.text(&field.key)).filter(|value| !value.is_empty()).map(|value| format!("`{value}`")).unwrap_or_default()
+    };
+    if shown.is_empty() {
+        return String::new();
+    }
+    let folder = if field.within.is_empty() { String::new() } else { checkout.text(&field.within) };
+    let place = if folder.is_empty() { String::new() } else { format!(" in `{folder}`") };
+    format!("\n  - {}{place}: {shown}", field.brief)
 }
 
 const READ_ONLY_NOTE: &str = "\n  - Read only: consult it, but never edit, commit, branch or push in it.";

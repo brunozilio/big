@@ -142,16 +142,29 @@ export function checkedApplication(draft: ApplicationDraft, id: string): Applica
       id: r.id || `r-${Date.now()}-${counter}`,
       directory: r.directory.trim(),
       ...(r.kind?.trim() ? { kind: r.kind.trim() } : {}),
-      run: (r.run ?? []).map((v) => v.trim()).filter(Boolean),
-      verify: (r.verify ?? []).map((v) => v.trim()).filter(Boolean),
-      e2e: (r.e2e ?? []).map((v) => v.trim()).filter(Boolean),
-      e2eDirectory: (r.e2eDirectory ?? '').trim().replace(/^\/+|\/+$/g, ''),
+      ...openFields(r),
       bindings: checkedBindings(r.bindings),
       ...(r.readOnly ? { readOnly: true } : {}),
     }
   })
   const env = Object.fromEntries(Object.entries(draft.env ?? {}).map(([k, v]) => [k.trim(), v] as const).filter(([k]) => k))
   return { id, name, bindings: checkedBindings(draft.bindings), repositories, env }
+}
+
+const OWN = ['id', 'directory', 'kind', 'bindings', 'readOnly']
+
+function cleaned(value: unknown): unknown {
+  if (typeof value === 'string') return value.trim() || undefined
+  if (Array.isArray(value) && value.every((line) => typeof line === 'string')) {
+    const kept = value.map((line: string) => line.trim()).filter(Boolean)
+    return kept.length ? kept : undefined
+  }
+  return value ?? undefined
+}
+
+function openFields(repository: Record<string, unknown>): Record<string, unknown> {
+  const kept = Object.entries(repository).filter(([name]) => !OWN.includes(name)).map(([name, value]) => [name, cleaned(value)] as const)
+  return Object.fromEntries(kept.filter(([, value]) => value !== undefined))
 }
 
 export function openPulls(repo: string): OpenPull[] {

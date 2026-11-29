@@ -31,6 +31,96 @@ fn declared(found: Value) -> Vec<RepositoryKind> {
     kept
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaceField {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub brief: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub describe: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub within: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub suggests: String,
+}
+
+pub const LINES: &str = "lines";
+pub const TEXT: &str = "text";
+pub const SUBFOLDER: &str = "subfolder";
+pub const REMOTE: &str = "remote";
+const TYPES: [&str; 4] = [LINES, TEXT, SUBFOLDER, REMOTE];
+const FIELDS: &str = "fields";
+const CLOSING: &str = "closing";
+
+fn declared_fields(found: Value) -> Vec<PlaceField> {
+    let listed = found.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut kept: Vec<PlaceField> = Vec::new();
+    for entry in listed {
+        let Ok(mut field) = serde_json::from_value::<PlaceField>(entry.clone()) else { continue };
+        field.key = field.key.trim().to_owned();
+        let known = TYPES.contains(&field.kind.as_str());
+        if field.key.is_empty() || !known || kept.iter().any(|had| had.key == field.key) {
+            continue;
+        }
+        if field.label.trim().is_empty() {
+            field.label = field.key.clone();
+        }
+        kept.push(field);
+    }
+    kept
+}
+
+pub fn fields_in(root: Option<&Path>, language: Language) -> Vec<PlaceField> {
+    let asked = json!({ "language": language.code() });
+    declared_fields(content::call_in(root, FILE, FIELDS, &asked).unwrap_or_default())
+}
+
+pub fn fields(language: Language) -> Vec<PlaceField> {
+    fields_in(content::folder().as_deref(), language)
+}
+
+pub fn closing() -> String {
+    let found = content::value_in(content::folder().as_deref(), FILE, CLOSING).unwrap_or_default();
+    found.as_str().map(str::trim).unwrap_or_default().to_owned()
+}
+
+fn trimmed_lines(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(line) => Some(line.trim()).filter(|line| !line.is_empty()).map(str::to_owned).into_iter().collect(),
+        Value::Array(listed) => listed.iter().filter_map(Value::as_str).map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn subfolder(value: &Value, label: &str) -> Result<Option<Value>, String> {
+    let folder = value.as_str().unwrap_or_default().trim().trim_matches('/').to_owned();
+    if folder.is_empty() {
+        return Ok(None);
+    }
+    let normal = Path::new(&folder).components().all(|part| matches!(part, std::path::Component::Normal(_)));
+    if normal { Ok(Some(Value::String(folder))) } else { Err(format!("{label}: {folder} must be a folder inside the place.")) }
+}
+
+pub fn normalized(fields: &[PlaceField], name: &str, value: &Value) -> Result<Option<Value>, String> {
+    let declared = fields.iter().find(|field| field.key == name);
+    match (declared.map(|field| field.kind.as_str()), value) {
+        (_, Value::Null) => Ok(None),
+        (Some(LINES), _) => Ok(Some(Value::from(trimmed_lines(value))).filter(|kept| kept.as_array().is_some_and(|lines| !lines.is_empty()))),
+        (Some(SUBFOLDER), _) => subfolder(value, declared.map_or(name, |field| field.label.as_str())),
+        (_, Value::String(text)) => Ok(Some(text.trim()).filter(|text| !text.is_empty()).map(|text| Value::String(text.to_owned()))),
+        (_, Value::Array(listed)) if listed.iter().all(Value::is_string) => Ok(Some(Value::from(trimmed_lines(value)))),
+        (_, other) => Ok(Some(other.clone())),
+    }
+}
+
 pub fn listed_in(root: Option<&Path>, language: Language) -> Vec<RepositoryKind> {
     let asked = json!({ "language": language.code() });
     declared(content::call_in(root, FILE, EXPORT, &asked).unwrap_or_default())
@@ -70,6 +160,40 @@ mod tests {
         let docs = RepositoryKind { key: "docs".into(), label: "docs".into() };
         assert_eq!(found, [mobile, docs]);
         assert_eq!(serde_json::to_value(&found[0]).expect("json"), json!({ "key": "mobile", "label": "Mobile app" }));
+    }
+
+    #[test]
+    fn the_built_in_content_declares_the_fields_of_a_place_and_skips_what_it_cannot_read() {
+        let found = fields_in(None, Language::Portuguese);
+        let keys: Vec<&str> = found.iter().map(|field| field.key.as_str()).collect();
+        assert_eq!(keys, ["remote", "run", "verify", "e2e", "e2eDirectory"]);
+        assert_eq!(found[1].label, "Rodar");
+        assert_eq!(found[1].brief, "To run");
+        assert_eq!(found[4].kind, SUBFOLDER);
+        let odd = json!([{ "key": "a", "type": "nada" }, { "key": "b", "type": "text" }, { "key": "b", "type": "lines" }, { "type": "text" }]);
+        assert_eq!(declared_fields(odd).iter().map(|field| field.key.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert!(closing().contains("AddRepository"));
+        let spec = content::value_in(None, "tools/conditional/AddRepository.ts", "spec").unwrap_or_default();
+        let properties = &spec["input"]["properties"];
+        assert_eq!(properties["run"]["type"], "array", "the tool asks for each declared field");
+        assert_eq!(properties["e2eDirectory"]["type"], "string");
+        assert!(properties["remote"].is_null(), "a field with nothing to tell the agent stays out");
+        assert_eq!(properties["kind"]["enum"][0], "application");
+    }
+
+    #[test]
+    fn each_field_is_cleaned_by_the_type_it_declares() {
+        let fields = fields_in(None, Language::English);
+        let clean = |name: &str, value: Value| normalized(&fields, name, &value);
+        assert_eq!(clean("run", json!(" bun dev ")), Ok(Some(json!(["bun dev"]))));
+        assert_eq!(clean("verify", json!(["bun test", " ", " lint "])), Ok(Some(json!(["bun test", "lint"]))));
+        assert_eq!(clean("verify", json!([])), Ok(None));
+        assert_eq!(clean("e2eDirectory", json!("/e2e/")), Ok(Some(json!("e2e"))));
+        assert!(clean("e2eDirectory", json!("../fora")).is_err());
+        assert_eq!(clean("remote", json!(" https://x/y ")), Ok(Some(json!("https://x/y"))));
+        assert_eq!(clean("mine", json!(" valor ")), Ok(Some(json!("valor"))));
+        assert_eq!(clean("mine", json!({ "a": 1 })), Ok(Some(json!({ "a": 1 }))));
+        assert_eq!(clean("mine", Value::Null), Ok(None));
     }
 
     #[test]

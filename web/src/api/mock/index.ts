@@ -3,7 +3,7 @@ import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, initialApplications, listDirs, workflowsOf } from './applications'
-import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
+import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { pickRows } from './picks'
 import { say } from './say'
@@ -24,7 +24,7 @@ export interface MockOptions {
 
 function wireConnections(): Connections {
   const providers = allProviders().filter((p) => !p.hidden).map(({ capabilities, accounts: _a, choose: _h, paste: _p, hidden: _x, ...p }) => ({ ...p, ai: capabilities.includes('ai') }))
-  return { providers, connections: store.connections.map(({ way: _w, ...c }) => ({ ...c, status: c.status ?? 'ok' })), repositoryKinds: repositoryKinds() }
+  return { providers, connections: store.connections.map(({ way: _w, ...c }) => ({ ...c, status: c.status ?? 'ok' })), repositoryKinds: repositoryKinds(), repositoryFields: repositoryFields() }
 }
 
 export function wireModels(): Models {
