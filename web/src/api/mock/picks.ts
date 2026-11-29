@@ -12,7 +12,7 @@ const PULL_TYPED = [
 export function trackerPicks(provider: string): PickSpec[] {
   return [{
     key: 'issue', capability: 'tracker', label: say('pickIssue', { name: provider }), placeholder: say('pickIssueSearch', { name: provider }),
-    empty: say('pickIssueEmpty'), start: say('pickPlan'), icon: null, scope: 'application', badge: say('pickInSprint'),
+    empty: say('pickIssueEmpty'), icon: null, scope: 'application', badge: say('pickInSprint'),
     becomes: { source: 'issue' }, typed: [], excludes: [], searches: true,
   }]
 }
@@ -20,11 +20,11 @@ export function trackerPicks(provider: string): PickSpec[] {
 export function codePicks(): PickSpec[] {
   return [
     {
-      key: 'pull', capability: 'code', label: say('pickPull'), placeholder: say('pickPullSearch'), empty: say('pickPullEmpty'), start: say('pickStart'),
+      key: 'pull', capability: 'code', label: say('pickPull'), placeholder: say('pickPullSearch'), empty: say('pickPullEmpty'),
       icon: 'hGitPullRequest', scope: 'repository', badge: null, becomes: { source: 'pull_request' }, typed: PULL_TYPED, excludes: ['branch'], searches: false,
     },
     {
-      key: 'branch', capability: 'code', label: say('pickBranch'), placeholder: say('pickBranchSearch'), empty: say('pickBranchEmpty'), start: null,
+      key: 'branch', capability: 'code', label: say('pickBranch'), placeholder: say('pickBranchSearch'), empty: say('pickBranchEmpty'),
       icon: 'branch', scope: 'repository', badge: null, becomes: 'base', typed: [], excludes: [], searches: false,
     },
   ]

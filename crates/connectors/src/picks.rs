@@ -36,7 +36,6 @@ pub struct PickSpec {
     pub label: Value,
     pub placeholder: Value,
     pub empty: Value,
-    pub start: Value,
     pub icon: Option<String>,
     pub action: String,
     pub args: Map<String, Value>,
@@ -85,7 +84,7 @@ impl PickSpec {
         }
         json!({
             "key": self.key, "capability": self.capability, "label": text(&self.label),
-            "placeholder": text(&self.placeholder), "empty": text(&self.empty), "start": text(&self.start),
+            "placeholder": text(&self.placeholder), "empty": text(&self.empty),
             "icon": self.icon, "scope": if self.scope.is_empty() { "application" } else { self.scope.as_str() },
             "badge": self.badge.as_ref().map(|badge| text(&badge.label)),
             "becomes": becomes, "typed": self.typed, "excludes": self.excludes, "searches": searches(&self.args),

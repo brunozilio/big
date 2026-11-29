@@ -593,7 +593,7 @@ describe('aplicações no composer', () => {
     }
     const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /><Where /></TooltipProvider></MemoryRouter>)
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
-    fireEvent.click(await view.findByRole('menuitem', { name: 'Aplicação: Checkout' }))
+    fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar aplicação' }))
     fireEvent.click(await within(await view.findByRole('dialog', { name: 'Aplicação' })).findByRole('button', { name: 'Adicionar aplicação' }))
     await waitFor(() => expect(view.getByTestId('where').textContent).toBe('/settings/applications?edit=new'))
     expect(view.queryByLabelText('Nome')).toBeNull()
@@ -631,13 +631,15 @@ describe('aplicações no composer', () => {
     expect(view.queryByRole('button', { name: /Projeto:/ })).toBeNull()
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar issue do/), { key: 'Escape' })
 
-    const list = await openApplications('Aplicação: Checkout')
+    const list = await openApplications('Selecionar aplicação')
     expect(within(list).queryByRole('button', { name: /Todas/ })).toBeNull()
     expect(within(list).getByRole('button', { name: 'Adicionar aplicação' })).toBeTruthy()
     fireEvent.click(within(list).getByRole('button', { name: 'Infra' }))
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
-    expect(await view.findByRole('menuitem', { name: 'Aplicação: Infra' })).toBeTruthy()
-    fireEvent.keyDown(await view.findByRole('menuitem', { name: 'Aplicação: Infra' }), { key: 'Escape' })
+    fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar aplicação' }))
+    const again = await view.findByRole('dialog', { name: 'Aplicação' })
+    expect(within(again).getByRole('button', { name: 'Infra' }).querySelector('svg:last-child')).toBeTruthy()
+    fireEvent.keyDown(again, { key: 'Escape' })
     const infra = getState().applications?.find((a) => a.name === 'Infra')
     expect(localStorage.getItem('composer.application')).toBe(infra?.id ?? '')
     searched.length = 0

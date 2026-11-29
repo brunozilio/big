@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'framer-motion'
 import { forwardRef, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
@@ -7,11 +6,10 @@ import { errorText, setItems, useStore } from '@/api/store'
 import { Composer, type ComposerImport } from '@/chat/Composer'
 import { useRememberedModel, useRememberedTuning } from '@/chat/remembered'
 import { currentLanguage, translate, useT } from '@/i18n'
-import { Button, IconButton } from '@/ui/button'
+import { IconButton } from '@/ui/button'
 import { CHIP } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
-import { tween } from '@/ui/motion'
 import { Popover } from '@/ui/overlay'
 import { offersOf, PickIcon, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
 import { rememberApplication, rememberedApplication } from './projects'
@@ -80,11 +78,10 @@ export function excludedBy(chosen: Chosen[]): Set<string> {
   return new Set(chosen.flatMap((c) => c.offer.spec.excludes))
 }
 
-function BranchChip({ offer, names, open, onOpenChange, onClear, children }: { offer: Offer; names: string[]; open: boolean; onOpenChange: (open: boolean) => void; onClear: () => void; children: ReactNode }) {
-  const t = useT()
-  const label = names.length > 1 ? t('items.source_branch') : names[0] ?? offer.spec.label
+function OfferChip({ offer, names, described, removeLabel, open, onOpenChange, onClear, children }: { offer: Offer; names: string[]; described: string; removeLabel: string; open: boolean; onOpenChange: (open: boolean) => void; onClear: () => void; children: ReactNode }) {
+  const label = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? offer.spec.label
   const trigger = (
-    <button aria-label={names.length ? t('items.baseBranch', { name: names.join(', ') }) : offer.spec.label} className="flex min-w-0 items-center gap-1.5 outline-none">
+    <button aria-label={names.length ? described : offer.spec.label} title={names.join(', ') || undefined} className="flex min-w-0 items-center gap-1.5 outline-none">
       <PickIcon offer={offer} size={14} className="shrink-0 text-muted" />
       <span className="truncate">{label}</span>
     </button>
@@ -92,25 +89,8 @@ function BranchChip({ offer, names, open, onOpenChange, onClear, children }: { o
   return (
     <span className={cn(CHIP, 'max-w-[220px] gap-1', names.length > 0 && 'pr-1')}>
       <InlinePick open={open} onOpenChange={onOpenChange} trigger={trigger}>{children}</InlinePick>
-      {names.length > 0 && <IconButton tooltip={t('items.removeBranch')} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>}
+      {names.length > 0 && <IconButton tooltip={removeLabel} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>}
     </span>
-  )
-}
-
-function ChosenCards({ chosen, busy, onStart, onRemove }: { chosen: Chosen[]; busy: boolean; onStart: () => void; onRemove: (c: Chosen) => void }) {
-  const t = useT()
-  return (
-    <AnimatePresence initial={false}>
-      {chosen.map((c) => (
-        <motion.div key={c.offer.id} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={tween} className="flex items-center gap-2.5 rounded-card bg-surface px-3 py-2 shadow-card">
-          <PickIcon offer={c.offer} className="shrink-0 text-fg2" />
-          <span className="shrink-0 whitespace-nowrap text-base text-fg2">{c.row.key}</span>
-          <span className="min-w-0 flex-1 truncate text-base text-fg">{c.row.title}</span>
-          <Button size="sm" variant="primary" loading={busy} onClick={onStart}>{c.offer.spec.start ?? t('items.start')}</Button>
-          <IconButton tooltip={t('items.removePick', { subject: c.row.key })} size="sm" onClick={() => onRemove(c)}><Icon name="close" size={15} /></IconButton>
-        </motion.div>
-      ))}
-    </AnimatePresence>
   )
 }
 
@@ -149,7 +129,9 @@ interface LeadingProps {
   picking: Picking
   onPicking: (next: Picking) => void
   panel: (offer: Offer) => ReactNode
-  baseOffer: Offer | undefined
+  offers: Offer[]
+  chosen: Chosen[]
+  onUnchoose: (offer: Offer) => void
   branchNames: string[]
   onClearBases: () => void
   application: Application | null
@@ -160,32 +142,41 @@ interface LeadingProps {
 
 const SETTLE_MS = 300
 
-function Leading({ picking, onPicking, panel, baseOffer, branchNames, onClearBases, application, applications, onApplication, onAddApplication }: LeadingProps) {
+function Leading({ picking, onPicking, panel, offers, chosen, onUnchoose, branchNames, onClearBases, application, applications, onApplication, onAddApplication }: LeadingProps) {
   const t = useT()
   const opened = useRef(0)
   useEffect(() => {
     if (picking) opened.current = Date.now()
   }, [picking])
-  const closing = (open: boolean) => !open && Date.now() - opened.current > SETTLE_MS && onPicking(null)
-  const offer = picking && picking !== 'application' ? picking : null
-  const onBase = !!offer && offer === baseOffer
+  const closing = () => Date.now() - opened.current > SETTLE_MS && onPicking(null)
+  const namesOf = (offer: Offer) => (offer.spec.becomes === 'base' ? branchNames : chosen.filter((c) => c.offer.id === offer.id).map((c) => c.row.key))
   return (
     <>
       {picking === 'application' && (
-        <InlinePick open onOpenChange={closing} trigger={<ChipButton icon={<Icon name="apps" size={14} className="shrink-0 text-muted" />} label={application?.name ?? t('items.application')} />}>
+        <InlinePick open onOpenChange={(open) => !open && closing()} trigger={<ChipButton icon={<Icon name="apps" size={14} className="shrink-0 text-muted" />} label={application?.name ?? t('items.application')} />}>
           <ApplicationList applications={applications} chosen={application} onChoose={(next) => (onApplication(next), onPicking(null))} onAdd={onAddApplication} />
         </InlinePick>
       )}
-      {offer && !onBase && (
-        <InlinePick open onOpenChange={closing} trigger={<ChipButton icon={<PickIcon offer={offer} size={14} className="shrink-0 text-muted" />} label={offer.spec.label} />}>
-          {panel(offer)}
-        </InlinePick>
-      )}
-      {baseOffer && (branchNames.length > 0 || onBase) && (
-        <BranchChip offer={baseOffer} names={branchNames} open={onBase} onOpenChange={(open) => (open ? onPicking(baseOffer) : closing(false))} onClear={onClearBases}>
-          {panel(baseOffer)}
-        </BranchChip>
-      )}
+      {offers.map((offer) => {
+        const names = namesOf(offer)
+        const open = picking === offer
+        if (!open && names.length === 0) return null
+        const base = offer.spec.becomes === 'base'
+        return (
+          <OfferChip
+            key={offer.id}
+            offer={offer}
+            names={names}
+            described={base ? t('items.baseBranch', { name: names.join(', ') }) : `${offer.spec.label}: ${names.join(', ')}`}
+            removeLabel={t('items.removePick', { subject: names.join(', ') })}
+            open={open}
+            onOpenChange={(next) => (next ? onPicking(offer) : closing())}
+            onClear={() => (base ? onClearBases() : onUnchoose(offer))}
+          >
+            {panel(offer)}
+          </OfferChip>
+        )
+      })}
     </>
   )
 }
@@ -206,7 +197,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   const hidden = excludedBy(chosen)
   const baseOffer = offers.find((o) => o.spec.becomes === 'base' && !hidden.has(o.spec.key))
   const branchNames = baseOffer ? chosenBranches(bases, places) : []
-  const applicationItem: ComposerImport = { key: 'application', label: application ? t('items.applicationNamed', { name: application.name }) : t('items.application'), icon: <Icon name="apps" size={16} />, onSelect: () => setPicking('application') }
+  const applicationItem: ComposerImport = { key: 'application', label: t('items.selectApplication'), icon: <Icon name="apps" size={16} />, onSelect: () => setPicking('application') }
   const imports = [applicationItem, ...importsOf(offers, hidden, setPicking)]
   const reset = () => (setChosen([]), setBases({}))
   const pick = (next: Chosen) => {
@@ -245,7 +236,6 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   const last = chosen[chosen.length - 1]
   return (
     <div className="mb-8 space-y-2">
-      <ChosenCards chosen={chosen} busy={busy} onStart={() => start('', [])} onRemove={(c) => setChosen((had) => had.filter((x) => x !== c))} />
       <Composer
         autoFocus
         placeholder={last ? t('items.instructionsFor', { subject: last.row.key }) : t('items.whatToDo')}
@@ -256,7 +246,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
         tuning={tuning}
         onTuning={setTuning}
         imports={imports}
-        leading={<Leading picking={picking} onPicking={setPicking} panel={panel} baseOffer={baseOffer} branchNames={branchNames} onClearBases={() => setBases({})} application={application} applications={applications} onApplication={switchTo} onAddApplication={() => navigate('/settings/applications?edit=new')} />}
+        leading={<Leading picking={picking} onPicking={setPicking} panel={panel} offers={offers.filter((o) => !hidden.has(o.spec.key))} chosen={chosen} onUnchoose={(offer) => setChosen((had) => had.filter((c) => c.offer.id !== offer.id))} branchNames={branchNames} onClearBases={() => setBases({})} application={application} applications={applications} onApplication={switchTo} onAddApplication={() => navigate('/settings/applications?edit=new')} />}
         onSubmit={(input) => start(input.text, input.attachments)}
         onBtw={ask}
       />

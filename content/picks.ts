@@ -6,7 +6,6 @@ export type Pick = {
   label: Text | string;
   placeholder?: Text | string;
   empty?: Text | string;
-  start?: Text | string;
   icon?: string;
   action: string;
   args?: Record<string, unknown>;
@@ -27,7 +26,6 @@ export const PICKS: Pick[] = [
     label: { en: "Import {provider} issue", es: "Importar incidencia de {provider}", pt: "Importar issue do {provider}" },
     placeholder: { en: "Search {provider} issues", es: "Buscar incidencias de {provider}", pt: "Buscar issue do {provider}" },
     empty: { en: "No issues found.", es: "No se encontraron incidencias.", pt: "Nenhuma issue encontrada." },
-    start: { en: "Plan", es: "Planificar", pt: "Planejar" },
     action: "tracker.search",
     args: { query: "{query}", limit: 20, pick: true, project: "{bound}" },
     scope: "application",
@@ -43,7 +41,6 @@ export const PICKS: Pick[] = [
     label: { en: "Import pull request", es: "Importar pull request", pt: "Importar pull request" },
     placeholder: { en: "Search open pull requests or paste the link", es: "Buscar pull request abierto o pegar el enlace", pt: "Buscar pull request aberto ou colar o link" },
     empty: { en: "No open pull requests.", es: "No hay pull requests abiertos.", pt: "Nenhum pull request aberto." },
-    start: { en: "Start", es: "Empezar", pt: "Começar" },
     action: "code.pull_requests",
     args: { repo: "{bound}" },
     scope: "repository",

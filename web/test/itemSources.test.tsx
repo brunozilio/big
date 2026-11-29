@@ -13,7 +13,7 @@ const app: Application = {
 }
 
 const spec = (over: Partial<PickSpec>): PickSpec => ({
-  key: 'x', capability: 'code', label: 'X', placeholder: null, empty: null, start: null, icon: null, scope: 'repository',
+  key: 'x', capability: 'code', label: 'X', placeholder: null, empty: null, icon: null, scope: 'repository',
   badge: null, becomes: { source: 'pull_request' }, typed: [], excludes: [], searches: false, ...over,
 })
 

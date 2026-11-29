@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
 import type { NewItem as NewItemInput } from '../src/api/contract'
@@ -44,5 +44,26 @@ describe('branch no composer', () => {
     fireEvent.keyDown(view.getByLabelText('Mensagem'), { key: 'Enter' })
     await waitFor(() => expect(created.length).toBe(1))
     expect(Object.values(created[0].git ?? {}).map((g) => g.base)).toEqual(lists.map(() => 'develop'))
+  })
+
+  test('o pull request escolhido vira um chip no composer, troca pelo mesmo chip e sai pelo x', async () => {
+    const base = mockApi({ tickMs: 0, delayMs: 0 })
+    setApi(base)
+    await act(async () => {
+      await boot(base)
+    })
+    const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /></TooltipProvider></MemoryRouter>)
+    fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
+    fireEvent.click(await view.findByRole('menuitem', { name: 'Importar pull request' }))
+    const panel = await view.findByRole('dialog', { name: 'Importar pull request' })
+    const [first] = await within(panel).findAllByRole('button', { name: /#42/ })
+    fireEvent.click(first)
+    const chip = await view.findByRole('button', { name: /^Importar pull request: .+#42$/ })
+    expect(view.queryByRole('menuitem', { name: 'Selecionar branch' })).toBeNull()
+    fireEvent.click(chip)
+    expect(await view.findByRole('dialog', { name: 'Importar pull request' })).toBeTruthy()
+    fireEvent.keyDown(view.getByPlaceholderText(/Buscar pull request/), { key: 'Escape' })
+    fireEvent.click(view.getByRole('button', { name: /^Remover .+#42$/ }))
+    await waitFor(() => expect(view.queryByRole('button', { name: /^Importar pull request: / })).toBeNull())
   })
 })

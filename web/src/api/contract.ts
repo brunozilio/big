@@ -719,7 +719,6 @@ export interface PickSpec {
   label: string
   placeholder: string | null
   empty: string | null
-  start: string | null
   icon: string | null
   scope: 'application' | 'repository'
   badge: string | null
