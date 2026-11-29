@@ -46,6 +46,7 @@ install = true
 dirs = ""
 
 [server]
+instance_lock = true
 port = 7420
 bind = "127.0.0.1"
 public_url = ""
@@ -89,6 +90,8 @@ lead = "use team"
 limit_mb = "10"
 
 [database]
+url = ""
+migrate_local = false
 url_file = ""
 ca_file = ""
 password_secret_file = ""
@@ -252,3 +255,10 @@ person_usd = ""
 region = ""
 training = ""
 retention_days = ""
+
+[coordination]
+enabled = false
+name = "server"
+lease_seconds = 15
+renew_seconds = 3
+poll_seconds = 1

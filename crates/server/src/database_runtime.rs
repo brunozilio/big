@@ -1,18 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use connectors::{Http, Provider, ReqwestHttp};
-use database::{Database, Lease, Target};
+use database::{Database, Target};
 use store::Store;
-
-const LEADER: &str = "leader";
-const LEASE_SECONDS: i64 = 15;
-const RENEW_EVERY: Duration = Duration::from_secs(3);
-const ASK_EVERY: Duration = Duration::from_secs(1);
-
-static DRAINING: AtomicBool = AtomicBool::new(false);
 
 fn configured(text: &str) -> Option<String> {
     let text = text.trim();
@@ -23,12 +14,8 @@ fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map(|text| text.trim().to_owned()).map_err(|error| format!("{path}: {error}"))
 }
 
-pub fn cloud() -> bool {
-    configured(brand::database::URL_FILE).is_some()
-}
-
-pub fn draining() -> bool {
-    DRAINING.load(Ordering::SeqCst)
+pub fn configured_database() -> bool {
+    configured(brand::database::URL).is_some() || configured(brand::database::URL_FILE).is_some()
 }
 
 pub type Reach = Arc<dyn Fn() -> Result<Arc<dyn Http>, String> + Send + Sync>;
@@ -116,81 +103,31 @@ pub fn opened(target: &Target, password: Option<database::Password>) -> Result<D
     opened.map_err(|error| format!("the database could not be opened: {error}"))
 }
 
+fn url_in(direct: &str, file: &str) -> Result<String, String> {
+    match configured(file) {
+        Some(file) => read(&file),
+        None => configured(direct).ok_or_else(|| "no database configured".into()),
+    }
+}
+
 pub fn connect(providers: &[Arc<dyn Provider>]) -> Result<Database, String> {
-    let file = configured(brand::database::URL_FILE).ok_or("no database configured")?;
-    let target = Target { url: read(&file)?, ca_file: configured(brand::database::CA_FILE).unwrap_or_default() };
+    let url = url_in(brand::database::URL, brand::database::URL_FILE)?;
+    let target = Target { url, ca_file: configured(brand::database::CA_FILE).unwrap_or_default() };
     opened(&target, password(providers)?)
 }
 
-pub fn copy_local(data: &Path, store: &Store) {
+pub fn copy_local(data: &Path, store: &Store) -> Result<(), String> {
     let file = data.join("app.db");
     if !file.is_file() {
-        return;
+        return Ok(());
     }
-    let source = match Store::open(&file, 0) {
-        Ok(source) => source,
-        Err(error) => return tracing::warn!(%error, "the local database could not be read to copy it"),
-    };
+    let source = Store::open(&file, 0).map_err(|error| format!("the local database could not be read: {error}"))?;
     match database::copy_into(source.database(), store.database(), &[]) {
         Ok(Some(copied)) => tracing::info!(tables = copied.tables, rows = copied.rows, "the local database was copied"),
         Ok(None) => {}
-        Err(error) => tracing::warn!(%error, "the local database could not be copied"),
+        Err(error) => return Err(format!("the local database could not be copied: {error}")),
     }
-}
-
-fn now() -> i64 {
-    jiff::Timestamp::now().as_second()
-}
-
-pub fn lease() -> Lease {
-    let holder = format!("{}-{}", std::process::id(), jiff::Timestamp::now().as_nanosecond());
-    Lease::new(LEADER, holder, LEASE_SECONDS)
-}
-
-pub async fn take_turn(store: &Arc<Store>, lease: &Lease) {
-    let mut told = false;
-    loop {
-        let (store, mine) = (Arc::clone(store), lease.clone());
-        let turn = tokio::task::spawn_blocking(move || mine.take(store.database(), now())).await;
-        match turn {
-            Ok(Ok(turn)) if turn.held => return,
-            Ok(Err(error)) => tracing::warn!(%error, "the turn could not be asked for"),
-            _ => {}
-        }
-        if !told {
-            tracing::info!("waiting for the running server to hand over its turn");
-            told = true;
-        }
-        tokio::time::sleep(ASK_EVERY).await;
-    }
-}
-
-pub fn keep_turn(store: Arc<Store>, lease: Lease, step_down: impl FnOnce() + Send + 'static) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(RENEW_EVERY).await;
-            let (held, mine) = (Arc::clone(&store), lease.clone());
-            let turn = tokio::task::spawn_blocking(move || mine.take(held.database(), now())).await;
-            let leave = match turn {
-                Ok(Ok(turn)) => !turn.held || turn.wanted,
-                _ => false,
-            };
-            if leave {
-                tracing::info!("another server asked for the turn; this one stops its work and drains");
-                DRAINING.store(true, Ordering::SeqCst);
-                step_down();
-                let mine = lease.clone();
-                let _ = tokio::task::spawn_blocking(move || mine.release(store.database())).await;
-                return;
-            }
-        }
-    });
-}
-
-pub fn release(store: &Store, lease: &Lease) {
-    if let Err(error) = lease.release(store.database()) {
-        tracing::warn!(%error, "the turn could not be released");
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -199,6 +136,29 @@ mod secret_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_urls_support_direct_configuration_and_secret_files() {
+        assert_eq!(url_in(" postgres://host/db ", "").expect("url"), "postgres://host/db");
+        let file = tempfile::NamedTempFile::new().expect("file");
+        std::fs::write(file.path(), "postgres://other/db\n").expect("url");
+        assert_eq!(url_in("postgres://host/db", &file.path().to_string_lossy()).expect("file"), "postgres://other/db");
+        assert!(url_in("", "").is_err());
+    }
+
+    #[test]
+    fn a_failed_migration_is_reported_and_keeps_the_original_data() {
+        let data = tempfile::tempdir().expect("data");
+        let source = Store::open(&data.path().join("app.db"), 0).expect("source");
+        source.set_preference("kept", &serde_json::json!("from the file")).expect("preference");
+        drop(source);
+        let target = Store::in_memory(0).expect("target");
+        let error = copy_local(data.path(), &target).expect_err("unsupported target");
+        assert!(error.contains("SQLite to PostgreSQL"));
+        let source = Store::open(&data.path().join("app.db"), 0).expect("source");
+        assert_eq!(source.preference("kept").expect("original"), Some(serde_json::json!("from the file")));
+        assert!(target.preference("kept").expect("target").is_none());
+    }
 
     fn fresh_postgres(url: &str) -> Database {
         let schema = format!("t_{}_{}", std::process::id(), jiff::Timestamp::now().as_nanosecond());
@@ -219,17 +179,21 @@ mod tests {
         local.set_preference("kept", &serde_json::json!("from the file")).unwrap_or_else(|error| panic!("{error}"));
         drop(local);
         let store = Arc::new(Store::with_database(fresh_postgres(&url), 0).unwrap_or_else(|error| panic!("{error}")));
-        copy_local(data.path(), &store);
+        copy_local(data.path(), &store).expect("copy");
         assert_eq!(store.preference("kept").ok().flatten(), Some(serde_json::json!("from the file")));
-        let old = lease();
-        take_turn(&store, &old).await;
-        let stepped = Arc::new(AtomicBool::new(false));
+        let old = crate::coordination::lease();
+        crate::coordination::take_turn(&store, &old).await;
+        let stepped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = Arc::clone(&stepped);
-        keep_turn(Arc::clone(&store), old, move || seen.store(true, Ordering::SeqCst));
-        let new = Lease::new(LEADER, "new", LEASE_SECONDS);
-        let waited = tokio::time::timeout(Duration::from_secs(20), take_turn(&store, &new)).await;
+        crate::coordination::keep_turn(Arc::clone(&store), old, move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst)
+        });
+        let new = database::Lease::new(brand::coordination::NAME, "new", 15);
+        let waited =
+            tokio::time::timeout(std::time::Duration::from_secs(20), crate::coordination::take_turn(&store, &new))
+                .await;
         assert!(waited.is_ok(), "the new server never got the turn");
-        assert!(stepped.load(Ordering::SeqCst));
-        assert!(draining());
+        assert!(stepped.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(crate::coordination::draining());
     }
 }

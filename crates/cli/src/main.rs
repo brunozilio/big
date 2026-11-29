@@ -127,7 +127,7 @@ fn data_dir() -> Result<PathBuf, String> {
 fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
     let repo = std::fs::canonicalize(cwd).map_err(|error| format!("{}: {error}", cwd.display()))?;
     let data = data_dir()?;
-    let held = if shared_database() {
+    let held = if !instance_lock() {
         None
     } else {
         match instance::claim(&data).map_err(|error| format!("{}: {error}", data.display()))? {
@@ -156,8 +156,8 @@ fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn shared_database() -> bool {
-    !brand::database::URL_FILE.trim().is_empty()
+fn instance_lock() -> bool {
+    brand::server::INSTANCE_LOCK.trim().eq_ignore_ascii_case("true")
 }
 
 async fn stopped() {

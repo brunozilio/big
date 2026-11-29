@@ -20,23 +20,26 @@ pub struct Launch {
 
 pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
     let every = brand::store::SNAPSHOT_EVERY.trim().parse().unwrap_or(0);
-    let cloud = crate::cloud_db::cloud();
+    let external = crate::database_runtime::configured_database();
+    let coordinated = crate::coordination::enabled()?;
     let providers = connectors::providers::all();
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
-    let store = if cloud {
+    let store = if external {
         let store =
-            Store::with_database(crate::cloud_db::connect(&providers)?, every).map_err(|error| error.to_string())?;
-        crate::cloud_db::copy_local(&launch.data, &store);
+            Store::with_database(crate::database_runtime::connect(&providers)?, every).map_err(|error| error.to_string())?;
+        if brand::database::MIGRATE_LOCAL.trim().eq_ignore_ascii_case("true") {
+            crate::database_runtime::copy_local(&launch.data, &store)?;
+        }
         Arc::new(store)
     } else {
         Arc::new(Store::open(&launch.data.join("app.db"), every).map_err(|error| error.to_string())?)
     };
     confined(&launch.data, &store)?;
-    let apps = if cloud { Some(crate::cloud_db::connect(&providers)?) } else { None };
+    let apps = if external { Some(crate::database_runtime::connect(&providers)?) } else { None };
     let services = app::LocalServices::detect_redacting(apps, Arc::clone(&redactor));
-    let lease = crate::cloud_db::lease();
-    if cloud {
-        crate::cloud_db::take_turn(&store, &lease).await;
+    let lease = crate::coordination::lease();
+    if coordinated {
+        crate::coordination::take_turn(&store, &lease).await;
     }
     crate::trail::attach(Arc::clone(&store), Arc::clone(&redactor));
     crate::outbound::attach(&redactor);
@@ -77,9 +80,9 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         .in_repo(launch.repo.clone())
         .with_server(format!("http://127.0.0.1:{}", address.port()));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
-    if cloud {
+    if coordinated {
         let stopping = (*handle).clone();
-        crate::cloud_db::keep_turn(Arc::clone(&store), lease.clone(), move || stopping.shutdown());
+        crate::coordination::keep_turn(Arc::clone(&store), lease.clone(), move || stopping.shutdown());
     }
     let remembered = (client.clone(), Arc::clone(&engine));
     std::thread::spawn(move || {
@@ -99,8 +102,8 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), stop).await;
     drop(handle);
-    if cloud {
-        crate::cloud_db::release(&kept, &lease);
+    if coordinated {
+        crate::coordination::release(&kept, &lease);
     }
     served.map_err(|error| error.to_string())
 }
