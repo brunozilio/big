@@ -60,6 +60,7 @@ describe('branch no composer', () => {
     fireEvent.click(first)
     const chip = await view.findByRole('button', { name: /^Importar pull request: .+#42$/ })
     expect(view.queryByRole('menuitem', { name: 'Selecionar branch' })).toBeNull()
+    expect(view.getByLabelText('Mensagem').getAttribute('placeholder')).toBe('O que precisa ser feito?')
     fireEvent.click(chip)
     expect(await view.findByRole('dialog', { name: 'Importar pull request' })).toBeTruthy()
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar pull request/), { key: 'Escape' })

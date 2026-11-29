@@ -42,7 +42,7 @@ function ApplicationList({ applications, chosen, onChoose, onAdd }: { applicatio
 
 function InlinePick({ open, onOpenChange, trigger, children }: { open: boolean; onOpenChange: (open: boolean) => void; trigger: ReactNode; children: ReactNode }) {
   return (
-    <Popover open={open} onOpenChange={onOpenChange} side="top" align="start" className="w-[360px] max-w-[calc(100vw-24px)]" trigger={trigger}>
+    <Popover open={open} onOpenChange={onOpenChange} side="bottom" align="start" className="w-[360px] max-w-[calc(100vw-24px)]" trigger={trigger}>
       {children}
     </Popover>
   )
@@ -233,12 +233,11 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
       .finally(() => setBusy(false))
   }
   const panel = (offer: Offer) => <PickPanel key={offer.id} offer={offer} application={application} places={places} bases={bases} onPick={pick} onBases={setBases} onClose={() => setPicking(null)} />
-  const last = chosen[chosen.length - 1]
   return (
     <div className="mb-8 space-y-2">
       <Composer
         autoFocus
-        placeholder={last ? t('items.instructionsFor', { subject: last.row.key }) : t('items.whatToDo')}
+        placeholder={t('items.whatToDo')}
         disabled={busy}
         allowEmpty={chosen.length > 0}
         model={model}
