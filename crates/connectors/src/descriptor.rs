@@ -379,9 +379,37 @@ pub struct ProviderDescriptor {
     pub actions: Vec<ActionSpec>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Offered {
+    pub capabilities: Vec<Capability>,
+    pub actions: Vec<String>,
+}
+
+impl Offered {
+    pub fn of(capabilities: &[Capability], actions: &[ActionSpec]) -> Offered {
+        Offered {
+            capabilities: capabilities.to_vec(),
+            actions: actions.iter().map(|action| action.name.clone()).collect(),
+        }
+    }
+
+    pub fn takes(&self, action: &str) -> bool {
+        self.actions.iter().any(|offered| offered == action)
+    }
+}
+
 impl ProviderDescriptor {
     pub fn action(&self, name: &str) -> Option<&ActionSpec> {
         self.actions.iter().find(|action| action.name == name)
+    }
+
+    pub fn narrowed(&self, offered: Option<&Offered>) -> ProviderDescriptor {
+        let Some(offered) = offered else { return self.clone() };
+        ProviderDescriptor {
+            capabilities: offered.capabilities.clone(),
+            actions: self.actions.iter().filter(|action| offered.takes(&action.name)).cloned().collect(),
+            ..self.clone()
+        }
     }
 
     pub fn listing(&self) -> Value {

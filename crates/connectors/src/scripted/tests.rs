@@ -71,7 +71,9 @@ fn the_presentation_runs_the_script_once_per_language() {
     let kept = started.elapsed();
     eprintln!("presentation: ran the script in {ran:?}, served again in {kept:?}");
     assert_eq!(first, again);
-    assert_eq!(provider.shown.lock().map(|shown| shown.len()).unwrap_or_default(), 1);
+    let presented =
+        |shown: &Vec<(String, Language, Value)>| shown.iter().filter(|(name, ..)| name == "presentation").count();
+    assert_eq!(provider.shown.lock().map(|shown| presented(&shown)).unwrap_or_default(), 1);
     assert_ne!(provider.presentation(Language::English), first);
 }
 

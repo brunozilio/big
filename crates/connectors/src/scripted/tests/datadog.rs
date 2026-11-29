@@ -42,6 +42,13 @@ fn the_person_picks_the_site_and_an_unknown_one_is_refused() {
     let provider = loaded("datadog");
     let capabilities = provider.descriptor().capabilities.clone();
     assert_eq!(capabilities, ["mcp", "observability"].map(domain::connection::Capability::from));
+    let main = provider.offered(None).unwrap_or_default();
+    assert_eq!(main.capabilities, [domain::connection::Capability::from("mcp")]);
+    assert_eq!(main.actions, ["mcp.tools"]);
+    let keys = provider.offered(Some("access_token")).unwrap_or_default();
+    assert_eq!(keys.capabilities, [domain::connection::Capability::from("observability")]);
+    assert_eq!(keys.actions.len(), 15);
+    assert!(keys.actions.iter().all(|action| action.starts_with("observability.")));
     assert!(!provider.presentation(Language::Portuguese).hidden);
     assert_eq!(provider.presentation(Language::English).button, "Continue on Datadog");
 }
@@ -108,7 +115,12 @@ async fn a_service_account_enters_its_keys_and_is_checked_against_the_site_rest_
     let Ok(token) = spec.access_token(&given, Language::Portuguese) else { panic!("refused") };
     let keys: Value = serde_json::from_str(&token).unwrap_or_default();
     assert_eq!(keys, json!({ "api_key": "ak", "application_key": "pk" }));
-    let http = FakeHttp::new().once(Method::Get, "/api/v1/validate", 200, r#"{"valid":true}"#);
+    let http = FakeHttp::new().once(Method::Get, "/api/v1/validate", 200, r#"{"valid":true}"#).once(
+        Method::Get,
+        "/api/v1/dashboard",
+        200,
+        r#"{"dashboards":[]}"#,
+    );
     let accounts = provider.accounts(&http, &creds(&token, spec.settings(&given))).await;
     let Ok([account]) = accounts.as_deref() else { panic!("{accounts:?}") };
     assert_eq!(account.label, "Datadog EU1");
@@ -116,14 +128,52 @@ async fn a_service_account_enters_its_keys_and_is_checked_against_the_site_rest_
     let sent = &http.sent()[0];
     assert_eq!(sent.url, "https://api.datadoghq.eu/api/v1/validate");
     assert_eq!((sent.header_value("dd-api-key"), sent.header_value("dd-application-key")), (Some("ak"), Some("pk")));
+    assert_eq!(http.sent()[1].url, "https://api.datadoghq.eu/api/v1/dashboard?count=1");
+    assert_eq!(http.sent()[1].header_value("dd-application-key"), Some("pk"));
     let wrong = provider.accounts(&FakeHttp::new(), &creds(KEYS, json!({ "site": "ddog-gov.com" }))).await;
     assert!(wrong.is_err());
 }
 
 #[tokio::test]
-async fn a_service_account_searches_logs_over_rest_and_an_mcp_connection_is_told_to_use_its_tools() {
+async fn a_wrong_key_is_refused_at_connect_naming_which_one() {
     let provider = loaded("datadog");
-    let found = r#"{"data":[{"id":"l1","attributes":{"message":"boom","service":"web"}}],"meta":{"page":{"after":"c2"}}}"#;
+    let stored = creds(KEYS, json!({ "site": "datadoghq.com" }));
+    let api = FakeHttp::new().once(Method::Get, "/api/v1/validate", 403, r#"{"errors":["Forbidden"]}"#);
+    let refused = provider.accounts(&api, &stored).await.err().unwrap_or_else(|| panic!("accepted"));
+    assert_eq!(refused.class, crate::error::ErrorClass::Auth);
+    assert!(refused.message.contains("refused the API key"), "{}", refused.message);
+    assert_eq!(api.sent().len(), 1);
+    let application = FakeHttp::new().once(Method::Get, "/api/v1/validate", 200, r#"{"valid":true}"#).once(
+        Method::Get,
+        "/api/v1/dashboard",
+        401,
+        r#"{"errors":["Unauthorized"]}"#,
+    );
+    let refused = provider.accounts(&application, &stored).await.err().unwrap_or_else(|| panic!("accepted"));
+    assert_eq!(refused.class, crate::error::ErrorClass::Auth);
+    assert!(refused.message.contains("refused the application key"), "{}", refused.message);
+    let told = provider.messages(Language::Portuguese);
+    assert!(
+        told.get(&refused.message)
+            .is_some_and(|text| text.starts_with("O Datadog aceitou a API key mas recusou a application key"))
+    );
+    let spanish = provider.messages(Language::Spanish);
+    assert!(spanish.get(&refused.message).is_some_and(|text| text.contains("rechazó la application key")));
+    let down = FakeHttp::new().once(Method::Get, "/api/v1/validate", 200, r#"{"valid":true}"#).once(
+        Method::Get,
+        "/api/v1/dashboard",
+        503,
+        "",
+    );
+    let failed = provider.accounts(&down, &stored).await.err().unwrap_or_else(|| panic!("accepted"));
+    assert_eq!(failed.class, crate::error::ErrorClass::Transient);
+}
+
+#[tokio::test]
+async fn a_service_account_searches_logs_over_rest() {
+    let provider = loaded("datadog");
+    let found =
+        r#"{"data":[{"id":"l1","attributes":{"message":"boom","service":"web"}}],"meta":{"page":{"after":"c2"}}}"#;
     let http = FakeHttp::new().once(Method::Post, "/api/v2/logs/events/search", 200, found);
     let args = json!({ "query": "service:web", "from": "now-1h", "limit": 5, "indexes": ["main"] });
     let stored = creds(KEYS, json!({ "site": "datadoghq.com" }));
@@ -141,9 +191,6 @@ async fn a_service_account_searches_logs_over_rest_and_an_mcp_connection_is_told
     let body = spans.sent()[0].body_json();
     assert_eq!(body["data"]["type"], "search_request");
     assert_eq!(body["data"]["attributes"]["filter"]["query"], "trace_id:abc");
-    let mcp = creds("at", json!({ "site": "datadoghq.com", "url": US1 }));
-    let refused = provider.call(&FakeHttp::new(), &mcp, "observability.search", &json!({}), "k").await;
-    assert!(refused.is_err_and(|error| error.message.contains("MCP")));
 }
 
 #[tokio::test]

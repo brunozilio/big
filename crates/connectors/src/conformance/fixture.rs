@@ -43,6 +43,8 @@ pub struct Case {
     pub name: String,
     pub action: String,
     #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
     pub args: Value,
     #[serde(default)]
     pub creds: Option<Given>,

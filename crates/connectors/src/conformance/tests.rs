@@ -33,11 +33,21 @@ export function accounts() {
 }
 "#;
 
+const KEYED: &str = r#"
+export function alternatives() {
+  const only = provider().actions.filter((action) => action.name === "things.add");
+  return [{ key: "keys", auth: { kind: "token", fields: [], form: "bearer" }, capabilities: ["things"], actions: only }];
+}
+"#;
+
 fn root(effects: &str, fixture: Option<Value>) -> tempfile::TempDir {
+    rooted(&LISTS.replace("EFFECTS", effects), fixture)
+}
+
+fn rooted(source: &str, fixture: Option<Value>) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let folder = root.path().join("connectors/things");
     std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
-    let source = LISTS.replace("EFFECTS", effects);
     std::fs::write(folder.join("index.ts"), source).unwrap_or_else(|error| panic!("{error}"));
     if let Some(fixture) = fixture {
         std::fs::write(folder.join(FILE), fixture.to_string()).unwrap_or_else(|error| panic!("{error}"));
@@ -75,6 +85,25 @@ fn a_connector_that_follows_its_fixtures_passes_and_publishes_its_ids() {
     assert_eq!(report.findings, Vec::<String>::new());
     let ids: Vec<&str> = report.ids.iter().map(String::as_str).collect();
     assert_eq!(ids, ["action:things/things.add", "action:things/things.list", "connector:things"]);
+}
+
+#[test]
+fn a_case_runs_under_its_sign_in_way_and_meets_only_that_way_s_actions() {
+    let source = format!("{}{KEYED}", LISTS.replace("EFFECTS", "[\"write\"]"));
+    let mut fixture = passing();
+    fixture["cases"][1]["method"] = json!("keys");
+    assert_eq!(findings(&rooted(&source, Some(fixture.clone()))), Vec::<String>::new());
+    fixture["cases"][0]["method"] = json!("keys");
+    fixture["cases"][3]["method"] = json!("nope");
+    let found = findings(&rooted(&source, Some(fixture)));
+    assert_eq!(
+        found,
+        [
+            "conformance connectors/things: lists two pages: the keys sign-in offers no action things.list",
+            "conformance connectors/things: accounts: names the sign-in nope, which the connector does not offer",
+            "conformance connectors/things: things.list has no case in conformance.json",
+        ]
+    );
 }
 
 #[test]
@@ -162,5 +191,8 @@ fn an_action_that_declares_the_statuses_it_handles_skips_only_those_replays() {
     let mut unknown = passing();
     unknown["handles"] = json!({ "things.remove": [404] });
     let found = findings(&root("[\"write\"]", Some(unknown)));
-    assert_eq!(found, ["conformance connectors/things: handles names things.remove, which the connector does not offer"]);
+    assert_eq!(
+        found,
+        ["conformance connectors/things: handles names things.remove, which the connector does not offer"]
+    );
 }

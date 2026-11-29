@@ -1,6 +1,6 @@
 import { type ConfigSchema, type Creds, type Language, entries, fail, pick, settingField, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
-import { mcp } from "sdk/connectors/contracts.ts";
-import { API_KEY, APPLICATION_KEY, type Rest, actions as restActions, keysOf, names, offers, run, validate } from "./rest.ts";
+import { mcp, offering } from "sdk/connectors/contracts.ts";
+import { API_KEY, APPLICATION_KEY, type Rest, WRONG_API_KEY, WRONG_APPLICATION_KEY, actions as restActions, keysOf, names, run, validate } from "./rest.ts";
 
 export const SITE = "site";
 
@@ -47,11 +47,26 @@ export function provider() {
     schema_version: 2,
     name: "Datadog",
     logo: "logo.svg",
-    capabilities: ["mcp", "observability"],
+    capabilities: ["mcp"],
     auth: { kind: "loopback" },
-    actions: [...mcp(), ...restActions()],
+    actions: mcp(),
   };
 }
+
+export const messages = ({ language }: { language: Language }): Record<string, string> => ({
+  [WRONG_API_KEY]: pick(
+    language,
+    WRONG_API_KEY,
+    "Datadog rechazó la API key. Cópiala de nuevo desde Organization Settings → API Keys del sitio elegido.",
+    "O Datadog recusou a API key. Copie de novo em Organization Settings → API Keys do site escolhido.",
+  ),
+  [WRONG_APPLICATION_KEY]: pick(
+    language,
+    WRONG_APPLICATION_KEY,
+    "Datadog aceptó la API key pero rechazó la application key. Cópiala de nuevo desde el panel de la service account y comprueba que la cuenta puede leer dashboards (dashboards_read).",
+    "O Datadog aceitou a API key mas recusou a application key. Copie de novo no painel da service account e confira se a conta pode ler dashboards (dashboards_read).",
+  ),
+});
 
 export function presentation({ language }: { language: Language }) {
   return {
@@ -89,7 +104,7 @@ export function alternatives({ language }: { language: Language }, ctx: Ctx) {
   const site = pick(language, "Datadog", "de Datadog", "do Datadog");
   const fields = [siteField(ctx, language), tokenField(API_KEY, api, keyHelp(language), true), tokenField(APPLICATION_KEY, application, applicationHelp(language), true)];
   const alternative = tokenAlternative(language, "access_token", way, site, fields, "json");
-  return [{ ...alternative, auth: { ...alternative.auth, holder: "service" } }];
+  return [offering({ ...alternative, auth: { ...alternative.auth, holder: "service" } }, ["observability"], restActions())];
 }
 
 export const signIn = {
@@ -123,14 +138,9 @@ function restOf(ctx: Ctx, creds: Creds): Rest | undefined {
   return keys === undefined ? undefined : { base: apiOf(ctx, siteIn(ctx, creds)), keys, ctx };
 }
 
-const throughMcp = (action: string) =>
-  fail("permanent", `the action \`${action}\` needs a service account; this Datadog connection goes through the MCP server, whose tools are offered directly`);
-
 export function call({ action, args, creds }: { action: string; args: Record<string, unknown>; creds: Creds }, ctx: Ctx) {
   const rest = restOf(ctx, creds);
-  if (rest !== undefined && action === "mcp.tools") return names().map((name) => ({ name }));
-  if (rest !== undefined && offers(action)) return run(rest, action, args);
-  if (offers(action)) return throughMcp(action);
+  if (rest !== undefined) return run(rest, action, args);
   if (action !== "mcp.tools") return unknownAction(action);
   const url = typeof creds.settings?.url === "string" && creds.settings.url !== "" ? creds.settings.url : fail("permanent", "the argument `url` is missing or has the wrong type");
   return ctx.mcp.tools({ url, token: creds.token }).map((name: string) => ({ name }));

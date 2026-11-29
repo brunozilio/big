@@ -643,6 +643,19 @@ async fn an_api_token_connects_without_a_browser_and_is_kept_without_expiry() {
         (kept.access_token.as_str(), kept.expires_at, kept.method.as_deref()),
         ("zt-123", None, Some("api_token"))
     );
+    assert_eq!(done["connection"]["capabilities"], json!(["code"]), "the token way offers only its own capabilities");
+    let record = world.store.connections_of(domain::principal::LOCAL_USER).expect("listed");
+    let record = record.into_iter().find(|record| record.id == id).expect("kept");
+    let connection = domain::connection::Connection {
+        id: domain::connection::ConnectionId::from(id.as_str()),
+        provider: domain::connection::ProviderKey::from("web"),
+        label: record.label.clone(),
+        account: String::new(),
+        capabilities: ["tracker", "code"].map(domain::connection::Capability::from).to_vec(),
+    };
+    let refused = world.connectors.call(&connection, &json!({}), "tracker.search", &json!({}), "k1").await;
+    assert!(refused.is_err_and(|error| error.message.contains("not offered")));
+    assert!(world.connectors.call(&connection, &json!({}), "code.repos", &json!({}), "k2").await.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]

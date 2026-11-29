@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use axum::http::StatusCode;
 use connectors::{
     AccountOption, Answered, AuthSpec, Authorization, DeviceApp, DeviceCode, Grant, Loopback, Polled, Proceeded,
     ProviderDescriptor, Started, Stepped,
 };
-use axum::http::StatusCode;
 use domain::Language;
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
 use serde_json::{Value, json};
@@ -227,7 +227,8 @@ pub async fn start(
             let relay = crate::relay::for_connector(shared.port, &authorization.redirect_uri);
             let returns = !sign_in.0.listens();
             let flow = opened(Waiting::Redirect { sign_in, authorization })?;
-            let watched = watcher.is_some_and(|(device, port)| shared.backend.browser.watch_listening(&device, &flow, &url, port));
+            let watched = watcher
+                .is_some_and(|(device, port)| shared.backend.browser.watch_listening(&device, &flow, &url, port));
             let mut answer = json!({
                 "flow": flow, "kind": "redirect", "url": url, "paste": relay.is_some(), "returns": returns, "opened": watched,
             });
@@ -276,7 +277,11 @@ fn here_only(language: Language) -> String {
 
 type Watcher = Option<(String, u16)>;
 
-async fn redirected(shared: &crate::state::Ctx, sign_in: &Loopback, owner: &str) -> ApiResult<(Authorization, Watcher)> {
+async fn redirected(
+    shared: &crate::state::Ctx,
+    sign_in: &Loopback,
+    owner: &str,
+) -> ApiResult<(Authorization, Watcher)> {
     let http = shared.backend.connectors.http();
     if crate::scope::shared_mode() && sign_in.0.listens() {
         let device = listening_browser(shared, owner)?;
@@ -295,7 +300,9 @@ async fn redirected(shared: &crate::state::Ctx, sign_in: &Loopback, owner: &str)
 fn listening_browser(shared: &Shared, owner: &str) -> ApiResult<String> {
     match shared.backend.browser.resolve(&crate::browser_devices::of_owner(owner)) {
         browser::Resolved::Browser(device) => Ok(device),
-        browser::Resolved::NoneConnected | browser::Resolved::Several(_) => Err(ApiError::bad(here_only(shared.language()))),
+        browser::Resolved::NoneConnected | browser::Resolved::Several(_) => {
+            Err(ApiError::bad(here_only(shared.language())))
+        }
     }
 }
 
@@ -311,7 +318,8 @@ pub fn request_of(method: &str, path: &str, query: &Value, origin: &str, body: &
 
 fn relayed_request(origin: &str, sent: &Value) -> Option<Value> {
     let url = url::Url::parse(sent["url"].as_str()?).ok()?;
-    let query: serde_json::Map<String, Value> = url.query_pairs().map(|(name, value)| (name.into_owned(), json!(value))).collect();
+    let query: serde_json::Map<String, Value> =
+        url.query_pairs().map(|(name, value)| (name.into_owned(), json!(value))).collect();
     let method = sent["method"].as_str().unwrap_or("GET");
     Some(request_of(method, url.path(), &Value::Object(query), origin, sent["body"].as_str().unwrap_or_default()))
 }
@@ -539,9 +547,16 @@ fn connection(id: &str, descriptor: &ProviderDescriptor) -> Connection {
     }
 }
 
+fn offered(shared: &Shared, provider: &str, method: Option<&str>) -> ApiResult<ProviderDescriptor> {
+    let found = descriptor(shared, provider)?;
+    Ok(shared.backend.connectors.offered(&found.key, method).unwrap_or(found))
+}
+
 async fn accounts(shared: &Shared, flow: &Flow, mut grant: Grant) -> Stage {
     let provider = flow.provider.as_str();
-    let Ok(found) = descriptor(shared, provider) else { return unknown_provider(shared.language()) };
+    let Ok(found) = offered(shared, provider, flow.method.as_deref()) else {
+        return unknown_provider(shared.language());
+    };
     grant.method.clone_from(&flow.method);
     let probe = format!("probe-{}", random_id().unwrap_or_default());
     let keeper = shared.backend.connectors.keeper();
@@ -584,7 +599,9 @@ fn nothing_to_choose(found: &ProviderDescriptor, language: Language) -> String {
 
 async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOption) -> Stage {
     let provider = flow.provider.as_str();
-    let Ok(found) = descriptor(shared, provider) else { return unknown_provider(shared.language()) };
+    let Ok(found) = offered(shared, provider, grant.method.as_deref().or(flow.method.as_deref())) else {
+        return unknown_provider(shared.language());
+    };
     let records = shared.backend.store.connections_of(&flow.holder).unwrap_or_default();
     let same =
         records.iter().find(|record| record.provider == provider && record.account.as_deref() == Some(&chosen.label));

@@ -33,24 +33,41 @@
     {
       "name": "a service account is checked against the site's REST API",
       "action": "accounts",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
-        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/validate", "body": {"valid": true}}
+        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/validate", "body": {"valid": true}},
+        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/dashboard?count=1", "body": {"dashboards": []}}
       ],
       "expect": {"ok": [{"id": "datadoghq.eu", "label": "Datadog EU1", "settings": {"site": "datadoghq.eu", "shown": {"tools": 15, "host": "datadoghq.eu"}}}]},
+      "sent": ["GET https://api.datadoghq.eu/api/v1/validate", "GET https://api.datadoghq.eu/api/v1/dashboard?count=1"]
+    },
+    {
+      "name": "a wrong API key is refused before the application key is tried",
+      "action": "accounts",
+      "method": "access_token",
+      "creds": {"token": "{\"api_key\": \"bad\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
+      "http": [
+        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/validate", "status": 403, "body": {"errors": ["Forbidden"]}}
+      ],
+      "expect": {"error": "auth"},
       "sent": ["GET https://api.datadoghq.eu/api/v1/validate"]
     },
     {
-      "name": "a service account lists the REST actions as its tools",
-      "action": "mcp.tools",
-      "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
+      "name": "a wrong application key is refused at connect",
+      "action": "accounts",
+      "method": "access_token",
+      "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"bad\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
+        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/validate", "body": {"valid": true}},
+        {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/dashboard?count=1", "status": 403, "body": {"errors": ["Forbidden"]}}
       ],
-      "expect": {"ok": [{"name": "observability.search"}]}
+      "expect": {"error": "auth"}
     },
     {
       "name": "logs are searched and the cursor comes back",
       "action": "observability.search",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "POST", "url": "https://api.datadoghq.eu/api/v2/logs/events/search", "body": {"data": [{"id": "l1", "type": "log", "attributes": {"message": "boom", "service": "web", "status": "error"}}], "meta": {"page": {"after": "c2"}}}}
@@ -61,6 +78,7 @@
     {
       "name": "spans are aggregated by service",
       "action": "observability.aggregate",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "POST", "url": "https://api.datadoghq.eu/api/v2/spans/analytics/aggregate", "body": {"data": {"buckets": [{"by": {"service": "web"}, "computes": {"c0": 3}}]}, "meta": {}}}
@@ -71,6 +89,7 @@
     {
       "name": "a trace is read from its spans",
       "action": "observability.trace",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "POST", "url": "https://api.datadoghq.eu/api/v2/spans/events/search", "body": {"data": [{"id": "s1", "attributes": {"trace_id": "abc", "service": "web"}}], "meta": {}}}
@@ -81,6 +100,7 @@
     {
       "name": "a metric's timeseries is queried",
       "action": "observability.metric",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/query?from=", "body": {"series": [{"metric": "system.cpu.user", "scope": "host:a", "expression": "avg:system.cpu.user{host:a}", "pointlist": [[1000, 1.5]]}]}}
@@ -91,6 +111,7 @@
     {
       "name": "metrics are listed by name",
       "action": "observability.metrics",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/metrics?from=", "body": {"metrics": ["system.cpu.user", "trace.http.request"]}}
@@ -101,6 +122,7 @@
     {
       "name": "a metric's metadata and tags are read",
       "action": "observability.metric_context",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/metrics/system.cpu.user", "body": {"type": "gauge", "unit": "percent"}},
@@ -112,6 +134,7 @@
     {
       "name": "monitors are searched",
       "action": "observability.monitors",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/monitor/search?query=status", "body": {"monitors": [{"id": 1, "name": "CPU", "status": "Alert"}], "metadata": {"total_count": 1}}}
@@ -122,6 +145,7 @@
     {
       "name": "active incidents are listed",
       "action": "observability.incidents",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v2/incidents/search?query=state%3Aactive", "body": {"data": {"attributes": {"incidents": [{"data": {"id": "i1", "attributes": {"title": "Down", "state": "active"}}}], "total": 1}}}}
@@ -131,6 +155,7 @@
     {
       "name": "an incident is read",
       "action": "observability.incident",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v2/incidents/i1", "body": {"data": {"id": "i1", "attributes": {"title": "Down"}}}}
@@ -141,6 +166,7 @@
     {
       "name": "dashboards are filtered by the query",
       "action": "observability.dashboards",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/dashboard?count=", "body": {"dashboards": [{"id": "d1", "title": "Web"}, {"id": "d2", "title": "Billing"}]}}
@@ -151,6 +177,7 @@
     {
       "name": "a dashboard is read",
       "action": "observability.dashboard",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/dashboard/d1", "body": {"id": "d1", "title": "Web", "widgets": []}}
@@ -161,6 +188,7 @@
     {
       "name": "hosts are listed",
       "action": "observability.hosts",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/hosts?filter=web", "body": {"host_list": [{"name": "web-1", "up": true}], "total_matching": 1}}
@@ -171,6 +199,7 @@
     {
       "name": "catalog entities are searched",
       "action": "observability.entities",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v2/catalog/entity?filter%5Bname%5D=web", "body": {"data": [{"id": "e1", "attributes": {"name": "web", "kind": "service"}}]}}
@@ -181,6 +210,7 @@
     {
       "name": "notebooks are listed",
       "action": "observability.notebooks",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/notebooks?query=incident", "body": {"data": [{"id": 7, "attributes": {"name": "Incident review"}}]}}
@@ -191,6 +221,7 @@
     {
       "name": "a notebook is read",
       "action": "observability.notebook",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "http": [
         {"method": "GET", "url": "https://api.datadoghq.eu/api/v1/notebooks/7", "body": {"data": {"id": 7, "attributes": {"name": "Incident review", "cells": []}}}}
@@ -199,14 +230,9 @@
       "args": {"notebook": "7"}
     },
     {
-      "name": "an MCP connection does not reach the REST actions",
-      "action": "observability.search",
-      "creds": {"token": "at", "settings": {"site": "datadoghq.com", "url": "https://mcp.datadoghq.com/v1/mcp"}},
-      "expect": {"error": "permanent"}
-    },
-    {
       "name": "an unknown source is refused without a request",
       "action": "observability.search",
+      "method": "access_token",
       "creds": {"token": "{\"api_key\": \"ak\", \"application_key\": \"pk\"}", "settings": {"site": "datadoghq.eu"}},
       "args": {"source": "traces"},
       "expect": {"error": "permanent"}

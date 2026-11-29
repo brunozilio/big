@@ -81,13 +81,29 @@ fn definition(name: &str, provider: &str, record: &ConnectionRecord, action: &Ac
     })
 }
 
-fn tools_of(hub: &Connectors, records: Vec<ConnectionRecord>, wanted: &Wanted<'_>) -> Vec<Tool> {
+type Methods = std::collections::HashMap<String, Option<String>>;
+
+fn methods_of(hub: &Connectors, records: &[ConnectionRecord], runtime: &tokio::runtime::Handle) -> Methods {
+    let found = async {
+        let mut methods = Methods::new();
+        for record in records {
+            let method = hub.method(&domain::connection::ConnectionId::from(record.id.as_str())).await;
+            methods.insert(record.id.clone(), method);
+        }
+        methods
+    };
+    std::thread::scope(|scope| scope.spawn(|| runtime.block_on(found)).join().unwrap_or_default())
+}
+
+fn tools_of(hub: &Connectors, records: Vec<ConnectionRecord>, methods: &Methods, wanted: &Wanted<'_>) -> Vec<Tool> {
     let mut tools = Vec::new();
     for record in records {
         if !wanted.reaches(&record) {
             continue;
         }
-        let Ok(descriptor) = hub.descriptor(&ProviderKey::from(record.provider.as_str())) else { continue };
+        let method = methods.get(&record.id).cloned().flatten();
+        let key = ProviderKey::from(record.provider.as_str());
+        let Ok(descriptor) = hub.offered(&key, method.as_deref()) else { continue };
         for action in descriptor.actions.iter().filter(|action| wanted.takes(&record, action)) {
             let name = connector_tool(&record.label, &action.name);
             let definition = definition(&name, &descriptor.name, &record, action);
@@ -108,7 +124,9 @@ pub fn local(
 ) -> Option<LocalMcp> {
     let records = ctx.backend.store.connections_of(domain::principal::LOCAL_USER).unwrap_or_default();
     let hub = Arc::clone(&ctx.backend.connectors);
-    let tools = tools_of(&hub, records, wanted);
+    let records: Vec<ConnectionRecord> = records.into_iter().filter(|record| wanted.reaches(record)).collect();
+    let methods = methods_of(&hub, &records, &runtime);
+    let tools = tools_of(&hub, records, &methods, wanted);
     let session = Some(session).filter(|session| *session != super::EXTERNAL).map(str::to_owned);
     (!tools.is_empty())
         .then(|| LocalMcp::new(server(), Arc::new(ConnectorTools { hub, runtime, tools, session, known })))

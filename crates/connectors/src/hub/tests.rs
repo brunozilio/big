@@ -371,3 +371,4 @@ fn sends() -> domain::operation::Profile {
 
 mod catalog;
 mod redaction;
+mod ways;

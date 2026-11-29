@@ -1,4 +1,4 @@
-import { encode, fail, fetchJson, isObject, listIn, listOf, optionalNumber, optionalText, text } from "sdk/connectors/index.ts";
+import { classOf, encode, fail, fetchJson, isObject, listIn, listOf, optionalNumber, optionalText, text } from "sdk/connectors/index.ts";
 import { type Action, type Schema, looks, object, read } from "sdk/connectors/contracts.ts";
 
 export const API_KEY = "api_key";
@@ -229,12 +229,28 @@ export const actions = (): Action[] =>
 
 export const names = (): string[] => OFFERED.map((offered) => offered.name);
 
-export const offers = (action: string) => OFFERED.some((offered) => offered.name === action);
 
 export function run(rest: Rest, action: string, args: Record<string, unknown>) {
   const found = OFFERED.find((offered) => offered.name === action);
   return found ? found.handler(rest, args ?? {}) : fail("permanent", `the action \`${action}\` is not offered here`);
 }
 
-export const validate = (rest: Rest) => get(rest, "/api/v1/validate");
+export const WRONG_API_KEY = "Datadog refused the API key. Copy it again from Organization Settings → API Keys of the chosen site.";
+
+export const WRONG_APPLICATION_KEY =
+  "Datadog accepted the API key but refused the application key. Copy it again from the service account's panel and check that the account can read dashboards (dashboards_read).";
+
+function refusedAs(rest: Rest, path: string, params: Param[], told: string) {
+  try {
+    return get(rest, path, params);
+  } catch (error) {
+    if (classOf(error) === "auth") fail("auth", told);
+    throw error;
+  }
+}
+
+export function validate(rest: Rest) {
+  refusedAs(rest, "/api/v1/validate", [], WRONG_API_KEY);
+  refusedAs(rest, "/api/v1/dashboard", [["count", 1]], WRONG_APPLICATION_KEY);
+}
 

@@ -6,6 +6,7 @@ mod secrets;
 mod sessions;
 mod sign_in;
 mod socket;
+mod ways;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -25,10 +26,11 @@ use secrets::ScriptedSecrets;
 use sessions::McpSessions;
 pub use sign_in::ScriptedSignIn;
 use sign_in::{SIGN_IN, redirect};
+use ways::Ways;
 
 use crate::catalog::{self, EventSpec};
 use crate::config::{self, Configuration};
-use crate::descriptor::{ActionSpec, AlternateAuth, AuthSpec, Presentation, ProviderDescriptor, TokenSpec};
+use crate::descriptor::{ActionSpec, AlternateAuth, AuthSpec, Offered, Presentation, ProviderDescriptor, TokenSpec};
 use crate::error::ActionError;
 use crate::http::Http;
 use crate::oauth::{DeviceApp, Loopback, Stepped};
@@ -84,6 +86,7 @@ pub struct ScriptedProvider {
     labels: Labels,
     catalog: Vec<EventSpec>,
     holder: Option<Credential>,
+    ways: Ways,
 }
 
 fn holder_of(auth: &Value) -> Option<Credential> {
@@ -184,12 +187,6 @@ impl ScriptedProvider {
             auth: auth_of(&script, &key, &declared.auth)?,
             actions: declared.actions,
         };
-        if let Some(event) = catalog.iter().find(|event| !descriptor.capabilities.contains(&event.capability)) {
-            return Err(format!(
-                "{key}: the event {} is of {}, a capability it does not offer",
-                event.name, event.capability
-            ));
-        }
         let answers: Arc<dyn Answers> = Arc::new(Local);
         let sessions = Arc::new(McpSessions::default());
         let events = polls.then(|| ScriptedEvents {
@@ -200,7 +197,7 @@ impl ScriptedProvider {
         let secrets = (script.kind(secrets::READ) == "function")
             .then(|| ScriptedSecrets { script: script.clone(), sessions: Arc::clone(&sessions) });
         let holder = holder_of(&declared.auth);
-        Ok(ScriptedProvider {
+        let mut provider = ScriptedProvider {
             holder,
             key,
             script,
@@ -214,7 +211,27 @@ impl ScriptedProvider {
             shown: Mutex::default(),
             labels,
             catalog,
-        })
+            ways: Ways::default(),
+        };
+        provider.resolve_ways(&declared.auth)?;
+        Ok(provider)
+    }
+
+    fn resolve_ways(&mut self, auth: &Value) -> Result<(), String> {
+        let alternatives = self.local("alternatives", Language::default());
+        let descriptor = &self.descriptor;
+        let resolved = ways::resolve(&self.key, &descriptor.capabilities, &descriptor.actions, auth, &alternatives)?;
+        self.descriptor.capabilities = resolved.capabilities;
+        self.descriptor.actions = resolved.actions;
+        self.ways = resolved.ways;
+        if let Some(event) = self.catalog.iter().find(|event| !self.descriptor.capabilities.contains(&event.capability))
+        {
+            return Err(format!(
+                "{}: the event {} is of {}, a capability it does not offer",
+                self.key, event.name, event.capability
+            ));
+        }
+        Ok(())
     }
 
     pub fn with_answers(mut self, answers: Arc<dyn Answers>) -> ScriptedProvider {
@@ -350,6 +367,10 @@ impl Provider for ScriptedProvider {
 
     fn holder(&self) -> Option<Credential> {
         self.holder
+    }
+
+    fn offered(&self, method: Option<&str>) -> Option<Offered> {
+        Some(self.ways.offered(method))
     }
 
     fn alternatives(&self, language: Language) -> Vec<AlternateAuth> {

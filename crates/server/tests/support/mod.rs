@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use agent_engine::fake::FakeEngine;
 use async_trait::async_trait;
-use connectors::ownership::Credential;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use connectors::descriptor::object;
 use connectors::oauth::Dialect;
+use connectors::ownership::Credential;
 use connectors::{
     AccountOption, ActionError, ActionSpec, AlternateAuth, Answered, AuthSpec, Authorization, Connectors, Credentials,
     DeviceApp, FakeHttp, FixedClock, Grant, Http, Loopback, LoopbackSignIn, Provider, ProviderDescriptor, TokenField,
@@ -408,7 +408,15 @@ impl Provider for Web {
         descriptor.key = ProviderKey::from("web");
         descriptor.name = "Web".into();
         descriptor.auth = AuthSpec::Loopback(Loopback::new(WebSignIn));
+        descriptor.capabilities.push(Capability::from("code"));
+        descriptor.actions.push(ActionSpec::read("code.repos", object(&[], &[]), json!({}), looked()));
         descriptor
+    }
+
+    fn offered(&self, method: Option<&str>) -> Option<connectors::Offered> {
+        let (capability, action) =
+            if method == Some("api_token") { ("code", "code.repos") } else { ("tracker", "tracker.search") };
+        Some(connectors::Offered { capabilities: vec![Capability::from(capability)], actions: vec![action.to_owned()] })
     }
 
     fn alternatives(&self, language: domain::Language) -> Vec<AlternateAuth> {
@@ -422,7 +430,17 @@ impl Provider for Web {
             auth: AuthSpec::Loopback(Loopback::new(WebSignIn)),
             holder: Some(Credential::Service),
         };
-        vec![AlternateAuth::token(language, "api_token", "Usar API token", "da Web", vec![token, site], TokenForm::Bearer), service]
+        vec![
+            AlternateAuth::token(
+                language,
+                "api_token",
+                "Usar API token",
+                "da Web",
+                vec![token, site],
+                TokenForm::Bearer,
+            ),
+            service,
+        ]
     }
 
     async fn call(&self, _: &dyn Http, _: &Credentials, _: &str, _: &Value, _: &str) -> Result<Value, ActionError> {

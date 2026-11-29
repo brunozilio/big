@@ -137,6 +137,35 @@ async fn the_content_declares_the_resources_and_a_connection_s_actions_become_to
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_connection_s_tools_are_the_actions_of_the_way_it_signed_in_with() {
+    let world = World::new().await;
+    for (id, label, method) in [("w1", "Web Login", None), ("w2", "Web Token", Some("api_token"))] {
+        let record = store::ConnectionRecord {
+            id: id.into(),
+            provider: "web".into(),
+            label: label.into(),
+            account: Some(label.into()),
+            capabilities: vec!["tracker".into(), "code".into()],
+            settings: json!({}),
+        };
+        world.store.save_connection(&record).expect("connection");
+        let grant = connectors::Grant { method: method.map(str::to_owned), ..connectors::Grant::bearer("tok") };
+        let id = domain::connection::ConnectionId::from(id);
+        world.connectors.keeper().keep(&id, &grant).await.expect("grant");
+    }
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(asked(&world, &[], Some("wrong"), None, &list).await.0, StatusCode::UNAUTHORIZED);
+    let token = token(&world);
+    let (_, _, tools) = asked(&world, &[("mcp-resources", "connectors")], Some(&token), None, &list).await;
+    let names: Vec<String> = tools["result"]["tools"]
+        .as_array()
+        .map(|tools| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let web: Vec<&str> = names.iter().map(String::as_str).filter(|name| name.starts_with("web-")).collect();
+    assert_eq!(web, ["web-login_tracker_search", "web-token_code_repos"], "{tools}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_resource_gets_what_it_needs_from_the_headers_and_says_what_it_is() {
     let world = World::new().await;
     let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });

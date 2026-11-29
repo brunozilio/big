@@ -129,6 +129,10 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
         None
     }
 
+    fn offered(&self, _method: Option<&str>) -> Option<crate::descriptor::Offered> {
+        None
+    }
+
     fn chooses(&self) -> Vec<String> {
         Vec::new()
     }

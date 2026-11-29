@@ -43,6 +43,10 @@ export type Action = {
   secretFields?: string[];
 } & Profile;
 
+export type Offers = { capabilities?: string[]; actions?: Action[] };
+
+export const offering = <T extends object>(way: T, capabilities: string[], actions: Action[]): T & Offers => ({ ...way, capabilities, actions });
+
 export const looks = (untrusted = false, sensitive = false, more: Effect[] = []): Profile => ({
   effects: ["read", ...more],
   risk: "low",

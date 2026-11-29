@@ -12,6 +12,7 @@ use serde_json::Map;
 pub use fixture::FILE;
 use fixture::{ACCOUNTS, Fixture};
 
+use crate::descriptor::ProviderDescriptor;
 use crate::provider::Provider;
 use crate::scripted::{ENTRY, FOLDER, ScriptedProvider};
 
@@ -55,7 +56,8 @@ fn checked_alone(content: &Path, name: &str) -> (Vec<String>, BTreeSet<String>) 
 
 fn fixture_of(content: &Path, name: &str) -> Result<Fixture, String> {
     let path = content.join(FOLDER).join(name).join(FILE);
-    let text = std::fs::read_to_string(&path).map_err(|_| format!("declares no {FILE}: every connector ships its fixtures"))?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| format!("declares no {FILE}: every connector ships its fixtures"))?;
     fixture::parsed(&text)
 }
 
@@ -104,13 +106,35 @@ fn declared(provider: &dyn Provider) -> Vec<String> {
         .collect()
 }
 
+fn way_of(provider: &dyn Provider, method: Option<&str>) -> Result<ProviderDescriptor, String> {
+    let known = provider.alternatives(domain::Language::default());
+    match method {
+        Some(method) if !known.iter().any(|alternate| alternate.key == method) => {
+            Err(format!("names the sign-in {method}, which the connector does not offer"))
+        }
+        _ => Ok(provider.descriptor().narrowed(provider.offered(method).as_ref())),
+    }
+}
+
+fn offered_by_way(provider: &dyn Provider, case: &fixture::Case) -> Result<(), String> {
+    let way = way_of(provider, case.method.as_deref())?;
+    if case.action == ACCOUNTS || way.action(&case.action).is_some() {
+        return Ok(());
+    }
+    if provider.descriptor().action(&case.action).is_some() {
+        let method = case.method.as_deref().unwrap_or("main");
+        return Err(format!("the {method} sign-in offers no action {}", case.action));
+    }
+    Err(format!("the connector offers no action {}", case.action))
+}
+
 async fn exercised(loader: &Loader<'_>, provider: &dyn Provider, fixture: &Fixture) -> Vec<String> {
     let descriptor = provider.descriptor();
     let mut found = Vec::new();
     let mut covered = BTreeSet::new();
     for case in &fixture.cases {
-        if case.action != ACCOUNTS && descriptor.action(&case.action).is_none() {
-            found.push(format!("{}: the connector offers no action {}", case.name, case.action));
+        if let Err(why) = offered_by_way(provider, case) {
+            found.push(format!("{}: {why}", case.name));
             continue;
         }
         covered.insert(case.action.clone());

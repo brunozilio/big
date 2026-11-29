@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::Language;
-use domain::redact::Redactor;
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
 use domain::origin::{Attribution, Origin};
+use domain::redact::Redactor;
 use serde_json::{Map, Value};
 
 use crate::calls::{CallSink, Called};
@@ -120,6 +120,19 @@ impl Connectors {
         self.entry(key).map(|entry| &entry.descriptor)
     }
 
+    pub fn offered(&self, key: &ProviderKey, method: Option<&str>) -> Result<ProviderDescriptor, ActionError> {
+        self.entry(key).map(|entry| entry.descriptor.narrowed(entry.provider.offered(method).as_ref()))
+    }
+
+    pub async fn method(&self, connection: &ConnectionId) -> Option<String> {
+        self.keeper.store().load(connection).await.ok().flatten().and_then(|grant| grant.method)
+    }
+
+    pub async fn offered_to(&self, connection: &Connection) -> Result<ProviderDescriptor, ActionError> {
+        let method = self.method(&connection.id).await;
+        self.offered(&connection.provider, method.as_deref())
+    }
+
     pub fn presentation(&self, key: &ProviderKey, language: Language) -> Result<Presentation, ActionError> {
         self.entry(key).map(|entry| entry.provider.presentation(language))
     }
@@ -129,8 +142,7 @@ impl Connectors {
     }
 
     pub fn credential(&self, key: &ProviderKey) -> Result<crate::ownership::Credential, ActionError> {
-        self.entry(key)
-            .map(|entry| crate::ownership::Credential::of(&entry.descriptor.auth, entry.provider.holder()))
+        self.entry(key).map(|entry| crate::ownership::Credential::of(&entry.descriptor.auth, entry.provider.holder()))
     }
 
     pub fn told(&self, key: &ProviderKey, language: Language, text: &str) -> String {
@@ -226,6 +238,10 @@ impl Connectors {
         let entry = self.entry(&connection.provider)?;
         let spec = entry.descriptor.action(action).ok_or_else(|| unknown_action(action))?;
         let capability = Capability::of_action(action).ok_or_else(|| unknown_action(action))?;
+        let method = self.method(&connection.id).await;
+        if entry.provider.offered(method.as_deref()).is_some_and(|offered| !offered.takes(action)) {
+            return Err(unknown_action(action));
+        }
         if !connection.offers(&capability) {
             return Err(ActionError::permanent(format!(
                 "the connection `{}` does not offer `{capability}`",
@@ -283,7 +299,9 @@ impl Connectors {
         self.counted(connection, POLL, Some(&trigger), polled.is_ok());
         let mut batch = polled.inspect_err(|error| self.limiter.learn(&connection.id, error))?;
         batch.events.iter_mut().for_each(|event| entry.named(event));
-        batch.events.retain(|event| connection.offers(&event.capability));
+        let offered = entry.provider.offered(self.method(&connection.id).await.as_deref());
+        let by_way = |capability: &Capability| offered.as_ref().is_none_or(|way| way.capabilities.contains(capability));
+        batch.events.retain(|event| connection.offers(&event.capability) && by_way(&event.capability));
         Ok(Some(batch))
     }
 

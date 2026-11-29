@@ -28,7 +28,7 @@ pub mod texts;
 pub use catalog::EventSpec;
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use descriptor::{
-    ActionSpec, AlternateAuth, AuthSpec, Idempotency, Presentation, ProviderDescriptor, TokenField, TokenForm,
+    ActionSpec, AlternateAuth, AuthSpec, Idempotency, Offered, Presentation, ProviderDescriptor, TokenField, TokenForm,
     TokenSpec,
 };
 pub use error::{ActionError, ErrorClass};
