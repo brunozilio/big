@@ -233,6 +233,15 @@
               "name": "key",
               "placeholder": "sk-ant-api…",
               "secret": true
+            },
+            {
+              "help": "Só para uma chave que não é restrita a um workspace: o workspace em que as chamadas rodam.",
+              "kind": "text",
+              "label": "ID do workspace",
+              "mono": true,
+              "name": "workspace",
+              "optional": true,
+              "placeholder": "wrkspc_…"
             }
           ],
           "key": "api_key",
@@ -367,7 +376,26 @@
     },
     {
       "ai": true,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "button": "Conectar",
+          "fields": [
+            {
+              "help": "No aistudio.google.com, abra API keys e crie uma chave no projeto do Google Cloud da organização com faturamento ativo. Ela é cobrada desse projeto por uso, não da assinatura de uma pessoa.",
+              "kind": "text",
+              "label": "API key do Gemini",
+              "mono": true,
+              "name": "key",
+              "placeholder": "AIza…",
+              "secret": true
+            }
+          ],
+          "key": "api_key",
+          "label": "Usar uma API key do Gemini",
+          "signIn": "token",
+          "site": "Google AI Studio"
+        }
+      ],
       "button": "Entrar com Antigravity",
       "description": "Sua conta Antigravity",
       "fields": [],

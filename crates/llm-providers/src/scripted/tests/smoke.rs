@@ -11,8 +11,8 @@ fn loaded(name: &str) -> ScriptedProvider {
 fn grok_loads_and_answers_through_its_script() {
     let grok = loaded("grok");
     assert_eq!(
-        (grok.id(), grok.wire(None), grok.path(None), grok.rank()),
-        ("grok-subscription", "responses", "/responses", 60)
+        (grok.id(), grok.wire(None), grok.path(&Config::default(), None, &Value::Null), grok.rank()),
+        ("grok-subscription", "responses", "/responses".to_owned(), 60)
     );
     assert!(grok.logo().starts_with("<svg"));
     let tokens = Tokens { refresh_token: "r".into(), ..Tokens::bearer("a") };
@@ -23,7 +23,7 @@ fn grok_loads_and_answers_through_its_script() {
     let refresh = grok.refresh(&tokens).unwrap_or_else(|| panic!("refresh"));
     assert!(refresh.body.contains("refresh_token=r"), "{}", refresh.body);
     let page = json!({"data": [{"id": "grok-4.6", "context_windows": [256000, 500000]}, {"id": "grok-imagine"}]});
-    let models = crate::catalog::collect(&grok, |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(&grok, &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].window, Some(500000));
 }

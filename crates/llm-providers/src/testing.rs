@@ -77,8 +77,8 @@ impl Provider for Stand {
     fn headers(&self, config: &Config) -> Vec<(String, String)> {
         vec![("authorization".into(), format!("Bearer {}", config.api_key))]
     }
-    fn path(&self, _model: Option<&ModelOption>) -> &'static str {
-        "/chat"
+    fn path(&self, _config: &Config, _model: Option<&ModelOption>, _body: &Value) -> String {
+        "/chat".to_owned()
     }
     fn shape(
         &self,
@@ -92,7 +92,7 @@ impl Provider for Stand {
     fn catalog(&self, config: &Config, after: &str) -> Call {
         Call::get(self, config, &format!("/models?after={after}"))
     }
-    fn page(&self, value: &Value) -> Result<Page, ProviderError> {
+    fn page(&self, _config: &Config, value: &Value) -> Result<Page, ProviderError> {
         let models = value["data"].as_array().ok_or_else(|| ProviderError::Invalid("no model array".into()))?;
         let models = models
             .iter()

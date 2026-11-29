@@ -50,7 +50,7 @@ fn tier(log: &Log) -> Value {
 }
 
 fn page(value: &Value) -> Vec<domain::ModelOption> {
-    antigravity().page(value).unwrap_or_else(|e| panic!("{e}")).models
+    antigravity().page(&crate::Config::default(), value).unwrap_or_else(|e| panic!("{e}")).models
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_turn_goes_to_the_daily_host_for_the_accounts_project() {
     let config = signed_in();
     assert!(config.validate(antigravity()).is_ok());
     assert_eq!(
-        format!("{}{}", config.base(antigravity()), antigravity().path(None)),
+        format!("{}{}", config.base(antigravity()), antigravity().path(&config, None, &Value::Null)),
         "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse"
     );
     let headers = config.headers(antigravity());
@@ -164,7 +164,7 @@ fn a_credential_without_a_project_asks_for_a_new_sign_in() {
 #[test]
 fn an_empty_catalog_falls_back_to_the_known_models() {
     let models =
-        crate::catalog::collect(antigravity(), |_| Ok::<_, ProviderError>(json!({"models": {}}))).unwrap_or_default();
+        crate::catalog::collect(antigravity(), &crate::Config::default(), |_| Ok::<_, ProviderError>(json!({"models": {}}))).unwrap_or_default();
     assert_eq!(models.len(), FALLBACK);
     assert!(antigravity().serves("gemini-3.8-flash-high") && antigravity().serves("claude-opus-5-5-high"));
 }
@@ -203,7 +203,7 @@ fn a_list_of_models_and_an_unknown_answer_are_read_too() {
     assert_eq!(models[0].id, "antigravity-subscription:gpt-oss-120b-medium");
     assert_eq!(models[0].capabilities.as_ref().map(|c| c.reasoning), Some(false));
     assert!(page(&json!({})).is_empty());
-    let fallback = crate::catalog::collect(antigravity(), |_| Ok::<_, ProviderError>(json!({}))).unwrap_or_default();
+    let fallback = crate::catalog::collect(antigravity(), &crate::Config::default(), |_| Ok::<_, ProviderError>(json!({}))).unwrap_or_default();
     assert_eq!(fallback.len(), FALLBACK);
 }
 

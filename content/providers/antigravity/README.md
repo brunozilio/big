@@ -32,3 +32,14 @@ budget.
 The catalog is `v1internal:fetchAvailableModels` for the project; when it
 answers nothing usable, a fixed list of the models Antigravity advertises is
 offered.
+
+It also connects with a Gemini API key (`ways` → `api_key`, holder
+`service`), the pay-per-use key of the organization's Google Cloud project
+made in `aistudio.google.com`: it goes as `x-goog-api-key` to the Gemini API at
+`gemini_api` (`generativelanguage.googleapis.com/v1beta`), the turn is
+`/models/<model>:streamGenerateContent?alt=sse` (`path`) with the bare
+`generateContent` request taken out of the Cloud Code envelope (`bind`), and
+the catalog is `/v1beta/models` (Gemini models that stream, paged by
+`nextPageToken`, with no fixed fallback list). It is never refreshed and reads
+no quota. In shared mode this is the only way offered, since the Google sign-in
+is a person's own subscription.

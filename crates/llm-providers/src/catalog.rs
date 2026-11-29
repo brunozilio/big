@@ -33,16 +33,17 @@ pub struct Page {
 
 pub fn collect<E: From<ProviderError>>(
     provider: &dyn Provider,
+    config: &Config,
     mut fetch: impl FnMut(&str) -> Result<Value, E>,
 ) -> Result<Vec<ModelOption>, E> {
     let mut out = Vec::new();
     let mut after = String::new();
     let mut seen = std::collections::HashSet::new();
     for _ in 0..MAX_PAGES {
-        let page = provider.page(&fetch(&after)?)?;
+        let page = provider.page(config, &fetch(&after)?)?;
         out.extend(page.models);
         let Some(next) = page.next else {
-            return Ok(provider.finish(out));
+            return Ok(provider.finish(config, out));
         };
         if next.is_empty() || next == after || !seen.insert(next.clone()) {
             return Err(ProviderError::Invalid("model pagination cursor did not advance".into()).into());
@@ -125,7 +126,7 @@ mod tests {
     #[test]
     fn pages_are_followed_until_the_last_and_a_repeated_cursor_is_refused() {
         let mut asked = Vec::new();
-        let models = collect(&KEYED, |after| {
+        let models = collect(&KEYED, &Config::default(), |after| {
             asked.push(after.to_owned());
             Ok::<_, ProviderError>(if after.is_empty() {
                 json!({"data": [{"id": "a"}], "next": "p2"})
@@ -135,7 +136,7 @@ mod tests {
         });
         assert_eq!(models.map(|m| m.len()), Ok(2));
         assert_eq!(asked, ["", "p2"]);
-        let stuck = collect(&KEYED, |_| Ok::<_, ProviderError>(json!({"data": [], "next": "x"})));
+        let stuck = collect(&KEYED, &Config::default(), |_| Ok::<_, ProviderError>(json!({"data": [], "next": "x"})));
         assert!(stuck.is_err());
     }
 

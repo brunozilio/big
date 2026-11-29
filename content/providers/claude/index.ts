@@ -4,6 +4,7 @@ import {
   apiKeyConfig,
   apiKeyWay,
   keyed,
+  pick,
   type Model,
   type Tokens,
   bearer,
@@ -112,27 +113,45 @@ export function ways({ language }: { language: string }) {
         "En platform.claude.com, abre el workspace de la organización → API Keys y crea una clave para este servidor. Se factura a la organización por uso, no a la suscripción de una persona.",
         "No platform.claude.com, abra o workspace da organização → API Keys e crie uma chave para este servidor. Ela é cobrada da organização por uso, não da assinatura de uma pessoa.",
       ],
+      extra: [
+        {
+          name: "workspace",
+          label: pick(language, "Workspace ID", "ID del workspace", "ID do workspace"),
+          kind: "text",
+          mono: true,
+          optional: true,
+          placeholder: "wrkspc_…",
+          help: pick(
+            language,
+            "Only for a key that is not scoped to a single workspace: the workspace the calls run in.",
+            "Solo para una clave que no está limitada a un workspace: el workspace donde corren las llamadas.",
+            "Só para uma chave que não é restrita a um workspace: o workspace em que as chamadas rodam.",
+          ),
+        },
+      ],
     }),
   ];
 }
 
 export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
   if (method !== API_KEY) invalid(`Claude has no way to sign in called ${method}`);
-  return apiKeyConfig(fields, "Anthropic");
+  const config = apiKeyConfig(fields, "Anthropic");
+  const workspace = typeof fields?.workspace === "string" ? fields.workspace.trim() : "";
+  if (/\s/.test(workspace)) invalid("the workspace ID contains whitespace");
+  return workspace === "" ? config : { ...config, auth: { access_token: config.api_key ?? "", account_id: workspace } };
 }
 
 export const base = (_: unknown, ctx) => ctx.config.api;
 
-const VERSION: [string, string] = ["anthropic-version", "2023-06-01"];
-
 export function headers({ config }: { config: Config }, ctx) {
   const sent: [string, string][] = [["accept", "text/event-stream"]];
   if (keyed(config)) {
-    sent.push(["x-api-key", config.api_key ?? ""], VERSION);
+    sent.push(bearer(config.api_key ?? ""), ["anthropic-version", ctx.config.api_version]);
+    if (config.auth?.account_id) sent.push(["anthropic-workspace-id", config.auth.account_id]);
   } else if (config.auth) {
     sent.push(
       bearer(config.auth.access_token),
-      VERSION,
+      ["anthropic-version", ctx.config.subscription_api_version],
       ["anthropic-beta", ctx.config.anthropic_beta],
       ["anthropic-dangerous-direct-browser-access", "true"],
       ["anthropic-client-platform", ctx.config.client_platform],

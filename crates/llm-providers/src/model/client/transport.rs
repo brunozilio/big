@@ -85,9 +85,10 @@ impl Transport {
     }
 
     pub(super) fn models(&self) -> Result<Vec<domain::ModelOption>, ModelError> {
-        catalog::collect(self.provider, |after| {
+        let config = self.config(false)?;
+        catalog::collect(self.provider, &config, |after| {
             let _turn = self.turns.take();
-            let call = self.provider.catalog(&self.config(false)?, after);
+            let call = self.provider.catalog(&config, after);
             match &call.body {
                 Some(body) => self.http.post(&call.url, &call.headers, body),
                 None => self.http.get(&call.url, &call.headers),
@@ -203,19 +204,21 @@ impl Transport {
             self.provider.bind(config, &mut body);
             body.to_string()
         };
-        let path = self.provider.path(self.model.as_ref());
         let headers = |config: &Config| {
             let mut headers = config.headers(self.provider);
             headers.extend(turn_headers.iter().cloned());
             headers
         };
         let mut config = self.config_under(false, cancel).await?;
-        let mut url = format!("{}{path}", config.base(self.provider));
+        let route = |config: &Config| {
+            format!("{}{}", config.base(self.provider), self.provider.path(config, self.model.as_ref(), &shaped))
+        };
+        let mut url = route(&config);
         let mut response = self.http.post_streaming(&url, &headers(&config), &bound(&config), cancel).await?;
         if self.provider.retries_after_refresh(response.status) {
             drop(response);
             config = self.config_under(true, cancel).await?;
-            url = format!("{}{path}", config.base(self.provider));
+            url = route(&config);
             response = self.http.post_streaming(&url, &headers(&config), &bound(&config), cancel).await?;
         }
         let limit = if response.status < 300 { request::STREAM_LIMIT } else { request::ERROR_LIMIT };

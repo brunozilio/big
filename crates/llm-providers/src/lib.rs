@@ -64,7 +64,7 @@ pub trait Provider: Sync {
     fn wire(&self, model: Option<&ModelOption>) -> &'static str;
     fn base(&self, config: &Config) -> String;
     fn headers(&self, config: &Config) -> Vec<(String, String)>;
-    fn path(&self, model: Option<&ModelOption>) -> &'static str;
+    fn path(&self, config: &Config, model: Option<&ModelOption>, body: &Value) -> String;
     fn shape(
         &self,
         model: Option<&ModelOption>,
@@ -73,7 +73,7 @@ pub trait Provider: Sync {
         intent: &Value,
     ) -> Result<(), ProviderError>;
     fn catalog(&self, config: &Config, after: &str) -> Call;
-    fn page(&self, value: &Value) -> Result<Page, ProviderError>;
+    fn page(&self, config: &Config, value: &Value) -> Result<Page, ProviderError>;
 
     fn bare(&self, raw: &str) -> Config {
         Config { api_key: raw.trim().to_owned(), ..Config::default() }
@@ -201,7 +201,7 @@ pub trait Provider: Sync {
         Err(ProviderError::Invalid(format!("{} does not read stream frames", self.name())))
     }
 
-    fn finish(&self, models: Vec<ModelOption>) -> Vec<ModelOption> {
+    fn finish(&self, _config: &Config, models: Vec<ModelOption>) -> Vec<ModelOption> {
         models
     }
 

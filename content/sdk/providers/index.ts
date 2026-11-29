@@ -89,7 +89,16 @@ export const keyed = (config: Config, method = API_KEY) =>
 
 export function apiKeyWay(
   language: string,
-  way: { site: string; label: Spoken; field: Spoken; placeholder: string; help: Spoken; key?: string; basis?: Basis },
+  way: {
+    site: string;
+    label: Spoken;
+    field: Spoken;
+    placeholder: string;
+    help: Spoken;
+    key?: string;
+    basis?: Basis;
+    extra?: Record<string, unknown>[];
+  },
 ) {
   const said = (spoken: Spoken) => pick(language, ...spoken);
   return {
@@ -99,7 +108,10 @@ export function apiKeyWay(
     label: said(way.label),
     button: pick(language, "Connect", "Conectar", "Conectar"),
     site: way.site,
-    fields: [{ name: "key", label: said(way.field), kind: "text", mono: true, secret: true, placeholder: way.placeholder, help: said(way.help) }],
+    fields: [
+      { name: "key", label: said(way.field), kind: "text", mono: true, secret: true, placeholder: way.placeholder, help: said(way.help) },
+      ...(way.extra ?? []),
+    ],
   };
 }
 

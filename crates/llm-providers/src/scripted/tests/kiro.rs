@@ -30,7 +30,7 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 }
 
 fn listed(value: &Value) -> Vec<ModelOption> {
-    kiro().page(value).unwrap_or_else(|e| panic!("{e}")).models
+    kiro().page(&crate::Config::default(), value).unwrap_or_else(|e| panic!("{e}")).models
 }
 
 fn model(id: &str) -> ModelOption {
@@ -129,7 +129,7 @@ fn it_is_served_from_the_profiles_region_with_its_token() {
 
 #[test]
 fn a_page_lists_ids_names_and_limits() {
-    let page = kiro().page(&json!({"defaultModel": {"modelId": "auto"}, "models": [
+    let page = kiro().page(&crate::Config::default(), &json!({"defaultModel": {"modelId": "auto"}, "models": [
         {"modelId": "auto", "modelName": "auto", "tokenLimits": {"maxInputTokens": 1000000, "maxOutputTokens": 64000}},
         {"modelId": "glm-5", "modelName": "glm-5", "tokenLimits": {"maxInputTokens": 200000}},
         {"modelName": "nameless"}
@@ -181,7 +181,7 @@ fn the_request_names_the_cli_the_account_and_the_page() {
     };
     assert_eq!(body(""), json!({"origin": "KIRO_CLI", "profileArn": "arn:p"}));
     assert_eq!(body("n2")["nextToken"], "n2");
-    assert!(kiro().page(&json!({})).is_err());
+    assert!(kiro().page(&crate::Config::default(), &json!({})).is_err());
 }
 
 #[test]

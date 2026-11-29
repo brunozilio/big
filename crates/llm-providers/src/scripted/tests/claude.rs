@@ -202,9 +202,9 @@ fn the_output_limit_is_the_smaller_of_what_the_model_declares_and_what_the_reque
 
 #[test]
 fn an_empty_catalog_falls_back_to_the_current_priced_family() {
-    let models = crate::catalog::collect(claude(), |_| Ok::<_, ProviderError>(json!({"data": []}))).unwrap_or_default();
+    let models = crate::catalog::collect(claude(), &crate::Config::default(), |_| Ok::<_, ProviderError>(json!({"data": []}))).unwrap_or_default();
     assert_eq!(models.len(), 4);
-    assert!(crate::catalog::collect(claude(), |_| Ok::<_, ProviderError>(json!({}))).is_err());
+    assert!(crate::catalog::collect(claude(), &crate::Config::default(), |_| Ok::<_, ProviderError>(json!({}))).is_err());
     for model in &models {
         let id = model.id.rsplit(':').next().unwrap_or_default();
         assert!(claude().prices().price(id).is_some(), "{id}");

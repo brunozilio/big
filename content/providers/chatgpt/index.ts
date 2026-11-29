@@ -164,8 +164,8 @@ function listed(ctx, item) {
   return [found];
 }
 
-export function page({ value }, ctx) {
-  if (Array.isArray(value?.data)) return { models: value.data.flatMap((item) => listed(ctx, item)), next: null };
+export function page({ value, config }: { value; config: Config }, ctx) {
+  if (keyed(config)) return { models: items(value, "data").flatMap((item) => listed(ctx, item)), next: null };
   const models = items(value, "models").flatMap((item) => {
     if (item?.visibility === "hide") return [];
     const found = model(ctx, item, { id: "slug", window: "context_window" });

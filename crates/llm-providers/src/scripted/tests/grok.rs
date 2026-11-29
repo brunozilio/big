@@ -57,7 +57,7 @@ fn turns_go_to_the_xai_responses_api_with_the_bearer() {
     let config = signed_in();
     assert_eq!(config.base(grok()), "https://api.x.ai/v1");
     assert!(config.headers(grok()).contains(&("authorization".into(), "Bearer a".into())));
-    assert_eq!(grok().path(None), "/responses");
+    assert_eq!(grok().path(&Config::default(), None, &Value::Null), "/responses");
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn the_catalog_keeps_grok_chat_models_with_their_largest_window() {
         {"id": "grok-composer-2.5-fast", "supports_reasoning_effort": false},
         {"id": "other-model"}
     ]});
-    let models = crate::catalog::collect(grok(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(grok(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -219,7 +219,7 @@ fn the_provider_declares_the_levels_each_family_offers() {
         {"id": "grok-4.6"}, {"id": "grok-4.5", "supports_reasoning_effort": false},
         {"id": "grok-code", "supports_reasoning_effort": true}, {"id": "grok-2"}
     ]});
-    let models = crate::catalog::collect(grok(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(grok(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     let offered = |id: &str| {
         let found = models.iter().find(|model| model.id == format!("grok-subscription:{id}"));
         found.map(crate::efforts).unwrap_or_default()

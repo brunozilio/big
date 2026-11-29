@@ -31,8 +31,8 @@ fn siblings(names: &[(&str, u64)]) -> String {
 fn llamacpp_declares_a_local_chat_wire_and_asks_only_for_a_model() {
     let provider = llamacpp();
     assert_eq!(
-        (provider.id(), provider.wire(None), provider.path(None)),
-        ("llamacpp-local", "chat", "/chat/completions")
+        (provider.id(), provider.wire(None), provider.path(&crate::Config::default(), None, &serde_json::Value::Null)),
+        ("llamacpp-local", "chat", "/chat/completions".to_owned())
     );
     assert!(provider.serves("anything/at-all.gguf"));
     let fields = provider.fields(domain::Language::default());
@@ -140,7 +140,7 @@ fn the_catalog_hides_projectors_and_later_parts_and_shows_progress() {
         { "id": "o/r/B-00001-of-00002.gguf", "complete": false, "received": 25, "total": 100 },
         { "id": "o/r/B-00002-of-00002.gguf", "complete": false, "received": 0, "total": 100 },
     ] });
-    let models = crate::catalog::collect(&llamacpp(), |_| Ok::<_, ProviderError>(listed.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(&llamacpp(), &crate::Config::default(), |_| Ok::<_, ProviderError>(listed.clone())).unwrap_or_default();
     let shown: Vec<(&str, &str)> = models.iter().map(|model| (model.id.as_str(), model.label.as_str())).collect();
     assert_eq!(
         shown,

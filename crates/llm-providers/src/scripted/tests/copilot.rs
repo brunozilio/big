@@ -28,7 +28,7 @@ fn header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str> {
 }
 
 fn listed(page: &Value) -> Result<Vec<ModelOption>, ProviderError> {
-    crate::catalog::collect(copilot(), |_| Ok::<_, ProviderError>(page.clone()))
+    crate::catalog::collect(copilot(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone()))
 }
 
 fn code(interval: u64, expires_in: u64) -> (u16, String) {
@@ -233,7 +233,7 @@ fn each_model_is_served_on_the_best_api_it_offers() {
     assert_eq!(copilot().wire(Some(&served(&all[..2], ModelCapabilities::default()))), "responses");
     assert_eq!(copilot().wire(Some(&served(&all[..1], ModelCapabilities::default()))), "chat");
     assert_eq!(copilot().wire(None), "chat");
-    assert_eq!(copilot().path(Some(&served(&all, ModelCapabilities::default()))), "/v1/messages");
+    assert_eq!(copilot().path(&Config::default(), Some(&served(&all, ModelCapabilities::default())), &Value::Null), "/v1/messages");
 }
 
 #[test]

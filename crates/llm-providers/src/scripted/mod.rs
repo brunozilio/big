@@ -304,8 +304,12 @@ impl Provider for ScriptedProvider {
     fn headers(&self, config: &Config) -> Vec<(String, String)> {
         self.quiet("headers", json!({ "config": config }))
     }
-    fn path(&self, model: Option<&ModelOption>) -> &'static str {
-        self.named("path", model, self.path)
+    fn path(&self, config: &Config, model: Option<&ModelOption>, body: &Value) -> String {
+        if !self.offers("path") {
+            return self.path.to_owned();
+        }
+        let chosen: String = self.quiet("path", json!({ "model": model, "config": config, "body": body }));
+        if chosen.is_empty() { self.path.to_owned() } else { chosen }
     }
     fn shape(
         &self,
@@ -327,8 +331,8 @@ impl Provider for ScriptedProvider {
             body: None,
         })
     }
-    fn page(&self, value: &Value) -> Result<Page, ProviderError> {
-        let page: Value = self.read("page", json!({ "value": value }))?;
+    fn page(&self, config: &Config, value: &Value) -> Result<Page, ProviderError> {
+        let page: Value = self.read("page", json!({ "value": value, "config": config }))?;
         let models = serde_json::from_value(page["models"].clone())
             .map_err(|error| ProviderError::Invalid(format!("{} page: {error}", self.id)))?;
         let next = page["next"].as_str().map(str::to_owned);
@@ -460,11 +464,11 @@ impl Provider for ScriptedProvider {
         }
         self.invoke("frame", json!({ "state": state, "frame": frame }))
     }
-    fn finish(&self, models: Vec<ModelOption>) -> Vec<ModelOption> {
+    fn finish(&self, config: &Config, models: Vec<ModelOption>) -> Vec<ModelOption> {
         if !self.offers("finish") {
             return models;
         }
-        let input = json!({ "models": models });
+        let input = json!({ "models": models, "config": config });
         self.read("finish", input).unwrap_or_else(|error| {
             tracing::error!(provider = self.id, %error, "a provider script failed to finish its catalog");
             models

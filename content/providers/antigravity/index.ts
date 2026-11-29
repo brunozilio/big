@@ -1,4 +1,4 @@
-import { type Config, type Model, type Tokens, browser, callback, capabilities, form, formRequest, instant, invalid, number, option, parsed, positive, refreshable, standard, unauthorized, window, words } from "sdk/providers/index.ts";
+import { type Config, type Model, type Tokens, API_KEY, apiKeyConfig, baseOf, apiKeyWay, keyed, browser, callback, capabilities, form, formRequest, instant, invalid, number, option, parsed, positive, refreshable, standard, unauthorized, window, words } from "sdk/providers/index.ts";
 import { VERTEX } from "../prices/vertex.ts";
 import { PRICE_DATE } from "../prices/date.ts";
 
@@ -43,16 +43,56 @@ function signed(ctx, accessToken: string): [string, string][] {
 }
 
 export function check({ config }: { config: Config }) {
+  if (keyed(config)) return;
   if (!refreshable(config).account_id) unauthorized("the Antigravity project is missing; sign in again");
 }
 
-export const base = (_: unknown, ctx) => ctx.config.api;
+export function ways({ language }: { language: string }) {
+  return [
+    apiKeyWay(language, {
+      site: "Google AI Studio",
+      label: ["Use a Gemini API key", "Usar una API key de Gemini", "Usar uma API key do Gemini"],
+      field: ["Gemini API key", "API key de Gemini", "API key do Gemini"],
+      placeholder: "AIza…",
+      help: [
+        "In aistudio.google.com, open API keys and create a key in the organization's Google Cloud project with billing on. It is billed to that project per use, not to a person's subscription.",
+        "En aistudio.google.com, abre API keys y crea una clave en el proyecto de Google Cloud de la organización con facturación activa. Se factura a ese proyecto por uso, no a la suscripción de una persona.",
+        "No aistudio.google.com, abra API keys e crie uma chave no projeto do Google Cloud da organização com faturamento ativo. Ela é cobrada desse projeto por uso, não da assinatura de uma pessoa.",
+      ],
+    }),
+  ];
+}
 
-export const headers = ({ config }: { config: Config }, ctx) => signed(ctx, config.auth?.access_token ?? "");
+export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
+  if (method !== API_KEY) invalid(`Antigravity has no way to sign in called ${method}`);
+  return apiKeyConfig(fields, "Gemini");
+}
+
+const keyHeaders = (config: Config): [string, string][] => [
+  ["x-goog-api-key", config.api_key ?? ""],
+  ["content-type", "application/json"],
+  ["accept", "text/event-stream"],
+];
+
+export const base = ({ config }: { config: Config }, ctx) => (keyed(config) ? ctx.config.gemini_api : ctx.config.api);
+
+export const headers = ({ config }: { config: Config }, ctx) => (keyed(config) ? keyHeaders(config) : signed(ctx, config.auth?.access_token ?? ""));
+
+const modelName = (body) => String(body?.model ?? "").split(":").pop() ?? "";
+
+export function path({ config, body }: { config: Config; body: Record<string, unknown> }) {
+  if (!keyed(config)) return "";
+  return `/models/${encodeURIComponent(modelName(body))}:streamGenerateContent?alt=sse`;
+}
 
 export function bind({ config, body }: { config: Config; body: Record<string, unknown> }) {
-  body.project = config.auth?.account_id ?? "";
-  return body;
+  if (!keyed(config)) {
+    body.project = config.auth?.account_id ?? "";
+    return body;
+  }
+  const inner = { ...(body.request ?? {}) } as Record<string, unknown>;
+  delete inner.sessionId;
+  return inner;
 }
 
 const TIERS = ["minimal", "low", "medium", "high"];
@@ -111,7 +151,12 @@ export function shape({ body, effort }) {
 
 export const retriesAfterRefresh =({ status }: { status: number }) => status === 401;
 
-export function catalog({ config }: { config: Config }, ctx) {
+export function catalog({ config, after }: { config: Config; after: string }, ctx) {
+  if (keyed(config)) {
+    const query = after === "" ? "pageSize=1000" : `pageSize=1000&pageToken=${encodeURIComponent(after)}`;
+    const headers = keyHeaders(config).filter(([name]) => name !== "accept");
+    return { url: `${baseOf(config, ctx.config.gemini_api)}/models?${query}`, headers: [...headers, ["accept", "application/json"]], body: null };
+  }
   const root = config.base_url ? config.base_url.replace(/\/+$/, "") : ctx.config.api;
   return {
     url: `${root}/v1internal:fetchAvailableModels`,
@@ -121,6 +166,7 @@ export function catalog({ config }: { config: Config }, ctx) {
 }
 
 export function limits({ config }: { config: Config }, ctx) {
+  if (keyed(config)) return null;
   const root = config.base_url ? config.base_url.replace(/\/+$/, "") : ctx.config.api;
   return {
     url: `${root}/v1internal:retrieveUserQuotaSummary`,
@@ -163,7 +209,23 @@ function modelOf(ctx, given: string, item): Model | null {
   return found;
 }
 
-export function page({ value }, ctx) {
+function generating(ctx, item): Model[] {
+  const methods = Array.isArray(item?.supportedGenerationMethods) ? item.supportedGenerationMethods : [];
+  const id = typeof item?.name === "string" ? item.name.replace(/^models\//, "") : "";
+  if (!id.startsWith("gemini-") || !methods.includes("streamGenerateContent") || /image|tts|audio|embedding|live/.test(id)) return [];
+  const name = typeof item?.displayName === "string" && item.displayName.trim() !== "" ? item.displayName.trim() : id;
+  const found = option(ctx, id, name);
+  found.window = positive(item?.inputTokenLimit);
+  found.capabilities = capabilities({ reasoning: item?.thinking === true, max_output_tokens: positive(item?.outputTokenLimit) });
+  return [found];
+}
+
+export function page({ value, config }: { value; config: Config }, ctx) {
+  if (keyed(config)) {
+    const listed = Array.isArray(value?.models) ? value.models : invalid("the Gemini model list has no models");
+    const next = typeof value?.nextPageToken === "string" && value.nextPageToken !== "" ? value.nextPageToken : null;
+    return { models: listed.flatMap((item) => generating(ctx, item)), next };
+  }
   const listed = value?.models;
   let models: (Model | null)[] = [];
   if (Array.isArray(listed)) {
@@ -177,7 +239,8 @@ export function page({ value }, ctx) {
   return { models: models.filter((found) => found !== null), next: null };
 }
 
-export function finish({ models }: { models: Model[] }, ctx) {
+export function finish({ models, config }: { models: Model[]; config: Config }, ctx) {
+  if (keyed(config)) return models;
   return models.length > 0 ? models : words(ctx.config.fallback_models).map((id) => modelOf(ctx, id, null)).filter((found) => found !== null);
 }
 
@@ -187,6 +250,7 @@ const secretPairs = (ctx): [string, string][] => [
 ];
 
 export function refresh({ previous }: { previous: Tokens }, ctx) {
+  if (!previous.refresh_token) return null;
   return formRequest(ctx, ctx.config.token_url, [...secretPairs(ctx), ["grant_type", "refresh_token"], ["refresh_token", previous.refresh_token ?? ""]]);
 }
 

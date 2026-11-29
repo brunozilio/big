@@ -39,8 +39,8 @@ impl Provider for Framed {
     fn headers(&self, _config: &Config) -> Vec<(String, String)> {
         Vec::new()
     }
-    fn path(&self, _model: Option<&domain::ModelOption>) -> &'static str {
-        ""
+    fn path(&self, _config: &Config, _model: Option<&domain::ModelOption>, _body: &Value) -> String {
+        String::new()
     }
     fn shape(
         &self,
@@ -54,7 +54,7 @@ impl Provider for Framed {
     fn catalog(&self, _config: &Config, _after: &str) -> Call {
         Call { url: String::new(), headers: Vec::new(), body: None }
     }
-    fn page(&self, _value: &Value) -> Result<Page, ProviderError> {
+    fn page(&self, _config: &Config, _value: &Value) -> Result<Page, ProviderError> {
         Err(ProviderError::Invalid("no catalog".into()))
     }
     fn frame(&self, state: &Value, frame: &Value) -> Result<Value, ProviderError> {

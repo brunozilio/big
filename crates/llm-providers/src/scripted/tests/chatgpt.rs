@@ -100,7 +100,7 @@ fn codex_gets_its_instructions_effort_and_no_strict_tools() {
 fn the_catalog_reads_slugs_windows_and_levels() {
     let page = json!({"models": [{"slug": "gpt-5", "context_window": 272000,
         "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}]}]});
-    let models = crate::catalog::collect(chatgpt(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(chatgpt(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     assert_eq!(models[0].id, "openai-subscription:gpt-5");
     assert_eq!(models[0].window, Some(272000));
     let caps = models[0].capabilities.clone().unwrap_or_default();
@@ -111,7 +111,7 @@ fn the_catalog_reads_slugs_windows_and_levels() {
 #[test]
 fn hidden_models_stay_out_of_the_catalog() {
     let page = json!({"models": [{"slug": "gpt-5", "visibility": "list"}, {"slug": "codex-auto-review", "visibility": "hide"}]});
-    let models = crate::catalog::collect(chatgpt(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(chatgpt(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
     assert_eq!(ids, ["openai-subscription:gpt-5"]);
 }
@@ -201,7 +201,7 @@ fn the_call_carries_the_account_and_asks_for_json() {
 #[test]
 fn a_reasoning_family_without_listed_levels_offers_the_four_it_accepts() {
     let page = json!({"models": [{"slug": "gpt-5.5"}, {"slug": "gpt-4o"}, {"slug": "codex-x"}]});
-    let models = crate::catalog::collect(chatgpt(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
+    let models = crate::catalog::collect(chatgpt(), &crate::Config::default(), |_| Ok::<_, ProviderError>(page.clone())).unwrap_or_default();
     let offered: Vec<Vec<&str>> = models.iter().map(crate::efforts).collect();
     assert_eq!(offered, [vec!["low", "medium", "high", "xhigh"], vec![], vec![]]);
 }
