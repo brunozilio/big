@@ -46,13 +46,17 @@ fn a_workflow_without_a_version_is_migrated_and_a_newer_one_is_refused() {
 }
 
 #[test]
-fn a_release_package_is_read_as_a_versioned_package() {
-    let (repo, resources) = repo_with("package", super::package::PACKAGE);
-    write(&repo, "kit/release.ts", super::package::RELEASE);
-    write(&repo, "environments.ts", super::package::ENVIRONMENTS);
-    let script = Script::load(&resources, "package").expect("package workflow");
-    let options = &script.described["workflows"][0]["steps"][0]["options"];
-    assert_eq!(options["schema_version"], content::schema::Contract::Package.current());
+fn step_options_that_declare_a_version_are_read_as_versioned_options_and_a_newer_one_is_refused() {
+    let source = "import { workflow, step } from \"sdk\";\nconst gather = step({ name: \"gather\", async run(ctx) { return ctx.pass(); } });\nexport default workflow({ schema_version: 1, name: \"gathers\", steps: [gather({ schema_version: 0, label: \"x\" }), gather({ id: \"plain\" })] });\n";
+    let (_repo, resources) = repo_with("gathers", source);
+    let script = Script::load(&resources, "gathers").expect("gathers");
+    let steps = &script.described["workflows"][0]["steps"];
+    assert_eq!(steps[0]["options"]["schema_version"], content::schema::Contract::Options.current());
+    assert!(steps[1]["options"].get("schema_version").is_none(), "options without a version are left as they are");
+    let newer = source.replace("schema_version: 0, label", "schema_version: 99, label");
+    let (_repo, resources) = repo_with("gathers", &newer);
+    let refused = Script::load(&resources, "gathers").err().unwrap_or_default();
+    assert!(refused.contains("step options") && refused.contains("schema_version 99"), "{refused}");
 }
 
 #[test]

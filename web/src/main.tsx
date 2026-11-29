@@ -8,6 +8,7 @@ import { appPath, toLogin } from './api/base'
 import { setMe } from './api/me'
 import { boot } from './api/store'
 import { createRouter } from './app/router'
+import { loadPlugins } from './plugins/load'
 import { Run } from './screens/run/Run'
 import { TooltipProvider } from './ui/overlay'
 import './ui/tokens.css'
@@ -33,7 +34,10 @@ if (root && appPath() === '/run') {
       window.location.replace(toLogin())
       return
     }
-    if (signedIn !== null && !onLogin) void boot(api)
+    if (signedIn !== null && !onLogin) {
+      void boot(api)
+      await loadPlugins()
+    }
     createRoot(root).render(
       <StrictMode>
         <MotionConfig reducedMotion="user">

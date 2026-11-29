@@ -2,7 +2,7 @@ import { at, appPath, toLogin } from './base'
 import { isLiveEvent } from './guards'
 import { settingsHttp } from './settingsHttp'
 import { currentLanguage, translate } from '@/i18n'
-import { ROUTES, type Api, type CallAction, type CallArgs, type CallResult, type LiveEvent } from './contract'
+import { ROUTES, type Api, type CallAction, type CallArgs, type CallResult, type LiveEvent, type UiModule, type UiModuleRef } from './contract'
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -75,6 +75,11 @@ export async function streamed<T>(fetcher: Fetcher, path: string, body: unknown,
   return done
 }
 
+export function uiModulesOf(refs: UiModuleRef[]): UiModule[] {
+  const served = (ref: UiModuleRef) => typeof ref.url === 'string' && ref.url.startsWith(`${ROUTES.uiModules}/`) && !ref.url.includes('..')
+  return (Array.isArray(refs) ? refs : []).filter(served).map((ref) => ({ id: ref.id, load: () => import(/* @vite-ignore */ at(ref.url)) }))
+}
+
 function signedOut() {
   if (typeof window === 'undefined' || appPath() === '/login') return
   window.location.assign(toLogin())
@@ -145,6 +150,7 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
     input: (item, step, input) => call('POST', ROUTES.input(item, step), input),
     itemUsage: (item) => call('GET', ROUTES.itemUsage(item)),
     groupingWorkflow: (application) => call('GET', ROUTES.groupingWorkflow(application)),
+    uiModules: () => call<UiModuleRef[]>('GET', ROUTES.uiModules).then(uiModulesOf),
     call: <A extends CallAction>(connection: string, action: A, args: CallArgs<A>) => call<CallResult<A>>('POST', ROUTES.call(connection), { action, args }),
     session: (id) => call('GET', ROUTES.session(id)),
     send: (session, message) => call('POST', ROUTES.messages(session), message),

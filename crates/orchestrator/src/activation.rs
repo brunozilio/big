@@ -17,6 +17,8 @@ impl script::Host for NoHost {
 
 pub const VIEWS_KEPT: usize = 64;
 
+static NULL: Value = Value::Null;
+
 #[derive(Debug)]
 pub struct Script {
     bundle: Bundle,
@@ -34,19 +36,19 @@ fn versioned(described: &mut Value, workflow: &str) -> Result<(), String> {
         for trigger in shape["triggers"].as_array_mut().into_iter().flatten() {
             read(Contract::Trigger, trigger, &at).map_err(|error| error.to_string())?;
         }
-        packages(&mut shape["steps"], &at)?;
+        options(&mut shape["steps"], &at)?;
         Output::read(&shape["output"]).map_err(|error| format!("{at}: {error}"))?;
     }
     Ok(())
 }
 
-fn packages(steps: &mut Value, at: &str) -> Result<(), String> {
+fn options(steps: &mut Value, at: &str) -> Result<(), String> {
     use content::schema::{Contract, FIELD, read};
     for call in steps.as_array_mut().into_iter().flatten() {
         if call["options"].get(FIELD).is_some() {
-            read(Contract::Package, &mut call["options"], at).map_err(|error| error.to_string())?;
+            read(Contract::Options, &mut call["options"], at).map_err(|error| error.to_string())?;
         }
-        packages(&mut call["steps"], at)?;
+        options(&mut call["steps"], at)?;
     }
     Ok(())
 }
@@ -87,6 +89,18 @@ impl Script {
 
     pub fn branch(&self, asked: &Value) -> Result<Value, String> {
         self.call("host.branch", &[self.target.clone(), asked.clone()])
+    }
+
+    pub fn admits(&self, member: &Value) -> Result<bool, String> {
+        if self.shape()["groups"]["admits"] != true {
+            return Ok(true);
+        }
+        self.call("host.admits", &[self.target.clone(), member.clone()]).map(|said| said == true)
+    }
+
+    pub fn shape(&self) -> &Value {
+        let shapes = self.described["workflows"].as_array().into_iter().flatten();
+        shapes.into_iter().find(|shape| shape["name"] == self.target["workflow"]).unwrap_or(&NULL)
     }
 
     pub fn view(&self, request: &Value) -> Result<Value, String> {

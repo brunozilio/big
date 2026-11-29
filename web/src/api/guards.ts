@@ -80,14 +80,13 @@ const blockChecks: Record<BlockType, (b: Shape) => boolean> = {
   findings: (b) => str(b.connection) && str(b.project) && strOrNull(b.scannedAt) && strOrNull(b.url) && strOrNull(b.triage) && arr(b.findings, isFinding),
   quality: (b) => str(b.connection) && str(b.project) && str(b.branch) && strOrNull(b.analyzedAt) && strOrNull(b.url) && obj(b.report) && (b.report.gate === 'passed' || b.report.gate === 'failed') && Array.isArray(b.report.conditions) && Array.isArray(b.report.issues),
   stages: (b) => Array.isArray(b.stages) && bool(b.live),
-  members: (b) => Array.isArray(b.items) && bool(b.removable),
   tasks: (b) => Array.isArray(b.tasks) && Array.isArray(b.kinds) && bool(b.locked) && strOrNull(b.environment) && (b.owners === undefined || Array.isArray(b.owners)),
 }
 
 export function isBlock(v: unknown): v is Block {
   if (!obj(v) || !str(v.type)) return false
-  const check = blockChecks[v.type as BlockType]
-  return !!check && check(v)
+  const check = (blockChecks as Partial<Record<string, (b: Shape) => boolean>>)[v.type]
+  return check ? check(v) : true
 }
 
 export function isStepView(v: unknown): v is StepView {

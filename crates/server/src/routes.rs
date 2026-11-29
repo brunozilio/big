@@ -28,6 +28,8 @@ fn work() -> Router<Ctx> {
     Router::new()
         .route("/api/items", get(items::list).post(items::create))
         .route("/api/workflows/grouping", get(items::grouping))
+        .route("/api/ui/modules", get(crate::ui_modules::list))
+        .route("/api/ui/modules/{layer}/{*path}", get(crate::ui_modules::module))
         .route("/api/items/{id}/rerun", post(items::rerun))
         .route("/api/items/{id}/cancel", post(items::cancel))
         .route("/api/items/{id}/kill", post(crate::kill::item))

@@ -10,52 +10,135 @@ pub enum Mode {
 
 static FOLDER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-static LINKS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+static LINKS: std::sync::OnceLock<(Vec<Layer>, Vec<PathBuf>)> = std::sync::OnceLock::new();
 
-pub fn use_links(roots: Vec<PathBuf>) -> Result<(), Vec<PathBuf>> {
-    LINKS.set(roots)
+const MANIFEST: &str = "package.json";
+
+const SKIPPED: &str = "node_modules";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layer {
+    pub name: String,
+    pub root: PathBuf,
+    pub ignore: Vec<String>,
+}
+
+fn name_of(folder: &Path) -> String {
+    folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+impl From<PathBuf> for Layer {
+    fn from(folder: PathBuf) -> Self {
+        Layer::of(&folder).unwrap_or_else(|_| Layer { name: name_of(&folder), root: folder, ignore: Vec::new() })
+    }
+}
+
+fn relative(text: &str) -> Option<String> {
+    let path = Path::new(text.trim());
+    let plain = path.components().all(|part| matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir));
+    let normalized = super::normalized(path)?;
+    plain.then_some(normalized)
+}
+
+impl Layer {
+    pub fn of(folder: &Path) -> Result<Layer, String> {
+        let manifest = folder.join(MANIFEST);
+        let declared = match std::fs::read_to_string(&manifest) {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
+                .map_err(|error| format!("{}: {error}", manifest.display()))?,
+            Err(_) => serde_json::Value::Null,
+        };
+        let declared = &declared[brand::COMMAND];
+        let content = match declared["content"].as_str() {
+            None => String::new(),
+            Some(text) => relative(text)
+                .ok_or_else(|| format!("{}: the content folder {text} leaves the folder", manifest.display()))?,
+        };
+        let root = if content.is_empty() { folder.to_path_buf() } else { folder.join(&content) };
+        if !root.is_dir() {
+            return Err(format!("{}: the content folder {} does not exist", manifest.display(), root.display()));
+        }
+        let ignore = declared["ignore"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str);
+        let ignore = ignore.filter_map(relative).filter(|path| !path.is_empty()).collect();
+        Ok(Layer { name: name_of(folder), root, ignore })
+    }
+
+    fn skips(&self, path: &str) -> bool {
+        path.split('/').any(|part| part == SKIPPED)
+            || self.ignore.iter().any(|ignored| path == ignored || path.starts_with(&format!("{ignored}/")))
+    }
+
+    pub fn file(&self, path: &str) -> Option<PathBuf> {
+        if self.skips(path) {
+            return None;
+        }
+        super::override_path(&self.root, path)
+    }
+}
+
+pub fn use_links<T: Into<Layer>>(layers: Vec<T>) -> Result<(), Vec<Layer>> {
+    let layers: Vec<Layer> = layers.into_iter().map(Into::into).collect();
+    let roots = layers.iter().map(|layer| layer.root.clone()).collect();
+    LINKS.set((layers, roots)).map_err(|(layers, _)| layers)
+}
+
+pub fn linked_layers() -> &'static [Layer] {
+    LINKS.get().map_or(&[], |(layers, _)| layers.as_slice())
 }
 
 pub fn links() -> &'static [PathBuf] {
-    LINKS.get().map_or(&[], Vec::as_slice)
+    LINKS.get().map_or(&[], |(_, roots)| roots.as_slice())
 }
 
-pub fn linked_roots(folder: &Path) -> Vec<PathBuf> {
+pub fn linked_roots(folder: &Path) -> Vec<Layer> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-    let mut roots: Vec<PathBuf> = entries
+    let mut found: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(|entry| std::fs::canonicalize(entry.path()).ok())
-        .filter(|root| root.is_dir())
+        .filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), std::fs::canonicalize(entry.path()).ok()?)))
+        .filter(|(_, root)| root.is_dir())
         .collect();
-    roots.sort();
-    roots
+    found.sort_by(|a, b| a.1.cmp(&b.1));
+    found
+        .into_iter()
+        .filter_map(|(name, folder)| match Layer::of(&folder) {
+            Ok(layer) => Some(Layer { name, ..layer }),
+            Err(error) => {
+                tracing::warn!(%error, "a linked folder is skipped");
+                None
+            }
+        })
+        .collect()
 }
 
 fn linked(path: &str) -> Option<Vec<u8>> {
-    links().iter().filter_map(|root| super::override_path(root, path)).find_map(|file| std::fs::read(file).ok())
+    linked_layers().iter().filter_map(|layer| layer.file(path)).find_map(|file| std::fs::read(file).ok())
 }
 
 pub fn is_linked(path: &str) -> bool {
-    !super::disabled(path) && links().iter().filter_map(|root| super::override_path(root, path)).any(|file| file.is_file())
+    !super::disabled(path) && linked_layers().iter().filter_map(|layer| layer.file(path)).any(|file| file.is_file())
 }
 
 static LINKED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
 
-const SKIPPED: &str = "node_modules";
-
-fn gather(root: &Path, dir: &Path, found: &mut Vec<String>) {
+fn gather(layer: &Layer, dir: &Path, found: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == SKIPPED {
+        if name.starts_with('.') {
             continue;
         }
         let path = entry.path();
+        let Some(relative) = path.strip_prefix(&layer.root).ok().map(|relative| relative.to_string_lossy().replace('\\', "/")) else {
+            continue;
+        };
+        if layer.skips(&relative) {
+            continue;
+        }
         if path.is_dir() {
-            gather(root, &path, found);
-        } else if let Ok(relative) = path.strip_prefix(root) {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
+            gather(layer, &path, found);
+        } else {
+            found.push(relative);
         }
     }
 }
@@ -63,8 +146,8 @@ fn gather(root: &Path, dir: &Path, found: &mut Vec<String>) {
 pub fn linked_files() -> &'static [&'static str] {
     LINKED.get_or_init(|| {
         let mut found = Vec::new();
-        for root in links() {
-            gather(root, root, &mut found);
+        for layer in linked_layers() {
+            gather(layer, &layer.root, &mut found);
         }
         found.retain(|path| !super::disabled(path) && super::builtin(path).is_none());
         found.sort();
@@ -161,7 +244,7 @@ mod tests {
         std::fs::create_dir_all(&links).expect("dir");
         std::os::unix::fs::symlink(&repo, links.join("repo")).expect("link");
         let roots = linked_roots(&links);
-        assert_eq!(roots, vec![std::fs::canonicalize(&repo).expect("canonical")]);
+        assert_eq!(roots.iter().map(|layer| layer.root.clone()).collect::<Vec<_>>(), vec![std::fs::canonicalize(&repo).expect("canonical")]);
         assert_eq!(use_links(roots), Ok(()));
         assert_eq!(shipped("agents/linked-only.ts").as_deref(), Some(b"export const spec = {};\n".as_slice()));
         assert!(super::super::listed("agents/").contains(&"agents/linked-only.ts".to_owned()));
@@ -169,6 +252,31 @@ mod tests {
         assert!(shipped(builtin).is_some(), "{builtin} is still shipped");
         assert!(is_linked("agents/linked-only.ts"));
         assert!(!is_linked(builtin), "{builtin} comes from the binary");
+    }
+
+    #[test]
+    fn a_linked_folder_whose_package_names_a_content_folder_ships_only_what_is_inside_and_not_ignored() {
+        let base = tempfile::tempdir().expect("folder");
+        let repo = base.path().join("repo");
+        for path in ["src/agents/kept.ts", "src/test/fixtures/agents/skipped.ts", "src/node_modules/x/agents/no.ts", "agents/outside.ts"] {
+            let file = repo.join(path);
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+            std::fs::write(file, "export const spec = {};\n").expect("write");
+        }
+        let manifest = serde_json::json!({ brand::COMMAND: { "content": "./src", "ignore": ["test/fixtures"] } });
+        std::fs::write(repo.join("package.json"), manifest.to_string()).expect("write");
+        let links = base.path().join("links");
+        std::fs::create_dir_all(&links).expect("dir");
+        std::os::unix::fs::symlink(&repo, links.join("repo")).expect("link");
+        let layers = linked_roots(&links);
+        assert_eq!(layers[0].root, std::fs::canonicalize(&repo).expect("canonical").join("src"));
+        assert_eq!(use_links(layers), Ok(()));
+        assert!(shipped("agents/kept.ts").is_some());
+        assert!(shipped("agents/outside.ts").is_none(), "the folder around the content folder is not content");
+        assert!(shipped("test/fixtures/agents/skipped.ts").is_none());
+        let files = linked_files();
+        assert!(files.contains(&"agents/kept.ts"), "{files:?}");
+        assert!(!files.iter().any(|file| file.starts_with("test/fixtures") || file.contains("node_modules")), "{files:?}");
     }
 
     #[test]

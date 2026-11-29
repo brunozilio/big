@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::api::Orchestrator;
 use crate::error::Result;
 use crate::events::Wake;
-use crate::links::{CAPABILITY, application_of, base_of, claimed_by_peers, integrated};
+use crate::links::{CAPABILITY, admitted, application_of, claimed_by_peers};
 use crate::shared::Shared;
 
 pub const STEP_FINISHED: &str = "item.step.finished";
@@ -48,8 +48,6 @@ pub fn event_of(progress: &Progress, item: &WorkItem) -> ExternalEvent {
             "step": progress.step,
             "state": state,
             "application": application_of(item),
-            "base": base_of(item),
-            "integrated": integrated(item),
             "title": crate::views::item_json(item)["title"],
         }),
         at: jiff::Timestamp::now(),
@@ -116,6 +114,9 @@ impl Orchestrator {
                 continue;
             }
             let Some(shape) = self.shape_within(&workflow, &origin.input) else { continue };
+            if !admitted(&self.shared, &origin.input, &workflow, origin) {
+                continue;
+            }
             let trigger = trigger_of(&shape, &event.kind);
             let accepting = trigger["route"] == ACCEPTING;
             let open = all.iter().find(|peer| {

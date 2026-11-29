@@ -4,7 +4,6 @@ export default namespace(
   'blocks',
   {
     unknown: 'Bloco desconhecido: {type}',
-    unlink: 'Tirar do pacote',
     addTask: 'Tarefa',
     dragTask: 'Arrastar',
     removeTask: 'Remover',
@@ -164,7 +163,6 @@ export default namespace(
   },
   {
     unknown: 'Unknown block: {type}',
-    unlink: 'Remove from the package',
     addTask: 'Task',
     dragTask: 'Drag',
     removeTask: 'Remove',
@@ -324,7 +322,6 @@ export default namespace(
   },
   {
     unknown: 'Bloque desconocido: {type}',
-    unlink: 'Quitar del paquete',
     addTask: 'Tarea',
     dragTask: 'Arrastrar',
     removeTask: 'Quitar',

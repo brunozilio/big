@@ -69,12 +69,6 @@ export const form = (fields, options) => {
   return block("form", { fields: fields || [], ...extra });
 };
 export const stages = (list) => block("stages", { stages: Array.isArray(list) ? list : [] });
-export const members = (list, options) =>
-  block("members", {
-    items: Array.isArray(list) ? list : [],
-    removable: Boolean(options && options.removable),
-    remove: options && typeof options.remove === "string" && options.remove ? options.remove : grouping(true).unlink,
-  });
 export const tasks = (list, options) => {
   const chosen = options || {};
   return block("tasks", {
@@ -407,10 +401,8 @@ class Ctx {
     return this.call("items", "get", { items: ids });
   }
 
-  unclaimed(step, state, options) {
-    const base = options && options.base ? { base: options.base } : {};
-    const lane = options && options.integrated === true ? { integrated: true } : {};
-    return this.call("items", "unclaimed", { step, state: state || "passed", ...base, ...lane });
+  unclaimed(step, state) {
+    return this.call("items", "unclaimed", { step, state: state || "passed" });
   }
 
   impediment(on, reason, options) {
@@ -1156,7 +1148,7 @@ async function rooted(ctx, steps) {
 export function grouping(declared) {
   if (declared !== true && (!declared || typeof declared !== "object")) return null;
   const named = (key) => (typeof declared[key] === "string" && declared[key] ? declared[key] : key);
-  return Object.freeze({ link: named("link"), unlink: named("unlink") });
+  return Object.freeze({ link: named("link"), unlink: named("unlink"), admits: typeof declared.admits === "function" });
 }
 
 export function workflow(definition) {
@@ -1170,6 +1162,7 @@ export function workflow(definition) {
     name: definition.name,
     default: definition.default === true,
     groups: grouping(definition.groups),
+    admits: definition.groups && typeof definition.groups.admits === "function" ? definition.groups.admits : null,
     aside: definition.aside === true,
     statuses: definition.statuses || [],
     triggers: definition.triggers || [],
@@ -1376,6 +1369,12 @@ function branch(target, asked) {
   return Object.keys(chosen).length > 0 ? chosen : null;
 }
 
+function admits(target, member) {
+  const found = registry.workflows.get(objectOf(target).workflow);
+  if (!found || !found.admits) return true;
+  return found.admits(objectOf(member)) === true;
+}
+
 export const PROTOCOL = 1;
 
-export const host = Object.freeze({ protocol: PROTOCOL, activate, view, describe, branch });
+export const host = Object.freeze({ protocol: PROTOCOL, activate, view, describe, branch, admits });

@@ -345,7 +345,6 @@ export type Block =
   | { type: 'findings'; connection: string; project: string; scannedAt: Iso | null; url: string | null; triage: string | null; findings: Finding[] }
   | { type: 'quality'; connection: string; project: string; branch: string; analyzedAt: Iso | null; url: string | null; report: QualityReport }
   | { type: 'stages'; stages: StageView[]; live: boolean }
-  | { type: 'members'; items: MemberView[]; removable: boolean; remove: string }
   | { type: 'tasks'; tasks: ChangeTaskView[]; kinds: TaskKindView[]; locked: boolean; environment: string | null; owners?: TaskOwner[] }
 
 export type BlockType = Block['type']
@@ -371,12 +370,6 @@ export interface StageView {
   change: { key: string; status: string; label: string; url: string | null } | null
   busy: string | null
   actions: StageAction[]
-}
-
-export interface MemberView {
-  id: string
-  title: string
-  issue: string | null
 }
 
 export interface TaskFile {
@@ -1166,6 +1159,7 @@ export interface Api extends SettingsApi {
   input(item: string, step: string, input: HumanInput): Promise<void>
   itemUsage(item: string): Promise<ItemUsage>
   groupingWorkflow(application?: string | null): Promise<GroupingWorkflow>
+  uiModules(): Promise<UiModule[]>
   call<A extends CallAction>(connection: string, action: A, args: CallArgs<A>): Promise<CallResult<A>>
   session(id: string): Promise<Session>
   send(session: string, message: NewMessage): Promise<void>
@@ -1209,6 +1203,16 @@ export interface Grouping {
   unlink: string
 }
 
+export interface UiModuleRef {
+  id: string
+  url: string
+}
+
+export interface UiModule {
+  id: string
+  load: () => Promise<unknown>
+}
+
 export interface GroupingWorkflow {
   workflow: string | null
   commands: Grouping | null
@@ -1226,6 +1230,7 @@ export const ROUTES = {
   openFolders: (id: string) => `/api/items/${encodeURIComponent(id)}/open`,
   archive: (id: string) => `/api/items/${encodeURIComponent(id)}/archive`,
   itemUsage: (id: string) => `/api/items/${encodeURIComponent(id)}/usage`,
+  uiModules: '/api/ui/modules',
   groupingWorkflow: (application?: string | null) => (application ? `/api/workflows/grouping?application=${encodeURIComponent(application)}` : '/api/workflows/grouping'),
   step: (id: string, step: string) => `/api/items/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}`,
   input: (id: string, step: string) => `/api/items/${encodeURIComponent(id)}/steps/${encodeURIComponent(step)}/input`,

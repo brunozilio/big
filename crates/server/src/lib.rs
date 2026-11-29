@@ -65,6 +65,7 @@ mod sessions;
 mod sign_in;
 mod stamps;
 mod state;
+mod ui_modules;
 mod usage;
 mod usage_cache;
 mod usage_calls;

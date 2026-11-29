@@ -197,6 +197,8 @@
     "route:/api/teams",
     "route:/api/teams/{team}/grants/{to}",
     "route:/api/teams/{team}/members/{user}",
+    "route:/api/ui/modules",
+    "route:/api/ui/modules/{layer}/{*path}",
     "route:/api/usage",
     "route:/api/usage/limits",
     "route:/api/workflows/grouping",

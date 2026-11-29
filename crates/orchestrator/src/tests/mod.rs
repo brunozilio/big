@@ -14,7 +14,6 @@ mod labels;
 mod lease;
 mod links;
 mod overrun;
-mod package;
 mod policy;
 mod repos;
 mod restart;

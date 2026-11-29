@@ -405,7 +405,7 @@ fn joinable(item: &WorkItem) -> bool {
         && item.steps.iter().any(|run| {
             run.state == StepState::WaitingHuman
                 && run.view.as_array().is_some_and(|blocks| {
-                    blocks.iter().any(|block| block["type"] == "members" && block["removable"] == true)
+                    blocks.iter().any(|block| block["joinable"] == true || block["removable"] == true)
                 })
         })
 }

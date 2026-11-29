@@ -22,11 +22,12 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
         }
         (Some(folder), None) => {
             let name = add(&links, &folder)?;
-            println!("linked {name} -> {}; restart to load it", folder.display());
+            let layer = content::Layer::of(&folder)?;
+            println!("linked {name} -> {}; restart to load it", layer.root.display());
         }
         (None, None) => {
-            for root in content::linked_roots(&links) {
-                println!("{}", root.display());
+            for layer in content::linked_roots(&links) {
+                println!("{}", layer.root.display());
             }
         }
     }
@@ -43,6 +44,7 @@ pub fn add(links: &Path, folder: &Path) -> Result<String, String> {
         return Err(format!("{} is not a folder", source.display()));
     }
     let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).ok_or("the folder has no name")?;
+    content::Layer::of(&source)?;
     std::fs::create_dir_all(links).map_err(|error| format!("{}: {error}", links.display()))?;
     let target = links.join(&name);
     if let Ok(meta) = std::fs::symlink_metadata(&target) {
@@ -75,12 +77,35 @@ mod tests {
         std::fs::create_dir_all(repo.join("agents")).expect("dir");
         let links = base.path().join(FOLDER);
         assert_eq!(add(&links, &repo).expect("link"), "dev-flow");
-        assert_eq!(content::linked_roots(&links), vec![repo.canonicalize().expect("canonical")]);
+        let roots: Vec<_> = content::linked_roots(&links).into_iter().map(|layer| layer.root).collect();
+        assert_eq!(roots, vec![repo.canonicalize().expect("canonical")]);
         assert_eq!(add(&links, &repo).expect("again"), "dev-flow", "linking again replaces the link");
         std::fs::write(links.join("kept"), "x").expect("write");
         assert_eq!(content::linked_roots(&links).len(), 1, "a plain file is not a linked folder");
         remove(&links, "dev-flow").expect("remove");
         assert!(content::linked_roots(&links).is_empty());
         assert!(remove(&links, "kept").is_err(), "only links are removed");
+    }
+
+    #[test]
+    fn a_folder_whose_package_declares_its_content_folder_is_loaded_from_there_without_what_it_ignores() {
+        let base = tempfile::tempdir().expect("folder");
+        let repo = base.path().join("flow");
+        std::fs::create_dir_all(repo.join("src/test")).expect("dir");
+        let declared = serde_json::json!({ "name": "flow", brand::COMMAND: { "content": "src", "ignore": ["test"] } });
+        std::fs::write(repo.join("package.json"), declared.to_string()).expect("write");
+        let links = base.path().join(FOLDER);
+        assert_eq!(add(&links, &repo).expect("link"), "flow");
+        let layers = content::linked_roots(&links);
+        assert_eq!(layers.len(), 1);
+        assert_eq!(layers[0].root, repo.canonicalize().expect("canonical").join("src"));
+        assert_eq!(layers[0].ignore, vec!["test".to_owned()]);
+        assert_eq!(layers[0].file("test/a.ts"), None);
+        assert_eq!(layers[0].file("node_modules/x/a.ts"), None);
+        assert!(layers[0].file("workflows/a.ts").is_some());
+        std::fs::write(repo.join("package.json"), serde_json::json!({ brand::COMMAND: { "content": "../x" } }).to_string()).expect("write");
+        assert!(add(&links, &repo).is_err(), "a content folder outside the folder is refused");
+        std::fs::write(repo.join("package.json"), serde_json::json!({ brand::COMMAND: { "content": "missing" } }).to_string()).expect("write");
+        assert!(add(&links, &repo).is_err(), "a missing content folder is refused");
     }
 }

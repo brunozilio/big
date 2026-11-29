@@ -14,6 +14,7 @@ import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
   type Note, type SimItem, triageFindings } from './sim'
 import { qualityReportOf, scanStatusOf, scannedFindings, type Triage } from './security'
+import { mockUiModules } from './uiModules'
 import { ASIDE_WORKFLOW, EPOCH, TICK_MS, groupingFor, originOf, ownedElsewhere, stepView, toItem } from './view'
 
 export interface MockOptions {
@@ -311,6 +312,7 @@ export function mockApi(options: MockOptions = {}): Api {
     input,
     itemUsage: (id) => wait(() => mockUsage(findItem(id)), 120),
     groupingWorkflow: (application) => wait(() => groupingFor(ownOf(application))),
+    uiModules: () => wait(() => mockUiModules()),
     call,
     session: (id) => wait(() => {
       const s = sessionById(id)

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { BOARD_GROUPS, type BoardGroup, type Item, type ItemApplication } from '@/api/contract'
 import { useStore } from '@/api/store'
@@ -11,11 +11,9 @@ import { StatusIcon, type StatusGlyph } from '@/ui/domain'
 import { Input, SegmentedControl, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { Collapse, stagger, tween, tweenClose } from '@/ui/motion'
-import { toast } from '@/ui/toast'
 import { useVirtualRows } from '@/ui/virtual'
-import { grouping, membersOf, movable, usePackageBoard, type PackageBoard } from './packages/board'
-import { DRAG_TYPE, GroupRow } from './packages/GroupRow'
-import { PackageTray } from './packages/PackageTray'
+import { useBoard, type Board as PluginBoard } from '@/plugins/board'
+import { DRAG_TYPE, membersOf } from './grouping'
 import { archiveToggle, IssueKey, LiveDot, OriginCell, RowRight, SourceChip, stop } from './parts'
 import { readView, toggleClosed, writeView, type Kind, type ViewState } from './viewState'
 
@@ -101,7 +99,7 @@ function useSteady(list: Item[]): Item[] {
 
 type Lists = Record<BoardGroup, Item[]>
 
-function useLists(items: Item[], view: ViewState, hidden: Set<string>): Lists {
+function useLists(items: Item[], view: ViewState, hidden: ReadonlySet<string>): Lists {
   const { kind, archived, query, application } = view
   const lists = useMemo(() => {
     const live = filterItems(items, { kind, query, application, archived: false }).filter((it) => !hidden.has(it.id))
@@ -114,13 +112,12 @@ function useLists(items: Item[], view: ViewState, hidden: Set<string>): Lists {
 function Board({ onOpen, onConnect, fresh, view, onView }: BoardProps) {
   const items = useStore((s) => s.items)
   const t = useT()
-  const board = usePackageBoard(items, view.application || null)
+  const board = useBoard(items, view.application || null)
   const lists = useLists(items, view, board.hidden)
   const archivedCount = useMemo(() => items.filter((it) => it.archivedAt).length, [items])
   const applications = useMemo(() => applicationsOf(items), [items])
   const open = useLatest(onOpen)
   const connect = useLatest(onConnect)
-  const move = useLatest(board.move)
   const query = view.query.trim()
   const empty = (g: BoardGroup) => (query ? t('items.noMatches', { query }) : g === 'delivered' && view.archived ? t('items.noArchived') : t('items.emptyGroup'))
   const toggle = <ArchivedToggle on={view.archived} count={archivedCount} onChange={(archived) => onView({ archived })} />
@@ -136,10 +133,10 @@ function Board({ onOpen, onConnect, fresh, view, onView }: BoardProps) {
             count={lists[g].length}
             open={!view.closed.includes(g)}
             onToggle={() => onView({ closed: toggleClosed(view.closed, g) })}
-            action={g === 'delivered' ? <>{toggle}<BuildPackage board={board} /></> : null}
-            top={g === 'delivered' && !view.archived ? <Tray board={board} items={items} /> : null}
+            action={g === 'delivered' ? <>{toggle}{board.extensions.map((ext, n) => <Fragment key={n}>{ext.action}</Fragment>)}</> : null}
+            top={g === 'delivered' && !view.archived ? board.extensions.map((ext, n) => <Fragment key={n}>{ext.top}</Fragment>) : null}
           >
-            <Rows items={lists[g]} empty={empty(g)} fresh={fresh} accepting={board.accepting} onOpen={open} onConnect={connect} onMove={move} />
+            <Rows items={lists[g]} empty={empty(g)} fresh={fresh} board={board} onOpen={open} onConnect={connect} />
           </Group>
         ))}
       </div>
@@ -231,36 +228,6 @@ function Toolbar({ view, onView, applications }: { view: ViewState; onView: (pat
 
 const toggleClass = (on: boolean) => cn('hit-44 inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-sm transition-colors', on ? 'bg-active text-fg' : 'text-muted hover:bg-hover hover:text-fg2')
 
-function BuildPackage({ board }: { board: PackageBoard }) {
-  const t = useT()
-  const on = board.draft !== null
-  if (!board.bundles) return null
-  return (
-    <button aria-pressed={on} onClick={on ? board.close : board.open} className={toggleClass(on)}>
-      <Icon name="package" size={14} />
-      {t('items.buildPackage')}
-    </button>
-  )
-}
-
-function Tray({ board, items }: { board: PackageBoard; items: Item[] }) {
-  const t = useT()
-  const [busy, setBusy] = useState(false)
-  const chosen = (board.draft ?? []).map((id) => items.find((it) => it.id === id)).filter((it): it is Item => !!it)
-  const create = () => {
-    setBusy(true)
-    void board.build(t('items.newPackage'), 'auto').then((failed) => {
-      if (failed) toast.error(failed)
-      setBusy(false)
-    })
-  }
-  return (
-    <AnimatePresence initial={false}>
-      {board.bundles && board.draft !== null && <PackageTray chosen={chosen} busy={busy} onAdd={board.add} onReturn={board.remove} onCancel={board.close} onCreate={create} />}
-    </AnimatePresence>
-  )
-}
-
 function ArchivedToggle({ on, count, onChange }: { on: boolean; count: number; onChange: (on: boolean) => void }) {
   const t = useT()
   return (
@@ -301,16 +268,15 @@ type RowsProps = {
   items: Item[]
   empty: string
   fresh: string | null
-  accepting: boolean
+  board: PluginBoard
   onOpen: (it: Item, step?: string) => void
   onConnect: (provider: string) => void
-  onMove: (target: Item, id: string, from: string | null) => void
 }
 
 const ROW_HEIGHT = 52
 
-function ItemRow({ it, fresh, accepting, onOpen, onConnect, onMove }: Omit<RowsProps, 'items' | 'empty' | 'fresh'> & { it: Item; fresh: boolean }) {
-  return grouping(it) ? <PackageRow it={it} onOpen={onOpen} onMove={onMove} /> : <Row it={it} fresh={fresh} draggable={movable(it, accepting)} onOpen={onOpen} onConnect={onConnect} />
+function ItemRow({ it, fresh, board, onOpen, onConnect }: Omit<RowsProps, 'items' | 'empty' | 'fresh'> & { it: Item; fresh: boolean }) {
+  return board.row(it, onOpen) ?? <Row it={it} fresh={fresh} draggable={board.draggable(it)} onOpen={onOpen} onConnect={onConnect} />
 }
 
 export const Rows = memo(function Rows(props: RowsProps) {
@@ -344,12 +310,6 @@ function VirtualRows(props: RowsProps) {
     </ul>
   )
 }
-
-const PackageRow = memo(function PackageRow({ it, onOpen, onMove }: { it: Item; onOpen: (it: Item) => void; onMove: (target: Item, id: string, from: string | null) => void }) {
-  const items = useStore((s) => s.items)
-  const members = useSteady(useMemo(() => membersOf(it, items), [it, items]))
-  return <GroupRow it={it} members={members} onOpen={onOpen} onDropItem={onMove} />
-})
 
 type RowProps = { it: Item; fresh: boolean; draggable: boolean; onOpen: (it: Item, step?: string) => void; onConnect: (provider: string) => void }
 

@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isApplication, isBlock, isItem, isLiveEvent, isMcpTool, isSession, isStepView } from '../src/api/guards'
-import type { Application, Branding, CallResult, Connections, Models } from '../src/api/contract'
+import type { Application, Branding, CallResult, Connections, Models, UiModuleRef } from '../src/api/contract'
+import { uiModulesOf } from '../src/api/http'
 
 const load = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'server', `${name}.json`), 'utf8'))
 
@@ -20,6 +21,12 @@ describe('respostas reais do servidor', () => {
       expect(isStepView(view)).toBe(true)
       expect(view.blocks.every(isBlock)).toBe(true)
     }
+  })
+
+  test('módulos de página das pastas ligadas', () => {
+    const listed = load('ui_modules') as UiModuleRef[]
+    expect(uiModulesOf(listed).map((module) => module.id)).toEqual(listed.map((ref) => ref.id))
+    expect(listed.length).toBeGreaterThan(0)
   })
 
   test('sessão', () => {

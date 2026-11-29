@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { Item, SessionEvent } from '@/api/contract'
 import { PAST_TURN, Transcript } from '@/chat/ChatView'
 import { settings } from '@/app/settings'
+import type { Board } from '@/plugins/board'
 import { Rows } from '@/screens/items/ItemsView'
 import { TooltipProvider } from '@/ui/overlay'
 import { spanOf, useVirtualRows } from '@/ui/virtual'
@@ -11,12 +12,13 @@ import { spanOf, useVirtualRows } from '@/ui/virtual'
 afterEach(cleanup)
 
 const nothing = () => undefined
+const board: Board = { extensions: [], hidden: new Set(), draggable: () => false, row: () => null }
 const item = (n: number) => ({ id: `i${n}`, workflow: 'default', archivedAt: null, title: `Item ${n}`, issue: null, change: null, sources: [], git: [], steps: [], group: 'running' }) as unknown as Item
 
 const rows = (items: Item[]) => (
   <MemoryRouter>
     <TooltipProvider>
-      <Rows items={items} empty="vazio" fresh={null} accepting={false} onOpen={nothing} onConnect={nothing} onMove={nothing} />
+      <Rows items={items} empty="vazio" fresh={null} board={board} onOpen={nothing} onConnect={nothing} />
     </TooltipProvider>
   </MemoryRouter>
 )

@@ -46,7 +46,7 @@ pub use modules::{
     modules_with, normalized, package, sdk_path,
 };
 pub use place::{
-    Mode, folder, home, installs, is_linked, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
+    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
 };
 
 pub use render::{LIMIT, call, call_in, exports, render, render_export, render_export_in, render_in, value, value_in};
@@ -117,9 +117,9 @@ pub fn source(path: &str) -> Option<String> {
 pub fn layers(path: &str) -> Vec<String> {
     let shown = |bytes: &[u8]| brand::text(String::from_utf8_lossy(bytes).trim_end_matches('\n'));
     let user = user_text(folder().as_deref(), path);
-    let linked = links()
+    let linked = linked_layers()
         .iter()
-        .filter_map(|root| override_path(root, path))
+        .filter_map(|layer| layer.file(path))
         .filter_map(|file| std::fs::read(file).ok())
         .map(|bytes| shown(&bytes));
     let embedded = place::platform(path).map(|bytes| shown(&bytes));

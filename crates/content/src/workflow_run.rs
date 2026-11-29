@@ -394,7 +394,7 @@ workflow({
         assert_eq!(super::super::sdk_path("sdk").as_deref(), Some("sdk"));
         assert_eq!(super::super::sdk_path(&package).as_deref(), Some("sdk"));
         assert_eq!(super::super::sdk_path(&format!("{package}/flow.js")).as_deref(), Some("sdk/flow.js"));
-        assert_eq!(super::super::sdk_path("sdk/release/index.js").as_deref(), Some("sdk/release/index.js"));
+        assert_eq!(super::super::sdk_path("sdk/steps/general.js").as_deref(), Some("sdk/steps/general.js"));
         assert_eq!(super::super::sdk_path("sdkish"), None);
         assert_eq!(super::super::sdk_path("sdk/"), None);
     }

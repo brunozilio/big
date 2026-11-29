@@ -59,6 +59,7 @@ mod spend;
 mod sink;
 mod steering;
 mod texts;
+pub mod ui_modules;
 mod triggers;
 mod views;
 

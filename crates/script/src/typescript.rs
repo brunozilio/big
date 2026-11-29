@@ -10,7 +10,7 @@ use oxc::parser::Parser;
 use oxc::semantic::SemanticBuilder;
 use oxc::span::SourceType;
 use oxc::str::JSStr;
-use oxc::transformer::{TransformOptions, Transformer};
+use oxc::transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer};
 
 const MOST_KEPT: usize = 512;
 
@@ -55,6 +55,37 @@ pub fn compile_named(
         imports.push(target);
     }
     Ok((Codegen::new().build(&program).code, imports))
+}
+
+pub const UI_FACTORY: &str = "React.createElement";
+
+pub const UI_FRAGMENT: &str = "React.Fragment";
+
+pub fn ui_module(id: &str, text: &str) -> Result<String, String> {
+    let allocator = Allocator::default();
+    let source_type = SourceType::from_path(id).map_err(|error| format!("{id}: {error}"))?;
+    let parsed = Parser::new(&allocator, text, source_type).parse();
+    if let Some(error) = parsed.diagnostics.iter().next() {
+        return Err(format!("{id}: {error}"));
+    }
+    let mut program = parsed.program;
+    let scoping = SemanticBuilder::new().build(&program).semantic.into_scoping();
+    let jsx = JsxOptions {
+        runtime: JsxRuntime::Classic,
+        pragma: Some(UI_FACTORY.to_owned()),
+        pragma_frag: Some(UI_FRAGMENT.to_owned()),
+        ..JsxOptions::enable()
+    };
+    let options = TransformOptions { jsx, ..TransformOptions::default() };
+    let transformed = Transformer::new(&allocator, Path::new(id), &options).build_with_scoping(scoping, &mut program);
+    if let Some(error) = transformed.diagnostics.iter().next() {
+        return Err(format!("{id}: {error}"));
+    }
+    if let Some(statement) = program.body.iter_mut().find_map(source_of) {
+        let spec = statement.value.as_str().unwrap_or_default().to_owned();
+        return Err(format!("{id}: a page module takes what it uses from the host it is given, not from an import ({spec})"));
+    }
+    Ok(Codegen::new().build(&program).code)
 }
 
 fn names_of(statement: &Statement<'_>) -> Vec<String> {
@@ -114,6 +145,19 @@ pub fn plain(id: &str, text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_module_becomes_plain_javascript_that_builds_elements_with_the_react_it_is_given() {
+        let source = "import type { Host } from \"sdk/ui\";\nexport default function plugin(host: Host) {\n  const { React } = host;\n  const Hello = ({ name }: { name: string }) => <><b>{name}</b></>;\n  host.block(\"hello\", Hello);\n}\n";
+        let code = ui_module("ui/hello.tsx", source).expect("compiled");
+        assert!(code.contains("React.createElement"), "{code}");
+        assert!(code.contains("React.Fragment"), "{code}");
+        assert!(!code.contains("import") && !code.contains(": string"), "{code}");
+        let importing = "import { x } from \"./other.ts\";\nexport default () => x;\n";
+        let refused = ui_module("ui/other.tsx", importing).err().unwrap_or_default();
+        assert!(refused.contains("./other.ts"), "{refused}");
+        assert!(ui_module("ui/broken.tsx", "export default <").is_err());
+    }
 
     #[test]
     fn a_typed_module_loses_its_types_and_keeps_its_imports() {

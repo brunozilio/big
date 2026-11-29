@@ -10,19 +10,19 @@ pub type Migration = fn(&mut Value);
 pub enum Contract {
     Connector,
     Workflow,
-    Package,
+    Options,
     Trigger,
     Policy,
 }
 
 impl Contract {
-    pub const ALL: [Self; 5] = [Self::Connector, Self::Workflow, Self::Package, Self::Trigger, Self::Policy];
+    pub const ALL: [Self; 5] = [Self::Connector, Self::Workflow, Self::Options, Self::Trigger, Self::Policy];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Connector => "connector",
             Self::Workflow => "workflow",
-            Self::Package => "package",
+            Self::Options => "step options",
             Self::Trigger => "trigger",
             Self::Policy => "policy",
         }
@@ -35,7 +35,7 @@ impl Contract {
     fn migrations(self) -> &'static [Migration] {
         match self {
             Self::Connector => &[stamped, stamped],
-            Self::Workflow | Self::Package | Self::Trigger | Self::Policy => &[stamped],
+            Self::Workflow | Self::Options | Self::Trigger | Self::Policy => &[stamped],
         }
     }
 }

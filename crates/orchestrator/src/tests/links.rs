@@ -95,3 +95,46 @@ async fn merged_stories_gather_in_the_open_bundle_until_it_is_sealed_and_then_a_
     let old = kernel.item(&bundle).expect("store").expect("item");
     assert!(!old.links.contains(&third));
 }
+
+const CHOOSY: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "bundle",
+  groups: { link: "join", unlink: "leave", admits: (member) => member.input.lane === "kept" && member.steps.some((run) => run.id === "merge") },
+  triggers: [on("item.step.finished", { data: { step: "merge", state: "passed" } }, { route: "accepting", title: "Bundle" })],
+  async run(ctx) {
+    for (;;) {
+      for (const id of await ctx.unclaimed("merge")) await ctx.link(id);
+      const answer = await ctx.race([
+        ctx.event("item.step.finished", { data: { step: "merge", state: "passed" } }),
+        (branch) => branch.waitHuman([]),
+      ]);
+      if (answer.kind !== "event" && answer.value.action === "done") return null;
+    }
+  },
+});
+"#;
+
+async fn merged_in(kernel: &Handle, lane: &str) -> ItemId {
+    let input = json!({ "title": "Story", "application": { "id": "app" }, "lane": lane });
+    let story = kernel.create_item("story", input).expect("story");
+    until(kernel, &story, WorkItem::waiting_human).await;
+    kernel.human_input(&story, "merge", "ok", json!({})).expect("merge");
+    until(kernel, &story, |item| item.is_finished()).await;
+    story
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_grouping_workflow_says_which_items_join_it_and_the_others_open_nothing() {
+    let world = world();
+    world.workflow("bundle", CHOOSY);
+    let kernel = world.start().await;
+    let left = merged_in(&kernel, "left").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(bundles_now(&kernel).is_empty(), "an item the workflow does not admit opens no group");
+    let kept = merged_in(&kernel, "kept").await;
+    let bundle = bundles(&kernel, 1).await.remove(0).id;
+    let item = until(&kernel, &bundle, |item| item.links == vec![kept.clone()] && item.waiting_human()).await;
+    assert!(!item.links.contains(&left));
+    let described = kernel.grouping_workflow(&Value::Null);
+    assert_eq!(described.as_deref(), Some("bundle"));
+}

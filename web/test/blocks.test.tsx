@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import type { BlockType } from '../src/api/contract'
 import { BlockContext } from '../src/blocks/context'
 import { BlockView, registry } from '../src/blocks/registry'
+import { useSend } from '../src/blocks/shared'
+import { addBlock, resetPlugins } from '../src/plugins/registry'
 import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(cleanup)
 
-const TYPES: BlockType[] = ['chat', 'issue', 'change', 'review', 'pipeline', 'merge', 'markdown', 'cases', 'logs', 'calls', 'form', 'actions', 'findings', 'quality', 'stages', 'members', 'tasks']
+const TYPES: BlockType[] = ['chat', 'issue', 'change', 'review', 'pipeline', 'merge', 'markdown', 'cases', 'logs', 'calls', 'form', 'actions', 'findings', 'quality', 'stages', 'tasks']
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -47,22 +49,30 @@ describe('registro de blocos', () => {
     expect(view.getAllByText('tests')).toHaveLength(2)
   })
 
-  test('tirar um membro manda o comando que o bloco declara', async () => {
+  test('um bloco que o núcleo não conhece aparece pelo módulo que o registrou e, sem módulo, como dados', async () => {
+    resetPlugins()
     const sent: [string, unknown][] = []
     const send = (action: string, payload: unknown) => {
       sent.push([action, payload])
       return Promise.resolve()
     }
-    const block = { type: 'members' as const, items: [{ id: 'm1', title: 'Tela de pedidos', issue: null }], removable: true, remove: 'leave' }
+    addBlock('gathered', ({ block }) => {
+      const { send: told } = useSend()
+      return <button onClick={() => void told(String(block.remove), { item: 'm1' })}>{String(block.label)}</button>
+    })
     const view = render(
       <TooltipProvider>
         <BlockContext.Provider value={{ item: 'p1', step: 'release', version: '', send }}>
-          <BlockView block={block} />
+          <BlockView block={{ type: 'gathered', label: 'Tirar', remove: 'leave', waiting: true }} />
+          <BlockView block={{ type: 'nobody', rows: [1, 2] }} />
         </BlockContext.Provider>
       </TooltipProvider>,
     )
-    await act(async () => void fireEvent.click(view.getByRole('button')))
+    await act(async () => void fireEvent.click(view.getByRole('button', { name: 'Tirar' })))
     expect(sent).toEqual([['leave', { item: 'm1' }]])
+    expect(view.getByText('Bloco desconhecido: nobody')).toBeTruthy()
+    expect(view.container.textContent).toContain('"rows"')
+    resetPlugins()
   })
 
   test('blocos não citam provedor pelo nome', () => {

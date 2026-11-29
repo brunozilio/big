@@ -100,11 +100,6 @@ fn one(place: &Place<'_>, raw: &Value) -> Option<Value> {
             "stages": raw["stages"].as_array().cloned().unwrap_or_default(),
             "live": place.waiting,
         }),
-        "members" => json!({
-            "type": "members",
-            "items": raw["items"].as_array().cloned().unwrap_or_default(),
-            "removable": place.waiting && raw["removable"] == true,
-        }),
         "tasks" => json!({
             "type": "tasks",
             "tasks": raw["tasks"].as_array().cloned().unwrap_or_default(),
@@ -136,9 +131,15 @@ fn one(place: &Place<'_>, raw: &Value) -> Option<Value> {
             "type": "actions",
             "buttons": raw["buttons"].as_array().map(|all| all.iter().map(button).collect::<Vec<_>>()).unwrap_or_default(),
         }),
-        _ => return None,
+        _ => declared(place, raw)?,
     };
     Some(block)
+}
+
+fn declared(place: &Place<'_>, raw: &Value) -> Option<Value> {
+    let mut block = raw.as_object()?.clone();
+    block.insert("waiting".to_owned(), json!(place.waiting));
+    Some(Value::Object(block))
 }
 
 fn changed(place: &Place<'_>, raw: &Value, mut block: Value) -> Value {
@@ -256,10 +257,12 @@ mod tests {
             { "type": "change", "change": "o/r#4", "capability": "code", "connection": "other" },
             { "type": "logs", "text": "ok" },
             { "type": "actions", "buttons": [{ "id": "retry", "label": "retry" }] },
-            { "type": "unknown" },
+            { "type": "declared", "rows": [1] },
+            "not a block",
         ]);
         let blocks = normalized(&place, &raw);
-        assert_eq!(blocks.len(), 6);
+        assert_eq!(blocks.len(), 7);
+        assert_eq!(blocks[6], json!({ "type": "declared", "rows": [1], "waiting": true }), "a block the core does not know reaches the page as declared");
         assert_eq!(blocks[0], json!({ "type": "chat", "session": "s1", "composer": false }));
         assert_eq!(blocks[1]["connection"], "t");
         assert_eq!(
