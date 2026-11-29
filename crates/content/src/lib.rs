@@ -63,6 +63,10 @@ pub fn builtin(path: &str) -> Option<&'static [u8]> {
     embedded::FILES.iter().find(|(file, _)| *file == path).map(|(_, bytes)| *bytes)
 }
 
+pub fn shipped_files() -> Vec<(&'static str, &'static [u8])> {
+    embedded::FILES.iter().map(|(file, bytes)| (*file, *bytes)).collect()
+}
+
 pub fn builtin_files(prefix: &str) -> Vec<(&'static str, std::borrow::Cow<'static, [u8]>)> {
     let embedded = embedded::FILES
         .iter()

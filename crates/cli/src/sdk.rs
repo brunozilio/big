@@ -53,13 +53,17 @@ fn manifest() -> String {
 }
 
 pub fn install(folder: &Path) -> Result<String, String> {
-    let files = content::builtin_files("");
+    let files = content::shipped_files();
     if files.is_empty() || content::builtin(ENTRY).is_none() {
         return Err("the workflow SDK is not built into this binary".to_owned());
     }
+    let target = folder.join(CONTENT);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+    }
     write(&folder.join("package.json"), manifest().as_bytes())?;
     for (path, bytes) in files {
-        write(&folder.join(CONTENT).join(path), &bytes)?;
+        write(&target.join(path), bytes)?;
     }
     Ok(package_name())
 }
@@ -101,6 +105,17 @@ mod tests {
                 .expect("json");
         assert_eq!(manifest["type"], "module");
         assert_eq!(manifest["name"], package_name());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_new_install_drops_the_files_an_older_one_left() {
+        let folder = std::env::temp_dir().join(format!("sdk-reinstall-{}", std::process::id()));
+        let stale = folder.join(CONTENT).join("gone.ts");
+        write(&stale, b"export const gone = 1;\n").expect("stale");
+        install(&folder).expect("install");
+        assert!(!stale.exists());
+        assert!(folder.join(CONTENT).join(ENTRY).is_file());
         let _ = std::fs::remove_dir_all(&folder);
     }
 }
