@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,7 +22,7 @@ use crate::events::{OrchestratorEvent, Wake};
 use crate::repos::{self, Checkout};
 use crate::resources::Resources;
 
-type ScriptKey = (Option<PathBuf>, String);
+type ScriptKey = (Vec<PathBuf>, String);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventWait {
@@ -47,6 +47,7 @@ pub struct Shared {
     runners: Mutex<HashMap<ItemId, (u64, mpsc::UnboundedSender<Wake>)>>,
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
+    shadowed: Mutex<HashSet<(String, PathBuf)>>,
     appending: Mutex<()>,
     pub observed: Mutex<Vec<ItemId>>,
     pub observing: tokio::sync::Notify,
@@ -95,6 +96,7 @@ impl Shared {
             runners: Mutex::default(),
             generation: AtomicU64::new(0),
             scripts: Mutex::default(),
+            shadowed: Mutex::default(),
             appending: Mutex::default(),
             observed: Mutex::default(),
             observing: tokio::sync::Notify::new(),
@@ -233,32 +235,64 @@ impl Shared {
         repos::home(&crate::application::live(&self.store, input), self.config.repo.as_deref())
     }
 
-    fn other_home<'a>(&self, home: Option<&'a Path>) -> Option<&'a Path> {
-        home.filter(|home| self.config.repo.as_deref() != Some(*home))
+    pub fn homes(&self, input: &Value) -> Vec<PathBuf> {
+        let live = crate::application::live(&self.store, input);
+        let mut found: Vec<PathBuf> = Vec::new();
+        for directory in repos::of_input(&live, None).into_iter().filter_map(|checkout| checkout.directory) {
+            if !found.contains(&directory) {
+                found.push(directory);
+            }
+        }
+        if found.iter().all(|directory| self.config.repo.as_deref() == Some(directory.as_path())) {
+            return Vec::new();
+        }
+        found
     }
 
-    pub fn resources_in(&self, home: Option<&Path>) -> Resources {
-        match self.other_home(home) {
-            Some(home) => self.config.resources.in_repo(home),
-            None => self.config.resources.clone(),
+    pub fn resources_for(&self, input: &Value) -> Resources {
+        self.resources_in(&self.homes(input))
+    }
+
+    pub fn resources_in(&self, homes: &[PathBuf]) -> Resources {
+        if homes.is_empty() {
+            return self.config.resources.clone();
+        }
+        self.warn_shadowed(homes);
+        self.config.resources.in_repos(homes)
+    }
+
+    fn warn_shadowed(&self, homes: &[PathBuf]) {
+        let mut warned = self.shadowed.lock().unwrap_or_else(PoisonError::into_inner);
+        for found in crate::resources::shadowed(homes) {
+            if warned.insert((found.workflow.clone(), found.hidden.clone())) {
+                tracing::warn!(
+                    workflow = found.workflow,
+                    kept = %found.kept.display(),
+                    hidden = %found.hidden.display(),
+                    "two repositories of the application define the same workflow; the first repository's one is used"
+                );
+            }
         }
     }
 
     pub fn script(&self, workflow: &str) -> Result<Arc<Script>> {
-        self.script_in(None, workflow)
+        self.script_in(&[], workflow)
     }
 
     pub fn script_for(&self, item: &WorkItem) -> Result<Arc<Script>> {
-        self.script_in(self.home(&item.input).as_deref(), &item.workflow)
+        self.script_within(&item.input, &item.workflow)
     }
 
-    pub fn script_in(&self, home: Option<&Path>, workflow: &str) -> Result<Arc<Script>> {
-        let home = self.other_home(home);
-        let key = (home.map(Path::to_path_buf), workflow.to_owned());
+    pub fn script_within(&self, input: &Value, workflow: &str) -> Result<Arc<Script>> {
+        self.script_in(&self.homes(input), workflow)
+    }
+
+    pub fn script_in(&self, homes: &[PathBuf], workflow: &str) -> Result<Arc<Script>> {
+        let key = (homes.to_vec(), workflow.to_owned());
         if let Some(found) = self.scripts.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
             return Ok(Arc::clone(found));
         }
-        let resources = self.resources_in(home);
+        let resources = self.resources_in(homes);
         let loaded = Script::load(&resources, workflow).map_err(Error::Script)?;
         crate::triggers::checked(&self.config.connectors, &loaded.described, workflow).map_err(Error::Script)?;
         let loaded = Arc::new(loaded);

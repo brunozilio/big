@@ -1,5 +1,5 @@
 use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
 use connectors::ExternalEvent;
@@ -138,7 +138,7 @@ impl Orchestrator {
     }
 
     pub(crate) fn create_with(&self, workflow: &str, mut input: Value, parent: Option<ItemId>) -> Result<ItemId> {
-        let resources = self.shared.resources_in(self.shared.home(&input).as_deref());
+        let resources = self.shared.resources_for(&input);
         if resources.workflow(workflow).is_none() {
             return Err(Error::Script(format!("there is no workflow named {workflow}")));
         }
@@ -149,7 +149,7 @@ impl Orchestrator {
         self.stamp_language(&mut input, parent.as_ref())?;
         let id = ItemId::new();
         if parent.is_none() {
-            match self.shared.script_in(self.shared.home(&input).as_deref(), workflow) {
+            match self.shared.script_within(&input, workflow) {
                 Ok(script) => crate::branches::stamp(&script, id.as_str(), &mut input),
                 Err(error) => tracing::warn!(%error, "the workflow's branch rule could not be read"),
             }
@@ -235,10 +235,6 @@ impl Orchestrator {
 
     pub fn output_of(&self, item: &WorkItem) -> Option<domain::workflow::Output> {
         self.shared.script_for(item).ok().and_then(|script| script.output.clone())
-    }
-
-    pub fn describe(&self, workflow: &str) -> Value {
-        self.shared.script(workflow).map(|script| script.described.clone()).unwrap_or(Value::Null)
     }
 
     pub async fn step_view(&self, id: &ItemId, step: &str, attempt: Option<u32>) -> Result<StepView> {
@@ -360,7 +356,7 @@ impl Orchestrator {
             crate::cards::agents_of(std::slice::from_ref(item), session).into_iter().next().map(|name| (item, name))
         });
         let Some((item, name)) = owner else { return Ok(None) };
-        let resources = self.shared.resources_in(self.shared.home(&item.input).as_deref());
+        let resources = self.shared.resources_for(&item.input);
         Ok(resources.agent(&name).map(|definition| domain::MainAgentSpec { name, definition: Some(definition.text) }))
     }
 
@@ -426,17 +422,6 @@ impl Orchestrator {
         if provenance::owned(&existing, &event.subject) {
             return Ok(0);
         }
-        let fresh: Vec<String> = self
-            .triggered(&event.names(), &value)
-            .into_iter()
-            .filter(|workflow| {
-                !existing.iter().any(|item| &item.workflow == workflow && mentions(&item.input, &event.subject))
-            })
-            .collect();
-        let resources = &self.shared.config.resources;
-        let custom =
-            |workflow: &&String| resources.workflow(workflow).is_some_and(|found| found.origin != Origin::Builtin);
-        let Some(workflow) = fresh.iter().find(custom).or(fresh.first()) else { return Ok(0) };
         let kind = crate::triggers::source_of(&self.shared.config.connectors, event);
         let title = value["data"]["title"].as_str().unwrap_or(&event.subject).to_owned();
         let source = json!({ "kind": kind, "connection": event.connection, "subject": event.subject });
@@ -446,16 +431,27 @@ impl Orchestrator {
             input["connection"] = json!(event.connection);
         }
         provenance::attach(&self.shared.store, &mut input, &value);
+        let fresh: Vec<String> = self
+            .triggered(&event.names(), &value, &input)
+            .into_iter()
+            .filter(|workflow| {
+                !existing.iter().any(|item| &item.workflow == workflow && mentions(&item.input, &event.subject))
+            })
+            .collect();
+        let resources = self.shared.resources_for(&input);
+        let custom =
+            |workflow: &&String| resources.workflow(workflow).is_some_and(|found| found.origin != Origin::Builtin);
+        let Some(workflow) = fresh.iter().find(custom).or(fresh.first()) else { return Ok(0) };
         self.create_with(workflow, input, None)?;
         Ok(1)
     }
 
-    pub(crate) fn shape(&self, workflow: &str) -> Option<Value> {
-        self.shape_in(None, workflow)
+    pub(crate) fn shape_within(&self, workflow: &str, within: &Value) -> Option<Value> {
+        self.shape_in(&self.shared.homes(within), workflow)
     }
 
-    fn shape_in(&self, home: Option<&Path>, workflow: &str) -> Option<Value> {
-        let script = self.shared.script_in(home, workflow).ok()?;
+    fn shape_in(&self, homes: &[PathBuf], workflow: &str) -> Option<Value> {
+        let script = self.shared.script_in(homes, workflow).ok()?;
         let shapes = script.described["workflows"].as_array().cloned().unwrap_or_default();
         shapes.into_iter().find(|shape| shape["name"] == script.target["workflow"])
     }
@@ -465,32 +461,27 @@ impl Orchestrator {
     }
 
     pub fn workflows_within(&self, within: &Value) -> Vec<String> {
-        self.shared.resources_in(self.shared.home(within).as_deref()).workflows()
+        self.shared.resources_for(within).workflows()
     }
 
     pub fn describe_within(&self, workflow: &str, within: &Value) -> Value {
-        let home = self.shared.home(within);
-        let script = self.shared.script_in(home.as_deref(), workflow);
+        let script = self.shared.script_within(within, workflow);
         script.map(|script| script.described.clone()).unwrap_or(Value::Null)
     }
 
     fn declaring(&self, within: &Value, declares: impl Fn(&Value) -> bool) -> Vec<Candidate> {
-        let home = self.shared.home(within);
-        let resources = self.shared.resources_in(home.as_deref());
+        let homes = self.shared.homes(within);
+        let resources = self.shared.resources_in(&homes);
         resources
             .workflows()
             .into_iter()
             .map(|name| {
-                let declared = self.shape_in(home.as_deref(), &name).is_some_and(|shape| declares(&shape));
+                let declared = self.shape_in(&homes, &name).is_some_and(|shape| declares(&shape));
                 let found = resources.workflow(&name);
                 let rank = found.map_or(u8::MAX, |found| defaults::rank(found.origin, content::is_linked(&found.path)));
                 Candidate { name, declared, rank }
             })
             .collect()
-    }
-
-    fn declared_within(&self, workflow: &str, within: &Value) -> Option<Value> {
-        self.shape_in(self.shared.home(within).as_deref(), workflow)
     }
 
     pub fn default_workflow(&self, within: &Value) -> Option<String> {
@@ -502,7 +493,7 @@ impl Orchestrator {
     }
 
     pub fn groups(&self, workflow: &str, within: &Value) -> Option<crate::Grouping> {
-        self.declared_within(workflow, within).and_then(|shape| defaults::grouping(&shape["groups"]))
+        self.shape_within(workflow, within).and_then(|shape| defaults::grouping(&shape["groups"]))
     }
 
     pub fn aside_workflow(&self, within: &Value) -> Option<String> {
@@ -510,19 +501,19 @@ impl Orchestrator {
     }
 
     pub fn aside(&self, workflow: &str, within: &Value) -> bool {
-        self.declared_within(workflow, within).is_some_and(|shape| shape["aside"] == true)
+        self.shape_within(workflow, within).is_some_and(|shape| shape["aside"] == true)
     }
 
     pub fn accepts(&self, workflow: &str, within: &Value) -> Vec<String> {
-        let Some(shape) = self.declared_within(workflow, within) else { return Vec::new() };
+        let Some(shape) = self.shape_within(workflow, within) else { return Vec::new() };
         let listed = shape["accepts"].as_array().cloned().unwrap_or_default();
         listed.iter().filter_map(Value::as_str).map(str::to_owned).collect()
     }
 
-    pub(crate) fn triggered(&self, names: &[&str], event: &Value) -> Vec<String> {
+    pub(crate) fn triggered(&self, names: &[&str], event: &Value, within: &Value) -> Vec<String> {
         let mut fired = Vec::new();
-        for workflow in self.workflows() {
-            let Some(shape) = self.shape(&workflow) else { continue };
+        for workflow in self.workflows_within(within) {
+            let Some(shape) = self.shape_within(&workflow, within) else { continue };
             let triggers = shape["triggers"].as_array().cloned().unwrap_or_default();
             let named = |on: &Value| on["kind"].as_str().is_some_and(|kind| names.contains(&kind));
             if triggers.iter().any(|on| named(on) && event_matches(&on["filter"], event)) {

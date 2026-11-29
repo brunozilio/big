@@ -77,3 +77,31 @@ async fn a_review_and_a_permission_from_two_items_wait_together_and_are_answered
     assert!(of(&found, &second, "notice").is_some(), "{found:?}");
     assert_eq!(world.send(Method::POST, path, Some(allowed)).await.0, StatusCode::NOT_FOUND);
 }
+
+const HELD: &str = r#"
+import { workflow } from "sdk";
+import { wait } from "sdk/steps/general.js";
+export default workflow({ name: "held", default: true, steps: [wait({ id: "hold", label: "Conferência própria", human: "Confira." })] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_of_a_workflow_only_its_application_declares_keeps_its_label_in_the_inbox() {
+    let world = World::new().await;
+    let folder = world.dir.path().join("held");
+    let file = folder.join(brand::DIR).join("workflows/held.ts");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(file, HELD).expect("write");
+    let body = json!({ "name": "Própria", "workflow": "held", "repositories": [{ "directory": folder.to_string_lossy() }] });
+    let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let app = made["id"].as_str().expect("id").to_owned();
+    let item = json!({ "text": "Conferir", "application": app, "model": "auto", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(item)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], "held");
+    let id = item["id"].as_str().expect("id").to_owned();
+    let found = inbox_until(&world, "the held step", |found| found.iter().any(|entry| entry["item"]["id"] == id.as_str())).await;
+    let entry = found.iter().find(|entry| entry["item"]["id"] == id.as_str()).expect("entry");
+    assert_eq!(entry["item"]["step"], "hold");
+    assert_eq!(entry["item"]["stepLabel"], "Conferência própria");
+}

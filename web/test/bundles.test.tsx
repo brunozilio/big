@@ -115,4 +115,23 @@ describe('pacotes declarados pelo workflow', () => {
     expect(created[0]).toMatchObject({ application: 'loja', workflow: 'own' })
     expect(reached).toEqual([])
   })
+
+  test('no modo mock, o workflow que agrupa segue a aplicação e o pacote dela só existe nela', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const shared = await api.groupingWorkflow()
+    const own = await api.groupingWorkflow('app-checkout')
+    expect(await api.groupingWorkflow('app-sumida')).toEqual(shared)
+    expect(own.workflow).not.toBe(shared.workflow)
+    expect(own.commands).not.toEqual(shared.commands)
+    const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
+    const bundle = await api.createItem({ ...base, application: 'app-checkout', workflow: own.workflow ?? undefined })
+    expect(bundle.groups).toEqual(own.commands)
+    const elsewhere = await api.createItem({ ...base, application: 'app-checkout', workflow: shared.workflow ?? undefined })
+    expect(elsewhere.groups).toEqual(shared.commands)
+    await expect(api.createItem({ ...base, workflow: own.workflow ?? undefined })).rejects.toThrow()
+    setApi(api)
+    const { result } = renderHook(() => usePackageBoard([], 'app-checkout'))
+    await waitFor(() => expect(result.current.bundles).toBe(true))
+    expect(reached).toEqual([])
+  })
 })

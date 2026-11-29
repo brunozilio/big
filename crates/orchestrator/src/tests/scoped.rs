@@ -1,0 +1,178 @@
+use jiff::civil::date;
+use serde_json::json;
+use store::{Application, Binding, Bindings, Repository};
+
+use super::*;
+use crate::resources::shadowed;
+
+fn noted(name: &str, step: &str) -> String {
+    format!(
+        "import {{ workflow, step }} from \"sdk\";\nconst {step} = step({{ name: \"{step}\", async run(ctx) {{ return ctx.pass({{}}); }} }});\nexport default workflow({{ name: \"{name}\", steps: [{step}()] }});\n"
+    )
+}
+
+fn folder(world: &World, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let place = world.dir.path().join(name);
+    for (path, text) in files {
+        let file = place.join(brand::DIR).join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        std::fs::write(file, text).expect("write");
+    }
+    std::fs::create_dir_all(&place).expect("folder");
+    place
+}
+
+fn repository(id: &str, place: &Path) -> Repository {
+    Repository { id: id.into(), directory: place.to_string_lossy().into_owned(), ..Repository::default() }
+}
+
+fn tracked(id: &str, repositories: Vec<Repository>) -> Application {
+    Application {
+        id: id.into(),
+        name: format!("App {id}"),
+        bindings: Bindings::from([("tracker".to_owned(), Binding::new("c1", "XP"))]),
+        repositories,
+        ..Application::default()
+    }
+}
+
+fn within(id: &str) -> Value {
+    json!({ "application": { "id": id } })
+}
+
+fn steps_of(described: &Value) -> String {
+    described["workflows"][0]["steps"].to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_repository_of_an_application_counts_in_order_and_the_launch_repository_stays_below_them() {
+    let world = World::new();
+    world.workflow("plain", &noted("plain", "launched"));
+    world.workflow("both", &noted("both", "launched"));
+    let first = folder(
+        &world,
+        "first",
+        &[("workflows/same.ts", &noted("same", "first")), ("workflows/only.ts", &noted("only", "first"))],
+    );
+    let second = folder(
+        &world,
+        "second",
+        &[("workflows/same.ts", &noted("same", "second")), ("workflows/both.ts", &noted("both", "second"))],
+    );
+    let repositories = vec![repository("one", &first), repository("two", &second)];
+    world.store().save_application(&tracked("shop", repositories)).expect("application");
+    let kernel = world.start().await;
+    let shop = within("shop");
+    let names = kernel.workflows_within(&shop);
+    for name in ["same", "only", "both", "plain"] {
+        assert!(names.contains(&name.to_owned()), "{name} in {names:?}");
+    }
+    assert!(steps_of(&kernel.describe_within("same", &shop)).contains("first"));
+    assert!(steps_of(&kernel.describe_within("both", &shop)).contains("second"));
+    assert!(steps_of(&kernel.describe_within("plain", &shop)).contains("launched"));
+    assert!(steps_of(&kernel.describe_within("both", &Value::Null)).contains("launched"));
+    assert!(!kernel.workflows_within(&Value::Null).contains(&"only".to_owned()));
+    let hidden = shadowed(&[first.clone(), second.clone()]);
+    let found: Vec<(&str, &Path, &Path)> =
+        hidden.iter().map(|one| (one.workflow.as_str(), one.kept.as_path(), one.hidden.as_path())).collect();
+    assert_eq!(found, vec![("same", first.as_path(), second.as_path())]);
+    let id = kernel.create_item("plain", json!({ "title": "Lançado", "application": { "id": "shop" } })).expect("item");
+    let item = until(&kernel, &id, WorkItem::is_ended).await;
+    assert_eq!(item.workflow, "plain");
+}
+
+const INTAKE: &str = r#"import { workflow, on } from "sdk";
+export default workflow({ name: "intake", triggers: [on("tracker.issue.created")], async run(ctx) { return await ctx.waitHuman([]); } });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_of_an_application_starts_the_workflow_only_its_repository_declares() {
+    let world = World::new();
+    world.workflow("plain", &noted("plain", "launched"));
+    let place = folder(&world, "shopfront", &[("workflows/intake.ts", INTAKE)]);
+    world.store().save_application(&tracked("shop", vec![repository("web", &place)])).expect("application");
+    let kernel = world.start().await;
+    let mut created = super::restart::event("t1", "tracker.issue.created", json!({ "title": "Nova" }));
+    created.subject = "XP-1".into();
+    assert_eq!(kernel.trigger(&created).expect("trigger"), 1);
+    let items = kernel.items().expect("items");
+    let kept = kernel.item(&items[0].id).expect("store").expect("item");
+    assert_eq!((kept.workflow.as_str(), &kept.input["application"]["id"]), ("intake", &json!("shop")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_outside_the_application_does_not_see_its_own_workflows() {
+    let world = World::new();
+    let place = folder(&world, "shopfront", &[("workflows/intake.ts", INTAKE)]);
+    let mut shop = tracked("shop", vec![repository("web", &place)]);
+    shop.bindings = Bindings::new();
+    world.store().save_application(&shop).expect("application");
+    let kernel = world.start().await;
+    let mut created = super::restart::event("t1", "tracker.issue.created", json!({ "title": "Nova" }));
+    created.subject = "XP-2".into();
+    assert_eq!(kernel.trigger(&created).expect("trigger"), 0);
+}
+
+const STORY: &str = r#"import { workflow, step } from "sdk";
+const merge = step({ name: "merge", async run(ctx) { return ctx.pass({}); } });
+export default workflow({ name: "story", steps: [merge({})] });
+"#;
+
+const GATHER: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "gather",
+  triggers: [on("item.step.finished", { data: { step: "merge", state: "passed" } }, { title: "Reunido" })],
+  async run(ctx) { return await ctx.waitHuman([]); },
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_progress_of_an_item_starts_the_workflow_its_application_declares() {
+    let world = World::new();
+    world.workflow("story", STORY);
+    let place = folder(&world, "shopfront", &[("workflows/gather.ts", GATHER)]);
+    world.store().save_application(&tracked("shop", vec![repository("web", &place)])).expect("application");
+    let kernel = world.start().await;
+    let story =
+        kernel.create_item("story", json!({ "title": "História", "application": { "id": "shop" } })).expect("story");
+    until(&kernel, &story, WorkItem::is_ended).await;
+    let gathered = eventually(|| {
+        let items = kernel.items().ok()?;
+        items.into_iter().find(|item| item.workflow == "gather")
+    })
+    .await
+    .expect("the application's own workflow starts");
+    let kept = kernel.item(&gathered.id).expect("store").expect("item");
+    assert_eq!((&kept.input["title"], &kept.input["application"]["id"]), (&json!("Reunido"), &json!("shop")));
+}
+
+const NIGHTLY: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "NAME",
+  triggers: [on("schedule", { cron: "0 5 * * *", zone: "America/Sao_Paulo", title: "TITLE" })],
+  async run(ctx) { return await ctx.waitHuman([]); },
+});"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_only_an_application_declares_opens_an_item_of_that_application() {
+    let world = World::new();
+    world.workflow("daily", &NIGHTLY.replace("NAME", "daily").replace("TITLE", "Diária"));
+    let own = NIGHTLY.replace("NAME", "nightly").replace("TITLE", "Noturna");
+    let place = folder(&world, "shopfront", &[("workflows/nightly.ts", &own)]);
+    world.store().save_application(&tracked("shop", vec![repository("web", &place)])).expect("application");
+    let kernel = world.start().await;
+    let five = date(2026, 11, 24).at(5, 0, 17, 0).in_tz("America/Sao_Paulo").expect("zoned");
+    assert_eq!(kernel.tick_schedules(&five).expect("tick"), 2);
+    assert_eq!(kernel.tick_schedules(&five).expect("tick"), 0);
+    let mut made: Vec<(String, Value)> = kernel
+        .items()
+        .expect("items")
+        .iter()
+        .map(|item| {
+            let kept = kernel.item(&item.id).expect("store").expect("item");
+            (kept.workflow, kept.input["application"]["id"].clone())
+        })
+        .collect();
+    made.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(made, vec![("daily".to_owned(), Value::Null), ("nightly".to_owned(), json!("shop"))]);
+}

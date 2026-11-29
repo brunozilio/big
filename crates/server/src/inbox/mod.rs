@@ -36,7 +36,7 @@ struct Inbox<'a> {
     connections: Vec<ConnectionRecord>,
     claims: HashMap<String, Claim>,
     items: HashMap<ItemId, Option<(WorkItem, ItemSummary)>>,
-    described: HashMap<String, Value>,
+    described: HashMap<(String, String), Value>,
 }
 
 impl<'a> Inbox<'a> {
@@ -77,10 +77,14 @@ impl<'a> Inbox<'a> {
         Ok(at)
     }
 
-    fn label(&mut self, summary: &ItemSummary, step: &str) -> Value {
+    fn label(&mut self, item: &WorkItem, summary: &ItemSummary, step: &str) -> Value {
         let workflow = summary.workflow.clone();
+        let application = item.input["application"]["id"].as_str().unwrap_or_default().to_owned();
         let orchestrator = &self.shared.backend.orchestrator;
-        let described = self.described.entry(workflow.clone()).or_insert_with(|| orchestrator.describe(&workflow));
+        let described = self
+            .described
+            .entry((workflow.clone(), application))
+            .or_insert_with(|| orchestrator.describe_within(&workflow, &item.input));
         let Some(found) = summary.steps.iter().find(|known| known.id == step) else { return Value::Null };
         let known = Known {
             connections: &[],
@@ -102,7 +106,7 @@ impl<'a> Inbox<'a> {
             "workflow": summary.workflow,
             "open": self.root(summary)?.as_str(),
             "step": step,
-            "stepLabel": self.label(summary, step),
+            "stepLabel": self.label(item, summary, step),
         }))
     }
 

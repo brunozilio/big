@@ -57,13 +57,22 @@ impl Resources {
     }
 
     pub fn new(repo_dir: Option<PathBuf>, user_dir: Option<PathBuf>, builtin: Builtin) -> Resources {
-        let (layers, chain) = layered(repo_dir.as_deref(), user_dir.as_deref());
+        let repos: Vec<PathBuf> = repo_dir.into_iter().collect();
+        let (layers, chain) = layered(&repos, user_dir.as_deref());
         Resources { layers, chain, user: user_dir, builtin, listed: Vec::new() }
     }
 
     #[must_use]
-    pub fn in_repo(&self, repo: &Path) -> Resources {
-        let (layers, chain) = layered(Some(&repo.join(brand::DIR)), self.user.as_deref());
+    pub fn in_repos(&self, repos: &[PathBuf]) -> Resources {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        let own = repos.iter().map(|repo| repo.join(brand::DIR));
+        let shared = self.layers.iter().filter(|(origin, _)| *origin == Origin::Repo).map(|(_, dir)| dir.clone());
+        for dir in own.chain(shared) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        let (layers, chain) = layered(&dirs, self.user.as_deref());
         Resources {
             layers,
             chain,
@@ -188,11 +197,11 @@ impl Resources {
     }
 }
 
-fn layered(repo: Option<&Path>, user: Option<&Path>) -> (Vec<(Origin, PathBuf)>, Vec<String>) {
-    let mut layers: Vec<(Origin, PathBuf)> = repo.map(|dir| (Origin::Repo, dir.to_path_buf())).into_iter().collect();
+fn layered(repos: &[PathBuf], user: Option<&Path>) -> (Vec<(Origin, PathBuf)>, Vec<String>) {
+    let mut layers: Vec<(Origin, PathBuf)> = repos.iter().map(|dir| (Origin::Repo, dir.clone())).collect();
     let mut chain: Vec<String> = Vec::new();
     if let Some(user) = user {
-        let mut next = repo.and_then(named).or_else(|| named(user));
+        let mut next = repos.iter().find_map(|dir| named(dir)).or_else(|| named(user));
         while let Some(name) = next.take() {
             if chain.contains(&name) || chain.len() >= MOST_ANCESTORS {
                 break;
@@ -212,6 +221,35 @@ fn named(dir: &Path) -> Option<String> {
     let name = text.trim();
     let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
     (plain && !name.starts_with('.')).then(|| name.to_owned())
+}
+
+pub struct Shadowed {
+    pub workflow: String,
+    pub kept: PathBuf,
+    pub hidden: PathBuf,
+}
+
+pub fn shadowed(repos: &[PathBuf]) -> Vec<Shadowed> {
+    let mut first: Vec<(String, PathBuf)> = Vec::new();
+    let mut found = Vec::new();
+    for repo in repos {
+        let mut names: Vec<String> = Vec::new();
+        let Ok(entries) = std::fs::read_dir(repo.join(brand::DIR).join("workflows")) else { continue };
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let Some(name) = file.strip_suffix(".ts").or_else(|| file.strip_suffix(".js")) else { continue };
+            if !name.ends_with(".d") && !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+        for name in names {
+            match first.iter().find(|(known, _)| *known == name) {
+                Some((_, kept)) => found.push(Shadowed { workflow: name, kept: kept.clone(), hidden: repo.clone() }),
+                None => first.push((name, repo.clone())),
+            }
+        }
+    }
+    found
 }
 
 pub fn script_candidates(base: &str) -> Vec<String> {

@@ -111,11 +111,11 @@ impl Orchestrator {
         let value = serde_json::to_value(event).unwrap_or(Value::Null);
         let all = self.shared.store.items()?;
         let mut made = 0;
-        for workflow in self.triggered(&event.names(), &value) {
+        for workflow in self.triggered(&event.names(), &value, &origin.input) {
             if workflow == origin.workflow || claimed_by_peers(&all, &workflow).contains(&origin.id) {
                 continue;
             }
-            let Some(shape) = self.shape(&workflow) else { continue };
+            let Some(shape) = self.shape_within(&workflow, &origin.input) else { continue };
             let trigger = trigger_of(&shape, &event.kind);
             let accepting = trigger["route"] == ACCEPTING;
             let open = all.iter().find(|peer| {

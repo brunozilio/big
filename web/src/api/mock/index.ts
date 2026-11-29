@@ -13,7 +13,7 @@ import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
   type Note, type SimItem, triageFindings } from './sim'
 import { qualityReportOf, scanStatusOf, scannedFindings, type Triage } from './security'
-import { ASIDE_WORKFLOW, EPOCH, GROUPING, GROUPING_WORKFLOW, TICK_MS, originOf, stepView, toItem } from './view'
+import { ASIDE_WORKFLOW, EPOCH, TICK_MS, groupingFor, originOf, ownedElsewhere, stepView, toItem } from './view'
 
 export interface MockOptions {
   tickMs?: number
@@ -274,6 +274,7 @@ export function mockApi(options: MockOptions = {}): Api {
     createItem: (input) => wait(() => {
       const app = applications.find((x) => x.id === input.application)
       if (input.application && !app) throw new Error(say('appGone'))
+      if (ownedElsewhere(input.workflow, input.application)) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
       const space = app?.bindings?.tracker?.value ?? null
       const issueKey = input.issue?.key ?? input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
       const pull = input.sources?.find((s) => s.kind === 'pull_request')
@@ -299,7 +300,7 @@ export function mockApi(options: MockOptions = {}): Api {
     }, 80),
     input,
     itemUsage: (id) => wait(() => mockUsage(findItem(id)), 120),
-    groupingWorkflow: () => wait(() => ({ workflow: GROUPING_WORKFLOW, commands: GROUPING })),
+    groupingWorkflow: (application) => wait(() => groupingFor(application)),
     call,
     session: (id) => wait(() => {
       const s = sessionById(id)

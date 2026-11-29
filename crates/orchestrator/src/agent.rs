@@ -288,7 +288,7 @@ impl AgentEffect<'_> {
         let state = self.shared.item(self.item).map_err(|error| Failure::permanent(error.to_string()))?;
         let here = in_place(self.command);
         let state = if here { state } else { crate::chores::ensure_branch(self.shared, &state, &self.key.to_string()) };
-        let resources = self.shared.resources_in(self.shared.home(&state.input).as_deref());
+        let resources = self.shared.resources_for(&state.input);
         let definition =
             resources.agent(&name).ok_or_else(|| Failure::permanent(format!("there is no agent named {name}")))?;
         let profile = Profile::parse(&definition.text);

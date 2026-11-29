@@ -84,14 +84,17 @@ fn expand(application: Application, field: Option<&str>) -> Vec<Target> {
         .collect()
 }
 
-fn targets(shared: &Shared, filter: &Value) -> Result<Vec<Option<Target>>> {
+fn chosen(filter: &Value, scope: Option<&Application>, only_here: bool) -> Vec<Option<Target>> {
     let wanted = &filter["applications"];
-    if wanted.is_null() || wanted == &json!(false) {
-        return Ok(vec![None]);
+    let everywhere = wanted.is_null() || wanted == &json!(false);
+    match scope {
+        None if everywhere => vec![None],
+        None => Vec::new(),
+        Some(application) if everywhere => {
+            if only_here { vec![Some(whole(application.clone()))] } else { Vec::new() }
+        }
+        Some(application) => expand(application.clone(), wanted.as_str()).into_iter().map(Some).collect(),
     }
-    let field = wanted.as_str();
-    let applications = shared.store.applications()?;
-    Ok(applications.into_iter().flat_map(|application| expand(application, field)).map(Some).collect())
 }
 
 fn subject_of(workflow: &str, target: Option<&Target>, slot: &Zoned) -> String {
@@ -130,16 +133,38 @@ fn input_of(shared: &Shared, workflow: &str, filter: &Value, target: Option<&Tar
     input
 }
 
+struct Tick<'a> {
+    now: &'a Zoned,
+    shared: &'a [String],
+    seen: Vec<String>,
+}
+
 impl Orchestrator {
     pub fn tick_schedules(&self, now: &Zoned) -> Result<usize> {
-        let window = self.shared.config.schedules.window;
         let existing = self.shared.store.items()?;
-        let seen = |subject: &str| existing.iter().any(|item| item.input["schedule"]["subject"] == subject);
+        let seen = existing.iter().filter_map(|item| item.input["schedule"]["subject"].as_str()).map(str::to_owned);
+        let shared = self.workflows();
+        let mut tick = Tick { now, shared: &shared, seen: seen.collect() };
+        let mut created = self.tick_in(None, &mut tick)?;
+        for application in self.shared.store.applications()? {
+            created += self.tick_in(Some(&application), &mut tick)?;
+        }
+        Ok(created)
+    }
+
+    fn tick_in(&self, scope: Option<&Application>, tick: &mut Tick<'_>) -> Result<usize> {
+        let within = scope.map_or(Value::Null, |application| json!({ "application": { "id": application.id } }));
+        let window = self.shared.config.schedules.window;
         let mut created = 0;
-        for workflow in self.workflows() {
-            let Some(shape) = self.shape(&workflow) else { continue };
+        for workflow in self.workflows_within(&within) {
+            let Some(shape) = self.shape_within(&workflow, &within) else { continue };
+            let only_here = !tick.shared.contains(&workflow);
             for trigger in shape["triggers"].as_array().into_iter().flatten().filter(|on| on["kind"] == KIND) {
                 let filter = &trigger["filter"];
+                let targets = chosen(filter, scope, only_here);
+                if targets.is_empty() {
+                    continue;
+                }
                 let text = filter["cron"].as_str().unwrap_or_default();
                 let cron = match Cron::parse(text) {
                     Ok(cron) => cron,
@@ -148,13 +173,15 @@ impl Orchestrator {
                         continue;
                     }
                 };
-                let Some(slot) = latest(&cron, &in_zone(now, filter), window) else { continue };
-                for target in targets(&self.shared, filter)? {
-                    if seen(&subject_of(&workflow, target.as_ref(), &slot)) {
+                let Some(slot) = latest(&cron, &in_zone(tick.now, filter), window) else { continue };
+                for target in targets {
+                    let subject = subject_of(&workflow, target.as_ref(), &slot);
+                    if tick.seen.contains(&subject) {
                         continue;
                     }
                     let input = input_of(&self.shared, &workflow, filter, target.as_ref(), &slot);
                     self.create_item(&workflow, input)?;
+                    tick.seen.push(subject);
                     created += 1;
                 }
             }

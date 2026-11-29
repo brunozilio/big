@@ -135,7 +135,7 @@ impl Gated<'_> {
     }
 
     fn levels(&self) -> Levels {
-        let resources = self.shared.resources_in(self.shared.home(&self.item.input).as_deref());
+        let resources = self.shared.resources_for(&self.item.input);
         resources.find(labels::FILE).map(|found| labels::levels_of(&found.text)).unwrap_or_default()
     }
 

@@ -17,6 +17,7 @@ mod package;
 mod policy;
 mod repos;
 mod restart;
+mod scoped;
 mod trail;
 pub(crate) mod retired;
 mod space;

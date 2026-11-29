@@ -167,7 +167,7 @@ async fn the_built_in_loops_load_and_declare_their_triggers() {
     let world = World::new();
     let kernel = world.start().await;
     for (workflow, kind) in [("factory-tune", FACTORY_RECURRING), ("factory-evals", FACTORY_ESCAPED)] {
-        let described = kernel.describe(workflow);
+        let described = kernel.describe_within(workflow, &Value::Null);
         let shape = &described["workflows"][0];
         assert_eq!(shape["name"], workflow);
         assert_eq!(shape["triggers"][0]["kind"], kind);

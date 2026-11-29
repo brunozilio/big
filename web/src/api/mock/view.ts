@@ -1,4 +1,4 @@
-import type { Application, Attempt as WireAttempt, Attention, Block, ChangeRef, Command, ExternalRef, Grouping, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
+import type { Application, Attempt as WireAttempt, Attention, Block, ChangeRef, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
 import { say } from './say'
 import { autoTriage, findingsFor, qualityFor } from './security'
@@ -12,6 +12,23 @@ export const TICK_MS = 60_000
 export const GROUPING_WORKFLOW = 'bundle'
 export const GROUPING: Grouping = { link: 'link', unlink: 'unlink' }
 export const ASIDE_WORKFLOW = 'question'
+export const OWN_GROUPING: Readonly<Record<string, GroupingWorkflow>> = {
+  'app-checkout': { workflow: 'checkout-release', commands: { link: 'attach', unlink: 'detach' } },
+}
+
+export function groupingFor(application?: string | null): GroupingWorkflow {
+  return (application ? OWN_GROUPING[application] : undefined) ?? { workflow: GROUPING_WORKFLOW, commands: GROUPING }
+}
+
+export function ownedElsewhere(workflow: string | undefined, application?: string | null): boolean {
+  return Object.entries(OWN_GROUPING).some(([owner, own]) => own.workflow === workflow && owner !== application)
+}
+
+function groupsOf(workflow: string | undefined, application?: string | null): Grouping | null {
+  const own = groupingFor(application)
+  if (own.workflow === workflow) return own.commands
+  return workflow === GROUPING_WORKFLOW ? GROUPING : null
+}
 
 export const iso = (tick: number) => new Date(EPOCH + tick * TICK_MS).toISOString()
 
@@ -106,7 +123,7 @@ export function toItem(it: SimItem): Omit<Item, 'updatedAt'> {
     id: String(it.id),
     title: it.title,
     workflow: it.workflow ?? 'sdlc',
-    groups: it.workflow === GROUPING_WORKFLOW ? GROUPING : null,
+    groups: groupsOf(it.workflow, it.application?.id),
     aside: it.workflow === ASIDE_WORKFLOW,
     group: it.done ? 'delivered' : withYou(it) ? 'you' : 'running',
     status: it.done ? 'Done' : it.cur >= IDX.review ? 'In Review' : 'In Progress',

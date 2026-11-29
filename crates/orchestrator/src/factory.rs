@@ -91,9 +91,13 @@ pub fn stamp(shared: &Shared, resources: &Resources, input: &mut Value) -> Resul
 pub fn fingerprint(resources: &Resources) -> (String, Value) {
     let mut files: Vec<(String, String)> = vec![("builtin".into(), env!("CARGO_PKG_VERSION").into())];
     let mut factories = resources.chain().iter();
+    let mut repos = 0;
     for (origin, dir) in resources.layer_dirs() {
         let label = match origin {
-            Origin::Repo => "repo".to_owned(),
+            Origin::Repo => {
+                repos += 1;
+                if repos == 1 { "repo".to_owned() } else { format!("repo-{repos}") }
+            }
             Origin::Factory => factories.next().cloned().unwrap_or_default(),
             Origin::User | Origin::Builtin => "user".to_owned(),
         };
@@ -218,14 +222,14 @@ fn tuning(item: &WorkItem, data: &Value) -> bool {
 impl Orchestrator {
     fn launch(&self, kind: &str, origin: &WorkItem, subject: &str, data: &Value) -> Result<usize> {
         let factory = &self.shared.config.factory;
-        let resources = self.shared.resources_in(self.shared.home(&origin.input).as_deref());
+        let resources = self.shared.resources_for(&origin.input);
         let event = json!({ "kind": kind, "subject": subject, "data": data });
         let existing = self.shared.store.items()?;
         if kind == RECURRING && existing.iter().any(|item| tuning(item, data)) {
             return Ok(0);
         }
         let mut created = 0;
-        for workflow in self.triggered(&[kind], &event) {
+        for workflow in self.triggered(&[kind], &event, &origin.input) {
             let known =
                 existing.iter().any(|item| item.input["factory"]["subject"] == subject && item.workflow == workflow);
             if known {
