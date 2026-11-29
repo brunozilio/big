@@ -332,3 +332,45 @@ async fn in_shared_mode_a_personal_sign_in_the_connector_declares_shared_stays_o
     let (_, started) = send(&world, &ana, Method::POST, "/api/connections/pairing/start", Some(start)).await;
     assert_ne!(started["error"]["code"].as_str(), Some("sign_in_not_allowed"), "{started}");
 }
+
+const PAIRED: &str = r#"
+export function provider() { return { id: "paired-subscription", name: "Paired", access: "browser" }; }
+const fields = [{ name: "key", label: "Key", kind: "text", secret: true }];
+export const ways = () => [
+  { key: "paired", label: "Paired", holder: "person", shared: true, fields },
+  { key: "personal", label: "Personal", holder: "person", fields },
+];
+export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.key}`, auth: { access_token: "t" } });
+"#;
+
+fn install_paired() -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("root");
+    let folder = root.path().join("providers/paired");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(folder.join("index.ts"), PAIRED).expect("provider");
+    agent_engine::providers::install_scripted(root.path(), "providers/paired/index.ts").expect("installed");
+    root
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_a_personal_ai_way_the_provider_declares_shared_stays_offered() {
+    let _root = install_paired();
+    let world = team_world().await;
+    let ana = administrator(&world, "ana");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let providers = listed["providers"].as_array().cloned().unwrap_or_default();
+    let paired = providers.iter().find(|provider| provider["key"] == "paired-subscription").cloned().unwrap_or_default();
+    assert_eq!((paired["signIn"].as_str(), paired["method"].as_str()), (Some("token"), Some("paired")), "{listed}");
+    assert_eq!(paired["alternatives"], json!([]), "{paired}");
+    let start = |method: &str| json!({ "fields": { "key": "k" }, "method": method });
+    let path = "/api/connections/paired-subscription/start";
+    let (status, refused) = send(&world, &ana, Method::POST, path, Some(start("personal"))).await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
+    let (status, refused) = send(&world, &ana, Method::POST, path, Some(json!({ "fields": {} }))).await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
+    let (status, started) = send(&world, &ana, Method::POST, path, Some(start("paired"))).await;
+    assert_eq!((status, started["kind"].as_str()), (200, Some("token")), "{started}");
+    let polled = json!({ "flow": started["flow"] });
+    let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(polled)).await;
+    assert_eq!(done["state"], "done", "{done}");
+}

@@ -1,6 +1,6 @@
 use app::ProviderSummary;
 use axum::http::StatusCode;
-use connectors::ownership::Credential;
+use connectors::ownership::{Credential, Held};
 use domain::Language;
 use domain::provider::Access;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ pub struct AiWay {
     pub sign_in: &'static str,
     pub fields: Value,
     pub holder: Credential,
+    pub shared: bool,
 }
 
 fn listed(value: Value) -> Value {
@@ -54,6 +55,7 @@ pub fn main_way(summary: &ProviderSummary, language: Language) -> AiWay {
         sign_in,
         fields,
         holder: holder_of(app::provider_holder(summary.provider), fallback),
+        shared: app::provider_shared(summary.provider),
     }
 }
 
@@ -68,6 +70,7 @@ fn declared_way(item: &Value) -> Option<AiWay> {
         sign_in: "token",
         fields: listed(item["fields"].clone()),
         holder: holder_of(item["holder"].as_str(), Credential::Service),
+        shared: item["shared"].as_bool().unwrap_or(false),
     })
 }
 
@@ -79,20 +82,23 @@ pub fn all(summary: &ProviderSummary, language: Language) -> Vec<AiWay> {
     std::iter::once(main_way(summary, language)).chain(declared).collect()
 }
 
+fn admits(provider: &str, holder: &str, shared: bool) -> bool {
+    let credential = Credential::parse(holder).unwrap_or(Credential::Service);
+    crate::scope::ai_sign_in_policy().admits(provider, Held { credential, shared })
+}
+
 fn allows(summary: &ProviderSummary, way: &AiWay) -> bool {
-    crate::scope::ai_sign_in_policy().allows(summary.provider.id(), way.holder)
+    let held = Held { credential: way.holder, shared: way.shared };
+    crate::scope::ai_sign_in_policy().admits(summary.provider.id(), held)
 }
 
 pub fn account_allowed(summary: &ProviderSummary, way: &str) -> bool {
-    let holder = Credential::parse(app::way_holder(summary.provider, way)).unwrap_or(Credential::Service);
-    crate::scope::ai_sign_in_policy().allows(summary.provider.id(), holder)
+    let provider = summary.provider;
+    admits(provider.id(), app::way_holder(provider, way), app::way_shared(provider, way))
 }
 
 pub fn install_gate() {
-    app::install_ai_gate(std::sync::Arc::new(|provider: &str, holder: &str| {
-        let holder = Credential::parse(holder).unwrap_or(Credential::Service);
-        crate::scope::ai_sign_in_policy().allows(provider, holder)
-    }));
+    app::install_ai_gate(std::sync::Arc::new(admits));
 }
 
 pub fn allowed(summary: &ProviderSummary, language: Language) -> Vec<AiWay> {

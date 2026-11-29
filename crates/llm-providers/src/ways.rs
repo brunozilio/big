@@ -47,6 +47,14 @@ pub fn holder(provider: &dyn Provider, method: &str) -> &'static str {
     declared(provider, method).and_then(|way| way["holder"].as_str().and_then(known)).unwrap_or(SERVICE)
 }
 
+pub fn shared(provider: &dyn Provider, method: &str) -> bool {
+    let method = method.trim();
+    if method.is_empty() {
+        return provider.shared();
+    }
+    declared(provider, method).is_some_and(|way| way["shared"].as_bool().unwrap_or(false))
+}
+
 fn basis_named(text: &str) -> Option<Basis> {
     match Basis::of(text) {
         Basis::Unknown | Basis::Mixed => None,
@@ -80,5 +88,7 @@ mod tests {
         let undeclared = Config { method: "other".into(), ..Config::default() };
         assert_eq!(holder(&KEYED, "other"), SERVICE);
         assert_eq!(basis(&KEYED, &undeclared), Basis::Api);
+        assert!(!shared(&KEYED, ""));
+        assert!(!shared(&KEYED, "other"));
     }
 }

@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 
 use domain::provider::ModelProvider;
 
-pub type Gate = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+pub type Gate = Arc<dyn Fn(&str, &str, bool) -> bool + Send + Sync>;
 
 static GATE: RwLock<Option<Gate>> = RwLock::new(None);
 
@@ -17,9 +17,13 @@ pub fn holder(provider: ModelProvider, way: &str) -> &'static str {
         .map_or(llm_providers::ways::SERVICE, |found| llm_providers::ways::holder(found, way))
 }
 
+pub fn shared(provider: ModelProvider, way: &str) -> bool {
+    agent_engine::providers::find(provider).is_some_and(|found| llm_providers::ways::shared(found, way))
+}
+
 pub fn allows(provider: ModelProvider, way: &str) -> bool {
     let gate = GATE.read().ok().and_then(|held| held.clone());
-    gate.is_none_or(|gate| gate(provider.id(), holder(provider, way)))
+    gate.is_none_or(|gate| gate(provider.id(), holder(provider, way), shared(provider, way)))
 }
 
 pub fn refusal(provider: ModelProvider, language: domain::Language) -> String {

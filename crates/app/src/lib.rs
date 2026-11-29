@@ -24,7 +24,7 @@ pub use agent_engine::labels;
 pub use agent_engine::tools::env_secrets;
 pub use agent_engine::policy_gate;
 pub use agent_engine::spend_sink::install as install_spend;
-pub use providers::gate::{holder as way_holder, install as install_ai_gate};
+pub use providers::gate::{holder as way_holder, install as install_ai_gate, shared as way_shared};
 pub use agent_engine::prompt::output_style::{OutputStyle, all as output_styles};
 pub use api::{Backend, BackendError, BackgroundJob, Wake};
 pub(crate) use catalog::SessionCatalog;
@@ -57,6 +57,10 @@ pub fn provider_fields(provider: ModelProvider, language: domain::Language) -> s
 
 pub fn provider_holder(provider: ModelProvider) -> Option<&'static str> {
     llm_providers::providers::find(provider).and_then(|found| found.holder())
+}
+
+pub fn provider_shared(provider: ModelProvider) -> bool {
+    llm_providers::providers::find(provider).is_some_and(|found| found.shared())
 }
 
 pub fn provider_ways(provider: ModelProvider, language: domain::Language) -> serde_json::Value {

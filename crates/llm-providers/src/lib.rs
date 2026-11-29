@@ -91,6 +91,10 @@ pub trait Provider: Sync {
         None
     }
 
+    fn shared(&self) -> bool {
+        false
+    }
+
     fn ways(&self, _language: domain::Language) -> Value {
         Value::Null
     }

@@ -35,6 +35,14 @@ pub(crate) fn install(providers: &[&'static dyn Provider]) {
 }
 
 #[cfg(any(test, feature = "test-support"))]
+pub fn install_scripted(root: &std::path::Path, entry: &str) -> Result<(), String> {
+    let loaded = crate::scripted::ScriptedProvider::load_in(Some(root), entry)?;
+    let leaked: &'static crate::scripted::ScriptedProvider = Box::leak(Box::new(loaded));
+    install(&[leaked]);
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
 fn installed() -> Vec<&'static dyn Provider> {
     INSTALLED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }

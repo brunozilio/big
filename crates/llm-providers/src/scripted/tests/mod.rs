@@ -99,8 +99,8 @@ fn a_provider_declares_who_holds_its_credential_and_the_ways_it_takes_a_pasted_o
     let folder = root.join("providers/keyed");
     std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
     let declared = r#"
-export function provider() { return { id: "keyed", name: "Keyed", access: "browser", holder: " service " }; }
-export const ways = ({ language }) => [{ key: "api_key", label: language }];
+export function provider() { return { id: "keyed", name: "Keyed", access: "browser", holder: " service ", shared: true }; }
+export const ways = ({ language }) => [{ key: "api_key", label: language }, { key: "paired", holder: "person", shared: true }];
 export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.key}`, auth: { access_token: "t" } });
 "#;
     std::fs::write(folder.join("index.ts"), declared).unwrap_or_else(|error| panic!("{error}"));
@@ -108,11 +108,16 @@ export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.k
     let _ = std::fs::remove_dir_all(&root);
     let keyed = loaded.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(keyed.holder(), Some("service"));
+    assert!(keyed.shared());
+    assert!(crate::ways::shared(&keyed, " paired "));
+    assert!(!crate::ways::shared(&keyed, "api_key"));
+    assert_eq!(crate::ways::holder(&keyed, "paired"), crate::ways::PERSON);
     assert_eq!(keyed.ways(domain::Language::Portuguese)[0]["label"], "pt-BR");
     let pasted = keyed.pasted("api_key", &serde_json::json!({ "key": "k" }));
     assert_eq!(pasted.map(|config| config.api_key), Ok("api_key:k".to_owned()));
     let bare = provider("kiro-subscription");
     assert_eq!(bare.holder(), None);
+    assert!(!bare.shared());
     assert!(bare.ways(domain::Language::English).is_null());
     assert!(bare.pasted("api_key", &serde_json::Value::Null).is_err());
 }

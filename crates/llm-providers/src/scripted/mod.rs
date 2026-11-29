@@ -49,6 +49,8 @@ struct Declared {
     #[serde(default)]
     holder: Option<String>,
     #[serde(default)]
+    shared: bool,
+    #[serde(default)]
     rank: u8,
     #[serde(default)]
     slot: String,
@@ -98,6 +100,7 @@ pub struct ScriptedProvider {
     logo: &'static str,
     access: Access,
     holder: Option<&'static str>,
+    shared: bool,
     rank: u8,
     slot: u128,
     window: u64,
@@ -196,6 +199,7 @@ impl ScriptedProvider {
             logo: intern(&logo_of(root, &folder, &declared.logo)),
             access: declared.access,
             holder: declared.holder.as_deref().map(str::trim).filter(|holder| !holder.is_empty()).map(intern),
+            shared: declared.shared,
             rank: declared.rank,
             slot: slot_of(&declared.slot),
             window: declared.window,
@@ -381,6 +385,9 @@ impl Provider for ScriptedProvider {
     }
     fn holder(&self) -> Option<&'static str> {
         self.holder
+    }
+    fn shared(&self) -> bool {
+        self.shared
     }
     fn ways(&self, language: Language) -> Value {
         self.quiet("ways", json!({ "language": language.code() }))
