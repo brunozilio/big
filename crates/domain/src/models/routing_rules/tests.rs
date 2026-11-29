@@ -172,9 +172,11 @@ fn plan_usage_is_wanted_sooner_only_for_accounts_near_their_cap() {
     let mut rules = book(Vec::new());
     rules.accounts.push(AccountSetting { reference: "p:1".into(), usage_cap: Some(80) });
     rules.accounts.push(AccountSetting { reference: "p:2".into(), usage_cap: None });
-    assert!(!rules.wants_fresh_usage(&|_| Some(69.0)));
-    assert!(rules.wants_fresh_usage(&|account| (account == "p:1").then_some(70.0)));
-    assert!(!rules.wants_fresh_usage(&|account| (account == "p:2").then_some(99.0)));
+    assert!(!rules.wants_fresh_usage(10.0, &|_| Some(69.0)));
+    assert!(rules.wants_fresh_usage(10.0, &|account| (account == "p:1").then_some(70.0)));
+    assert!(!rules.wants_fresh_usage(10.0, &|account| (account == "p:2").then_some(99.0)));
+    assert!(rules.wants_fresh_usage(20.0, &|account| (account == "p:1").then_some(60.0)));
+    assert!(!rules.wants_fresh_usage(5.0, &|account| (account == "p:1").then_some(70.0)));
 }
 
 fn known() -> Known {

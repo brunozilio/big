@@ -1,13 +1,30 @@
+use std::path::Path;
+
 use domain::Language;
 use domain::principal::UserId;
-use domain::routing_rules::{Facts, Known, ROLE, Run};
+use domain::routing_rules::{FieldSpec, Facts, Known, ROLE, Run, ValuesFrom, read_fields};
 use domain::tenancy::Owner;
 use domain::workflow::{ItemId, WorkItem};
+use serde_json::Value;
 use store::Store;
 use store::ownership::APPLICATION;
 
+pub const FILE: &str = "routing-fields.ts";
+const EXPORT: &str = "fields";
+
+pub const PERSON: &str = "person";
+pub const TEAMS: &str = "teams";
+pub const APPLICATION_FACT: &str = "application";
+pub const WORKFLOW: &str = "workflow";
+pub const PROVIDER: &str = "provider";
+pub const AGENT: &str = "agent";
+pub const FACTS: &[&str] = &[PERSON, TEAMS, ROLE, APPLICATION_FACT, WORKFLOW, PROVIDER, AGENT];
+pub const INPUT_PATH: &str = "input.";
+pub const APPLICATION_PATH: &str = "application.";
+pub const LISTS: &[&str] = &["people", "teams", "tiers", "applications", "workflows", "providers", "agents"];
+
 #[derive(Debug)]
-pub struct Seen<'a> {
+struct Seen<'a> {
     store: &'a Store,
     run: Run<'a>,
     item: Option<WorkItem>,
@@ -20,6 +37,13 @@ pub struct Choice {
     pub label: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub key: String,
+    pub label: String,
+    pub values: Vec<Choice>,
+}
+
 #[derive(Debug)]
 pub struct Catalog<'a> {
     pub store: &'a Store,
@@ -28,50 +52,17 @@ pub struct Catalog<'a> {
     pub now: i64,
 }
 
-type Values = fn(&Catalog<'_>) -> store::Result<Vec<Choice>>;
-
-#[derive(Debug)]
-pub struct Field {
-    pub key: &'static str,
-    label: [&'static str; 3],
-    values: Values,
-    facts: fn(&Seen<'_>) -> Vec<String>,
+pub fn declared() -> Vec<FieldSpec> {
+    read_fields(&content::value(FILE, EXPORT).unwrap_or_default())
 }
 
-impl Field {
-    pub fn label(&self, language: Language) -> &'static str {
-        let [english, spanish, portuguese] = self.label;
-        language.pick(english, spanish, portuguese)
-    }
-
-    pub fn values(&self, catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
-        (self.values)(catalog)
-    }
+pub fn declared_in(folder: Option<&Path>) -> Vec<FieldSpec> {
+    read_fields(&content::value_in(folder, FILE, EXPORT).unwrap_or_default())
 }
 
-pub const FIELDS: &[Field] = &[
-    Field { key: "person", label: ["Person", "Persona", "Pessoa"], values: people, facts: person_fact },
-    Field { key: "team", label: ["Team", "Equipo", "Time"], values: teams, facts: team_facts },
-    Field { key: ROLE, label: ["Role", "Rol", "Papel"], values: roles, facts: |seen| own(seen.run.role) },
-    Field {
-        key: "application",
-        label: ["Application", "Aplicación", "Aplicação"],
-        values: applications,
-        facts: application_fact,
-    },
-    Field {
-        key: "workflow",
-        label: ["Workflow", "Flujo de trabajo", "Fluxo"],
-        values: workflows,
-        facts: |seen| seen.item.as_ref().map(|item| item.workflow.clone()).into_iter().collect(),
-    },
-    Field {
-        key: "provider",
-        label: ["Provider", "Proveedor", "Provedor"],
-        values: providers,
-        facts: |seen| own(seen.run.provider),
-    },
-];
+pub fn reading(fields: &[FieldSpec], fact: &str) -> Vec<String> {
+    fields.iter().filter(|field| field.fact == fact).map(|field| field.key.clone()).collect()
+}
 
 fn own(value: Option<&str>) -> Vec<String> {
     value.map(str::to_owned).into_iter().collect()
@@ -94,30 +85,62 @@ fn people(catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
         .collect())
 }
 
-fn teams(catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
-    Ok(catalog.store.team_names()?.into_iter().map(|(id, name)| choice(id, name)).collect())
-}
-
-fn roles(catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
+fn tiers(language: Language) -> Vec<Choice> {
     let tiers = agent_engine::tiers::current();
-    Ok(tiers.all().iter().map(|tier| choice(tier.name.clone(), tier.label_in(catalog.language))).collect())
+    tiers.all().iter().map(|tier| choice(tier.name.clone(), tier.label_in(language))).collect()
 }
 
-fn applications(catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
-    Ok(catalog.store.applications()?.into_iter().map(|application| choice(application.id, application.name)).collect())
-}
-
-fn workflows(catalog: &Catalog<'_>) -> store::Result<Vec<Choice>> {
-    Ok(catalog.workflows.iter().map(|name| choice(name.clone(), name.clone())).collect())
-}
-
-fn providers(_: &Catalog<'_>) -> store::Result<Vec<Choice>> {
-    Ok(agent_engine::providers::all()
+fn providers() -> Vec<Choice> {
+    agent_engine::providers::all()
         .into_iter()
         .map(|provider| {
             choice(provider.id(), agent_engine::providers::name(domain::ModelProvider::named(provider.id())))
         })
-        .collect())
+        .collect()
+}
+
+fn agents() -> Vec<Choice> {
+    let mut found: Vec<Choice> = Vec::new();
+    for agent in agent_engine::tools::builtin_agents::all() {
+        if !found.iter().any(|known| known.id == agent.name) {
+            found.push(choice(agent.name.clone(), agent.name));
+        }
+    }
+    found
+}
+
+fn list(catalog: &Catalog<'_>, name: &str) -> store::Result<Vec<Choice>> {
+    Ok(match name {
+        "people" => people(catalog)?,
+        "teams" => catalog.store.team_names()?.into_iter().map(|(id, name)| choice(id, name)).collect(),
+        "tiers" => tiers(catalog.language),
+        "applications" => catalog.store.applications()?.into_iter().map(|found| choice(found.id, found.name)).collect(),
+        "workflows" => catalog.workflows.iter().map(|name| choice(name.clone(), name.clone())).collect(),
+        "providers" => providers(),
+        "agents" => agents(),
+        unknown => {
+            tracing::warn!(list = unknown, "a routing field names a list the platform does not offer");
+            Vec::new()
+        }
+    })
+}
+
+pub fn values(catalog: &Catalog<'_>, field: &FieldSpec) -> store::Result<Vec<Choice>> {
+    match &field.values {
+        ValuesFrom::List(name) => list(catalog, name),
+        ValuesFrom::Fixed(fixed) => {
+            Ok(fixed.iter().map(|value| choice(value.id.clone(), value.label.or(catalog.language, &value.id))).collect())
+        }
+    }
+}
+
+pub fn listed(catalog: &Catalog<'_>, fields: &[FieldSpec]) -> store::Result<Vec<Listed>> {
+    fields
+        .iter()
+        .map(|field| {
+            Ok(Listed { key: field.key.clone(), label: field.label(catalog.language), values: values(catalog, field)? })
+        })
+        .collect()
 }
 
 fn held(store: &Store, owner: &str) -> Option<String> {
@@ -135,9 +158,12 @@ fn person_fact(seen: &Seen<'_>) -> Vec<String> {
     owner.filter(|owner| Owner::parse(owner).is_none()).map(str::to_owned).into_iter().collect()
 }
 
+fn application_id(seen: &Seen<'_>) -> Option<String> {
+    crate::application::id_of(&seen.item.as_ref()?.input)
+}
+
 fn team_of_application(seen: &Seen<'_>) -> Option<String> {
-    let application = crate::application::id_of(&seen.item.as_ref()?.input)?;
-    let owner = seen.store.recorded_owner(APPLICATION, &application).ok().flatten()?;
+    let owner = seen.store.recorded_owner(APPLICATION, &application_id(seen)?).ok().flatten()?;
     match Owner::parse(&owner) {
         Some(Owner::Team(team)) => Some(team),
         _ => None,
@@ -162,11 +188,56 @@ fn team_facts(seen: &Seen<'_>) -> Vec<String> {
     teams
 }
 
-fn application_fact(seen: &Seen<'_>) -> Vec<String> {
-    seen.item.as_ref().and_then(|item| crate::application::id_of(&item.input)).into_iter().collect()
+fn scalars(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Number(number) => vec![number.to_string()],
+        Value::Bool(flag) => vec![flag.to_string()],
+        Value::Array(listed) => listed.iter().filter(|value| !value.is_array()).flat_map(scalars).collect(),
+        Value::Null | Value::Object(_) => Vec::new(),
+    }
+}
+
+fn at(value: &Value, path: &str) -> Vec<String> {
+    let found = path.split('.').try_fold(value, |current, step| match current {
+        Value::Array(listed) => step.parse::<usize>().ok().and_then(|index| listed.get(index)),
+        _ => current.get(step),
+    });
+    found.map(scalars).unwrap_or_default()
+}
+
+fn application_at(seen: &Seen<'_>, path: &str) -> Vec<String> {
+    let stored = application_id(seen).and_then(|id| seen.store.application(&id).ok().flatten());
+    let shown = stored.and_then(|application| serde_json::to_value(application).ok());
+    shown.map(|shown| at(&shown, path)).unwrap_or_default()
+}
+
+fn fact(seen: &Seen<'_>, name: &str) -> Vec<String> {
+    match name {
+        PERSON => person_fact(seen),
+        TEAMS => team_facts(seen),
+        ROLE => own(seen.run.role),
+        APPLICATION_FACT => application_id(seen).into_iter().collect(),
+        WORKFLOW => seen.item.as_ref().map(|item| item.workflow.clone()).into_iter().collect(),
+        PROVIDER => own(seen.run.provider),
+        AGENT => own(seen.run.agent),
+        path => {
+            if let Some(inside) = path.strip_prefix(INPUT_PATH) {
+                seen.item.as_ref().map(|item| at(&item.input, inside)).unwrap_or_default()
+            } else if let Some(inside) = path.strip_prefix(APPLICATION_PATH) {
+                application_at(seen, inside)
+            } else {
+                Vec::new()
+            }
+        }
+    }
 }
 
 pub fn facts(store: &Store, run: Run<'_>) -> Facts {
+    facts_by(store, run, &declared())
+}
+
+pub fn facts_by(store: &Store, run: Run<'_>, fields: &[FieldSpec]) -> Facts {
     let item = run.item.and_then(|item| store.item(&ItemId::from(item)).ok().flatten());
     let owner = match &item {
         Some(item) => Some(crate::owners::of(store, item)),
@@ -174,55 +245,24 @@ pub fn facts(store: &Store, run: Run<'_>) -> Facts {
     };
     let seen = Seen { store, run, item, owner: owner.and_then(|owner| held(store, &owner)) };
     let mut facts = Facts::default();
-    for field in FIELDS {
-        facts.set(field.key, (field.facts)(&seen));
+    for field in fields {
+        facts.set(&field.key, fact(&seen, &field.fact));
     }
     facts
 }
 
 pub fn known(catalog: &Catalog<'_>, accounts: Vec<String>) -> store::Result<Known> {
-    let fields = FIELDS
+    known_by(catalog, accounts, &declared())
+}
+
+pub fn known_by(catalog: &Catalog<'_>, accounts: Vec<String>, fields: &[FieldSpec]) -> store::Result<Known> {
+    let fields = fields
         .iter()
-        .map(|field| Ok((field.key.to_owned(), field.values(catalog)?.into_iter().map(|choice| choice.id).collect())))
+        .map(|field| Ok((field.key.clone(), values(catalog, field)?.into_iter().map(|choice| choice.id).collect())))
         .collect::<store::Result<_>>()?;
     Ok(Known { accounts, fields })
 }
 
 #[cfg(test)]
-mod tests {
-    use domain::tenancy::TeamRole;
-
-    use super::*;
-
-    fn seen(store: &Store, owner: &str) -> Facts {
-        facts(store, Run { owner: Some(owner), role: Some("small"), provider: Some("p"), ..Run::default() })
-    }
-
-    #[test]
-    fn a_run_is_described_by_the_declared_fields() {
-        let store = Store::in_memory(100).expect("store");
-        let ana = UserId("ana".into());
-        store.create_team("a", "A").expect("team");
-        store.create_team("b", "B").expect("team");
-        store.set_member("b", &ana, TeamRole::Member).expect("member");
-        let facts = seen(&store, "ana");
-        assert_eq!(facts.of("person"), ["ana"]);
-        assert_eq!(facts.of("team"), ["b"]);
-        assert_eq!((facts.of(ROLE), facts.of("provider")), (&["small".to_owned()][..], &["p".to_owned()][..]));
-        assert!(facts.of("application").is_empty() && facts.of("workflow").is_empty());
-        let team = seen(&store, "team:a");
-        assert_eq!((team.of("person").len(), team.of("team")), (0, &["a".to_owned()][..]));
-        assert!(seen(&store, "org").of("team").is_empty());
-    }
-
-    #[test]
-    fn every_field_has_a_unique_key_and_a_label_in_each_language() {
-        let mut keys: Vec<&str> = FIELDS.iter().map(|field| field.key).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), FIELDS.len());
-        for language in [Language::English, Language::Spanish, Language::Portuguese] {
-            assert!(FIELDS.iter().all(|field| !field.label(language).is_empty()));
-        }
-    }
-}
+#[path = "ai_routing_tests.rs"]
+mod tests;

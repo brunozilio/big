@@ -12,6 +12,9 @@ use super::ModelProviders;
 pub trait AiRouting: Send + Sync {
     fn book(&self) -> RoutingBook;
     fn facts(&self, run: Run<'_>) -> Facts;
+    fn role_fields(&self) -> Vec<String> {
+        vec![domain::routing_rules::ROLE.to_owned()]
+    }
 }
 
 static ROUTING: RwLock<Option<Arc<dyn AiRouting>>> = RwLock::new(None);

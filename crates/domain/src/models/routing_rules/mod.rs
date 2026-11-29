@@ -1,4 +1,5 @@
 mod check;
+mod fields;
 mod legacy;
 mod resolve;
 mod said;
@@ -8,13 +9,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use check::{Invalid, Known, validate};
+pub use fields::{FieldSpec, FixedValue, Said, ValuesFrom, read_fields};
 pub use legacy::upgraded;
 pub use resolve::{Check, Turn, resolve};
 pub use said::{refusal, skip_said};
 
 pub const ROLE: &str = "role";
 pub const POOL: &str = "pool";
-pub const NEAR_CAP: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,10 +121,10 @@ impl RoutingBook {
         accounts
     }
 
-    pub fn wants_fresh_usage(&self, used: &dyn Fn(&str) -> Option<f64>) -> bool {
+    pub fn wants_fresh_usage(&self, near: f64, used: &dyn Fn(&str) -> Option<f64>) -> bool {
         self.accounts.iter().any(|setting| {
             let cap = setting.usage_cap.map(f64::from);
-            cap.zip(used(&setting.reference)).is_some_and(|(cap, used)| used >= cap - NEAR_CAP)
+            cap.zip(used(&setting.reference)).is_some_and(|(cap, used)| used >= cap - near)
         })
     }
 }
@@ -134,6 +135,7 @@ pub struct Run<'a> {
     pub item: Option<&'a str>,
     pub role: Option<&'a str>,
     pub provider: Option<&'a str>,
+    pub agent: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

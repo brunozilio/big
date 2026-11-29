@@ -2,7 +2,7 @@ use domain::credentials::PinnedModel;
 use domain::provider::ProviderKey;
 use std::sync::Arc;
 
-use domain::routing_rules::{Facts, ROLE, Routing, RoutingBook, Run};
+use domain::routing_rules::{Facts, Routing, RoutingBook, Run};
 use domain::{ModelOption, ModelProvider, PromptRequest};
 
 use crate::providers::ModelProviders;
@@ -29,7 +29,14 @@ fn refusal(providers: &ModelProviders, routing: &Routing, request: &PromptReques
 
 impl Asked<'_> {
     fn facts(&self, role: Option<&str>, provider: ModelProvider) -> Facts {
-        let run = Run { owner: self.owner.as_deref(), item: self.item.as_deref(), role, provider: Some(provider.id()) };
+        let agent = self.request.session.agent.as_ref().map(|agent| agent.name.as_str());
+        let run = Run {
+            owner: self.owner.as_deref(),
+            item: self.item.as_deref(),
+            role,
+            provider: Some(provider.id()),
+            agent,
+        };
         self.routing.facts(run)
     }
 
@@ -53,7 +60,8 @@ impl Asked<'_> {
 
     fn names_role(&self, routing: &Routing) -> bool {
         let Some(id) = routing.rule.as_deref() else { return false };
-        self.book.rules.iter().any(|rule| rule.id == id && rule.conditions_on(ROLE))
+        let fields = self.routing.role_fields();
+        self.book.rules.iter().any(|rule| rule.id == id && fields.iter().any(|field| rule.conditions_on(field)))
     }
 
     fn main(&mut self, role: Option<&str>) -> bool {

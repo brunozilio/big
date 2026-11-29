@@ -7,15 +7,39 @@ use axum::{Extension, Json};
 use domain::Language;
 use domain::principal::Principal;
 use domain::routing_rules::{self, Facts, RoutingBook, Run};
-use orchestrator::ai_routing::{Catalog, FIELDS};
+use orchestrator::ai_routing::Catalog;
 use serde_json::{Value, json};
 use store::Store;
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::state::{Ctx, Shared};
 
-const CHECK_EVERY: Duration = Duration::from_secs(60);
-const REFRESH_EVERY: Duration = Duration::from_secs(300);
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UsageTiming {
+    pub check: Duration,
+    pub refresh: Duration,
+    pub near: f64,
+}
+
+fn seconds(text: &str, fallback: u64) -> Duration {
+    Duration::from_secs(text.trim().parse().ok().filter(|value| *value > 0).unwrap_or(fallback))
+}
+
+impl UsageTiming {
+    pub fn from_values(check: &str, refresh: &str, near: &str) -> Self {
+        let check = seconds(check, 60);
+        let near = near.trim().parse::<f64>().ok().filter(|near| near.is_finite() && *near >= 0.0).unwrap_or(10.0);
+        Self { check, refresh: seconds(refresh, 300).max(check), near }
+    }
+
+    pub fn from_brand() -> Self {
+        Self::from_values(
+            brand::llm::ROUTING_USAGE_CHECK_SECONDS,
+            brand::llm::ROUTING_USAGE_REFRESH_SECONDS,
+            brand::llm::ROUTING_USAGE_NEAR_POINTS,
+        )
+    }
+}
 
 struct StoredRouting(Arc<Store>);
 
@@ -30,33 +54,38 @@ impl app::AiRouting for StoredRouting {
     fn facts(&self, run: Run<'_>) -> Facts {
         orchestrator::ai_routing::facts(&self.0, run)
     }
+
+    fn role_fields(&self) -> Vec<String> {
+        orchestrator::ai_routing::reading(&orchestrator::ai_routing::declared(), routing_rules::ROLE)
+    }
 }
 
 pub fn install(shared: &Ctx) {
     app::install_ai_routing(Arc::new(StoredRouting(Arc::clone(&shared.backend.store))));
 }
 
-fn wants_usage(shared: &Shared, last: Option<Instant>) -> bool {
+fn wants_usage(shared: &Shared, timing: UsageTiming, last: Option<Instant>) -> bool {
     let Ok(book) = shared.backend.store.ai_routing() else { return false };
     if book.rules.is_empty() {
         return false;
     }
-    if last.is_none_or(|read| read.elapsed() >= REFRESH_EVERY) {
+    if last.is_none_or(|read| read.elapsed() >= timing.refresh) {
         return true;
     }
     let accounts = shared.backend.client.ai_accounts();
-    book.wants_fresh_usage(&|reference| {
+    book.wants_fresh_usage(timing.near, &|reference| {
         accounts.iter().find(|account| account.reference == reference).and_then(|account| account.used)
     })
 }
 
 pub async fn usage_loop(shared: Ctx) {
+    let timing = UsageTiming::from_brand();
     let mut last: Option<Instant> = None;
     loop {
-        tokio::time::sleep(CHECK_EVERY).await;
+        tokio::time::sleep(timing.check).await;
         let held = Arc::clone(&shared);
         let read = tokio::task::spawn_blocking(move || {
-            let wanted = wants_usage(&held, last);
+            let wanted = wants_usage(&held, timing, last);
             if wanted {
                 held.backend.client.plan_limits(held.language());
             }
@@ -114,17 +143,15 @@ fn catalog(shared: &Shared) -> Catalog<'_> {
 }
 
 fn fields_json(catalog: &Catalog<'_>) -> ApiResult<Vec<Value>> {
-    FIELDS
-        .iter()
+    let listed = orchestrator::ai_routing::listed(catalog, &orchestrator::ai_routing::declared())?;
+    Ok(listed
+        .into_iter()
         .map(|field| {
-            let values: Vec<Value> = field
-                .values(catalog)?
-                .into_iter()
-                .map(|choice| json!({ "id": choice.id, "label": choice.label }))
-                .collect();
-            Ok(json!({ "key": field.key, "label": field.label(catalog.language), "values": values }))
+            let values: Vec<Value> =
+                field.values.into_iter().map(|choice| json!({ "id": choice.id, "label": choice.label })).collect();
+            json!({ "key": field.key, "label": field.label, "values": values })
         })
-        .collect()
+        .collect())
 }
 
 fn listing(shared: &Shared, book: &RoutingBook) -> ApiResult<Value> {
@@ -201,4 +228,27 @@ pub async fn put(
     let listed =
         tokio::task::spawn_blocking(move || saved(&shared, &person, body)).await.map_err(ApiError::failed)??;
     Ok(reply(listed))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::UsageTiming;
+
+    #[test]
+    fn the_usage_timing_follows_the_config_and_falls_back_on_broken_values() {
+        let shipped = UsageTiming::from_brand();
+        let wanted = UsageTiming::from_values(
+            brand::llm::ROUTING_USAGE_CHECK_SECONDS,
+            brand::llm::ROUTING_USAGE_REFRESH_SECONDS,
+            brand::llm::ROUTING_USAGE_NEAR_POINTS,
+        );
+        assert_eq!(shipped, wanted);
+        let set = UsageTiming::from_values("30", "120", "5");
+        assert_eq!((set.check, set.refresh, set.near), (Duration::from_secs(30), Duration::from_secs(120), 5.0));
+        let broken = UsageTiming::from_values("x", "0", "-1");
+        assert_eq!((broken.check, broken.refresh, broken.near), (Duration::from_secs(60), Duration::from_secs(300), 10.0));
+        assert_eq!(UsageTiming::from_values("90", "30", "10").refresh, Duration::from_secs(90));
+    }
 }

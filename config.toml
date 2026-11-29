@@ -18,6 +18,9 @@ shared_sign_in_any = ""
 [llm]
 shared_sign_in = "service"
 shared_sign_in_any = ""
+routing_usage_check_seconds = "60"
+routing_usage_refresh_seconds = "300"
+routing_usage_near_points = "10"
 
 [local_models]
 folder = ""
