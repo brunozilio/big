@@ -281,7 +281,7 @@ describe('conta e papel na nuvem', () => {
     fireEvent.keyDown(await view.findByRole('option', { name: 'Produção' }), { key: 'Enter' })
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
     await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Conta' }).textContent).toContain('eu'))
-    await waitFor(() => expect(within(cloud).queryByRole('combobox', { name: 'Papel' })).toBeNull())
+    await waitFor(() => expect(within(cloud).queryAllByRole('combobox', { name: 'Papel' })).toHaveLength(0))
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(getState().applications?.[0]?.bindings?.cloud?.profiles).toEqual([
       { account: { value: '999900001111', label: 'eu' }, environment: { value: 'prod', label: 'Produção' } },
@@ -416,7 +416,7 @@ describe('edição no lugar', () => {
     expect(getState().applications?.[0]?.name).toBe('Checkout')
     expect(leaving()).toBe(false)
     fireEvent.click(view.getByRole('button', { name: 'Cancelar' }))
-    await waitFor(() => expect(view.queryByLabelText('Nome')).toBeNull())
+    await waitFor(() => expect(view.queryAllByLabelText('Nome')).toHaveLength(0))
     expect(view.queryByText(ASK)).toBeNull()
   })
 
@@ -539,7 +539,7 @@ describe('edição no lugar', () => {
       fireEvent.keyDown(within(cloud).getByRole('combobox', { name: 'Ambiente' }), { key: 'Enter' })
       const option = await view.findByRole('option', { name: 'Produção' })
       fireEvent.keyDown(option, { key: 'Escape' })
-      await waitFor(() => expect(view.queryByRole('option', { name: 'Produção' })).toBeNull())
+      await waitFor(() => expect(view.queryAllByRole('option', { name: 'Produção' })).toHaveLength(0))
     }
     await open()
     await open()

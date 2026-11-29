@@ -122,7 +122,7 @@ describe('pergunta à parte', () => {
     expect(bubble.textContent).toContain('Pergunta à parte')
     expect(bubble.textContent).toContain('O que falta?')
     fireEvent.click(view.getByLabelText('Fechar pergunta à parte'))
-    await waitFor(() => expect(view.queryByTestId('side-question')).toBeNull())
+    await waitFor(() => expect(view.queryAllByTestId('side-question')).toHaveLength(0))
   })
 
   test('/btw pergunta à parte sem enviar, mesmo com o agente parado', () => {

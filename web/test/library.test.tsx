@@ -93,7 +93,7 @@ describe('biblioteca', () => {
     const ask = within(panel).getByRole('alertdialog')
     expect(within(document.body).queryByRole('dialog')).not.toBeNull()
     fireEvent.click(within(ask).getByRole('button', { name: 'Descartar' }))
-    await waitFor(() => expect(within(document.body).queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(within(document.body).queryAllByRole('dialog')).toHaveLength(0))
   })
 
   test('restaurar um item editado volta ao original', async () => {

@@ -131,7 +131,7 @@ describe('aba de permissões', () => {
     const box = view.getByLabelText('Adicionar regra…')
     fireEvent.change(box, { target: { value: 'Bash(ls)' } })
     fireEvent.submit(box)
-    await waitFor(() => expect(view.queryByRole('alert')).toBeNull())
+    await waitFor(() => expect(view.queryAllByRole('alert')).toHaveLength(0))
   })
 
   test('sem cópia boa, avisa que comandos e sites estão negados', async () => {

@@ -77,6 +77,8 @@ function optionsOf(capability: string, query: string, field = '', chosen: Record
   return found.filter((o) => o.label.toLowerCase().includes(wanted) || o.value.toLowerCase().includes(wanted))
 }
 
+let retire: (() => void) | null = null
+
 export function mockApi(options: MockOptions = {}): Api {
   const tickMs = options.tickMs ?? 700
   const delay = options.delayMs ?? 250
@@ -149,7 +151,13 @@ export function mockApi(options: MockOptions = {}): Api {
     }
   }
 
-  onChange(broadcast)
+  retire?.()
+  const detach = onChange(broadcast)
+  retire = () => {
+    detach()
+    if (timer) clearInterval(timer)
+    timer = null
+  }
 
   const start = () => {
     if (timer || tickMs <= 0) return

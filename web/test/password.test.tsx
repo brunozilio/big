@@ -123,7 +123,7 @@ describe('senha', () => {
     fireEvent.click(view.getByRole('button', { name: 'Definir senha' }))
     fireEvent.change(view.getByLabelText('Nova senha'), { target: { value: 'outra1234' } })
     fireEvent.click(view.getByRole('button', { name: 'Salvar senha' }))
-    await waitFor(() => expect(view.queryByLabelText('Nova senha')).toBeNull(), wait)
+    await waitFor(() => expect(view.queryAllByLabelText('Nova senha')).toHaveLength(0), wait)
     expect(sent(calls, 'PUT', `${AUTH.people}/p1/password`)?.body).toEqual({ password: 'outra1234' })
   }, 20000)
 

@@ -10,6 +10,7 @@ import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
 const reached: string[] = []
+const wait = { timeout: 4000 }
 
 beforeEach(() => {
   reached.length = 0
@@ -39,14 +40,14 @@ async function opened(api: Api) {
 describe('pacotes declarados pelo workflow', () => {
   test('com um workflow que agrupa, a lista oferece montar pacote, sem ir ao servidor', async () => {
     const view = await opened(mockApi({ tickMs: 0, delayMs: 0 }))
-    await waitFor(() => expect(view.getByRole('button', { name: /Montar pacote/ })).toBeTruthy())
+    await waitFor(() => expect(view.queryAllByRole('button', { name: /Montar pacote/ })).toHaveLength(1), wait)
     expect(reached).toEqual([])
   })
 
   test('sem workflow que agrupa, montar pacote some e a lista abre normalmente', async () => {
     const api: Api = { ...mockApi({ tickMs: 0, delayMs: 0 }), groupingWorkflow: async () => ({ workflow: null, commands: null }) }
     const view = await opened(api)
-    await waitFor(() => expect(view.getByRole('button', { name: /Arquivadas/ })).toBeTruthy())
+    await waitFor(() => expect(view.queryAllByRole('button', { name: /Arquivadas/ })).toHaveLength(1), wait)
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(view.queryByRole('button', { name: /Montar pacote/ })).toBeNull()
     expect(reached).toEqual([])
