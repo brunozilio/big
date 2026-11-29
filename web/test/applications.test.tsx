@@ -599,7 +599,7 @@ describe('aplicações no composer', () => {
     expect(view.queryByLabelText('Nome')).toBeNull()
   })
 
-  test('sem espaço no composer; sempre uma aplicação, e o espaço dela filtra a busca e o item', async () => {
+  test('sem aplicação escolhida a busca vai em todo o tracker; escolhida, o espaço dela filtra a busca e o item', async () => {
     const base = fresh()
     const created: NewItemInput[] = []
     const searched: unknown[] = []
@@ -627,7 +627,8 @@ describe('aplicações no composer', () => {
     await openIssues()
     await view.findByRole('dialog', { name: /Importar issue do/ })
     await waitFor(() => expect(searched.length).toBeGreaterThan(0))
-    expect(searched.every((args) => (args as { bound?: string }).bound === 'APP')).toBe(true)
+    expect(searched.every((args) => !(args as { bound?: string }).bound)).toBe(true)
+    expect(view.queryByRole('button', { name: /^Aplicação: / })).toBeNull()
     expect(view.queryByRole('button', { name: /Projeto:/ })).toBeNull()
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar issue do/), { key: 'Escape' })
 

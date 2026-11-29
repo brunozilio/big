@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
 import type { Application, Item, NewGit } from '@/api/contract'
@@ -48,15 +48,6 @@ function InlinePick({ open, onOpenChange, trigger, children }: { open: boolean; 
   )
 }
 
-const ChipButton = forwardRef<HTMLButtonElement, { icon: ReactNode; label: string } & ButtonHTMLAttributes<HTMLButtonElement>>(function ChipButton({ icon, label, ...rest }, ref) {
-  return (
-    <button ref={ref} {...rest} className={cn(CHIP, 'max-w-[220px]')}>
-      {icon}
-      <span className="truncate">{label}</span>
-    </button>
-  )
-})
-
 export function placesOf(application: Application | null): Place[] {
   if (!application) return [{ id: '', name: translate(currentLanguage(), 'items.repository') }]
   return application.repositories.map((r) => ({ id: r.id, name: Object.values(r.bindings ?? {})[0]?.value ?? r.directory.split('/').filter(Boolean).pop() ?? r.directory }))
@@ -102,16 +93,13 @@ function importsOf(offers: Offer[], hidden: Set<string>, onPick: (offer: Offer) 
 
 type Picking = Offer | 'application' | null
 
-function useApplication(): [Application | null, Application[], (next: Application) => void] {
+function useApplication(): [Application | null, Application[], (next: Application | null) => void] {
   const applications = useStore((s) => s.applications)
   const [chosenId, setChosenId] = useState<string | null>(() => rememberedApplication())
-  const chosen = useMemo(() => {
-    const listed = applications ?? []
-    return listed.find((a) => a.id === chosenId) ?? listed[0] ?? null
-  }, [applications, chosenId])
-  const choose = (next: Application) => {
-    setChosenId(next.id)
-    rememberApplication(next.id)
+  const chosen = useMemo(() => (applications ?? []).find((a) => a.id === chosenId) ?? null, [applications, chosenId])
+  const choose = (next: Application | null) => {
+    setChosenId(next?.id ?? null)
+    rememberApplication(next?.id ?? null)
   }
   return [chosen, applications ?? [], choose]
 }
@@ -136,7 +124,7 @@ interface LeadingProps {
   onClearBases: () => void
   application: Application | null
   applications: Application[]
-  onApplication: (next: Application) => void
+  onApplication: (next: Application | null) => void
   onAddApplication: () => void
 }
 
@@ -152,10 +140,13 @@ function Leading({ picking, onPicking, panel, offers, chosen, onUnchoose, branch
   const namesOf = (offer: Offer) => (offer.spec.becomes === 'base' ? branchNames : chosen.filter((c) => c.offer.id === offer.id).map((c) => c.row.key))
   return (
     <>
-      {picking === 'application' && (
-        <InlinePick open onOpenChange={(open) => !open && closing()} trigger={<ChipButton icon={<Icon name="apps" size={14} className="shrink-0 text-muted" />} label={application?.name ?? t('items.application')} />}>
-          <ApplicationList applications={applications} chosen={application} onChoose={(next) => (onApplication(next), onPicking(null))} onAdd={onAddApplication} />
-        </InlinePick>
+      {(picking === 'application' || application) && (
+        <span className={cn(CHIP, 'max-w-[220px] gap-1', application && 'pr-1')}>
+          <InlinePick open={picking === 'application'} onOpenChange={(open) => (open ? onPicking('application') : closing())} trigger={<button aria-label={application ? t('items.applicationNamed', { name: application.name }) : t('items.selectApplication')} className="flex min-w-0 items-center gap-1.5 outline-none"><Icon name="apps" size={14} className="shrink-0 text-muted" /><span className="truncate">{application?.name ?? t('items.selectApplication')}</span></button>}>
+            <ApplicationList applications={applications} chosen={application} onChoose={(next) => (onApplication(next), onPicking(null))} onAdd={onAddApplication} />
+          </InlinePick>
+          {application && <IconButton tooltip={t('items.removePick', { subject: application.name })} size="sm" onClick={() => onApplication(null)}><Icon name="close" size={13} /></IconButton>}
+        </span>
       )}
       {offers.map((offer) => {
         const names = namesOf(offer)
@@ -205,7 +196,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
     if (next.offer.spec.excludes.length > 0) setBases({})
     setPicking(null)
   }
-  const switchTo = (next: Application) => {
+  const switchTo = (next: Application | null) => {
     chooseApplication(next)
     setBases({})
     setChosen((had) => had.filter((c) => c.offer.spec.scope !== 'repository'))

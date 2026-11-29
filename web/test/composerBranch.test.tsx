@@ -14,6 +14,14 @@ afterEach(() => {
   setApi(null)
 })
 
+
+async function chooseApplication(view: ReturnType<typeof render>, name: string) {
+  fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
+  fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar aplicação' }))
+  fireEvent.click(await within(await view.findByRole('dialog', { name: 'Aplicação' })).findByRole('button', { name }))
+  await view.findByRole('button', { name: `Aplicação: ${name}` })
+}
+
 describe('branch no composer', () => {
   test('só os repositórios com branch escolhida contam', () => {
     const places = [{ id: 'a', name: 'web' }, { id: 'b', name: 'api' }]
@@ -31,7 +39,7 @@ describe('branch no composer', () => {
       await boot(spy)
     })
     const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /></TooltipProvider></MemoryRouter>)
-    await view.findByRole('button', { name: 'Adicionar' })
+    await chooseApplication(view, 'Checkout')
     expect(view.queryByRole('button', { name: /Branch base/ })).toBeNull()
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
     fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar branch' }))
@@ -53,6 +61,7 @@ describe('branch no composer', () => {
       await boot(base)
     })
     const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /></TooltipProvider></MemoryRouter>)
+    await chooseApplication(view, 'Checkout')
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
     fireEvent.click(await view.findByRole('menuitem', { name: 'Importar pull request' }))
     const panel = await view.findByRole('dialog', { name: 'Importar pull request' })
@@ -66,5 +75,7 @@ describe('branch no composer', () => {
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar pull request/), { key: 'Escape' })
     fireEvent.click(view.getByRole('button', { name: /^Remover .+#42$/ }))
     await waitFor(() => expect(view.queryByRole('button', { name: /^Importar pull request: / })).toBeNull())
+    fireEvent.click(view.getByRole('button', { name: 'Remover Checkout' }))
+    await waitFor(() => expect(view.queryByRole('button', { name: 'Aplicação: Checkout' })).toBeNull())
   })
 })
