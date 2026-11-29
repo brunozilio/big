@@ -22,8 +22,8 @@ export type Model = {
 export type CacheWrite = number | { long?: number; short?: number };
 export type Rates = { input: number; output: number; cacheRead: number; cacheWrite: CacheWrite };
 export type Tier = Rates & { above: number };
-export type Price = Rates & { tiers: Tier[]; laterDiscount?: number };
-export type Prices = Record<string, Price>;
+export type Price = Rates & { tiers: Tier[]; laterDiscount?: number; search?: number; from?: string };
+export type Prices = Record<string, Price | Price[]>;
 export type Basis = "subscription" | "api";
 export type WayUsage = { name?: string; prices?: Prices; priceDate?: string };
 export type TierModels = Record<string, string>;
@@ -47,6 +47,17 @@ export const usd = (input: number, output: number, cacheRead: number, cacheWrite
   cacheWrite,
   tiers,
 });
+
+export const from = (day: string, price: Price): Price => ({ ...price, from: day });
+
+export const searched = (usdPerSearch: number, price: Price): Price => ({ ...price, search: usdPerSearch });
+
+export function priceOn(prices: Prices, model: string, day: string): Price | undefined {
+  const listed = prices[model];
+  const dated = listed === undefined ? [] : Array.isArray(listed) ? listed : [listed];
+  const due = dated.filter((price) => (price.from ?? "") <= day);
+  return due.reduce<Price | undefined>((latest, price) => ((latest?.from ?? "") <= (price.from ?? "") ? price : latest), undefined);
+}
 
 export type Window = { id: string; label: string; used_percent: number; resets_at: string | null; starts_at?: string | null };
 export type Reached = { status: number; body: string };
@@ -101,6 +112,7 @@ export function apiKeyWay(
     key?: string;
     basis?: Basis;
     usage?: WayUsage;
+    tierModels?: TierModels;
     extra?: Record<string, unknown>[];
   },
 ) {
@@ -110,6 +122,7 @@ export function apiKeyWay(
     holder: "service",
     basis: way.basis ?? "api",
     ...(way.usage === undefined ? {} : { usage: way.usage }),
+    ...(way.tierModels === undefined ? {} : { tierModels: way.tierModels }),
     label: said(way.label),
     name: pick(language, "API key", "Clave de API", "Chave de API"),
     button: pick(language, "Connect", "Conectar", "Conectar"),

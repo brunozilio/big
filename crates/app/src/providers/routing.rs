@@ -157,7 +157,7 @@ impl ModelProviders {
             return Standing { missing: true, ..Standing::default() };
         };
         let way = self.way_of(provider, account);
-        let serving = self.serving(provider, &target);
+        let serving = self.serving(provider, &way, &target);
         let unmet = serving
             .as_deref()
             .filter(|model| !model.is_empty())
@@ -172,7 +172,7 @@ impl ModelProviders {
         }
     }
 
-    pub fn serving(&self, provider: ModelProvider, target: &Target<'_>) -> Option<String> {
+    pub fn serving(&self, provider: ModelProvider, way: &str, target: &Target<'_>) -> Option<String> {
         if let Some(only) = target.only {
             return (only == provider).then(String::new);
         }
@@ -185,7 +185,10 @@ impl ModelProviders {
         if let Some(wanted) = target.wanted.as_deref().filter(|wanted| fits(wanted, provider, target.home)) {
             return Some(wanted.to_owned());
         }
-        let declared = target.tier.as_deref().and_then(|tier| agent_engine::providers::find(provider)?.tier_model(tier));
+        let declared = target
+            .tier
+            .as_deref()
+            .and_then(|tier| llm_providers::ways::tier_model(agent_engine::providers::find(provider)?, way, tier));
         if let Some(declared) = declared {
             let own = provider == target.home || declared.starts_with(&format!("{}:", provider.id()));
             return Some(if own { declared.to_owned() } else { format!("{}:{declared}", provider.id()) });
@@ -240,6 +243,11 @@ impl ModelProviders {
         let (provider, account) = book.by_handle(id)?;
         let key = self.account_key(provider, &account.id).ok()?;
         Some((provider, account.label.clone(), key))
+    }
+
+    pub fn routed_way(&self, id: &str) -> String {
+        let book = self.store.load();
+        book.by_handle(id).map(|(provider, account)| self.way_of(provider, account)).unwrap_or_default()
     }
 
     pub fn routed_key(&self, id: &str) -> Option<(String, ProviderKey)> {

@@ -27,6 +27,16 @@ pub fn billing<'a>(provider: &'a dyn Provider, method: &str) -> Option<&'a WayBi
     if method.is_empty() { None } else { provider.way_billing(method) }
 }
 
+pub fn tier_model(provider: &dyn Provider, method: &str, tier: &str) -> Option<String> {
+    let tier = tier.trim().to_ascii_lowercase();
+    let own = declared(provider, method.trim()).and_then(|way| {
+        let models = way.get("tierModels")?.as_object()?.clone();
+        let named = models.into_iter().find(|(name, _)| name.trim().eq_ignore_ascii_case(&tier))?.1;
+        named.as_str().map(str::trim).filter(|model| !model.is_empty()).map(str::to_owned)
+    });
+    own.or_else(|| provider.tier_model(&tier).map(str::to_owned))
+}
+
 pub fn shown_name(provider: &dyn Provider, method: &str) -> Option<String> {
     let name = billing(provider, method)?.name.as_deref()?.trim();
     (!name.is_empty()).then(|| name.to_owned())

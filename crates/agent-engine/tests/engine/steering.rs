@@ -1,5 +1,4 @@
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use agent_engine::Engine;
 use agent_engine::model::scripted::ScriptedModel;
@@ -61,22 +60,20 @@ fn messages_taken_back_before_the_next_turn_never_reach_the_model() {
     let mut request = PromptRequest::plain(dir.path().into(), "say hi", model());
     request.policy.reviewer = domain::Reviewer::Human;
     let (events, mut handle) = start_with_handle(&engine, &request);
-    let ask = loop {
-        match events.recv_timeout(Duration::from_secs(10)).expect("an ask") {
-            EngineEvent::Asked(ask) => break ask,
-            _ => continue,
-        }
-    };
+    let ask = crate::awaited(&events, |event| match event {
+        EngineEvent::Asked(ask) => Some(ask),
+        _ => None,
+    })
+    .expect("an ask");
 
     handle.steer("first".into());
     handle.steer("second".into());
     handle.unsteer();
-    let unsteered = loop {
-        match events.recv_timeout(Duration::from_secs(10)).expect("taken back") {
-            EngineEvent::Unsteered(texts) => break texts,
-            _ => continue,
-        }
-    };
+    let unsteered = crate::awaited(&events, |event| match event {
+        EngineEvent::Unsteered(texts) => Some(texts),
+        _ => None,
+    })
+    .expect("taken back");
     assert_eq!(unsteered, ["first", "second"]);
 
     handle.answer(&ask.id, &Decision::Deny);

@@ -150,8 +150,8 @@ fn events_of(shared: &Shared, session: &str, cwd: &std::path::Path) -> Vec<Engin
     records
         .into_iter()
         .filter_map(|record| match record {
-            Record::Event { mut event, .. } => {
-                crate::usage::priced(&mut event);
+            Record::Event { mut event, at_ms } => {
+                crate::usage::priced(&mut event, at_ms);
                 Some(event)
             }
             _ => None,

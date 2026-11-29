@@ -21,6 +21,7 @@ mod sessions;
 mod settings;
 
 pub use agent_engine::meter::estimate as estimated_cost;
+pub use llm_providers::day_at;
 pub use agent_engine::labels;
 pub use agent_engine::tools::env_secrets;
 pub use agent_engine::policy_gate;

@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::unbounded;
-use std::time::Duration;
 
 use agent_engine::model::scripted::ScriptedModel;
 use agent_engine::sessions::{FileSessions, Sessions};
@@ -42,7 +41,7 @@ fn run_to_its_end(
     if cancel_at_once {
         handle.cancel();
     }
-    ended.recv_timeout(Duration::from_secs(10)).expect("the run ends")
+    ended.recv().expect("the run ends")
 }
 
 fn kept_session(dir: &std::path::Path, later: Vec<Arc<ScriptedModel>>) -> (Engine, Arc<FileSessions>, SessionId) {

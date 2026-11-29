@@ -46,20 +46,22 @@ fn a_way_declares_its_own_usage_name_and_prices_and_a_provider_its_models_per_ti
   prices: { "m-1": { input: 9, output: 9, cacheRead: 9, cacheWrite: 0, tiers: [] } },
   tierModels: { main: "m-1", Plan: "m-2" }, smallModel: "m-0", wayName: { en: "Plan", pt: "Plano" } }; }
 export function ways() { return [{ key: "sub", holder: "person" },
-  { key: "api_key", holder: "service", usage: { name: "Two Way API", priceDate: "2026-11-29",
-    prices: { "m-1": { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0, tiers: [] } } } }]; }"#;
+  { key: "api_key", holder: "service", tierModels: { Small: "m-api-small" }, usage: { name: "Two Way API", priceDate: "2026-11-29",
+    prices: { "m-1": { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0, tiers: [], search: 0.03 } } } }]; }"#;
     std::fs::write(folder.join("index.ts"), declared).unwrap_or_else(|error| panic!("{error}"));
     let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/twoway/index.ts");
     let _ = std::fs::remove_dir_all(&root);
     let loaded = loaded.unwrap_or_else(|error| panic!("{error}"));
     let cache = crate::model::Cache::default();
-    let input = |way: &str| crate::priced_way(&loaded, way, "m-1", 0, cache).map(|rates| rates.input);
+    let input = |way: &str| crate::priced_way(&loaded, way, "m-1", crate::Asked::today(0, cache)).map(|rates| rates.input);
     assert_eq!((input("api_key"), input("sub"), input("")), (Some(1_000_000), Some(9_000_000), Some(9_000_000)));
     assert_eq!(
-        crate::priced_way(&loaded, "api_key", "m-9", 0, cache),
+        crate::priced_way(&loaded, "api_key", "m-9", crate::Asked::today(0, cache)),
         None,
         "the way's own table replaces the provider's"
     );
+    let searched = |way: &str| crate::search_price(&loaded, way, "m-1", crate::today());
+    assert_eq!((searched("api_key"), searched("sub")), (Some(30_000), None), "a way's table can charge per search");
     assert_eq!(crate::ways::shown_name(&loaded, "api_key").as_deref(), Some("Two Way API"));
     assert_eq!(crate::ways::shown_name(&loaded, "sub"), None);
     assert_eq!(
@@ -68,6 +70,10 @@ export function ways() { return [{ key: "sub", holder: "person" },
     );
     let tiers = ["main", "plan", "small", "explore"].map(|tier| loaded.tier_model(tier));
     assert_eq!(tiers, [Some("m-1"), Some("m-2"), Some("m-0"), None]);
+    let by_way = |way: &str, tier: &str| crate::ways::tier_model(&loaded, way, tier);
+    assert_eq!(by_way("api_key", "small").as_deref(), Some("m-api-small"), "a way names its own model for a tier");
+    assert_eq!(by_way("api_key", "main").as_deref(), Some("m-1"), "and keeps the provider's for the others");
+    assert_eq!(by_way("sub", "small").as_deref(), Some("m-0"));
     let named = [domain::Language::English, domain::Language::Spanish, domain::Language::Portuguese]
         .map(|language| loaded.main_way_name(language));
     assert_eq!(named, [Some("Plan".into()), Some("Plan".into()), Some("Plano".into())], "the main way's short name");

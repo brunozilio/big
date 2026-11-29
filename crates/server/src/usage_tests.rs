@@ -173,19 +173,19 @@ fn cost_of(event: &EngineEvent) -> Option<f64> {
 fn a_call_recorded_without_a_price_is_priced_from_its_tokens() {
     agent_engine::providers::install_fixtures();
     let mut served = unpriced("other-sub:ot-big", "other-sub");
-    priced(&mut served);
+    priced(&mut served, 0);
     assert!(cost_of(&served).is_some_and(|cost| cost > 0.0));
     let mut inferred = EngineEvent::AgentEvent { index: 1, event: Box::new(unpriced("other-sub:ot-big", "")) };
-    priced(&mut inferred);
+    priced(&mut inferred, 0);
     assert_eq!(cost_of(&inferred), cost_of(&served));
 }
 
 #[test]
 fn a_recorded_price_is_kept_and_an_unknown_model_stays_unpriced() {
     let mut kept = EngineEvent::Usage(ModelUsage { estimated_cost_usd: Some(0.5), ..ModelUsage::default() });
-    priced(&mut kept);
+    priced(&mut kept, 0);
     assert_eq!(cost_of(&kept), Some(0.5));
     let mut unknown = unpriced("modelo-sem-preco", "nenhum");
-    priced(&mut unknown);
+    priced(&mut unknown, 0);
     assert_eq!(cost_of(&unknown), None);
 }

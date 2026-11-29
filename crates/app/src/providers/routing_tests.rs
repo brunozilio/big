@@ -125,11 +125,11 @@ fn an_account_serves_the_rule_s_model_or_the_one_asked_or_its_provider_s_model_f
         tier: tier.map(str::to_owned),
         ..Target::anywhere(&requires, KEYED)
     };
-    assert_eq!(providers.serving(KEYED, &asked(None, Some("main"))).as_deref(), Some("m"));
-    assert_eq!(providers.serving(far, &asked(None, Some("main"))).as_deref(), Some("keyed-too:big-too"));
-    assert_eq!(providers.serving(far, &asked(None, None)), None, "nothing it can serve");
-    assert_eq!(providers.serving(far, &asked(Some("keyed:x"), Some("main"))), None, "the rule's model is elsewhere");
-    assert_eq!(providers.serving(far, &asked(Some("keyed-too:y"), None)).as_deref(), Some("keyed-too:y"));
+    assert_eq!(providers.serving(KEYED, "", &asked(None, Some("main"))).as_deref(), Some("m"));
+    assert_eq!(providers.serving(far, "", &asked(None, Some("main"))).as_deref(), Some("keyed-too:big-too"));
+    assert_eq!(providers.serving(far, "", &asked(None, None)), None, "nothing it can serve");
+    assert_eq!(providers.serving(far, "", &asked(Some("keyed:x"), Some("main"))), None, "the rule's model is elsewhere");
+    assert_eq!(providers.serving(far, "", &asked(Some("keyed-too:y"), None)).as_deref(), Some("keyed-too:y"));
     let elsewhere = providers.standing(&reference(&providers, DEVICE), asked(None, Some("main")));
     assert!(elsewhere.elsewhere, "a provider with no model for the tier is skipped");
 }

@@ -32,6 +32,19 @@ pub struct Tier {
     pub rates: Rates,
 }
 
+pub type Day = jiff::civil::Date;
+
+pub fn today() -> Day {
+    jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC).date()
+}
+
+pub fn day_at(ms: u64) -> Day {
+    i64::try_from(ms)
+        .ok()
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .map_or_else(today, |at| at.to_zoned(jiff::tz::TimeZone::UTC).date())
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Price {
@@ -41,28 +54,56 @@ pub struct Price {
     pub tiers: Vec<Tier>,
     #[serde(default)]
     pub later_discount: Option<f64>,
+    #[serde(default)]
+    pub search: Option<f64>,
+    #[serde(default, deserialize_with = "effective")]
+    pub from: Option<Day>,
+}
+
+fn effective<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Day>, D::Error> {
+    let given = Option::<String>::deserialize(deserializer)?;
+    match given.as_deref().map(str::trim).filter(|day| !day.is_empty()) {
+        None => Ok(None),
+        Some(day) => day.parse::<Day>().map(Some).map_err(serde::de::Error::custom),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+enum Listed {
+    Dated(Vec<Price>),
+    One(Box<Price>),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Prices(Vec<(String, Price)>);
+pub struct Prices(Vec<(String, Vec<Price>)>);
 
 pub static NONE: Prices = Prices(Vec::new());
 
 impl<'de> Deserialize<'de> for Prices {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let listed = BTreeMap::<String, Price>::deserialize(deserializer)?;
-        Ok(Prices(listed.into_iter().map(|(name, price)| (key(&name), price)).collect()))
+        let listed = BTreeMap::<String, Listed>::deserialize(deserializer)?;
+        let dated = |listed| match listed {
+            Listed::Dated(prices) => prices,
+            Listed::One(price) => vec![*price],
+        };
+        Ok(Prices(listed.into_iter().map(|(name, listed)| (key(&name), dated(listed))).collect()))
     }
 }
 
 impl Prices {
-    pub fn price(&self, model: &str) -> Option<&Price> {
+    pub fn price(&self, model: &str, on: Day) -> Option<&Price> {
         let wanted = key(model);
-        self.0.iter().find(|(known, _)| *known == wanted).map(|(_, price)| price)
+        let (_, prices) = self.0.iter().find(|(known, _)| *known == wanted)?;
+        prices.iter().filter(|price| price.from.is_none_or(|from| from <= on)).max_by_key(|price| price.from)
     }
 
-    pub fn rates(&self, model: &str, prompt_tokens: u64, cache: Cache) -> Option<TokenRates> {
-        self.price(model).map(|price| price.rates(prompt_tokens, cache))
+    pub fn rates(&self, model: &str, prompt_tokens: u64, cache: Cache, on: Day) -> Option<TokenRates> {
+        self.price(model, on).map(|price| price.rates(prompt_tokens, cache))
+    }
+
+    pub fn search(&self, model: &str, on: Day) -> Option<u64> {
+        self.price(model, on)?.search.filter(|usd| *usd >= 0.0).map(micro)
     }
 
     pub fn is_empty(&self) -> bool {

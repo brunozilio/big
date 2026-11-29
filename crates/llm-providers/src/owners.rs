@@ -3,6 +3,7 @@ use domain::billing::TokenRates;
 
 use crate::Provider;
 use crate::model::Cache;
+use crate::prices::Day;
 
 pub fn owns<P: Provider + ?Sized>(provider: &P, model: &str) -> bool {
     let model = bare(model).to_ascii_lowercase();
@@ -31,24 +32,43 @@ pub fn logo(model: &str, served: domain::ModelProvider) -> &'static str {
     maker(model).or_else(|| crate::providers::find(served).map(|provider| provider.logo())).unwrap_or_default()
 }
 
-pub fn priced(provider: &dyn Provider, model: &str, prompt_tokens: u64, cache: Cache) -> Option<TokenRates> {
-    let named = provider.price_name(model);
-    crate::prices::overridden(provider.id(), &named, prompt_tokens)
-        .or_else(|| provider.prices().rates(&named, prompt_tokens, cache))
+#[derive(Debug, Clone, Copy)]
+pub struct Asked {
+    pub prompt_tokens: u64,
+    pub cache: Cache,
+    pub on: Day,
 }
 
-pub fn priced_way(
-    provider: &dyn Provider,
-    way: &str,
-    model: &str,
-    prompt_tokens: u64,
-    cache: Cache,
-) -> Option<TokenRates> {
-    match crate::ways::billing(provider, way).filter(|billing| !billing.prices.is_empty()) {
-        Some(billing) => crate::prices::overridden(&format!("{}_{}", provider.id(), way.trim()), model, prompt_tokens)
-            .or_else(|| billing.prices.rates(model, prompt_tokens, cache)),
-        None => priced(provider, model, prompt_tokens, cache),
+impl Asked {
+    pub fn today(prompt_tokens: u64, cache: Cache) -> Self {
+        Self { prompt_tokens, cache, on: crate::prices::today() }
     }
+}
+
+pub fn priced(provider: &dyn Provider, model: &str, asked: Asked) -> Option<TokenRates> {
+    let named = provider.price_name(model);
+    crate::prices::overridden(provider.id(), &named, asked.prompt_tokens)
+        .or_else(|| provider.prices().rates(&named, asked.prompt_tokens, asked.cache, asked.on))
+}
+
+fn way_table<'a>(provider: &'a dyn Provider, way: &str) -> Option<&'a crate::prices::Prices> {
+    crate::ways::billing(provider, way).map(|billing| &billing.prices).filter(|prices| !prices.is_empty())
+}
+
+pub fn priced_way(provider: &dyn Provider, way: &str, model: &str, asked: Asked) -> Option<TokenRates> {
+    match way_table(provider, way) {
+        Some(prices) => crate::prices::overridden(&format!("{}_{}", provider.id(), way.trim()), model, asked.prompt_tokens)
+            .or_else(|| prices.rates(model, asked.prompt_tokens, asked.cache, asked.on)),
+        None => priced(provider, model, asked),
+    }
+}
+
+pub fn search_price(provider: &dyn Provider, way: &str, model: &str, on: Day) -> Option<u64> {
+    let declared = match way_table(provider, way) {
+        Some(prices) => prices.search(model, on),
+        None => provider.prices().search(&provider.price_name(model), on),
+    };
+    declared.or_else(|| provider.search_price())
 }
 
 pub fn price_date(provider: &dyn Provider, way: &str) -> String {
@@ -56,8 +76,8 @@ pub fn price_date(provider: &dyn Provider, way: &str) -> String {
     own.unwrap_or_else(|| provider.price_date()).to_owned()
 }
 
-pub fn later_discount(provider: &dyn Provider, model: &str) -> Option<f64> {
-    let declared = provider.prices().price(&provider.price_name(model)).and_then(|price| price.later_discount);
+pub fn later_discount(provider: &dyn Provider, model: &str, on: Day) -> Option<f64> {
+    let declared = provider.prices().price(&provider.price_name(model), on).and_then(|price| price.later_discount);
     declared.or_else(|| provider.later_discount()).filter(|discount| (0.0..=1.0).contains(discount))
 }
 

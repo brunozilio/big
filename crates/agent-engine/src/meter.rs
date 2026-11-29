@@ -82,8 +82,10 @@ impl Metered {
             ..ModelUsage::default()
         };
         usage.way = domain::billing::UsageWay::of(&served.way, None);
-        let cost = estimate_cached(served.provider.id(), &usage, request.intent.cache);
-        let discount = provider.filter(|_| reply.batched).and_then(|p| llm_providers::later_discount(p, &served.model));
+        let on = llm_providers::today();
+        let cost = estimate_cached(served.provider.id(), &usage, request.intent.cache, on);
+        let discount =
+            provider.filter(|_| reply.batched).and_then(|p| llm_providers::later_discount(p, &served.model, on));
         let cost = crate::model::intent::discounted(cost, request.intent, discount);
         self.ledger.costs.lock().map_err(|_| ModelError::Provider("usage ledger unavailable".into()))?.push(cost);
         let attribution = self.attribution(request);
@@ -134,15 +136,18 @@ impl Metered {
         Served { provider, account, model, way: via.way, rule }
     }
 }
-pub fn estimate(provider: &str, usage: &ModelUsage) -> Option<f64> {
-    estimate_cached(provider, usage, Cache::default())
+pub fn estimate(provider: &str, usage: &ModelUsage, on: llm_providers::Day) -> Option<f64> {
+    estimate_cached(provider, usage, Cache::default(), on)
 }
 
-pub fn estimate_cached(provider: &str, usage: &ModelUsage, cache: Cache) -> Option<f64> {
+pub fn estimate_cached(provider: &str, usage: &ModelUsage, cache: Cache, on: llm_providers::Day) -> Option<f64> {
     let provider = crate::providers::all().into_iter().find(|known| known.id() == provider)?;
-    let searched = provider.search_price().map_or(0.0, |price| domain::billing::searches_cost(price, usage.searches));
+    let way = usage.way_key();
+    let searched = llm_providers::search_price(provider, way, &usage.model, on)
+        .map_or(0.0, |price| domain::billing::searches_cost(price, usage.searches));
     let prompt = usage.input + usage.cache_read + usage.cache_write;
-    llm_providers::priced_way(provider, usage.way_key(), &usage.model, prompt, cache)
+    let asked = llm_providers::Asked { prompt_tokens: prompt, cache, on };
+    llm_providers::priced_way(provider, way, &usage.model, asked)
         .map(|rate| rate.estimate(usage.input, usage.output, usage.cache_read, usage.cache_write) + searched)
 }
 

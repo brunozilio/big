@@ -91,7 +91,7 @@ pub fn within(small: Option<String>, requires: &Requires, provider: ModelProvide
 }
 
 fn input_rate(provider: Option<&dyn llm_providers::Provider>, id: &str) -> Option<u64> {
-    let priced = llm_providers::priced(provider?, id, 0, llm_providers::model::Cache::default());
+    let priced = llm_providers::priced(provider?, id, llm_providers::Asked::today(0, llm_providers::model::Cache::default()));
     priced.map(|rates| rates.input)
 }
 

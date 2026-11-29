@@ -100,16 +100,16 @@ fn connector_calls(shared: &Shared, listed: &mut Value, start: u64, only: Option
     listed["unattributed"]["connectorCalls"] = json!(unowned.calls);
 }
 
-pub fn priced(event: &mut EngineEvent) {
+pub fn priced(event: &mut EngineEvent, at_ms: u64) {
     match event {
         EngineEvent::Usage(usage) if usage.estimated_cost_usd.is_none() => {
             let provider = match usage.provider.trim() {
                 "" => usage.model.split_once(':').map_or("", |(provider, _)| provider).to_owned(),
                 served => served.to_owned(),
             };
-            usage.estimated_cost_usd = app::estimated_cost(&provider, usage);
+            usage.estimated_cost_usd = app::estimated_cost(&provider, usage, app::day_at(at_ms));
         }
-        EngineEvent::AgentEvent { event, .. } => priced(event),
+        EngineEvent::AgentEvent { event, .. } => priced(event, at_ms),
         _ => {}
     }
 }

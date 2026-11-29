@@ -26,7 +26,6 @@ mod web_search;
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, unbounded};
-use std::time::Duration;
 
 use agent_engine::model::scripted::ScriptedModel;
 use agent_engine::model::{ModelApi, ModelError};
@@ -70,7 +69,7 @@ fn start_with_handle(
 
 fn finish(events: &Receiver<EngineEvent>) -> Vec<EngineEvent> {
     let mut seen = Vec::new();
-    while let Ok(event) = events.recv_timeout(Duration::from_secs(10)) {
+    while let Ok(event) = events.recv() {
         let terminal = event.is_terminal();
         seen.push(event);
         if terminal {
@@ -78,6 +77,19 @@ fn finish(events: &Receiver<EngineEvent>) -> Vec<EngineEvent> {
         }
     }
     seen
+}
+
+fn awaited<T>(events: &Receiver<EngineEvent>, wanted: impl Fn(EngineEvent) -> Option<T>) -> Option<T> {
+    while let Ok(event) = events.recv() {
+        let terminal = event.is_terminal();
+        if let Some(found) = wanted(event) {
+            return Some(found);
+        }
+        if terminal {
+            return None;
+        }
+    }
+    None
 }
 
 fn model() -> ModelOption {

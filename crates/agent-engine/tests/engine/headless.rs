@@ -50,8 +50,7 @@ fn in_ask_mode_a_command_asks_first() {
     let request = PromptRequest::plain(dir.path().into(), "make it", model());
     let (events, mut handle) = crate::start_with_handle(&engine(&scripted), &request);
 
-    let asked = std::iter::from_fn(|| events.recv_timeout(std::time::Duration::from_secs(10)).ok())
-        .any(|event| matches!(event, EngineEvent::Asked(_)));
+    let asked = crate::awaited(&events, |event| matches!(event, EngineEvent::Asked(_)).then_some(())).is_some();
 
     assert!(asked, "the command waits for the user");
     assert!(!dir.path().join("made.txt").exists());

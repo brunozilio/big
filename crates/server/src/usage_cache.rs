@@ -61,7 +61,7 @@ fn spent_in(records: Vec<Record>) -> Spent {
         .into_iter()
         .filter_map(|record| match record {
             Record::Event { at_ms, mut event } if spends(&event) => {
-                crate::usage::priced(&mut event);
+                crate::usage::priced(&mut event, at_ms);
                 Some((at_ms, slim(event)))
             }
             _ => None,

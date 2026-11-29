@@ -33,6 +33,7 @@ struct Shared {
     published: Mutex<Published>,
     arrived: Condvar,
     alive: Arc<AtomicBool>,
+    patience_ms: AtomicU64,
 }
 
 const QUEUED_AT_MOST: usize = 64;
@@ -121,6 +122,7 @@ impl LspClient {
             published: Mutex::default(),
             arrived: Condvar::new(),
             alive,
+            patience_ms: AtomicU64::new(millis(NOT_READING_AFTER)),
         });
         let reading = Arc::clone(&shared);
         std::thread::Builder::new()
@@ -278,6 +280,15 @@ impl LspClient {
     pub fn is_alive(&self) -> bool {
         self.shared.alive.load(Ordering::Relaxed)
     }
+
+    #[cfg(test)]
+    pub(crate) fn stop_waiting_for_reads_after(&self, patience: Duration) {
+        self.shared.patience_ms.store(millis(patience), Ordering::Relaxed);
+    }
+}
+
+fn millis(wait: Duration) -> u64 {
+    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
 }
 
 impl Shared {
@@ -287,7 +298,8 @@ impl Shared {
         }
         let mut framed = Vec::new();
         write_message(&mut framed, message).map_err(|error| format!("{}: {error}", self.name))?;
-        self.input.send_timeout(framed, NOT_READING_AFTER).map_err(|error| {
+        let patience = Duration::from_millis(self.patience_ms.load(Ordering::Relaxed));
+        self.input.send_timeout(framed, patience).map_err(|error| {
             self.alive.store(false, Ordering::Relaxed);
             match error {
                 SendTimeoutError::Timeout(_) => format!("{} stopped reading what it is sent", self.name),
