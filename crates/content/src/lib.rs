@@ -35,7 +35,10 @@ pub mod workflow_run;
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use graphs::modules_from;
-pub use scopes::{Shared, scoped, scoped_modules, unscoped};
+pub use scopes::{
+    Roots, layer_aliases, layer_base, layer_candidates, layer_tables, scope_of, scoped, scoped_modules, script_candidates,
+    unscoped,
+};
 pub use modules::{
     Source, Walk, bytes_in, exported_with, exports_with, listed, listed_in, modules, modules_at, modules_in,
     modules_with, normalized, package, sdk_path,

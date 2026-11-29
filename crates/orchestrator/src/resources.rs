@@ -44,10 +44,6 @@ impl fmt::Debug for Resources {
     }
 }
 
-const SCRIPT_EXTENSIONS: [&str; 2] = ["ts", "js"];
-
-const OVERRIDABLE: [&str; 2] = ["steps/", "views/"];
-
 impl Resources {
     pub fn standard(repo: Option<&Path>) -> Resources {
         content::install_once();
@@ -144,9 +140,7 @@ impl Resources {
     }
 
     pub fn find(&self, path: &str) -> Option<Resource> {
-        let alias = path.strip_prefix("sdk/").filter(|rest| OVERRIDABLE.iter().any(|dir| rest.starts_with(dir)));
-        let candidates: Vec<(&str, &str)> =
-            [Some(path), alias].into_iter().flatten().map(|file| (path, file)).collect();
+        let candidates: Vec<(&str, &str)> = content::layer_aliases(path).into_iter().map(|file| (path, file)).collect();
         self.first(&candidates)
     }
 
@@ -183,9 +177,8 @@ impl Resources {
 
     fn runs_from(&self, found: &Resource) -> String {
         let runs = self.on_disk(found);
-        let scope = crate::bundle::Layers(self).scope();
-        let source: content::Shared = Arc::new(crate::bundle::Owned(self.clone()));
-        content::scoped(&runs, &scope, &found.path, source)
+        let roots = content::Roots(self.layers.iter().map(|(_, dir)| dir.clone()).collect());
+        content::scoped(&runs, &roots, &found.path)
     }
 
     fn on_disk(&self, found: &Resource) -> String {
@@ -260,12 +253,4 @@ pub fn shadowed(repos: &[PathBuf]) -> Vec<Shadowed> {
     found
 }
 
-pub fn script_candidates(base: &str) -> Vec<String> {
-    let named = Path::new(base).extension().is_some_and(|ext| ext == "ts" || ext == "js" || ext == "mjs");
-    if named {
-        return vec![base.to_owned()];
-    }
-    let mut candidates: Vec<String> = SCRIPT_EXTENSIONS.iter().map(|ext| format!("{base}.{ext}")).collect();
-    candidates.extend(SCRIPT_EXTENSIONS.iter().map(|ext| format!("{base}/index.{ext}")));
-    candidates
-}
+pub use content::script_candidates;

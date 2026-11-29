@@ -15,12 +15,16 @@ pub struct Args {
 enum Action {
     #[command(about = "Run a workflow file locally, with its connector replies taken from a fixtures file")]
     Run {
+        #[arg(help = "The workflow file, or a name read as workflows/<name>.ts or .js")]
         file: PathBuf,
         #[arg(long, help = "The workflow to run, when the file registers more than one")]
         name: Option<String>,
         #[arg(long, help = "The fixtures file (default: fixtures/<file name>.json)")]
         fixtures: Option<PathBuf>,
-        #[arg(long, help = "The item the trigger hands to the workflow, as JSON")]
+        #[arg(
+            long,
+            help = "The item the trigger hands to the workflow, as JSON (default: the item of the fixtures file)"
+        )]
         item: Option<String>,
     },
 }
@@ -28,11 +32,19 @@ enum Action {
 pub fn run(args: Args) -> Result<ExitCode, String> {
     match args.action {
         Action::Run { file, name, fixtures, item } => {
+            let file = workflow_file(file);
             let fixtures = fixtures.unwrap_or_else(|| default_fixtures(&file));
-            let item = item.unwrap_or_else(|| DEFAULT_ITEM.to_owned());
-            execute(&file, name, &fixtures, &item)
+            execute(&file, name, &fixtures, item)
         }
     }
+}
+
+fn workflow_file(given: PathBuf) -> PathBuf {
+    if given.is_file() || given.extension().is_some() {
+        return given;
+    }
+    let named = ["ts", "js"].iter().map(|ext| Path::new("workflows").join(given.with_extension(ext)));
+    named.into_iter().find(|file| file.is_file()).unwrap_or(given)
 }
 
 fn default_fixtures(file: &Path) -> PathBuf {
@@ -40,19 +52,28 @@ fn default_fixtures(file: &Path) -> PathBuf {
     PathBuf::from("fixtures").join(format!("{stem}.json"))
 }
 
-fn execute(file: &Path, name: Option<String>, fixtures: &Path, item: &str) -> Result<ExitCode, String> {
+fn execute(file: &Path, name: Option<String>, fixtures: &Path, item: Option<String>) -> Result<ExitCode, String> {
     let workflow = content::workflow_run::load(file)?;
     let names = content::workflow_run::describe(&workflow)?;
-    let chosen = match name {
+    let replies = read_json(fixtures)?;
+    let chosen = match name.or_else(|| content::workflow_run::declared_workflow(&replies)) {
         Some(name) if names.contains(&name) => name,
         Some(name) => return Err(format!("no workflow named `{name}` in {}; it registers: {names:?}", file.display())),
         None => names.first().cloned().ok_or_else(|| format!("{} registers no workflow", file.display()))?,
     };
-    let replies = read_json(fixtures)?;
-    let item: Value = serde_json::from_str(item).map_err(|error| format!("--item is not JSON: {error}"))?;
+    let item: Value = match item {
+        Some(item) => serde_json::from_str(&item).map_err(|error| format!("--item is not JSON: {error}"))?,
+        None => match content::workflow_run::declared_item(&replies) {
+            Some(item) => item,
+            None => serde_json::from_str(DEFAULT_ITEM).map_err(|error| error.to_string())?,
+        },
+    };
     let outcome = content::workflow_run::run(&workflow, &chosen, &replies, &item)?;
-    for step in &outcome.journal {
-        println!("{} {} -> {}", step["seq"], step["kind"].as_str().unwrap_or(""), json!(step["ok"]));
+    for (step, named) in outcome.journal.iter().zip(&outcome.answered) {
+        match step.get("error") {
+            Some(error) => println!("{} {named} -> error {error}", step["seq"]),
+            None => println!("{} {named} -> {}", step["seq"], step["ok"]),
+        }
     }
     println!(
         "{}",
@@ -61,7 +82,7 @@ fn execute(file: &Path, name: Option<String>, fixtures: &Path, item: &str) -> Re
         )
         .unwrap_or_default()
     );
-    Ok(ExitCode::SUCCESS)
+    Ok(if outcome.result["state"] == "completed" { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {

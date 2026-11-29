@@ -36,7 +36,11 @@ fn front(resources: &Resources, name: &str) -> (serde_json::Value, String) {
 #[test]
 fn an_agent_of_a_resource_layer_imports_the_sdk_and_a_helper_of_another_layer() {
     let layers = Layered::new();
-    placed(layers.user.path(), "agents/lib/naming.ts", "export const loud = (text: string): string => text.toUpperCase();\n");
+    placed(
+        layers.user.path(),
+        "agents/lib/naming.ts",
+        "export const loud = (text: string): string => text.toUpperCase();\n",
+    );
     placed(
         layers.repo.path(),
         "agents/zz.ts",
@@ -98,7 +102,8 @@ fn a_resource_layer_declares_its_own_redirects_and_the_higher_layer_wins() {
     let layers = Layered::new();
     let user = listed(&[("workflows/lib/old.ts", "workflows/lib/user.ts")], "");
     let moved = r#"{ "from": "workflows/lib/kit.ts", "to": "workflows/lib/pkg.ts", "names": ["moved"] }"#;
-    let repo = listed(&[("workflows/lib/old.ts", "workflows/lib/repo.ts"), ("agents/lib/old.ts", "agents/lib/new.ts")], moved);
+    let repo =
+        listed(&[("workflows/lib/old.ts", "workflows/lib/repo.ts"), ("agents/lib/old.ts", "agents/lib/new.ts")], moved);
     placed(layers.user.path(), content::retired::TABLE, &user);
     placed(layers.repo.path(), content::retired::TABLE, &repo);
     placed(layers.user.path(), "workflows/lib/user.ts", "export const named = \"user\";\n");
@@ -113,7 +118,11 @@ fn a_resource_layer_declares_its_own_redirects_and_the_higher_layer_wins() {
     let script = crate::activation::Script::load(&layers.resources(), "zz").expect("the workflow loads");
     assert_eq!(script.target["workflow"], "repo-moved-kept");
     placed(layers.user.path(), "agents/lib/new.ts", "export const said = \"novo\";\n");
-    placed(layers.repo.path(), "agents/zz.ts", "import { said } from \"./lib/old\";\nexport const spec = { name: \"zz\" };\nexport default said;\n");
+    placed(
+        layers.repo.path(),
+        "agents/zz.ts",
+        "import { said } from \"./lib/old\";\nexport const spec = { name: \"zz\" };\nexport default said;\n",
+    );
     let (_, body) = front(&layers.resources(), "zz");
     assert_eq!(body, "novo", "an agent reads the redirects of the resource layers too");
 }
@@ -145,6 +154,31 @@ fn an_agent_s_hooks_and_interceptors_import_through_the_layers_of_the_agent() {
     let run = &config.intercept.tool[0].run;
     let (file, _) = run.rsplit_once('#').expect("an export");
     assert_eq!(content::unscoped(file), layers.repo.path().join("agents/zz.ts").display().to_string());
-    let (_, modules) = content::scoped_modules(file).expect("kept").expect("modules");
+    let (_, modules) = content::scoped_modules(file).expect("scoped").expect("modules");
     assert!(modules.iter().any(|(path, _)| path == "agents/lib/guard.ts"), "{modules:?}");
+}
+
+#[test]
+fn a_persisted_agent_header_rebuilds_its_layers_from_the_hook_command_alone() {
+    let layers = Layered::new();
+    let guard = "export const refused = (command: string) => command.includes(\"rm\") ? { decision: \"block\", reason: \"camada\" } : null;\n";
+    placed(layers.user.path(), "agents/lib/guard.ts", guard);
+    placed(layers.repo.path(), "agents/zz.ts", GUARDED);
+    let (header, _) = front(&layers.resources(), "zz");
+    let persisted = serde_json::to_string(&header).expect("persisted");
+    let run = header["intercept"]["tool"][0]["run"].as_str().map(str::to_owned).expect("run");
+    let (file, _) = run.rsplit_once('#').expect("an export");
+    let (roots, entry) = content::scope_of(file).expect("a scope");
+    let dirs: Vec<std::path::PathBuf> = layers.resources().layer_dirs().map(|(_, dir)| dir.to_path_buf()).collect();
+    assert_eq!((roots.0, entry.as_str()), (dirs, "agents/zz.ts"));
+    let reread: serde_json::Value = serde_json::from_str(&persisted).expect("reread");
+    let config = agent_engine::tools::subagent_config::AgentConfig::parse(&reread).expect("config");
+    let workspace = agent_engine::tools::Workspace::new(layers.repo.path());
+    let input = serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": "rm -rf x" } });
+    let pre = agent_engine::hooks::HookEvent::PreToolUse;
+    let blocked = config.hooks.run(pre, "Bash", input.clone(), &workspace).expect("ran");
+    assert_eq!(blocked.blocked.as_deref(), Some("camada"));
+    placed(layers.user.path(), "agents/lib/guard.ts", &guard.replace("\"camada\"", "\"refeita\""));
+    let blocked = config.hooks.run(pre, "Bash", input, &workspace).expect("ran");
+    assert_eq!(blocked.blocked.as_deref(), Some("refeita"), "the layers are read again from disk, not kept");
 }

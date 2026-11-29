@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::Path;
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use super::modules::{Layered, Source, Walk};
 
 pub const ENTRY: &str = "@entry";
 const SDK: &str = "sdk";
-const ROUNDS: u64 = 64;
+const ROUNDS: u64 = 256;
 const START: u64 = 1000;
 
 #[derive(Debug)]
@@ -17,6 +18,7 @@ pub struct Outcome {
     pub name: String,
     pub result: Value,
     pub journal: Vec<Value>,
+    pub answered: Vec<String>,
 }
 
 struct Nothing;
@@ -73,32 +75,146 @@ pub fn key(command: &Value) -> String {
     }
 }
 
-fn reply(fixtures: &Value, command: &Value) -> Result<Value, String> {
-    let name = key(command);
-    fixtures.get(&name).cloned().ok_or_else(|| format!("no fixture for `{name}` in the fixtures file"))
+pub fn replies(fixtures: &Value) -> &Value {
+    fixtures.get("replies").filter(|replies| replies.is_object()).unwrap_or(fixtures)
+}
+
+pub fn declared_workflow(fixtures: &Value) -> Option<String> {
+    fixtures.get("replies").and(fixtures["workflow"].as_str()).map(str::to_owned)
+}
+
+pub fn declared_item(fixtures: &Value) -> Option<Value> {
+    fixtures.get("replies").and(fixtures.get("item")).cloned()
+}
+
+fn rounds(fixtures: &Value) -> u64 {
+    fixtures.get("replies").and(fixtures["rounds"].as_u64()).unwrap_or(ROUNDS)
+}
+
+enum Answer {
+    Ok(Value),
+    Failed(Value),
+    Held,
+}
+
+struct Replies<'a> {
+    map: &'a Value,
+    used: HashMap<String, usize>,
+}
+
+fn spec(value: &Value) -> bool {
+    value.as_object().is_some_and(|object| !object.is_empty() && object.keys().all(|key| key.starts_with('$')))
+}
+
+pub fn matches(pattern: &Value, actual: &Value) -> bool {
+    match (pattern, actual) {
+        (Value::Object(wanted), Value::Object(given)) => {
+            wanted.iter().all(|(key, value)| given.get(key).is_some_and(|found| matches(value, found)))
+        }
+        (Value::Array(wanted), Value::Array(given)) => {
+            wanted.iter().all(|value| given.iter().any(|found| matches(value, found)))
+        }
+        _ => pattern == actual,
+    }
+}
+
+impl Replies<'_> {
+    fn answer(&mut self, command: &Value) -> Result<Answer, String> {
+        let name = key(command);
+        let kind = command["kind"].as_str().unwrap_or("");
+        let found = [name.as_str(), kind, "*"].into_iter().find_map(|at| self.map.get(at).map(|entry| (at, entry)));
+        let (at, entry) = found.ok_or_else(|| format!("no fixture for `{name}` in the fixtures file"))?;
+        self.resolve(at.to_owned(), entry, command)
+    }
+
+    fn resolve(&mut self, at: String, entry: &Value, command: &Value) -> Result<Answer, String> {
+        if !spec(entry) {
+            return Ok(Answer::Ok(entry.clone()));
+        }
+        if let Some(rules) = entry.get("$when") {
+            return self.rule(&at, rules, command);
+        }
+        if let Some(list) = entry.get("$replies") {
+            let list = list.as_array().filter(|list| !list.is_empty());
+            let list = list.ok_or_else(|| format!("`{at}`: $replies is a non-empty list"))?;
+            let used = self.used.entry(at.clone()).or_default();
+            let chosen = list.get(*used).or(list.last()).cloned().unwrap_or_default();
+            let next = format!("{at}#{used}");
+            *used += 1;
+            return self.resolve(next, &chosen, command);
+        }
+        if let Some(reply) = entry.get("$reply") {
+            return Ok(Answer::Ok(reply.clone()));
+        }
+        if let Some(error) = entry.get("$error") {
+            let error = match error.as_str() {
+                Some(message) => json!({ "kind": "permanent", "message": message }),
+                None => error.clone(),
+            };
+            return Ok(Answer::Failed(error));
+        }
+        if entry.get("$unanswered").is_some_and(|held| held == true) {
+            return Ok(Answer::Held);
+        }
+        Err(format!("`{at}`: a fixture object of $ keys holds $when, $replies, $reply, $error or $unanswered"))
+    }
+
+    fn rule(&mut self, at: &str, rules: &Value, command: &Value) -> Result<Answer, String> {
+        let rules = rules.as_array().ok_or_else(|| format!("`{at}`: $when is a list of rules"))?;
+        for (index, rule) in rules.iter().enumerate() {
+            let mut rest = rule.as_object().cloned().ok_or_else(|| format!("`{at}`: each $when rule is an object"))?;
+            let pattern = rest.remove("$match");
+            if pattern.is_none_or(|pattern| matches(&pattern, command)) {
+                return self.resolve(format!("{at}/{index}"), &Value::Object(rest), command);
+            }
+        }
+        Err(format!("no $when rule of `{at}` matches the command {command}"))
+    }
 }
 
 fn activation(target: &Value, item: &Value, journal: &[Value]) -> Value {
     json!({ "target": target, "item": item, "journal": journal, "start": START, "seed": item["id"] })
 }
 
+fn waiting(pending: &[Value]) -> String {
+    let named: Vec<String> = pending.iter().map(|command| format!("{} {}", command["seq"], key(command))).collect();
+    named.join(", ")
+}
+
 pub fn run(modules: &[(String, String)], name: &str, fixtures: &Value, item: &Value) -> Result<Outcome, String> {
     let target = json!({ "workflow": name });
     let mut journal: Vec<Value> = Vec::new();
-    for round in 0..ROUNDS {
+    let mut replies = Replies { map: replies(fixtures), used: HashMap::new() };
+    let mut pending: Vec<Value> = Vec::new();
+    let mut answered_keys: Vec<String> = Vec::new();
+    let most = rounds(fixtures);
+    for round in 0..most {
         let result = run_export(modules, "host.activate", &[activation(&target, item, &journal)])?;
         if result["state"] != "running" {
-            return Ok(Outcome { name: name.to_owned(), result, journal });
+            return Ok(Outcome { name: name.to_owned(), result, journal, answered: answered_keys });
         }
-        let pending = result["pending"].as_array().cloned().unwrap_or_default();
-        for command in pending.iter().rev() {
-            let answer = reply(fixtures, command)?;
-            journal.push(
-                json!({ "seq": command["seq"], "kind": command["kind"], "ok": answer, "at": START + 1000 + round }),
-            );
+        pending = result["pending"].as_array().cloned().unwrap_or_default();
+        let at = START + 1000 + round;
+        let mut answered = false;
+        for command in &pending {
+            let (seq, kind) = (&command["seq"], &command["kind"]);
+            let entry = match replies.answer(command)? {
+                Answer::Ok(value) => json!({ "seq": seq, "kind": kind, "ok": value, "at": at }),
+                Answer::Failed(error) => json!({ "seq": seq, "kind": kind, "error": error, "at": at }),
+                Answer::Held => continue,
+            };
+            journal.push(entry);
+            answered_keys.push(key(command));
+            answered = true;
+        }
+        if !answered {
+            return Err(format!("the workflow waits on {} and the fixtures answer none of them", waiting(&pending)));
         }
     }
-    Err("the workflow did not end within the fixture replies".to_owned())
+    Err(format!(
+        "the workflow did not end within {most} rounds of fixture replies; it still waits on {}",
+        waiting(&pending)
+    ))
 }
 
 #[cfg(test)]
@@ -188,6 +304,81 @@ workflow({
         let result = &outcome.result["result"];
         assert_eq!((result["slug"].as_str(), result["named"].as_str()), (Some("ola-mundo"), Some("feito!")));
         assert_eq!(result["both"], "movedkept");
+    }
+
+    const FORMS: &str = r#"import { workflow } from "@PACKAGE@";
+
+workflow({
+  name: "zz-forms",
+  async run(ctx, item) {
+    const first = await ctx.agent("planner", "a");
+    const second = await ctx.agent("planner", "b");
+    const third = await ctx.agent("planner", "c");
+    const other = await ctx.agent("developer", "d");
+    let failed = null;
+    try {
+      await ctx.call("tracker", "issue", { issue: item.issue });
+    } catch (error) {
+      failed = String(error && error.message ? error.message : error);
+    }
+    const raced = await ctx.race([ctx.event("zz.done", {}), (branch) => branch.waitHuman([])]);
+    return { said: [first.text, second.text, third.text, other.text], failed, raced: raced.value.action };
+  },
+});
+"#;
+
+    fn forms() -> Vec<(String, String)> {
+        let dir = tempfile::tempdir().expect("dir");
+        let text = FORMS.replace("@PACKAGE@", &super::super::package());
+        let file = placed(dir.path(), "workflows/zz-forms.js", &text);
+        loaded(None, &file, &text).expect("modules")
+    }
+
+    fn declared(replies: Value) -> Value {
+        json!({ "workflow": "zz-forms", "item": { "id": "i9", "issue": "T-9" }, "rounds": 20, "replies": replies })
+    }
+
+    #[test]
+    fn fixtures_answer_by_call_order_by_a_matched_command_with_an_error_and_leave_a_wait_open() {
+        let fixtures = declared(json!({
+            "agent": { "$when": [
+                { "$match": { "args": { "name": "planner" } }, "$replies": [{ "text": "um" }, { "text": "dois" }] },
+                { "$reply": { "text": "outro" } }
+            ] },
+            "tracker.issue": { "$error": "fora do ar" },
+            "event": { "$unanswered": true },
+            "*": { "action": "ok", "values": {}, "by": "ana" }
+        }));
+        assert_eq!(declared_workflow(&fixtures).as_deref(), Some("zz-forms"));
+        let item = declared_item(&fixtures).expect("item");
+        let outcome = run(&forms(), "zz-forms", &fixtures, &item).expect("run");
+        assert_eq!(outcome.result["state"], "completed", "{:?}", outcome.result);
+        let result = &outcome.result["result"];
+        assert_eq!(result["said"], json!(["um", "dois", "dois", "outro"]), "the last of the replies repeats");
+        assert!(result["failed"].as_str().is_some_and(|failed| failed.contains("fora do ar")), "{result}");
+        assert_eq!(result["raced"], "ok");
+        assert!(outcome.journal.iter().all(|entry| entry["kind"] != "event"), "the event is left unanswered");
+    }
+
+    #[test]
+    fn a_command_no_rule_matches_and_a_round_with_nothing_answered_are_named() {
+        let unmatched =
+            declared(json!({ "agent": { "$when": [{ "$match": { "args": { "name": "zz" } }, "$reply": {} }] } }));
+        let error = run(&forms(), "zz-forms", &unmatched, &item()).expect_err("unmatched");
+        assert!(error.contains("no $when rule of `agent` matches"), "{error}");
+        let held = declared(json!({ "*": { "$unanswered": true } }));
+        let error = run(&forms(), "zz-forms", &held, &item()).expect_err("held");
+        assert!(error.contains("answer none of them") && error.contains("agent"), "{error}");
+        let plain = json!({ "agent": { "text": "x" } });
+        assert_eq!((declared_workflow(&plain), declared_item(&plain)), (None, None), "a flat file declares nothing");
+    }
+
+    #[test]
+    fn a_pattern_matches_part_of_an_object_and_any_element_of_a_list() {
+        let command = json!({ "kind": "wait.human", "args": { "view": [{ "type": "markdown" }, { "type": "review", "change": "PR-7" }] } });
+        assert!(matches(&json!({ "args": { "view": [{ "type": "review" }] } }), &command));
+        assert!(!matches(&json!({ "args": { "view": [{ "type": "merge" }] } }), &command));
+        assert!(!matches(&json!({ "step": "review" }), &command), "a missing field does not match");
     }
 
     #[test]
