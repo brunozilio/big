@@ -17,6 +17,11 @@ pub struct NewTeam {
 }
 
 #[derive(Deserialize)]
+pub struct Renamed {
+    name: String,
+}
+
+#[derive(Deserialize)]
 pub struct Membership {
     role: String,
 }
@@ -83,9 +88,48 @@ pub async fn create(
     if !valid_id(&new.id) {
         return Err(bad_id());
     }
-    ctx.backend.store.create_team(&new.id, new.name.trim())?;
+    let name = named(&new.name)?;
+    ctx.backend.store.create_team(&new.id, name)?;
     tracing::info!(target: "audit", team = %new.id, "teams.created");
-    Ok(reply(team_json(&ctx, &new.id, new.name.trim())?))
+    Ok(reply(team_json(&ctx, &new.id, name)?))
+}
+
+fn named(name: &str) -> ApiResult<&str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad(said("The team needs a name.", "El equipo necesita un nombre.", "O time precisa de um nome.")));
+    }
+    Ok(name)
+}
+
+pub async fn rename(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path(team): Path<String>,
+    Json(renamed): Json<Renamed>,
+) -> ApiResult<Response> {
+    if !crate::scope::is_admin(&ctx, &person) {
+        return Err(crate::scope::admin_only());
+    }
+    team_name(&ctx, &team)?;
+    let name = named(&renamed.name)?;
+    ctx.backend.store.rename_team(&team, name)?;
+    tracing::info!(target: "audit", team = %team, "teams.renamed");
+    Ok(reply(team_json(&ctx, &team, name)?))
+}
+
+pub async fn remove(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path(team): Path<String>,
+) -> ApiResult<Response> {
+    if !crate::scope::is_admin(&ctx, &person) {
+        return Err(crate::scope::admin_only());
+    }
+    team_name(&ctx, &team)?;
+    ctx.backend.store.delete_team(&team)?;
+    tracing::info!(target: "audit", team = %team, "teams.deleted");
+    Ok(done())
 }
 
 fn can_manage_team(ctx: &Ctx, person: &Principal, team: &str) -> ApiResult<()> {

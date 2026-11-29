@@ -72,7 +72,7 @@ function initialPeople(now: number): PersonRow[] {
 function initialTeams(): TeamListing {
   return {
     teams: [
-      { id: 'loja', name: 'Loja', members: [{ user: 'u-ana', role: 'lead' }, { user: 'u-bia', role: 'member' }], grantsTo: [] },
+      { id: 'loja', name: 'Loja', members: [{ user: LOCAL.user, role: 'member' }, { user: 'u-ana', role: 'lead' }, { user: 'u-bia', role: 'member' }], grantsTo: [] },
       { id: 'financeiro', name: 'Financeiro', members: [{ user: 'u-caio', role: 'lead' }], grantsTo: ['loja'] },
     ],
     serviceAccounts: [
@@ -206,7 +206,7 @@ function peopleApi(wait: Wait): Pick<SettingsApi, 'people' | 'addPerson' | 'setP
   }
 }
 
-function teamsApi(wait: Wait): Pick<SettingsApi, 'teams' | 'createTeam' | 'setTeamMember' | 'removeTeamMember' | 'grantTeam' | 'revokeTeam' | 'assignServiceAccount'> {
+function teamsApi(wait: Wait): Pick<SettingsApi, 'teams' | 'createTeam' | 'renameTeam' | 'deleteTeam' | 'setTeamMember' | 'removeTeamMember' | 'grantTeam' | 'revokeTeam' | 'assignServiceAccount'> {
   const listing = initialTeams()
   const copy = <T>(value: T) => structuredClone(value)
   return {
@@ -216,6 +216,19 @@ function teamsApi(wait: Wait): Pick<SettingsApi, 'teams' | 'createTeam' | 'setTe
         const made: Team = { id, name, members: [], grantsTo: [] }
         if (!listing.teams.some((team) => team.id === id)) listing.teams.push(made)
         return copy(teamOf(listing, id))
+      }),
+    renameTeam: (id, name) =>
+      wait(() => {
+        const team = teamOf(listing, id)
+        team.name = name
+        return copy(team)
+      }),
+    deleteTeam: (id) =>
+      wait(() => {
+        teamOf(listing, id)
+        const owner = `team:${id}`
+        listing.teams = listing.teams.filter((team) => team.id !== id).map((team) => ({ ...team, grantsTo: team.grantsTo.filter((other) => other !== id) }))
+        listing.serviceAccounts = listing.serviceAccounts.map((account) => (account.owner === owner ? { ...account, owner: 'org' } : account))
       }),
     setTeamMember: (id, user, role) =>
       wait(() => {

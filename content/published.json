@@ -195,6 +195,7 @@
     "route:/api/sessions/{id}/side",
     "route:/api/sessions/{id}/stop",
     "route:/api/teams",
+    "route:/api/teams/{team}",
     "route:/api/teams/{team}/grants/{to}",
     "route:/api/teams/{team}/members/{user}",
     "route:/api/ui/modules",

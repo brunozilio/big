@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useShared } from '@/api/me'
 import { useStore } from '@/api/store'
+import { tabLabel } from './settingsNav'
 import { useT } from '@/i18n'
 import { titleOf } from '@/i18n/server'
 import { cn } from '@/ui/cn'
@@ -21,9 +23,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 function usePaletteEntries(): PaletteEntry[] {
   const t = useT()
   const items = useStore((s) => s.items)
+  const shared = useShared()
   return useMemo(
-    () => paletteEntries(items, { deliveries: t('app.deliveries'), security: t('app.security'), settings: t('app.settings'), tab: (tab) => t(`settings.tab_${tab}`), title: (it) => titleOf(t, it) }),
-    [items, t],
+    () => paletteEntries(items, { deliveries: t('app.deliveries'), security: t('app.security'), settings: t('app.settings'), tab: (tab) => t(`settings.tab_${tabLabel(tab, shared)}`), title: (it) => titleOf(t, it) }),
+    [items, t, shared],
   )
 }
 

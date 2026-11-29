@@ -4,12 +4,12 @@ import { tabShown } from '../src/app/settingsNav'
 import { draftOf, editingOf, reduce } from '../src/screens/settings/applicationDraft'
 
 describe('servidor compartilhado', () => {
-  test('quem não é admin não vê as abas da empresa e só o admin vê as pessoas', () => {
-    expect(tabShown('permissions', true, false)).toBe(false)
-    expect(tabShown('usage', true, false)).toBe(true)
-    expect(tabShown('people', true, true)).toBe(true)
-    expect(tabShown('people', false, true)).toBe(false)
-    expect(tabShown('permissions', false, true)).toBe(true)
+  test('quem não é admin não vê as abas da empresa e só o admin vê pessoas e times', () => {
+    expect(tabShown('permissions', false)).toBe(false)
+    expect(tabShown('usage', false)).toBe(true)
+    expect(tabShown('people', true)).toBe(true)
+    expect(tabShown('people', false)).toBe(false)
+    expect(tabShown('permissions', true)).toBe(true)
   })
 
   test('rodando local todo mundo é admin', () => {

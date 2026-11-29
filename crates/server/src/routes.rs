@@ -5,7 +5,7 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{any, delete, get, post, put};
+use axum::routing::{any, delete, get, patch, post, put};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -20,6 +20,7 @@ fn teams() -> Router<Ctx> {
         .route("/api/admin/service-accounts", put(crate::teams::assign_service))
         .route("/api/teams", get(crate::teams::list).post(crate::teams::create))
         .route("/api/ai/routing", get(crate::ai_routing::get).put(crate::ai_routing::put))
+        .route("/api/teams/{team}", patch(crate::teams::rename).delete(crate::teams::remove))
         .route("/api/teams/{team}/members/{user}", put(crate::teams::set_member).delete(crate::teams::remove_member))
         .route("/api/teams/{team}/grants/{to}", put(crate::teams::grant).delete(crate::teams::revoke))
 }

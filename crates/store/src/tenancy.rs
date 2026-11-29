@@ -1,6 +1,6 @@
 use database::args;
 use domain::principal::UserId;
-use domain::tenancy::{Membership, TeamRole};
+use domain::tenancy::{Membership, Owner, TeamRole};
 
 use crate::{Result, Store};
 
@@ -14,6 +14,26 @@ impl Store {
     pub fn create_team(&self, id: &str, name: &str) -> Result<()> {
         self.write(|conn| {
             conn.execute("INSERT INTO teams (id, name) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING", args![id, name])?;
+            Ok(())
+        })
+    }
+
+    pub fn rename_team(&self, id: &str, name: &str) -> Result<()> {
+        self.write(|conn| {
+            conn.execute("UPDATE teams SET name = ?2 WHERE id = ?1", args![id, name])?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_team(&self, id: &str) -> Result<()> {
+        let owner = Owner::Team(id.to_owned()).key();
+        self.write(|conn| {
+            conn.execute("DELETE FROM team_members WHERE team = ?1", args![id])?;
+            conn.execute("DELETE FROM owner_grants WHERE grantor = ?1 OR grantee = ?1", args![owner.as_str()])?;
+            let org = Owner::Org.key();
+            conn.execute("UPDATE service_accounts SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
+            conn.execute("UPDATE ownership SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
+            conn.execute("DELETE FROM teams WHERE id = ?1", args![id])?;
             Ok(())
         })
     }
@@ -97,6 +117,28 @@ mod tests {
         store.create_team("a", "Time A").expect("team");
         let names = store.team_names().expect("teams");
         assert_eq!(names, vec![("a".to_owned(), "Time A".to_owned()), ("b".to_owned(), "Time B".to_owned())]);
+    }
+
+    #[test]
+    fn a_renamed_team_keeps_its_id_and_a_deleted_one_leaves_nothing_behind() {
+        let store = Store::in_memory(100).expect("store");
+        let ana = UserId("ana".into());
+        store.create_team("a", "Time A").expect("team");
+        store.create_team("b", "Time B").expect("team");
+        store.set_member("a", &ana, TeamRole::Member).expect("member");
+        store.grant("team:a", "team:b").expect("granted");
+        store.grant("team:b", "team:a").expect("granted back");
+        store.set_service_owner("service:workflow:default", "team:a").expect("owned");
+        store.set_owner("connection", "jira-a", "team:a").expect("connection owned");
+        store.rename_team("a", "Outro nome").expect("renamed");
+        assert_eq!(store.team_names().expect("teams")[0], ("a".to_owned(), "Outro nome".to_owned()));
+        store.delete_team("a").expect("deleted");
+        assert_eq!(store.team_names().expect("teams"), vec![("b".to_owned(), "Time B".to_owned())]);
+        assert!(store.memberships_of(&ana).expect("memberships").is_empty());
+        assert!(store.grants_from("team:b").expect("grants").is_empty());
+        assert!(store.grantors_of("team:b").expect("grantors").is_empty());
+        assert_eq!(store.service_owner("service:workflow:default").expect("owner"), Some("org".to_owned()));
+        assert_eq!(store.owner_of("connection", "jira-a").expect("owner"), "org");
     }
 
     #[test]

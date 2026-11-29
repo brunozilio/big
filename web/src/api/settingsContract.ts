@@ -310,6 +310,8 @@ export interface SettingsApi {
   signOutPerson(id: string): Promise<void>
   teams(): Promise<TeamListing>
   createTeam(id: string, name: string): Promise<Team>
+  renameTeam(id: string, name: string): Promise<Team>
+  deleteTeam(id: string): Promise<void>
   setTeamMember(team: string, user: string, role: TeamRole): Promise<Team>
   removeTeamMember(team: string, user: string): Promise<void>
   grantTeam(team: string, to: string): Promise<Team>
@@ -348,6 +350,7 @@ export const SETTINGS_ROUTES = {
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,
   teams: '/api/teams',
+  team,
   member: (id: string, user: string) => `${team(id)}/members/${encodeURIComponent(user)}`,
   grant: (id: string, to: string) => `${team(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',

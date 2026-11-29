@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '@/api'
 import type { BrandingPatch, Language, OutputStyle, Theme } from '@/api/contract'
 import { errorText, setBranding, useStore } from '@/api/store'
-import { SETTINGS_GROUPS, tabShown, type SettingsTab } from '@/app/settingsNav'
+import { SETTINGS_GROUPS, tabLabel, tabShown, type SettingsTab } from '@/app/settingsNav'
 import { useAdmin, useShared } from '@/api/me'
 import { cn } from '@/ui/cn'
 import { Card, GridSkeleton, ListSkeleton } from '@/ui/display'
@@ -25,14 +25,16 @@ const UsageView = lazy(() => import('./Usage').then((m) => ({ default: m.UsageVi
 const LibraryView = lazy(() => import('./Library').then((m) => ({ default: m.LibraryView })))
 const AiProvidersView = lazy(() => import('./AiProviders').then((m) => ({ default: m.AiProvidersView })))
 const PeopleView = lazy(() => import('./People').then((m) => ({ default: m.PeopleView })))
+const TeamsView = lazy(() => import('./Teams').then((m) => ({ default: m.TeamsView })))
 
 export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onConnect: (provider: string) => void }) {
+  const shared = useShared()
   return (
     <div className="md:grid md:grid-cols-[184px_minmax(0,1fr)] md:gap-10">
       <SettingsNav tab={tab} onTab={onTab} />
       <FadeIn key={tab} className="min-w-0">
         <Suspense fallback={<ListSkeleton />}>
-          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
+          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? (shared ? <PeopleView /> : <TeamsView solo />) : tab === 'library' ? <LibraryView /> : <CustomView />}
         </Suspense>
       </FadeIn>
     </div>
@@ -49,7 +51,7 @@ function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab)
   }, [tab])
   return (
     <nav ref={nav} aria-label={t('app.settings')} className="no-scrollbar -mx-5 mb-6 flex gap-1 overflow-x-auto border-b px-5 pb-2 md:sticky md:top-6 md:mx-0 md:mb-0 md:flex-col md:gap-5 md:self-start md:overflow-visible md:border-b-0 md:px-0 md:pb-0">
-      {SETTINGS_GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((value) => tabShown(value, shared, admin)) })).filter((group) => group.tabs.length > 0).map((group) => (
+      {SETTINGS_GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((value) => tabShown(value, admin)) })).filter((group) => group.tabs.length > 0).map((group) => (
         <div key={group.key} role="group" aria-label={t(`app.settingsGroup_${group.key}`)} className="contents md:block">
           <p aria-hidden className="mb-1 hidden px-2.5 text-xs font-medium text-faint md:block">{t(`app.settingsGroup_${group.key}`)}</p>
           <div className="contents md:flex md:flex-col md:gap-0.5">
@@ -61,7 +63,7 @@ function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab)
                 onClick={() => onTab(value)}
                 className={cn('flex h-9 shrink-0 items-center whitespace-nowrap rounded-control-sm px-2.5 text-base transition-colors', value === tab ? 'bg-active font-medium text-fg' : 'text-muted hover:bg-hover hover:text-fg')}
               >
-                {t(`settings.tab_${value}`)}
+                {t(`settings.tab_${tabLabel(value, shared)}`)}
               </button>
             ))}
           </div>

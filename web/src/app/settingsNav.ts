@@ -12,9 +12,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = SETTINGS_GROUPS.flatMap((g)
 
 const ADMIN_ONLY: readonly SettingsTab[] = ['ai', 'permissions', 'memory', 'library']
 
-export function tabShown(tab: SettingsTab, shared: boolean, admin: boolean): boolean {
-  if (tab === 'people') return shared && admin
+export function tabShown(tab: SettingsTab, admin: boolean): boolean {
+  if (tab === 'people') return admin
   return admin || !ADMIN_ONLY.includes(tab)
+}
+
+export function tabLabel(tab: SettingsTab, shared: boolean): SettingsTab | 'teams' {
+  return tab === 'people' && !shared ? 'teams' : tab
 }
 
 export function settingsTab(raw: string | undefined): SettingsTab {

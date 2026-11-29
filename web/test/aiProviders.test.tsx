@@ -128,8 +128,8 @@ describe('provedores de IA no modo mock', () => {
   })
 
   test('a aba é só de administrador e o provedor de IA abre nela', () => {
-    expect(tabShown('ai', true, false)).toBe(false)
-    expect(tabShown('ai', true, true)).toBe(true)
+    expect(tabShown('ai', false)).toBe(false)
+    expect(tabShown('ai', true)).toBe(true)
     expect(connectTab('claude', [{ key: 'claude', ai: true }, { key: 'jira' }])).toBe('ai')
     expect(connectTab('jira', [{ key: 'claude', ai: true }, { key: 'jira' }])).toBe('connections')
   })

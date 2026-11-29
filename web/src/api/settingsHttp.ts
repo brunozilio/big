@@ -41,6 +41,8 @@ export function settingsHttp(call: Call, fetcher: Fetch, signedOut: (error: unkn
     signOutPerson: (id) => call('DELETE', R.personSessions(id)),
     teams: () => call('GET', R.teams),
     createTeam: (id, name) => call('POST', R.teams, { id, name }),
+    renameTeam: (id, name) => call('PATCH', R.team(id), { name }),
+    deleteTeam: (id) => call('DELETE', R.team(id)),
     setTeamMember: (team, user, role) => call('PUT', R.member(team, user), { role }),
     removeTeamMember: (team, user) => call('DELETE', R.member(team, user)),
     grantTeam: (team, to) => call('PUT', R.grant(team, to)),
