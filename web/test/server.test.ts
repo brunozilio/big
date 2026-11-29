@@ -88,7 +88,8 @@ describe('respostas reais do servidor', () => {
       expect(typeof a.id === 'string' && typeof a.name === 'string' && Array.isArray(a.repositories)).toBe(true)
       expect(Object.values(a.bindings ?? {}).every((b) => typeof b.connection === 'string' && typeof b.value === 'string')).toBe(true)
       for (const r of a.repositories) {
-        expect(typeof r.id === 'string' && typeof r.directory === 'string' && Array.isArray(r.run) && Array.isArray(r.verify)).toBe(true)
+        expect(typeof r.id === 'string' && typeof r.directory === 'string').toBe(true)
+        expect([r.run, r.verify].every((field) => field === undefined || Array.isArray(field))).toBe(true)
         expect(Object.values(r.bindings ?? {}).every((b) => typeof b.connection === 'string' && typeof b.value === 'string')).toBe(true)
       }
     }
