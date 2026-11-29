@@ -7,8 +7,12 @@ else
 DATA := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/$(COMMAND)
 endif
 
+BIN := $(HOME)/.local/bin
+MAIN := $(shell [ "$$(git rev-parse --git-dir)" = "$$(git rev-parse --git-common-dir)" ] && echo 1)
+
 .PHONY: run clean check
 run:
+	$(if $(MAIN),mkdir -p "$(BIN)" && ln -sfn "$(CURDIR)/target/agents/$(COMMAND)/debug/$(COMMAND)" "$(BIN)/$(COMMAND)")
 	CARGO_TARGET_DIR="$(CURDIR)/target/agents/$(COMMAND)" cargo run -p cli --bin $(COMMAND)
 
 clean:
