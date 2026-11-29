@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -8,7 +9,7 @@ use crate::model::{ModelApi, TurnRequest};
 use crate::tools::Workspace;
 use crate::tools::script_bridge::{ask_model, hosted, read_only_tool};
 use crate::tools::script_io::StandaloneHost;
-use crate::tools::script_tool::{Capabilities, Declaration};
+use crate::tools::script_modules::{Call, Loaded, loaded};
 
 pub fn script(
     handler: &Handler,
@@ -17,18 +18,17 @@ pub fn script(
     model: Option<(&dyn ModelApi, &TurnRequest)>,
 ) -> Result<CommandOutput, String> {
     let (file, export) = super::scripts::target(&handler.command);
-    let source = super::scripts::source(file)?;
+    let loaded = loaded(file)?;
+    let capabilities = match loaded.capabilities(file) {
+        Ok(capabilities) => capabilities,
+        Err(error) => return Ok(CommandOutput { code: Some(1), stdout: String::new(), stderr: error }),
+    };
     let hook = Hook {
-        shown: file.to_owned(),
+        loaded,
         export: export.to_owned(),
-        source,
         input: input.clone(),
         data: serde_json::json!({ "cwd": workspace.cwd, "session": workspace.session_id, "agent": workspace.agent_name }),
         limit: Duration::from_secs(handler.timeout),
-    };
-    let capabilities = match declared(&hook.shown, &hook.source) {
-        Ok(capabilities) => capabilities,
-        Err(error) => return Ok(CommandOutput { code: Some(1), stdout: String::new(), stderr: error }),
     };
     let origin = crate::tools::script_tool::Origin::of_script(file, workspace.home.as_deref());
     let standalone = StandaloneHost {
@@ -42,7 +42,7 @@ pub fn script(
         capabilities,
     };
     let result = match model {
-        None => hook.run(Arc::new(standalone), workspace),
+        None => hook.run(Arc::new(standalone), workspace.stop.flag()),
         Some((api, template)) => bridged(hook, &standalone, workspace, api, template),
     };
     Ok(match result {
@@ -53,33 +53,20 @@ pub fn script(
     })
 }
 
-pub(crate) fn declared(shown: &str, source: &str) -> Result<Capabilities, String> {
-    let listed = script::exported(shown, source, "capabilities").ok();
-    Capabilities::listed(listed.as_ref(), Declaration::Export).map_err(|error| format!("{shown}: {error}"))
-}
-
 struct Hook {
-    shown: String,
+    loaded: Loaded,
     export: String,
-    source: String,
     input: Value,
     data: Value,
     limit: Duration,
 }
 
 impl Hook {
-    fn run(self, host: Arc<dyn script::Host>, workspace: &Workspace) -> Result<Value, String> {
-        let stop = workspace.stop.flag();
-        script::run_within(
-            &self.shown,
-            &self.source,
-            &self.export,
-            &[self.input],
-            &self.data,
-            host,
-            stop,
-            Some(self.limit),
-        )
+    fn run(self, host: Arc<dyn script::Host>, stop: Arc<AtomicBool>) -> Result<Value, String> {
+        let arguments = [self.input];
+        let limit = script::Limit::Wall(self.limit);
+        let call = Call { export: &self.export, arguments: &arguments, data: &self.data, limit };
+        self.loaded.run(call, host, stop)
     }
 }
 
@@ -91,18 +78,7 @@ fn bridged(
     template: &TurnRequest,
 ) -> Result<Value, String> {
     let stop = workspace.stop.flag();
-    let run = move |host| {
-        script::run_within(
-            &hook.shown,
-            &hook.source,
-            &hook.export,
-            &[hook.input],
-            &hook.data,
-            host,
-            stop,
-            Some(hook.limit),
-        )
-    };
+    let run = move |host| hook.run(host, stop);
     hosted("the hook script stopped unexpectedly", run, |function, arguments| match function {
         "llm" => ask_model(api, template, &arguments, &workspace.stop, Some(domain::origin::Origin::Hook)),
         "tool" => read_only_tool(&arguments, workspace),

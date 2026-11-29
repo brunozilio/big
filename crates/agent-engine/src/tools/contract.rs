@@ -21,6 +21,17 @@ pub fn quick(path: &str, source: &str, export: &str, arguments: &[Value], data: 
     script::run_within(path, source, export, arguments, data, Arc::new(Quiet), stop, Some(QUICK))
 }
 
+pub(crate) fn quick_in(
+    loaded: &super::script_modules::Loaded,
+    export: &str,
+    arguments: &[Value],
+    data: &Value,
+) -> Result<Value, String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let call = super::script_modules::Call { export, arguments, data, limit: script::Limit::Wall(QUICK) };
+    loaded.run(call, Arc::new(Quiet), stop)
+}
+
 pub fn effects(value: &Value, workspace: &Workspace) -> Result<Vec<Effect>, String> {
     match value {
         Value::Null => Ok(Vec::new()),

@@ -15,11 +15,12 @@ pub fn markdown(path: &str, text: &str, runs_from: &str) -> Result<String, Strin
     if !scripted(path) {
         return Ok(text.to_owned());
     }
-    let mut spec = script::exported(path, text, "spec")?;
-    let body = script::exported(path, text, "default")?;
+    let loaded = super::script_modules::given(path, text).map_err(|error| format!("{path}: {error}"))?;
+    let mut spec = loaded.value("spec")?;
+    let body = loaded.value("default")?;
     let body = body.as_str().ok_or_else(|| format!("{path}: the default export must be the agent's text"))?;
     for export in ["hooks", "intercept"] {
-        let outline = script::outline(path, text, export)?;
+        let outline = loaded.outline(export)?;
         let inline = inline(&outline, export, runs_from).map_err(|e| format!("{path}: {e}"))?;
         if !inline.is_empty() {
             joined(&mut spec, export, inline).map_err(|e| format!("{path}: {e}"))?;

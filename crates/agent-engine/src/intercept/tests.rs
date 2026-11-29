@@ -215,7 +215,7 @@ fn an_interceptor_in_the_content_folder_importing_a_name_that_moved_goes_through
     let source = "import { moved, kept } from \"sdk/zz/old.js\";\nexport default () => ({ moved, kept });\n";
     let file = placed(folder.path(), "intercept/moved.ts", source);
     assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
-    let loaded = load::loaded(&file).expect("loaded");
+    let loaded = crate::tools::script_modules::loaded(&file).expect("loaded");
     assert_eq!(loaded.entry, "intercept/moved.ts", "a file of the content folder loads by its content path");
     assert!(loaded.modules.iter().any(|(id, _)| id.starts_with(content::moved::BRIDGE)), "the bridge is used");
     assert_eq!(answered(&plain(file), folder.path()), json!({ "moved": "moved", "kept": "kept" }));

@@ -11,9 +11,9 @@ use crate::tools::script_tool::Origin;
 
 mod gather;
 mod inline;
-mod load;
 
-pub use gather::{of_tool, tool_named};
+pub(crate) use gather::of_tool;
+pub use gather::tool_named;
 pub use inline::{Entry, entries};
 
 pub const MOST_NEXT: usize = 16;
@@ -196,7 +196,7 @@ fn layered(
 ) -> Result<Value, String> {
     let Some((first, rest)) = layers.split_first() else { return terminal(value) };
     let (file, export) = crate::hooks::script_target(&first.run);
-    let loaded = load::loaded(file)?;
+    let loaded = crate::tools::script_modules::loaded(file)?;
     let capabilities = loaded.capabilities(file)?;
     let mut modules = loaded.modules;
     modules.push((LAYER.to_owned(), layer_source(&loaded.entry, export, workspace)));
@@ -224,7 +224,9 @@ fn layered(
             layered(rest, arguments, workspace, model, &mut *terminal)
         }
         "llm" => match model {
-            Some((api, template)) => ask_model(api, template, &arguments, &workspace.stop, Some(domain::origin::Origin::Hook)),
+            Some((api, template)) => {
+                ask_model(api, template, &arguments, &workspace.stop, Some(domain::origin::Origin::Hook))
+            }
             None => Err("ctx.llm is not available here".into()),
         },
         "tool" => read_only_tool(&arguments, workspace),

@@ -6,7 +6,7 @@ use script::typescript::compile_named;
 const SDK: &str = "sdk/";
 const ENDINGS: [&str; 5] = ["", ".ts", ".js", "/index.ts", "/index.js"];
 
-fn normalized(path: &Path) -> Option<String> {
+pub fn normalized(path: &Path) -> Option<String> {
     let mut parts = PathBuf::new();
     for component in path.components() {
         match component {
@@ -34,73 +34,130 @@ fn absolute(path: &Path) -> Option<String> {
     Some(root.join(rest).to_string_lossy().into_owned())
 }
 
-fn exists(folder: Option<&Path>, path: &str) -> bool {
-    if on_disk(path) {
-        return Path::new(path).is_file();
+pub trait Source {
+    fn text(&self, path: &str) -> Option<String>;
+
+    fn exists(&self, path: &str) -> bool {
+        self.text(path).is_some()
     }
-    super::shipped(path).is_some()
-        || folder.and_then(|folder| super::override_path(folder, path)).is_some_and(|file| file.is_file())
+
+    fn base(&self, from: &str, spec: &str) -> Result<String, String>;
+
+    fn candidates(&self, base: &str) -> Vec<String>;
 }
 
-fn resolve(folder: Option<&Path>, from: &str, spec: &str, names: &[String]) -> Result<String, String> {
-    let base = if spec.starts_with("./") || spec.starts_with("../") {
-        let parent = Path::new(from).parent().unwrap_or(Path::new(""));
-        let joined = parent.join(spec);
-        let base = if on_disk(from) { absolute(&joined) } else { normalized(&joined) };
-        base.ok_or_else(|| format!("the import {spec} leaves the content folder"))?
-    } else if spec.starts_with(SDK) {
-        spec.to_owned()
-    } else {
-        return Err(format!("the import {spec} is neither the sdk nor a relative path"));
-    };
-    let candidates: Vec<String> = ENDINGS
-        .iter()
-        .map(|ending| format!("{base}{ending}"))
-        .filter(|candidate| candidate.ends_with(".ts") || candidate.ends_with(".js"))
-        .collect();
-    let found =
-        super::retired::resolve(&super::retired::table(), &candidates, &|candidate| exists(folder, candidate), from)
+pub struct Walk<'a> {
+    source: &'a dyn Source,
+    retired: Vec<super::retired::Retired>,
+    moved: Vec<super::moved::Moved>,
+    seen: BTreeSet<String>,
+    modules: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for Walk<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Walk").field("seen", &self.seen).finish_non_exhaustive()
+    }
+}
+
+impl<'a> Walk<'a> {
+    pub fn new(source: &'a dyn Source) -> Self {
+        Self {
+            source,
+            retired: super::retired::table(),
+            moved: super::moved::table(),
+            seen: BTreeSet::new(),
+            modules: Vec::new(),
+        }
+    }
+
+    pub fn resolve(&self, from: &str, spec: &str, names: &[String]) -> Result<String, String> {
+        let base = self.source.base(from, spec)?;
+        let candidates = self.source.candidates(&base);
+        let exists = |candidate: &str| self.source.exists(candidate);
+        let found = super::retired::resolve(&self.retired, &candidates, &exists, from)
             .ok_or_else(|| format!("the import {spec} of {from} was not found"))?;
-    Ok(super::moved::bridged(&super::moved::table(), &found, names, from, &|path| exists(folder, path)))
+        Ok(super::moved::bridged(&self.moved, &found, names, from, &exists))
+    }
+
+    pub fn visit(&mut self, path: &str) -> Result<(), String> {
+        if !self.seen.insert(path.to_owned()) {
+            return Ok(());
+        }
+        if let Some(bridge) = super::moved::bridge(&self.moved, path) {
+            let bridge = bridge?;
+            self.visit(&bridge.from)?;
+            self.visit(&bridge.to)?;
+            self.modules.push((path.to_owned(), bridge.code));
+            return Ok(());
+        }
+        let text = self.source.text(path).ok_or_else(|| format!("the module {path} was not found"))?;
+        let (code, imports) = compile_named(path, &text, |spec, names| self.resolve(path, spec, names))?;
+        for import in imports {
+            self.visit(&import)?;
+        }
+        self.modules.push((path.to_owned(), code));
+        Ok(())
+    }
+
+    pub fn modules(self) -> Vec<(String, String)> {
+        self.modules
+    }
 }
 
-fn source_in(folder: Option<&Path>, path: &str) -> Option<String> {
-    if on_disk(path) {
-        return std::fs::read_to_string(path).ok();
-    }
-    super::user_text(folder, path).or_else(|| super::builtin_text(path))
+struct Layered<'a> {
+    folder: Option<&'a Path>,
+    entry: Option<(&'a str, &'a str)>,
 }
 
-fn visit(
-    folder: Option<&Path>,
-    path: &str,
-    seen: &mut BTreeSet<String>,
-    modules: &mut Vec<(String, String)>,
-) -> Result<(), String> {
-    if !seen.insert(path.to_owned()) {
-        return Ok(());
+impl Source for Layered<'_> {
+    fn text(&self, path: &str) -> Option<String> {
+        if let Some((entry, text)) = self.entry
+            && entry == path
+        {
+            return Some(text.to_owned());
+        }
+        if on_disk(path) {
+            return std::fs::read_to_string(path).ok();
+        }
+        super::user_text(self.folder, path).or_else(|| super::builtin_text(path))
     }
-    if let Some(bridge) = super::moved::bridge(&super::moved::table(), path) {
-        let bridge = bridge?;
-        visit(folder, &bridge.from, seen, modules)?;
-        visit(folder, &bridge.to, seen, modules)?;
-        modules.push((path.to_owned(), bridge.code));
-        return Ok(());
+
+    fn exists(&self, path: &str) -> bool {
+        if self.entry.is_some_and(|(entry, _)| entry == path) {
+            return true;
+        }
+        if on_disk(path) {
+            return Path::new(path).is_file();
+        }
+        super::shipped(path).is_some()
+            || self.folder.and_then(|folder| super::override_path(folder, path)).is_some_and(|file| file.is_file())
     }
-    let text = source_in(folder, path).ok_or_else(|| format!("the module {path} was not found"))?;
-    let (code, imports) = compile_named(path, &text, |spec, names| resolve(folder, path, spec, names))?;
-    for import in imports {
-        visit(folder, &import, seen, modules)?;
+
+    fn base(&self, from: &str, spec: &str) -> Result<String, String> {
+        if spec.starts_with("./") || spec.starts_with("../") {
+            let parent = Path::new(from).parent().unwrap_or(Path::new(""));
+            let joined = parent.join(spec);
+            let base = if on_disk(from) { absolute(&joined) } else { normalized(&joined) };
+            base.ok_or_else(|| format!("the import {spec} leaves the content folder"))
+        } else if spec.starts_with(SDK) {
+            Ok(spec.to_owned())
+        } else {
+            Err(format!("the import {spec} is neither the sdk nor a relative path"))
+        }
     }
-    modules.push((path.to_owned(), code));
-    Ok(())
+
+    fn candidates(&self, base: &str) -> Vec<String> {
+        ENDINGS
+            .iter()
+            .map(|ending| format!("{base}{ending}"))
+            .filter(|candidate| candidate.ends_with(".ts") || candidate.ends_with(".js"))
+            .collect()
+    }
 }
 
 pub fn modules_in(folder: Option<&Path>, entry: &str) -> Result<Vec<(String, String)>, String> {
-    let mut seen = BTreeSet::new();
-    let mut modules = Vec::new();
-    visit(folder, entry, &mut seen, &mut modules)?;
-    Ok(modules)
+    super::graphs::kept(&Layered { folder, entry: None }, folder, entry, None)
 }
 
 fn layer_roots(folder: Option<&Path>) -> Vec<PathBuf> {
@@ -116,16 +173,26 @@ fn content_path(folder: Option<&Path>, file: &Path) -> Option<String> {
     })
 }
 
-pub fn modules_at(folder: Option<&Path>, entry: &str) -> Result<(String, Vec<(String, String)>), String> {
+fn entry_of(folder: Option<&Path>, entry: &str) -> Result<String, String> {
     let path = Path::new(entry);
-    let entry = if path.is_absolute() {
-        content_path(folder, path)
-            .or_else(|| absolute(path))
-            .ok_or_else(|| format!("the module {entry} is not a plain path"))?
-    } else {
-        entry.to_owned()
-    };
+    if !path.is_absolute() {
+        return Ok(entry.to_owned());
+    }
+    content_path(folder, path)
+        .or_else(|| absolute(path))
+        .ok_or_else(|| format!("the module {entry} is not a plain path"))
+}
+
+pub fn modules_at(folder: Option<&Path>, entry: &str) -> Result<(String, Vec<(String, String)>), String> {
+    let entry = entry_of(folder, entry)?;
     let modules = modules_in(folder, &entry)?;
+    Ok((entry, modules))
+}
+
+pub fn modules_with(folder: Option<&Path>, entry: &str, text: &str) -> Result<(String, Vec<(String, String)>), String> {
+    let entry = entry_of(folder, entry)?;
+    let source = Layered { folder, entry: Some((&entry, text)) };
+    let modules = super::graphs::kept(&source, folder, &entry, Some(text))?;
     Ok((entry, modules))
 }
 

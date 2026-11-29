@@ -54,7 +54,7 @@ fn the_shell_tools_declare_what_they_do_and_describe_themselves() {
     assert!(described.contains(&named), "{described}");
     let describe = |shell: &str| {
         let data = json!({ "shell": shell });
-        crate::tools::contract::quick(&tool.shown_path(), &tool.source, "spec.description", &[], &data)
+        tool.quick("spec.description", &[], &data)
             .ok()
             .and_then(|text| text.as_str().map(str::to_owned))
             .unwrap_or_default()

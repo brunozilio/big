@@ -5,6 +5,7 @@ use serde_json::Value;
 use domain::operation::Profile;
 
 use super::names::ToolName;
+use super::script_modules::Loaded;
 use super::{Declared, Effect, Outcome, Tool, Workspace};
 use crate::model::ToolSpec;
 
@@ -244,8 +245,8 @@ pub struct Exports {
 }
 
 impl Exports {
-    fn of(shown: &str, source: &str) -> Self {
-        let has = |export: &str| script::exports(shown, source, export);
+    fn of(loaded: &Loaded) -> Self {
+        let has = |export: &str| loaded.exports(export);
         Self { effects: has("effects"), summary: has("summary"), shown: has("shown"), offered: has("offered") }
     }
 }
@@ -310,7 +311,8 @@ fn parse(path: &Path, trusted: bool) -> Result<ScriptTool, String> {
 
 pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result<ScriptTool, String> {
     let shown = path.display().to_string();
-    let spec = script::exported(&shown, &source, "spec").map_err(|error| format!("{shown}: {error}"))?;
+    let loaded = super::script_modules::given(&shown, &source).map_err(|error| format!("{shown}: {error}"))?;
+    let spec = loaded.value("spec").map_err(|error| format!("{shown}: {error}"))?;
     let name = spec["name"]
         .as_str()
         .filter(|name| !name.is_empty())
@@ -320,16 +322,16 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
     let profile = profile_of(&shown, &spec)?;
     let runs_from = if path.is_relative() { crate::hooks::runs_from(&shown) } else { shown.clone() };
     let interceptors =
-        crate::intercept::of_tool(name, &runs_from, &shown, &source).map_err(|error| format!("{shown}: {error}"))?;
+        crate::intercept::of_tool(name, &runs_from, &source, &loaded).map_err(|error| format!("{shown}: {error}"))?;
     Ok(ScriptTool {
         capabilities,
         spec: ToolSpec {
             name: name.to_owned(),
-            description: described(&shown, &source, &spec),
+            description: described(&loaded, &spec),
             schema: spec.get("input").cloned().unwrap_or_else(|| serde_json::json!({ "type": "object" })),
         },
         declared,
-        exports: Exports::of(&shown, &source),
+        exports: Exports::of(&loaded),
         serial: spec["serial"].as_bool() == Some(true),
         deferred: spec["deferred"].as_bool() == Some(true),
         top_level_only: spec["topLevelOnly"].as_bool() == Some(true),
@@ -342,12 +344,12 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
     })
 }
 
-fn described(shown: &str, source: &str, spec: &Value) -> String {
+fn described(loaded: &Loaded, spec: &Value) -> String {
     if let Some(text) = spec["description"].as_str() {
         return text.to_owned();
     }
     let data = content::with_brand(&serde_json::json!({ "shell": platform::shell_name() }));
-    match super::contract::quick(shown, source, "spec.description", &[], &data) {
+    match super::contract::quick_in(loaded, "spec.description", &[], &data) {
         Ok(Value::String(text)) => text,
         _ => String::new(),
     }
@@ -368,7 +370,8 @@ fn parsed_once(path: &str, source: String) -> Option<ScriptTool> {
     if let Some(found) = cache.lock().ok().and_then(|parsed| parsed.get(&key).cloned()) {
         return found;
     }
-    let found = (!source.contains("ctx.builtin(") && script::exports(path, &source, "execute"))
+    let executes = || super::script_modules::given(path, &source).is_ok_and(|loaded| loaded.exports("execute"));
+    let found = (!source.contains("ctx.builtin(") && executes())
         .then(|| parse_source(Path::new(path), source, true))
         .and_then(|parsed| parsed.inspect_err(|error| tracing::error!(%error, "a built-in tool does not load")).ok());
     if let Ok(mut parsed) = cache.lock() {
@@ -451,6 +454,15 @@ impl ScriptTool {
     pub fn shown_path(&self) -> String {
         self.path.display().to_string()
     }
+
+    pub(crate) fn loaded(&self) -> Result<Loaded, String> {
+        let shown = self.shown_path();
+        super::script_modules::given(&shown, &self.source).map_err(|error| format!("{shown}: {error}"))
+    }
+
+    pub(crate) fn quick(&self, export: &str, arguments: &[Value], data: &Value) -> Result<Value, String> {
+        super::contract::quick_in(&self.loaded()?, export, arguments, data)
+    }
 }
 
 impl ScriptTool {
@@ -486,9 +498,9 @@ impl Tool for ScriptTool {
             return declared;
         }
         let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
-        let found =
-            super::contract::quick(&self.shown_path(), &self.source, "effects", std::slice::from_ref(input), &data)
-                .and_then(|value| super::contract::effects(&value, workspace));
+        let found = self
+            .quick("effects", std::slice::from_ref(input), &data)
+            .and_then(|value| super::contract::effects(&value, workspace));
         found.unwrap_or_else(|error| {
             tracing::warn!(%error, tool = %self.spec.name, "a tool's effects do not read; it is asked about");
             vec![Effect::Declared(Declared::Executes)]
@@ -496,15 +508,7 @@ impl Tool for ScriptTool {
     }
 
     fn summary(&self, input: &Value) -> String {
-        let exported = self.exports.summary.then(|| {
-            super::contract::quick(
-                &self.shown_path(),
-                &self.source,
-                "summary",
-                std::slice::from_ref(input),
-                &Value::Null,
-            )
-        });
+        let exported = self.exports.summary.then(|| self.quick("summary", std::slice::from_ref(input), &Value::Null));
         match exported {
             Some(Ok(Value::String(text))) => text,
             _ => input
@@ -520,8 +524,7 @@ impl Tool for ScriptTool {
             return self.installing_first(input, workspace);
         }
         let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
-        let shown =
-            super::contract::quick(&self.shown_path(), &self.source, "shown", std::slice::from_ref(input), &data);
+        let shown = self.quick("shown", std::slice::from_ref(input), &data);
         shown.ok().and_then(|value| value.as_str().map(str::to_owned))
     }
 
@@ -529,7 +532,7 @@ impl Tool for ScriptTool {
         if !self.exports.offered {
             return true;
         }
-        match super::contract::quick(&self.shown_path(), &self.source, "offered", &[], &facts(workspace)) {
+        match self.quick("offered", &[], &facts(workspace)) {
             Ok(Value::Bool(offered)) => offered,
             other => {
                 tracing::warn!(?other, tool = %self.spec.name, "a tool's offered does not answer true or false");

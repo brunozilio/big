@@ -34,13 +34,6 @@ pub fn runs_from(path: &str) -> String {
     overridden.map_or_else(|| format!("{BUILTIN}{path}"), |file| file.display().to_string())
 }
 
-pub fn source(command: &str) -> Result<String, String> {
-    match command.strip_prefix(BUILTIN) {
-        Some(path) => content::builtin_text(path).ok_or_else(|| format!("{path}: no such built-in hook")),
-        None => std::fs::read_to_string(command).map_err(|error| format!("{command}: {error}")),
-    }
-}
-
 impl Hooks {
     pub fn gathered(home: Option<&Path>, roots: &[PathBuf], runs: &dyn Fn(&Path) -> bool) -> Self {
         let user_hooks = home.map(|home| home.join(brand::DIR).join("hooks"));
@@ -78,8 +71,15 @@ impl Hooks {
     fn from_sources(files: impl IntoIterator<Item = (String, String)>) -> Self {
         let mut hooks = Self::default();
         for (shown, source) in files {
-            let read = |name: &str| script::exported(&shown, &source, name);
-            if !script::exports(&shown, &source, "default") || script::empty_function(&shown, &source, "default") {
+            let loaded = match crate::tools::script_modules::given(&shown, &source) {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    tracing::warn!(file = shown, %error, "a hook script does not load");
+                    continue;
+                }
+            };
+            let read = |name: &str| loaded.value(name);
+            if !loaded.exports("default") || loaded.empty("default") {
                 continue;
             }
             let events = match read("event") {
@@ -190,7 +190,5 @@ export default () => ({ decision: "block", reason: "built in" });"#;
         let user = tempfile::tempdir().expect("user");
         std::fs::write(user.path().join("guard.js"), "export const event = \"Stop\";").expect("mine");
         assert!(Hooks::from_builtin(&files, Some(user.path())).0.is_empty(), "the user's copy replaces it");
-
-        assert_eq!(source("builtin:hooks/missing.js"), Err("hooks/missing.js: no such built-in hook".to_owned()));
     }
 }

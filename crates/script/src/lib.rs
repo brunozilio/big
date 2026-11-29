@@ -260,16 +260,7 @@ fn evaluate<'js>(
     })?;
     ctx.globals().set("__host", bridge)?;
     ctx.eval::<(), _>(PRELUDE)?;
-    let mut main = None;
-    for (name, source) in modules {
-        let declared = Module::declare(ctx.clone(), name.as_str(), source.as_str())?;
-        if name == entry {
-            main = Some(declared);
-        }
-    }
-    let main = main.ok_or_else(|| rquickjs::Error::new_from_js("entry", "module"))?;
-    let (module, done) = main.eval()?;
-    done.finish::<()>()?;
+    let module = evaluated_entry(ctx, modules, entry)?;
     let mut path = export.split('.');
     let mut value: JsValue = module.get(path.next().unwrap_or(export))?;
     for key in path {
@@ -293,97 +284,94 @@ fn evaluate<'js>(
     js_to_json(ctx, value)
 }
 
-pub fn exported(name: &str, source: &str, export: &str) -> Result<Value, String> {
-    let source = typescript::plain(name, source)?;
-    on_its_own_stack(|| exported_here(name, &source, export))
+fn single(name: &str, source: &str) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![(name.to_owned(), typescript::plain(name, source)?)])
 }
 
-fn exported_here(name: &str, source: &str, export: &str) -> Result<Value, String> {
-    let runtime = runtime().map_err(|error| error.to_string())?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    runtime.set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)));
-    let context = Context::full(&runtime).map_err(|error| error.to_string())?;
-    context.with(|ctx| {
-        let evaluated = (|| {
-            let (module, done) = Module::declare(ctx.clone(), name, source)?.eval()?;
-            done.finish::<()>()?;
-            let value: JsValue = module.get(export)?;
-            js_to_json(&ctx, value)
-        })();
-        evaluated.map_err(|error| describe(&ctx, error))
+fn evaluated_entry<'js>(
+    ctx: &Ctx<'js>,
+    modules: &[(String, String)],
+    entry: &str,
+) -> rquickjs::Result<Module<'js, rquickjs::module::Evaluated>> {
+    let mut main = None;
+    for (name, source) in modules {
+        let declared = Module::declare(ctx.clone(), name.as_str(), source.as_str())?;
+        if name == entry {
+            main = Some(declared);
+        }
+    }
+    let main = main.ok_or_else(|| rquickjs::Error::new_from_js("entry", "module"))?;
+    let (module, done) = main.eval()?;
+    done.finish::<()>()?;
+    Ok(module)
+}
+
+fn inspected<T>(
+    modules: &[(String, String)],
+    entry: &str,
+    export: &str,
+    read: impl for<'js> FnOnce(&Ctx<'js>, JsValue<'js>) -> rquickjs::Result<T>,
+) -> Result<T, String> {
+    on_its_own_stack(|| {
+        let runtime = runtime().map_err(|error| error.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+        let context = Context::full(&runtime).map_err(|error| error.to_string())?;
+        context.with(|ctx| {
+            let evaluated = (|| {
+                let module = evaluated_entry(&ctx, modules, entry)?;
+                let value: JsValue = module.get(export)?;
+                read(&ctx, value)
+            })();
+            evaluated.map_err(|error| describe(&ctx, error))
+        })
     })
+}
+
+pub fn exported(name: &str, source: &str, export: &str) -> Result<Value, String> {
+    exported_in(&single(name, source)?, name, export)
+}
+
+pub fn exported_in(modules: &[(String, String)], entry: &str, export: &str) -> Result<Value, String> {
+    inspected(modules, entry, export, js_to_json)
 }
 
 const OUTLINE: &str =
     r#"(value) => JSON.stringify(value, (key, item) => typeof item === 'function' ? { "$function": true } : item)"#;
 
 pub fn outline(name: &str, source: &str, export: &str) -> Result<Value, String> {
-    let source = typescript::plain(name, source)?;
-    on_its_own_stack(|| outline_here(name, &source, export))
+    outline_in(&single(name, source)?, name, export)
 }
 
-fn outline_here(name: &str, source: &str, export: &str) -> Result<Value, String> {
-    let runtime = runtime().map_err(|error| error.to_string())?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    runtime.set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)));
-    let context = Context::full(&runtime).map_err(|error| error.to_string())?;
-    context.with(|ctx| {
-        let evaluated = (|| {
-            let (module, done) = Module::declare(ctx.clone(), name, source)?.eval()?;
-            done.finish::<()>()?;
-            let value: JsValue = module.get(export)?;
-            let shape: Function = ctx.eval(OUTLINE)?;
-            shape.call::<_, Option<String>>((value,))
-        })();
-        let text = evaluated.map_err(|error| describe(&ctx, error))?;
-        Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
-    })
+pub fn outline_in(modules: &[(String, String)], entry: &str, export: &str) -> Result<Value, String> {
+    let text = inspected(modules, entry, export, |ctx, value| {
+        let shape: Function = ctx.eval(OUTLINE)?;
+        shape.call::<_, Option<String>>((value,))
+    })?;
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
 }
 
 const EMPTY_FUNCTION: &str = r"(value) => typeof value === 'function'
   && /^(async\s*)?(function\s*[\w$]*\s*)?\([^)]*\)\s*(=>\s*)?\{\s*\}$/.test(value.toString().trim())";
 
 pub fn empty_function(name: &str, source: &str, export: &str) -> bool {
-    let Ok(source) = typescript::plain(name, source) else { return false };
-    on_its_own_stack(|| empty_function_here(name, &source, export))
+    single(name, source).is_ok_and(|modules| empty_function_in(&modules, name, export))
 }
 
-fn empty_function_here(name: &str, source: &str, export: &str) -> bool {
-    let Ok(runtime) = runtime() else { return false };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    runtime.set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)));
-    let Ok(context) = Context::full(&runtime) else { return false };
-    context.with(|ctx| {
-        let found = (|| {
-            let (module, done) = Module::declare(ctx.clone(), name, source)?.eval()?;
-            done.finish::<()>()?;
-            let value: JsValue = module.get(export)?;
-            let check: Function = ctx.eval(EMPTY_FUNCTION)?;
-            check.call::<_, bool>((value,))
-        })();
-        found.unwrap_or(false)
-    })
+pub fn empty_function_in(modules: &[(String, String)], entry: &str, export: &str) -> bool {
+    let found = inspected(modules, entry, export, |ctx, value| {
+        let check: Function = ctx.eval(EMPTY_FUNCTION)?;
+        check.call::<_, bool>((value,))
+    });
+    found.unwrap_or(false)
 }
 
 pub fn exports(name: &str, source: &str, export: &str) -> bool {
-    let Ok(source) = typescript::plain(name, source) else { return false };
-    on_its_own_stack(|| exports_here(name, &source, export))
+    single(name, source).is_ok_and(|modules| exports_in(&modules, name, export))
 }
 
-fn exports_here(name: &str, source: &str, export: &str) -> bool {
-    let Ok(runtime) = runtime() else { return false };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    runtime.set_interrupt_handler(Some(Box::new(move || std::time::Instant::now() > deadline)));
-    let Ok(context) = Context::full(&runtime) else { return false };
-    context.with(|ctx| {
-        let found = (|| {
-            let (module, done) = Module::declare(ctx.clone(), name, source)?.eval()?;
-            done.finish::<()>()?;
-            let value: JsValue = module.get(export)?;
-            Ok::<bool, rquickjs::Error>(!value.is_undefined())
-        })();
-        found.unwrap_or(false)
-    })
+pub fn exports_in(modules: &[(String, String)], entry: &str, export: &str) -> bool {
+    inspected(modules, entry, export, |_, value| Ok(!value.is_undefined())).unwrap_or(false)
 }
 
 fn json_to_js<'js>(ctx: &Ctx<'js>, value: &Value) -> rquickjs::Result<JsValue<'js>> {

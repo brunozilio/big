@@ -76,10 +76,19 @@ pub fn run_alone(script: &super::script_tool::ScriptTool, input: &Value, workspa
     let reach = Reach { workspace, fence: Fence::of(&effects), streams: Some(&streams) };
     let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
     let stop = workspace.stop.flag();
-    let (path, source, input) = (script.shown_path(), script.source.clone(), input.clone());
+    let loaded = match script.loaded() {
+        Ok(loaded) => loaded,
+        Err(error) => return super::Outcome::error(format!("{} failed: {error}", script.spec.name)),
+    };
+    let input = input.clone();
     let result = super::script_bridge::hosted(
         "the tool crashed",
-        move |host| script::run(&path, &source, "execute", &[input], &data, host, stop),
+        move |host| {
+            let arguments = [input];
+            let limit = script::Limit::Busy(script::MOST_BUSY);
+            let call = super::script_modules::Call { export: "execute", arguments: &arguments, data: &data, limit };
+            loaded.run(call, host, stop)
+        },
         |function, arguments| call(&reach, function, &arguments),
     );
     match result {

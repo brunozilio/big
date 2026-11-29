@@ -4,9 +4,9 @@ pub mod bank;
 pub mod bank_run;
 pub mod builtin;
 pub mod builtin_agents;
-pub mod calling;
 #[cfg(test)]
 mod builtin_skills;
+pub mod calling;
 pub mod checked;
 pub mod clients;
 pub mod conditional;
@@ -25,6 +25,7 @@ pub mod read_files;
 pub mod repl;
 pub(crate) mod script_bridge;
 pub(crate) mod script_io;
+pub(crate) mod script_modules;
 pub mod script_tool;
 #[cfg(test)]
 pub(crate) mod scripted_tests;

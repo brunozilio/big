@@ -185,13 +185,25 @@ impl Agent<'_> {
         }
         let data = self.script_context();
         let stop = self.workspace.stop.flag();
-        let export = if script::exports(script.path, script.source, "execute") { "execute" } else { "run" };
-        let (path, source, input) = (script.path.to_owned(), script.source.to_owned(), input.clone());
+        let loaded = match crate::tools::script_modules::given(script.path, script.source) {
+            Ok(loaded) => loaded,
+            Err(error) => return Outcome::error(format!("{} failed: {error}", script.name)),
+        };
+        let export = if loaded.exports("execute") { "execute" } else { "run" };
+        let input = input.clone();
         let last: RefCell<Option<Outcome>> = RefCell::new(None);
         DEPTH.with(|cell| cell.set(depth + 1));
         let result = hosted(
             "the script crashed",
-            move |host| script::run(&path, &source, export, &[input], &data, host, stop),
+            move |host| {
+                let arguments = [input];
+                let limit = script::Limit::Busy(script::MOST_BUSY);
+                loaded.run(
+                    crate::tools::script_modules::Call { export, arguments: &arguments, data: &data, limit },
+                    host,
+                    stop,
+                )
+            },
             |function, arguments| kept(self.serve(within, script, function, arguments), function, &last),
         );
         DEPTH.with(|cell| cell.set(depth));

@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::{Interceptor, Interceptors, Level, default_timeout, entries};
 use crate::hooks::BUILTIN_SCRIPT;
+use crate::tools::script_modules::Loaded;
 
 const FOLDER: &str = "intercept";
 
@@ -33,7 +34,7 @@ fn timeout_of(value: Option<&Value>) -> u64 {
 }
 
 fn read(shown: &str, names: &[&str]) -> Option<Value> {
-    let read = super::load::loaded(shown).and_then(|loaded| loaded.exported(names));
+    let read = crate::tools::script_modules::loaded(shown).and_then(|loaded| loaded.exported(names));
     read.map_err(|error| tracing::warn!(file = shown, %error, "an interceptor does not load")).ok()
 }
 
@@ -71,11 +72,11 @@ fn tool_file(file: &Path) -> Option<Interceptor> {
     Some(Interceptor::new(shown, regex::escape(name), timeout, Level::Tool))
 }
 
-pub fn of_tool(name: &str, runs_from: &str, shown: &str, source: &str) -> Result<Vec<Interceptor>, String> {
+pub(crate) fn of_tool(name: &str, runs_from: &str, source: &str, loaded: &Loaded) -> Result<Vec<Interceptor>, String> {
     if !source.contains("intercept") {
         return Ok(Vec::new());
     }
-    let outline = script::outline(shown, source, "intercept")?;
+    let outline = loaded.outline("intercept")?;
     if outline.is_null() {
         return Ok(Vec::new());
     }
@@ -138,8 +139,10 @@ mod tests {
         assert!(refused.tool.iter().all(|one| one.level == Level::Global), "an untrusted project adds nothing");
 
         let source = "export const spec = { name: \"Deploy\" };\nexport const intercept = [{ timeout: 3, run: (v, ctx, next) => next(v) }];";
-        let own = of_tool("Deploy", "/t/deploy.ts", "/t/deploy.ts", source).expect("own");
+        let given = |file: &str, text: &str| crate::tools::script_modules::given(file, text).expect("given");
+        let own = of_tool("Deploy", "/t/deploy.ts", source, &given("/t/deploy.ts", source)).expect("own");
         assert_eq!(own, [Interceptor::new("/t/deploy.ts#intercept.0.run", "Deploy", 3, Level::Tool)]);
-        assert!(of_tool("Read", "r.ts", "r.ts", "export const spec = {};").expect("none").is_empty());
+        let bare = "export const spec = {};";
+        assert!(of_tool("Read", "r.ts", bare, &given("r.ts", bare)).expect("none").is_empty());
     }
 }
