@@ -23,7 +23,21 @@ fn normalized(path: &Path) -> Option<String> {
     Some(parts.to_string_lossy().replace('\\', "/"))
 }
 
+fn on_disk(path: &str) -> bool {
+    Path::new(path).is_absolute()
+}
+
+fn absolute(path: &Path) -> Option<String> {
+    let root: PathBuf =
+        path.components().take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir)).collect();
+    let rest = normalized(path.strip_prefix(&root).ok()?)?;
+    Some(root.join(rest).to_string_lossy().into_owned())
+}
+
 fn exists(folder: Option<&Path>, path: &str) -> bool {
+    if on_disk(path) {
+        return Path::new(path).is_file();
+    }
     super::shipped(path).is_some()
         || folder.and_then(|folder| super::override_path(folder, path)).is_some_and(|file| file.is_file())
 }
@@ -31,7 +45,9 @@ fn exists(folder: Option<&Path>, path: &str) -> bool {
 fn resolve(folder: Option<&Path>, from: &str, spec: &str, names: &[String]) -> Result<String, String> {
     let base = if spec.starts_with("./") || spec.starts_with("../") {
         let parent = Path::new(from).parent().unwrap_or(Path::new(""));
-        normalized(&parent.join(spec)).ok_or_else(|| format!("the import {spec} leaves the content folder"))?
+        let joined = parent.join(spec);
+        let base = if on_disk(from) { absolute(&joined) } else { normalized(&joined) };
+        base.ok_or_else(|| format!("the import {spec} leaves the content folder"))?
     } else if spec.starts_with(SDK) {
         spec.to_owned()
     } else {
@@ -49,6 +65,9 @@ fn resolve(folder: Option<&Path>, from: &str, spec: &str, names: &[String]) -> R
 }
 
 fn source_in(folder: Option<&Path>, path: &str) -> Option<String> {
+    if on_disk(path) {
+        return std::fs::read_to_string(path).ok();
+    }
     super::user_text(folder, path).or_else(|| super::builtin_text(path))
 }
 
@@ -82,6 +101,32 @@ pub fn modules_in(folder: Option<&Path>, entry: &str) -> Result<Vec<(String, Str
     let mut modules = Vec::new();
     visit(folder, entry, &mut seen, &mut modules)?;
     Ok(modules)
+}
+
+fn layer_roots(folder: Option<&Path>) -> Vec<PathBuf> {
+    let live = (super::mode() == super::Mode::Live).then(|| super::live_root().to_path_buf());
+    folder.map(Path::to_path_buf).into_iter().chain(super::links().iter().cloned()).chain(live).collect()
+}
+
+fn content_path(folder: Option<&Path>, file: &Path) -> Option<String> {
+    let file = std::fs::canonicalize(file).ok()?;
+    layer_roots(folder).iter().find_map(|root| {
+        let root = std::fs::canonicalize(root).ok()?;
+        file.strip_prefix(root).ok().and_then(normalized).filter(|path| !path.is_empty())
+    })
+}
+
+pub fn modules_at(folder: Option<&Path>, entry: &str) -> Result<(String, Vec<(String, String)>), String> {
+    let path = Path::new(entry);
+    let entry = if path.is_absolute() {
+        content_path(folder, path)
+            .or_else(|| absolute(path))
+            .ok_or_else(|| format!("the module {entry} is not a plain path"))?
+    } else {
+        entry.to_owned()
+    };
+    let modules = modules_in(folder, &entry)?;
+    Ok((entry, modules))
 }
 
 pub fn modules(entry: &str) -> Result<Vec<(String, String)>, String> {

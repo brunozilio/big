@@ -153,3 +153,70 @@ fn the_global_layer_wraps_the_agent_s_which_wraps_the_tool_s_whatever_order_they
     let answer = ran(&interceptors, "Bash", json!({ "trail": [] }), &workspace, &mut terminal).expect("ran");
     assert_eq!(answer["trail"], json!(["global", "agent", "tool", ["global", "agent", "tool"]]));
 }
+
+fn plain(interceptor: String) -> Interceptors {
+    Interceptors { tool: vec![one(interceptor, "", 5)], model: Vec::new() }
+}
+
+fn answered(interceptors: &Interceptors, dir: &Path) -> Value {
+    let workspace = Workspace::new(dir);
+    let mut terminal = |value: Value| Ok(json!({ "seen": value }));
+    ran(interceptors, "Bash", json!({ "title": "Olá Mundo" }), &workspace, &mut terminal).expect("ran")
+}
+
+fn placed(folder: &Path, path: &str, text: &str) -> String {
+    let file = folder.join(path);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(&file, text).expect("write");
+    file.display().to_string()
+}
+
+const SLUGGED: &str = r#"import { slugOf } from "sdk/flow.js";
+import { wrapped } from "../lib/wrap";
+export const kind = "tool";
+export const matcher = "Bash";
+export default (value: { title: string }, ctx: unknown, next: (v: unknown) => unknown) =>
+  wrapped(slugOf(value.title), next({ slug: slugOf(value.title) }));
+"#;
+
+#[test]
+fn an_interceptor_imports_a_helper_of_the_sdk_and_one_of_its_own_and_is_gathered_with_them() {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().join("layer");
+    placed(&root, "lib/wrap.ts", "export const wrapped = (slug: string, answer: unknown) => ({ slug, answer });\n");
+    let file = placed(&root, "intercept/slug.ts", SLUGGED);
+    let answer = answered(&plain(file.clone()), dir.path());
+    assert_eq!(answer, json!({ "slug": "ola-mundo", "answer": { "seen": { "slug": "ola-mundo" } } }));
+    let found = Interceptors::gathered(None, dir.path(), std::slice::from_ref(&root), &|_| true);
+    let gathered: Vec<(&str, &str)> = found.tool.iter().map(|one| (one.run.as_str(), one.matcher.as_str())).collect();
+    assert!(gathered.contains(&(file.as_str(), "Bash")), "{gathered:?}");
+}
+
+#[test]
+fn an_interceptor_importing_a_retired_path_is_redirected_to_the_new_one() {
+    let folder = tempfile::tempdir().expect("folder");
+    let table = r#"{ "schema_version": 1, "imports": [{ "from": "sdk/old/flow.js", "to": "sdk/flow.js" }] }"#;
+    placed(folder.path(), content::retired::TABLE, table);
+    assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
+    let dir = tempfile::tempdir().expect("dir");
+    let source =
+        "import { slugOf } from \"sdk/old/flow\";\nexport default (value) => ({ slug: slugOf(value.title) });\n";
+    let file = placed(dir.path(), "retired.js", source);
+    assert_eq!(answered(&plain(file), dir.path()), json!({ "slug": "ola-mundo" }));
+}
+
+#[test]
+fn an_interceptor_in_the_content_folder_importing_a_name_that_moved_goes_through_the_bridge() {
+    let folder = tempfile::tempdir().expect("folder");
+    let table = r#"{ "schema_version": 1, "exports": [{ "from": "sdk/zz/old.js", "to": "sdk/zz/new.js", "names": ["moved"] }] }"#;
+    placed(folder.path(), content::retired::TABLE, table);
+    placed(folder.path(), "sdk/zz/old.js", "export const kept = \"kept\";\n");
+    placed(folder.path(), "sdk/zz/new.js", "export const moved = \"moved\";\n");
+    let source = "import { moved, kept } from \"sdk/zz/old.js\";\nexport default () => ({ moved, kept });\n";
+    let file = placed(folder.path(), "intercept/moved.ts", source);
+    assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
+    let loaded = load::loaded(&file).expect("loaded");
+    assert_eq!(loaded.entry, "intercept/moved.ts", "a file of the content folder loads by its content path");
+    assert!(loaded.modules.iter().any(|(id, _)| id.starts_with(content::moved::BRIDGE)), "the bridge is used");
+    assert_eq!(answered(&plain(file), folder.path()), json!({ "moved": "moved", "kept": "kept" }));
+}

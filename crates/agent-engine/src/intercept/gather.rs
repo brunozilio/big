@@ -32,17 +32,22 @@ fn timeout_of(value: Option<&Value>) -> u64 {
         .unwrap_or_else(default_timeout)
 }
 
-fn global(shown: &str, source: &str) -> Interceptors {
-    let read = |name: &str| script::exported(shown, source, name).ok().filter(|value| !value.is_null());
-    if !script::exports(shown, source, "default") {
+fn read(shown: &str, names: &[&str]) -> Option<Value> {
+    let read = super::load::loaded(shown).and_then(|loaded| loaded.exported(names));
+    read.map_err(|error| tracing::warn!(file = shown, %error, "an interceptor does not load")).ok()
+}
+
+fn global(shown: &str) -> Interceptors {
+    let Some(exported) = read(shown, &["matcher", "timeout", "kind"]) else { return Interceptors::default() };
+    if exported["default"] != true {
         tracing::warn!(file = shown, "an interceptor has no default export");
         return Interceptors::default();
     }
-    let matcher = read("matcher").and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
-    let one = Interceptor::new(shown, matcher, timeout_of(read("timeout").as_ref()), Level::Global);
-    let kinds = match read("kind") {
-        Some(Value::String(kind)) => vec![kind],
-        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+    let matcher = exported["matcher"].as_str().map(str::to_owned).unwrap_or_default();
+    let one = Interceptor::new(shown, matcher, timeout_of(Some(&exported["timeout"])), Level::Global);
+    let kinds = match &exported["kind"] {
+        Value::String(kind) => vec![kind.clone()],
+        Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
         _ => vec!["tool".to_owned()],
     };
     let mut found = Interceptors::default();
@@ -58,9 +63,11 @@ fn global(shown: &str, source: &str) -> Interceptors {
 
 fn tool_file(file: &Path) -> Option<Interceptor> {
     let name = tool_named(file)?;
+    if !file.is_file() {
+        return None;
+    }
     let shown = file.display().to_string();
-    let source = std::fs::read_to_string(file).ok()?;
-    let timeout = timeout_of(script::exported(&shown, &source, "timeout").ok().as_ref());
+    let timeout = timeout_of(read(&shown, &["timeout"]).as_ref().map(|exported| &exported["timeout"]));
     Some(Interceptor::new(shown, regex::escape(name), timeout, Level::Tool))
 }
 
@@ -90,18 +97,13 @@ impl Interceptors {
             user.as_ref().is_some_and(|folder| name.is_some_and(|name| folder.join(name).is_file()))
         };
         let mut found = Self::default();
-        for (path, bytes) in content::builtin_files(&format!("{FOLDER}/")) {
+        for (path, _) in content::builtin_files(&format!("{FOLDER}/")) {
             if scripted(Path::new(path)) && !replaced(path) {
-                found.extend(&global(
-                    &format!("{BUILTIN_SCRIPT}{path}"),
-                    &brand::text(&String::from_utf8_lossy(&bytes)),
-                ));
+                found.extend(&global(&format!("{BUILTIN_SCRIPT}{path}")));
             }
         }
         for file in roots.iter().flat_map(|root| scripts_in(&root.join(FOLDER))).filter(|file| runs(file)) {
-            if let Ok(source) = std::fs::read_to_string(&file) {
-                found.extend(&global(&file.display().to_string(), &source));
-            }
+            found.extend(&global(&file.display().to_string()));
         }
         let tool_folders = home.map(|home| home.join(brand::DIR)).into_iter().chain([cwd.join(brand::DIR)]);
         let tool_files = tool_folders.flat_map(|root| scripts_in(&root.join("tools")));

@@ -11,6 +11,7 @@ use crate::tools::script_tool::Origin;
 
 mod gather;
 mod inline;
+mod load;
 
 pub use gather::{of_tool, tool_named};
 pub use inline::{Entry, entries};
@@ -195,11 +196,10 @@ fn layered(
 ) -> Result<Value, String> {
     let Some((first, rest)) = layers.split_first() else { return terminal(value) };
     let (file, export) = crate::hooks::script_target(&first.run);
-    let source = crate::hooks::script_source(file)?;
-    let modules = [
-        (file.to_owned(), script::typescript::plain(file, &source)?),
-        (LAYER.to_owned(), layer_source(file, export, workspace)),
-    ];
+    let loaded = load::loaded(file)?;
+    let capabilities = loaded.capabilities(file)?;
+    let mut modules = loaded.modules;
+    modules.push((LAYER.to_owned(), layer_source(&loaded.entry, export, workspace)));
     let origin = Origin::of_script(file, workspace.home.as_deref());
     let standalone = StandaloneHost {
         cwd: workspace.cwd.clone(),
@@ -209,7 +209,7 @@ fn layered(
         stop: workspace.stop.flag(),
         cancel: workspace.stop.token().clone(),
         script: format!("the interceptor {}", first.run),
-        capabilities: crate::hooks::declared(file, &source)?,
+        capabilities,
     };
     let stop = workspace.stop.flag();
     let limit = script::Limit::Busy(Duration::from_secs(first.timeout));
