@@ -10,6 +10,7 @@ mod info;
 mod kind;
 mod outcome;
 mod remembered;
+pub mod starting;
 mod suggested;
 mod verdict;
 
@@ -28,5 +29,6 @@ pub use info::{HookInfo, InterceptorInfo, PermissionsInfo};
 pub use kind::RuleKind;
 pub use outcome::AskOutcome;
 pub use remembered::Remembered;
+pub use starting::Starting;
 pub use suggested::{Suggested, parse_suggestions};
 pub use verdict::{Guard, Judgement, Reason, Standing, Verdict};

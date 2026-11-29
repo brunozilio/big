@@ -47,7 +47,7 @@ pub struct Engine {
     sessions: Arc<dyn Sessions>,
     mcp: Arc<dyn Http>,
     lsp: Arc<dyn LanguageServers>,
-    pointers: Option<crate::tools::CodePointers>,
+    pointers: Option<crate::tools::ContextPointers>,
     history: Option<crate::history::HostHistory>,
     launch: crate::tools::Launch,
     live: Arc<live::LiveSessions>,
@@ -89,7 +89,7 @@ impl Engine {
     }
 
     pub fn with_pointers(mut self, pointers: Arc<dyn crate::tools::Pointers>) -> Self {
-        self.pointers = Some(crate::tools::CodePointers(pointers));
+        self.pointers = Some(crate::tools::ContextPointers(pointers));
         self
     }
 

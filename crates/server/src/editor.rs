@@ -1,12 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as Route, State};
 use axum::response::Response;
 use domain::workflow::ItemId;
-use platform::editor::{self, Editor};
+use platform::opening::Opening;
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult, done, said};
@@ -31,30 +30,22 @@ pub fn located(folder: &Path, wanted: &str) -> Option<PathBuf> {
     full.canonicalize().ok().filter(|found| found.is_file())
 }
 
-fn editor() -> ApiResult<Box<dyn Editor>> {
-    editor::chosen(brand::editor::KIND, brand::editor::NAME, brand::editor::SCHEME).ok_or_else(|| {
-        ApiError::new(
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            "failed",
-            said(
-                "The editor in the settings is not known.",
-                "El editor de la configuración no es conocido.",
-                "O editor da configuração não é conhecido.",
-            ),
-        )
+fn opener() -> ApiResult<orchestrator::openers::Opener> {
+    orchestrator::openers::chosen().ok_or_else(|| {
+        ApiError::missing(said(
+            "Nothing is set up to open files here.",
+            "No hay nada configurado para abrir archivos aquí.",
+            "Nada está configurado para abrir arquivos aqui.",
+        ))
     })
 }
 
-pub fn editor_name() -> &'static str {
-    brand::editor::NAME
+pub fn editor_name() -> String {
+    orchestrator::openers::chosen().map(|opener| opener.name).unwrap_or_default()
 }
 
-fn launch(url: &str) -> ApiResult<()> {
-    let mut command = platform::open_url(url);
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = command.spawn().map_err(ApiError::failed)?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
+fn launch(opening: &Opening, within: Option<&Path>) -> ApiResult<()> {
+    platform::opening::launch(opening, within).map_err(ApiError::failed)
 }
 
 fn open_now(shared: &Shared, session: &str, body: &Value) -> ApiResult<()> {
@@ -69,7 +60,8 @@ fn open_now(shared: &Shared, session: &str, body: &Value) -> ApiResult<()> {
     })?;
     let line = body["line"].as_u64().unwrap_or(1);
     let column = body["column"].as_u64().unwrap_or(1);
-    launch(&editor()?.file(&file, line, column))
+    let opening = opener()?.file(&file, line, column).map_err(ApiError::failed)?;
+    launch(&opening, None)
 }
 
 fn open_item(shared: &Shared, id: &ItemId) -> ApiResult<()> {
@@ -80,8 +72,8 @@ fn open_item(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     if found.folders.is_empty() {
         return Err(no_folder());
     }
-    let url = editor()?.folders(&found.folders, &found.workspace).map_err(ApiError::failed)?;
-    launch(&url)
+    let opening = opener()?.folders(&found.folders, &found.workspace).map_err(ApiError::failed)?;
+    launch(&opening, found.workspace.parent())
 }
 
 pub async fn open_folders(State(ctx): State<Ctx>, Route(id): Route<String>) -> ApiResult<Response> {

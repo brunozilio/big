@@ -10,6 +10,7 @@ pub mod calling;
 pub mod checked;
 pub mod clients;
 pub mod conditional;
+pub mod context_pointers;
 pub mod contract;
 pub(crate) mod hard_floor;
 pub mod host;
@@ -49,7 +50,7 @@ pub use domain::permission::{Declared, Effect, SpawnKind};
 pub use llm_providers::web_search::WEB_SEARCH;
 pub(crate) use outside::settled;
 pub use workspace::{
-    CodePointers, Launch, Launcher, Models, Network, OnThisMachine, Pointers, Policy, Starter, WebSearcher, Workspace,
+    ContextPointers, Launch, Launcher, Models, Network, OnThisMachine, Pointers, Policy, Starter, WebSearcher, Workspace,
     env_secrets, personal, redactor,
 };
 

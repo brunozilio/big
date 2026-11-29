@@ -98,7 +98,7 @@ pub struct HostContext {
     #[serde(default)]
     pub extensions: Option<Extensions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub code_map: Option<String>,
+    pub pointers: Option<String>,
     #[serde(skip)]
     pub credentials: crate::credentials::RunCredentials,
     #[serde(skip)]
@@ -195,9 +195,9 @@ impl PromptRequest {
 
     pub fn composed(&self, typed: &str) -> String {
         let mut out = typed.trim().to_owned();
-        if let Some(map) = self.host.code_map.as_deref().map(str::trim).filter(|map| !map.is_empty()) {
+        if let Some(pointers) = self.host.pointers.as_deref().map(str::trim).filter(|shown| !shown.is_empty()) {
             out.push_str("\n\n");
-            out.push_str(map);
+            out.push_str(pointers);
         }
         let first_run = self.session.resume.is_none();
         if let Some(memory) = self.host.memory.as_ref().and_then(|memory| memory.recall_notes(first_run)) {
@@ -219,11 +219,11 @@ mod tests {
     }
 
     #[test]
-    fn the_code_map_follows_the_typed_prompt() {
+    fn the_context_pointers_follow_the_typed_prompt() {
         let mut request = PromptRequest::plain("/tmp".into(), "Fix retry", ModelOption::new("m", "M"));
-        request.host.code_map = Some("<code-map>\n- src/a.rs: fn retry (L3)\n</code-map>\n".into());
-        assert_eq!(request.compose(), "Fix retry\n\n<code-map>\n- src/a.rs: fn retry (L3)\n</code-map>");
-        request.host.code_map = Some("  ".into());
+        request.host.pointers = Some("<pointers>\n- src/a.rs: retry\n</pointers>\n".into());
+        assert_eq!(request.compose(), "Fix retry\n\n<pointers>\n- src/a.rs: retry\n</pointers>");
+        request.host.pointers = Some("  ".into());
         assert_eq!(request.compose(), "Fix retry");
     }
 
@@ -244,7 +244,7 @@ mod tests {
         request.session.fork = true;
         request.session.fallbacks = vec!["small".into()];
         request.policy.max_turns = Some(3);
-        request.host.code_map = Some("map".into());
+        request.host.pointers = Some("pointers".into());
         let written = serde_json::to_value(&request).expect("written");
         let mut keys: Vec<&str> = written.as_object().expect("object").keys().map(String::as_str).collect();
         keys.sort_unstable();
@@ -252,7 +252,6 @@ mod tests {
             keys,
             [
                 "add_dirs",
-                "code_map",
                 "command",
                 "cwd",
                 "effort",
@@ -263,6 +262,7 @@ mod tests {
                 "memory",
                 "model",
                 "permission",
+                "pointers",
                 "prompt",
                 "resume"
             ]

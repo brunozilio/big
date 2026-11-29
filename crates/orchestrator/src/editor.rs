@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use domain::workflow::{ItemId, WorkItem};
-use platform::editor::Folder;
+use platform::opening::Folder;
 
 use crate::api::Orchestrator;
 use crate::error::Result;

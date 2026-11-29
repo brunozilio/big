@@ -85,11 +85,6 @@ author = "use author"
 member = "use"
 lead = "use team"
 
-[editor]
-kind = "vscode"
-name = "VS Code"
-scheme = "vscode"
-
 [attachments]
 limit_mb = "10"
 
@@ -242,7 +237,6 @@ code_mode = true
 memory_anchors = true
 structured_learnings = true
 blast_radius = true
-code_map = true
 memory_scorecard = true
 memory_search = true
 

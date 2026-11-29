@@ -237,20 +237,21 @@ fn always_allowing_learns_the_command_prefix_the_site_or_the_tool() {
 }
 
 #[test]
-fn the_defaults_read_and_build_but_never_write_through_a_redirection() {
+fn the_starting_list_reads_and_builds_but_never_writes_through_a_redirection() {
     let bounds = bounds();
     let none = Remembered::default();
-    let list = Allowed::of(allowed::defaults());
+    let layer = r#"{ "commands": ["ls", "grep", "tail", "cat", "tool status", "tool check"] }"#;
+    let list = Allowed::of(Starting::read(&[layer.into()]).0.grants());
     let judged = |command: &str| {
         let effects = vec![Effect::exec(command)];
         let call = Call { tool: "Bash", subject: "", effects: &effects };
         let cx = PolicyContext { allowed: Some(&list), ..context(PermissionMode::Auto, &none, &bounds) };
         outcome(&PolicyEngine::decide(&call, &cx))
     };
-    for command in ["git status -s", "ls -la | grep x", "cargo test 2>&1 | tail -5", "cat a.rs > /dev/null"] {
+    for command in ["tool status -s", "ls -la | grep x", "tool check 2>&1 | tail -5", "cat a.rs > /dev/null"] {
         assert_eq!(judged(command), Outcome::Allow, "{command}");
     }
-    for command in ["cat a.rs > b.rs", "echo x >> ~/.zshrc", "rm -rf target", "git push", "curl x.dev"] {
+    for command in ["cat a.rs > b.rs", "echo x >> ~/.zshrc", "rm -rf target", "tool push", "curl x.dev"] {
         assert_eq!(judged(command), Outcome::Ask, "{command}");
     }
 }
@@ -258,24 +259,27 @@ fn the_defaults_read_and_build_but_never_write_through_a_redirection() {
 #[test]
 fn suggestions_are_read_from_rules_and_the_risky_ones_dropped() {
     let answer = r#"Aqui: {"rules":[
-        {"rule":"Bash(cargo nextest run:*)","why":"verificação do CLAUDE.md"},
-        {"rule":"Bash(bun test:*)","why":"script test"},
-        {"rule":"Bash(git push:*)","why":"x"},
+        {"rule":"Bash(tool verify run:*)","why":"verificação do projeto"},
+        {"rule":"Bash(other test:*)","why":"script test"},
+        {"rule":"Bash(tool push:*)","why":"x"},
         {"rule":"Bash(rm -rf target:*)","why":"x"},
-        {"rule":"Bash(cargo:*)","why":"x"},
+        {"rule":"Bash(tool:*)","why":"x"},
         {"rule":"Bash","why":"x"},
         {"rule":"Site(docs.rs)","why":"docs"},
         {"rule":"WebFetch(domain:*.gov.br)","why":"gov"},
-        {"rule":"mcp__atlassian__*","why":"jira"},
+        {"rule":"mcp__tracker__*","why":"tracker"},
         {"rule":"mcp__*","why":"x"},
-        {"rule":"Bash(bun test:*)","why":"repetida"}
+        {"rule":"Bash(other test:*)","why":"repetida"}
     ]}"#;
-    let rules: Vec<String> = parse_suggestions(answer).iter().map(|s| s.grant.rule()).collect();
+    let runners = ["tool".to_owned()];
+    let rules: Vec<String> = parse_suggestions(answer, &runners).iter().map(|s| s.grant.rule()).collect();
     assert_eq!(
         rules,
-        ["Bash(cargo nextest run:*)", "Bash(bun test:*)", "Site(docs.rs)", "Site(*.gov.br)", "mcp__atlassian__*"]
+        ["Bash(tool verify run:*)", "Bash(other test:*)", "Site(docs.rs)", "Site(*.gov.br)", "mcp__tracker__*"]
     );
-    assert!(parse_suggestions("sem json").is_empty());
+    let lone = r#"{"rules":[{"rule":"Bash(tool:*)"}]}"#;
+    assert_eq!(parse_suggestions(lone, &[]).len(), 1, "only a declared runner is refused alone");
+    assert!(parse_suggestions("sem json", &runners).is_empty());
 }
 
 #[test]

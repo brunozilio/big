@@ -75,10 +75,6 @@ impl DataRoot {
         self.app().join("providers")
     }
 
-    pub fn code_map(&self) -> PathBuf {
-        self.app().join("code-map")
-    }
-
     pub fn memory(&self) -> Option<PathBuf> {
         match &self.0 {
             Kept::System { app, .. } => app.as_ref().map(|app| app.join("memory")),
@@ -137,7 +133,7 @@ impl DataRoot {
     }
 
     pub fn folders(&self) -> Vec<PathBuf> {
-        [self.users(), self.providers(), self.code_map(), self.sessions(), self.language_servers()]
+        [self.users(), self.providers(), self.sessions(), self.language_servers()]
             .into_iter()
             .chain(self.memory())
             .chain(self.secrets())
@@ -254,7 +250,7 @@ mod tests {
         let given = Path::new("/given/data");
         let root = DataRoot::under(given);
 
-        assert_eq!(root.folders().len(), 7);
+        assert_eq!(root.folders().len(), 6);
         assert!(root.folders().iter().all(|folder| folder.starts_with(given)), "{:?}", root.folders());
         assert_eq!(root.users(), given.join("users"));
         assert_eq!(root.providers(), given.join("providers"));
@@ -307,7 +303,6 @@ mod tests {
 
         assert_eq!(root.users(), app.clone().unwrap_or_else(fallback).join("users"));
         assert_eq!(root.providers(), app.clone().unwrap_or_else(fallback).join("providers"));
-        assert_eq!(root.code_map(), app.clone().unwrap_or_else(fallback).join("code-map"));
         assert_eq!(root.memory(), app.clone().map(|app| app.join("memory")));
         assert_eq!(root.database(), app.map(|app| app.join("app.db")));
         assert_eq!(root.secrets(), local.clone());

@@ -206,12 +206,12 @@ struct Echo;
 
 impl tools::Pointers for Echo {
     fn pointers(&self, _: &std::path::Path, prompt: &str) -> Option<String> {
-        Some(format!("<code-map>\n- src/main.rs: fn main, for {prompt}\n</code-map>"))
+        Some(format!("<pointers>\n- src/main.rs: fn main, for {prompt}\n</pointers>"))
     }
 }
 
 #[test]
-fn a_new_sub_agent_gets_the_code_map_for_its_own_task_and_a_fork_does_not() {
+fn a_new_sub_agent_gets_the_context_pointers_for_its_own_task_and_a_fork_does_not() {
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![tool_use(
             "e1",
@@ -229,18 +229,18 @@ fn a_new_sub_agent_gets_the_code_map_for_its_own_task_and_a_fork_does_not() {
     ]);
     let dir = tempfile::tempdir().expect("dir");
     let mut workspace = Workspace::new(dir.path());
-    workspace.services.pointers = Some(tools::CodePointers(Arc::new(Echo)));
+    workspace.services.pointers = Some(tools::ContextPointers(Arc::new(Echo)));
     let mut history = vec![Message::user("Where is main?")];
     let asked = run_in(&model, &mut history, &workspace);
 
     let explore = &asked[1];
     assert_eq!(explore.messages.len(), 2);
     assert_eq!(explore.messages[0].text(), "Where is main?");
-    assert!(explore.messages[1].text().contains("<code-map>"), "{:?}", explore.messages[1].text());
+    assert!(explore.messages[1].text().contains("<pointers>"), "{:?}", explore.messages[1].text());
     assert!(explore.messages[1].text().contains("for Where is main?"));
     let fork = &asked[3];
     assert!(
-        !fork.messages.iter().any(|message| message.text().contains("<code-map>")),
+        !fork.messages.iter().any(|message| message.text().contains("<pointers>")),
         "a fork keeps the parent's view"
     );
 }

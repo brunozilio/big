@@ -114,6 +114,18 @@ pub fn source(path: &str) -> Option<String> {
     user_text(folder().as_deref(), path).or_else(|| builtin_text(path))
 }
 
+pub fn layers(path: &str) -> Vec<String> {
+    let shown = |bytes: &[u8]| brand::text(String::from_utf8_lossy(bytes).trim_end_matches('\n'));
+    let user = user_text(folder().as_deref(), path);
+    let linked = links()
+        .iter()
+        .filter_map(|root| override_path(root, path))
+        .filter_map(|file| std::fs::read(file).ok())
+        .map(|bytes| shown(&bytes));
+    let embedded = place::platform(path).map(|bytes| shown(&bytes));
+    user.into_iter().chain(linked).chain(embedded).collect()
+}
+
 pub fn builtin_text(path: &str) -> Option<String> {
     shipped(path).map(|bytes| brand::text(String::from_utf8_lossy(&bytes).trim_end_matches('\n')))
 }

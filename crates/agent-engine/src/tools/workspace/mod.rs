@@ -20,7 +20,7 @@ use domain::label::SessionReads;
 pub use launcher::{Launch, Launcher, OnThisMachine};
 pub use models::Models;
 pub use policy::{Policy, env_secrets, personal, redactor};
-pub use services::{CodePointers, Network, Pointers, Services, WebSearcher};
+pub use services::{ContextPointers, Network, Pointers, Services, WebSearcher};
 pub use starter::Starter;
 pub(crate) use tracking::Tracking;
 

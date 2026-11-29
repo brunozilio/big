@@ -11,7 +11,7 @@ pub struct Services {
     pub mcp: Vec<Arc<crate::mcp::McpServer>>,
     pub output_schema: Option<serde_json::Value>,
     pub artifacts: Option<std::path::PathBuf>,
-    pub pointers: Option<CodePointers>,
+    pub pointers: Option<ContextPointers>,
     pub history: Option<crate::history::HostHistory>,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
 }
@@ -21,17 +21,17 @@ pub trait Pointers: Send + Sync {
 }
 
 #[derive(Clone)]
-pub struct CodePointers(pub Arc<dyn Pointers>);
+pub struct ContextPointers(pub Arc<dyn Pointers>);
 
-impl CodePointers {
+impl ContextPointers {
     pub fn for_task(&self, project: &std::path::Path, task: &str) -> Option<String> {
         self.0.pointers(project, task).map(|map| map.trim().to_owned()).filter(|map| !map.is_empty())
     }
 }
 
-impl std::fmt::Debug for CodePointers {
+impl std::fmt::Debug for ContextPointers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("CodePointers")
+        f.write_str("ContextPointers")
     }
 }
 

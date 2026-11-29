@@ -43,7 +43,6 @@ impl History for KeptHistory {
                 "one <id>.jsonl per conversation, chats and work-item steps alike: the messages, then trace lines with each prompt, run and tool call",
             ),
             Place::new("logs", self.root.logs(), "the server log, one JSON line per event"),
-            Place::new("code-map", self.root.code_map(), "the code maps of the projects worked on"),
         ];
         if let Some(database) = self.root.database() {
             places.push(Place::new(

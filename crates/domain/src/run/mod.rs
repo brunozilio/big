@@ -10,7 +10,6 @@ pub mod events;
 pub mod factory_reset;
 pub mod failure;
 pub mod follow_through;
-pub mod git_offer;
 pub mod image;
 pub mod interception;
 pub mod observer;

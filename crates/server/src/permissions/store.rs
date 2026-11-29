@@ -1,6 +1,6 @@
 use std::sync::{PoisonError, RwLock};
 
-use domain::permission::{Allowed, Behavior, Grant, Rule, allowed};
+use domain::permission::{Allowed, Behavior, Grant, Rule};
 use serde::Serialize;
 use serde_json::{Value, json};
 use ::store::Store;
@@ -143,7 +143,7 @@ pub(super) fn seeded(store: &Store) -> Kept {
     if kept.problem.is_some() || store.preference(SEEDED).ok().flatten().is_some() {
         return kept;
     }
-    for grant in allowed::defaults() {
+    for grant in orchestrator::starting_commands().grants() {
         kept.allowed.add(grant);
     }
     let written = saved(store, &kept.allowed).and_then(|()| store.set_preference(SEEDED, &json!(true)));

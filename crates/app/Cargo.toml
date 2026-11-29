@@ -16,7 +16,6 @@ domain.workspace = true
 llm-providers.workspace = true
 crossbeam-channel.workspace = true
 agent-engine.workspace = true
-code-map.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

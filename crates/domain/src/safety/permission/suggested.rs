@@ -13,31 +13,6 @@ const DANGEROUS: &[&str] = &[
     "curl", "wget", "ssh", "scp", "rsync", "nc", "eval", "exec", "sh", "bash", "zsh", "xargs", "env", "mv", "cp",
 ];
 
-const RUNNERS: &[&str] = &[
-    "git",
-    "cargo",
-    "npm",
-    "npx",
-    "bun",
-    "bunx",
-    "yarn",
-    "pnpm",
-    "docker",
-    "kubectl",
-    "aws",
-    "gh",
-    "python",
-    "python3",
-    "node",
-    "deno",
-    "go",
-    "make",
-    "just",
-    "terraform",
-    "pip",
-    "uv",
-];
-
 const HARMFUL_WORDS: &[&str] = &[
     "push",
     "reset",
@@ -87,12 +62,12 @@ impl Grant {
         }
     }
 
-    pub fn safe_to_suggest(&self) -> bool {
+    pub fn safe_to_suggest(&self, runners: &[String]) -> bool {
         match self {
             Self::Command(command) => {
                 let words: Vec<&str> = command.split_whitespace().collect();
                 let first = words.first().copied().unwrap_or("*");
-                let lone_runner = words.len() == 1 && RUNNERS.contains(&first);
+                let lone_runner = words.len() == 1 && runners.iter().any(|runner| runner == first);
                 first != "*"
                     && !DANGEROUS.contains(&first)
                     && !lone_runner
@@ -120,14 +95,14 @@ struct Given {
     why: String,
 }
 
-pub fn parse_suggestions(answer: &str) -> Vec<Suggested> {
+pub fn parse_suggestions(answer: &str, runners: &[String]) -> Vec<Suggested> {
     let (Some(start), Some(end)) = (answer.find('{'), answer.rfind('}')) else { return Vec::new() };
     let Some(json) = answer.get(start..=end) else { return Vec::new() };
     let given = serde_json::from_str::<Answer>(json).map(|answer| answer.rules).unwrap_or_default();
     let mut kept: Vec<Suggested> = Vec::new();
     for Given { rule, why } in given {
         let Some(grant) = Grant::parse(&rule) else { continue };
-        if grant.safe_to_suggest() && !kept.iter().any(|known| known.grant == grant) {
+        if grant.safe_to_suggest(runners) && !kept.iter().any(|known| known.grant == grant) {
             kept.push(Suggested { grant, why: why.trim().to_owned() });
         }
     }

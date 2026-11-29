@@ -122,7 +122,7 @@ pub fn permissions(
 ) -> Result<Vec<domain::permission::Suggested>, ModelError> {
     let message = Message::user(format!("<evidence>\n{}\n</evidence>", evidence.trim()));
     let answer = ask(api, template, crate::prompt::text("chore-permissions"), vec![message], 2000, stop)?;
-    Ok(domain::permission::parse_suggestions(&answer))
+    Ok(domain::permission::parse_suggestions(&answer, crate::policy_gate::starting().runners()))
 }
 
 pub fn plain_answer(

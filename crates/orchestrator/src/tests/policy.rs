@@ -34,7 +34,7 @@ pub(super) fn tool(action: &str) -> String {
 }
 
 pub(super) fn listing(rules: Vec<Rule>) {
-    let mut list = Allowed::of(allowed::defaults());
+    let mut list = Allowed::of(agent_engine::policy_gate::starting().grants());
     for rule in rules {
         list.add(rule);
     }

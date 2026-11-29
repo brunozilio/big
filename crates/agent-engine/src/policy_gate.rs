@@ -35,6 +35,15 @@ type Graph = Result<(String, Vec<(String, String)>), String>;
 
 static MEMORY_POLICY: Mutex<Option<(Graph, MemoryPolicy)>> = Mutex::new(None);
 
+pub fn starting() -> domain::permission::Starting {
+    let layers = content::layers(domain::permission::starting::FILE);
+    let (starting, problems) = domain::permission::Starting::read(&layers);
+    for problem in problems {
+        tracing::warn!(%problem, "a layer of the starting allowed list is left out");
+    }
+    starting
+}
+
 pub fn decide(asked: Asked<'_>, call: &Call<'_>) -> Verdict {
     decide_under(&crate::tools::hard_floor::floor(None), asked, call)
 }

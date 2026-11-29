@@ -23,7 +23,6 @@ agent-engine = { path = "crates/agent-engine", default-features = false }
 language-servers = { path = "crates/language-servers" }
 llm-providers = { path = "crates/llm-providers", default-features = false }
 local-models = { path = "crates/local-models" }
-code-map = { path = "crates/code-map" }
 server = { path = "crates/server" }
 page = { path = "crates/page" }
 store = { path = "crates/store" }

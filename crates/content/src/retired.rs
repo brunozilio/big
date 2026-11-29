@@ -29,15 +29,7 @@ pub fn parse(text: &str) -> Vec<Retired> {
 }
 
 pub fn layers() -> Vec<String> {
-    let shown = |bytes: &[u8]| brand::text(String::from_utf8_lossy(bytes).trim_end_matches('\n'));
-    let user = crate::user_text(crate::folder().as_deref(), TABLE);
-    let linked = crate::links()
-        .iter()
-        .filter_map(|root| crate::override_path(root, TABLE))
-        .filter_map(|file| std::fs::read(file).ok())
-        .map(|bytes| shown(&bytes));
-    let embedded = crate::place::platform(TABLE).map(|bytes| shown(&bytes));
-    user.into_iter().chain(linked).chain(embedded).collect()
+    crate::layers(TABLE)
 }
 
 pub fn table() -> Vec<Retired> {

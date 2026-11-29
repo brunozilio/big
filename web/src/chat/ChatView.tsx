@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import type { FileRef, Session, SessionEvent } from '@/api/contract'
-import { errorText, useSession } from '@/api/store'
+import { errorText, useSession, useStore } from '@/api/store'
 import { toast } from '@/ui/toast'
 import { OpenFileContext } from '@/ui/chatMarkdown'
 import { cn } from '@/ui/cn'
@@ -147,6 +147,7 @@ function Chat({ session, composer, dock, hidePlans }: { session: Session; compos
   const scroll = useChatScroll(id, running, session.events[session.events.length - 1], session.events.length + side.asked.length)
   const respond = useCallback<Respond>((event, response) => api().respond(id, event, response), [id])
   const shared = useShared()
+  const opener = useStore((s) => s.branding?.editor)
   const openFile = useCallback((file: FileRef) => void api().openFile(id, file).catch((e: unknown) => toast.error(errorText(e))), [id])
   const stopJob = useCallback<StopJob>((job) => api().stopJob(id, job), [id])
   const dismiss = useStable(side.dismiss)
@@ -154,7 +155,7 @@ function Chat({ session, composer, dock, hidePlans }: { session: Session; compos
   return (
     <AgentsContext.Provider value={session.agents}>
     <JobsContext.Provider value={stopJob}>
-    <OpenFileContext.Provider value={shared ? null : openFile}>
+    <OpenFileContext.Provider value={shared || !opener ? null : openFile}>
       <div className="flex h-full min-h-0 flex-col">
         <div ref={scroll.scroller} onScroll={scroll.onScroll} className="scrollbar-thin relative min-h-0 flex-1 overflow-y-auto">
           <div ref={scroll.content} role="log" aria-live="polite" aria-label={t('plan.messages')} className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-8 sm:px-8">

@@ -1,13 +1,6 @@
 dev-term crates/domain/src/knowledge/memory/check.rs: git: sent for review. Read them with `git diff {base}` (and `git status` for new files). Do not change any \
 dev-term crates/domain/src/knowledge/memory/optimize.rs: merged: - Merge memories that say the same thing: revise one to hold the merged text and forget the others.\n\
-dev-term crates/domain/src/lib.rs: git: git_offer, image, interception, observer, overrun, quota, request, review, session_run, stuck, task_board, team,
 dev-term crates/domain/src/run/events.rs: branched: Branched {
-dev-term crates/domain/src/run/git_offer.rs: git: "Runs git init with an empty first commit, so changes can be reviewed, undone and isolated in worktrees",
-dev-term crates/domain/src/run/git_offer.rs: git: "Yes, initialize git",
-dev-term crates/domain/src/run/git_offer.rs: git: header: "Git".into(),
-dev-term crates/domain/src/run/git_offer.rs: git: pub const ASK: &str = "git-offer";
-dev-term crates/domain/src/run/git_offer.rs: git: text: "This folder is not a git repository. Initialize one here?".into(),
-dev-term crates/domain/src/run/mod.rs: git: pub mod git_offer;
 dev-term crates/domain/src/safety/permission/allowed.rs: git: "git blame",
 dev-term crates/domain/src/safety/permission/allowed.rs: git: "git diff",
 dev-term crates/domain/src/safety/permission/allowed.rs: git: "git log",

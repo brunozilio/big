@@ -124,8 +124,7 @@ pub fn build(
 ) -> Engine {
     let apis = ProviderApis::new(Arc::new(NetHttp));
     let servers = LspPool::installing(Processes, IDLE, root.language_servers(), Downloads(agent_engine::NetFetch));
-    let pointers =
-        crate::features::code_map::MapPointers { maps: root.code_map(), homes: Arc::new(crate::OwnerHome::system()) };
+    let pointers = crate::features::pointers::ContentPointers { homes: Arc::new(crate::OwnerHome::system()) };
     let history = crate::features::history::KeptHistory::new(root.clone(), catalog);
     Engine::new(Arc::new(apis), sessions)
         .with_language_servers(Arc::new(servers))
