@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::routing_rules::{AiRule, Who};
+use domain::routing_rules::{AiRule, Facts, ROLE, RoutingBook, Run};
 use domain::{ModelOption, ModelProvider, PromptRequest};
 
 use super::*;
@@ -10,16 +10,23 @@ use crate::secrets::InMemorySecretStore;
 const KEYED: ModelProvider = ModelProvider::new("keyed");
 const KEYED_TOO: ModelProvider = ModelProvider::new("keyed-too");
 
-struct Fixed(Vec<AiRule>);
+struct Fixed(RoutingBook);
 
 impl crate::AiRouting for Fixed {
-    fn rules(&self) -> Vec<AiRule> {
+    fn book(&self) -> RoutingBook {
         self.0.clone()
     }
 
-    fn who(&self, owner: Option<&str>, _: Option<&str>) -> Who {
-        Who { person: owner.map(str::to_owned), teams: vec!["a".into()] }
+    fn facts(&self, run: Run<'_>) -> Facts {
+        let mut facts = Facts::default().with("team", &["a"]);
+        facts.set("person", run.owner.map(str::to_owned).into_iter().collect());
+        facts.set(ROLE, run.role.map(str::to_owned).into_iter().collect());
+        facts
     }
+}
+
+fn rules(rules: Vec<AiRule>) -> Arc<Fixed> {
+    Arc::new(Fixed(RoutingBook { rules, ..RoutingBook::default() }))
 }
 
 fn rig() -> (ModelProviders, String, String, String) {
@@ -47,12 +54,12 @@ fn run(owner: &str) -> PromptRequest {
 fn rules_route_the_session_and_a_role_to_their_own_accounts() {
     let (providers, first, second, other) = rig();
     let team = rule(&format!(
-        r#"{{"id":"team","name":"Team","subjects":[{{"kind":"team","id":"a"}}],"accounts":["{second}","{first}"]}}"#
+        r#"{{"id":"team","name":"Team","when":[{{"field":"team","values":["a"]}}],"use":["{second}","{first}"]}}"#
     ));
     let small = rule(&format!(
-        r#"{{"id":"small","subjects":[{{"kind":"person","id":"ana"}}],"role":"small","accounts":["{other}"],"model":"keyed-too:mini"}}"#
+        r#"{{"id":"small","when":[{{"field":"person","values":["ana"]}},{{"field":"role","values":["small"]}}],"use":["{other}"],"model":"keyed-too:mini"}}"#
     ));
-    crate::install_ai_routing(Arc::new(Fixed(vec![team, small])));
+    crate::install_ai_routing(rules(vec![small, team]));
     let mut request = run("ana");
     assert_eq!(apply(&providers, &mut request), Applied::All);
     let credentials = &request.host.credentials;
@@ -67,9 +74,8 @@ fn rules_route_the_session_and_a_role_to_their_own_accounts() {
 #[test]
 fn a_rule_with_no_usable_account_refuses_the_run_and_says_why() {
     let (providers, _, _, other) = rig();
-    let only =
-        rule(&format!(r#"{{"id":"x","name":"Elsewhere","subjects":[{{"kind":"org"}}],"accounts":["{other}"]}}"#));
-    crate::install_ai_routing(Arc::new(Fixed(vec![only])));
+    let only = rule(&format!(r#"{{"id":"x","name":"Elsewhere","use":["{other}"]}}"#));
+    crate::install_ai_routing(rules(vec![only]));
     let mut request = run("bia");
     assert_eq!(apply(&providers, &mut request), Applied::All);
     assert!(request.host.credentials.model.is_none());
@@ -80,7 +86,7 @@ fn a_rule_with_no_usable_account_refuses_the_run_and_says_why() {
 #[test]
 fn without_rules_the_run_is_left_as_before() {
     let (providers, ..) = rig();
-    crate::install_ai_routing(Arc::new(Fixed(Vec::new())));
+    crate::install_ai_routing(rules(Vec::new()));
     let mut request = run("ana");
     assert_eq!(apply(&providers, &mut request), Applied::Nothing);
     assert!(request.host.credentials.model.is_none() && request.host.credentials.pinned.is_empty());

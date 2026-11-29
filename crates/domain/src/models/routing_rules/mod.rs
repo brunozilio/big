@@ -1,41 +1,20 @@
 mod check;
+mod legacy;
+mod resolve;
 mod said;
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 pub use check::{Invalid, Known, validate};
+pub use legacy::upgraded;
+pub use resolve::{Check, Turn, resolve};
 pub use said::{refusal, skip_said};
 
-pub const DEFAULT_CAP: u32 = 90;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SubjectKind {
-    Person,
-    Team,
-    Org,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Subject {
-    pub kind: SubjectKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-}
-
-impl Subject {
-    pub fn org() -> Self {
-        Self { kind: SubjectKind::Org, id: None }
-    }
-
-    pub fn person(id: &str) -> Self {
-        Self { kind: SubjectKind::Person, id: Some(id.to_owned()) }
-    }
-
-    pub fn team(id: &str) -> Self {
-        Self { kind: SubjectKind::Team, id: Some(id.to_owned()) }
-    }
-}
+pub const ROLE: &str = "role";
+pub const POOL: &str = "pool";
+pub const NEAR_CAP: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,82 +22,142 @@ pub enum Spread {
     #[default]
     Order,
     Rotate,
+    Headroom,
 }
 
-fn default_cap() -> u32 {
-    DEFAULT_CAP
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Condition {
+    pub field: String,
+    #[serde(default)]
+    pub values: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+impl Condition {
+    pub fn new(field: &str, values: &[&str]) -> Self {
+        Self { field: field.to_owned(), values: values.iter().map(|value| (*value).to_owned()).collect() }
+    }
+
+    fn holds(&self, facts: &Facts) -> bool {
+        facts.of(&self.field).iter().any(|seen| self.values.contains(seen))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiRule {
     #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
-    pub subjects: Vec<Subject>,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub accounts: Vec<String>,
+    pub when: Vec<Condition>,
+    #[serde(default, rename = "use")]
+    pub uses: Vec<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub spread: Spread,
-    #[serde(default = "default_cap")]
-    pub usage_cap: u32,
-    #[serde(default)]
-    pub falls_back: bool,
 }
 
 impl AiRule {
-    fn serves(&self, role: Option<&str>) -> bool {
-        match (&self.role, role) {
-            (None, _) => true,
-            (Some(own), Some(asked)) => own.eq_ignore_ascii_case(asked.trim()),
-            (Some(_), None) => false,
+    pub fn matches(&self, facts: &Facts) -> bool {
+        self.when.iter().all(|condition| condition.holds(facts))
+    }
+
+    pub fn conditions_on(&self, field: &str) -> bool {
+        self.when.iter().any(|condition| condition.field == field)
+    }
+
+    pub fn shown(&self) -> String {
+        if self.name.trim().is_empty() { self.id.clone() } else { self.name.clone() }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pool {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub accounts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSetting {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default)]
+    pub usage_cap: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingBook {
+    #[serde(default)]
+    pub rules: Vec<AiRule>,
+    #[serde(default)]
+    pub pools: Vec<Pool>,
+    #[serde(default)]
+    pub accounts: Vec<AccountSetting>,
+}
+
+impl RoutingBook {
+    pub fn cap(&self, reference: &str) -> Option<u32> {
+        self.accounts.iter().find(|setting| setting.reference == reference).and_then(|setting| setting.usage_cap)
+    }
+
+    pub fn expand(&self, uses: &[String]) -> Vec<String> {
+        let mut accounts: Vec<String> = Vec::new();
+        for entry in uses {
+            let named = pool_id(entry).and_then(|id| self.pools.iter().find(|pool| pool.id == id));
+            let more = named.map_or_else(|| vec![entry.clone()], |pool| pool.accounts.clone());
+            for account in more {
+                if !accounts.contains(&account) {
+                    accounts.push(account);
+                }
+            }
         }
+        accounts
     }
 
-    fn level(&self, who: &Who) -> Option<u8> {
-        self.subjects
-            .iter()
-            .filter_map(|subject| match subject.kind {
-                SubjectKind::Person => {
-                    (who.person.is_some() && subject.id.as_deref() == who.person.as_deref()).then_some(0)
-                }
-                SubjectKind::Team => {
-                    subject.id.as_ref().is_some_and(|team| who.teams.iter().any(|own| own == team)).then_some(1)
-                }
-                SubjectKind::Org => Some(2),
-            })
-            .min()
+    pub fn wants_fresh_usage(&self, used: &dyn Fn(&str) -> Option<f64>) -> bool {
+        self.accounts.iter().any(|setting| {
+            let cap = setting.usage_cap.map(f64::from);
+            cap.zip(used(&setting.reference)).is_some_and(|(cap, used)| used >= cap - NEAR_CAP)
+        })
     }
+}
 
-    pub fn is_org(&self) -> bool {
-        self.subjects.iter().any(|subject| subject.kind == SubjectKind::Org)
-    }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Run<'a> {
+    pub owner: Option<&'a str>,
+    pub item: Option<&'a str>,
+    pub role: Option<&'a str>,
+    pub provider: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Who {
-    pub person: Option<String>,
-    pub teams: Vec<String>,
-}
+pub struct Facts(BTreeMap<String, Vec<String>>);
 
-pub fn winner<'a>(rules: &'a [AiRule], who: &Who, role: Option<&str>) -> Option<&'a AiRule> {
-    rules
-        .iter()
-        .enumerate()
-        .filter(|(_, rule)| rule.serves(role))
-        .filter_map(|(at, rule)| rule.level(who).map(|level| ((level, at), rule)))
-        .min_by_key(|(rank, _)| *rank)
-        .map(|(_, rule)| rule)
-}
+impl Facts {
+    pub fn of(&self, field: &str) -> &[String] {
+        self.0.get(field).map_or(&[], Vec::as_slice)
+    }
 
-pub fn org_rule<'a>(rules: &'a [AiRule], role: Option<&str>) -> Option<&'a AiRule> {
-    winner(rules, &Who::default(), role)
+    pub fn set(&mut self, field: &str, values: Vec<String>) {
+        let values: Vec<String> = values.into_iter().filter(|value| !value.is_empty()).collect();
+        if values.is_empty() {
+            self.0.remove(field);
+        } else {
+            self.0.insert(field.to_owned(), values);
+        }
+    }
+
+    #[must_use]
+    pub fn with(mut self, field: &str, values: &[&str]) -> Self {
+        self.set(field, values.iter().map(|value| (*value).to_owned()).collect());
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -142,8 +181,11 @@ pub enum Skip {
 }
 
 impl Standing {
-    pub fn skip(&self, cap: u32) -> Option<Skip> {
-        let capped = self.used.filter(|used| *used >= f64::from(cap)).map(|used| Skip::Capped { used, cap });
+    pub fn skip(&self, cap: Option<u32>) -> Option<Skip> {
+        let capped = cap
+            .zip(self.used)
+            .filter(|(cap, used)| *used >= f64::from(*cap))
+            .map(|(cap, used)| Skip::Capped { used, cap });
         let flags = [
             (self.missing, Skip::Missing),
             (self.elsewhere, Skip::Elsewhere),
@@ -152,6 +194,10 @@ impl Standing {
             (self.lapsed, Skip::Lapsed),
         ];
         flags.into_iter().find(|(set, _)| *set).map(|(_, skip)| skip).or(capped)
+    }
+
+    pub fn headroom(&self, cap: Option<u32>) -> f64 {
+        self.used.map_or(100.0, |used| cap.map_or(100.0, f64::from) - used)
     }
 }
 
@@ -164,12 +210,12 @@ pub struct Skipped {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Routing {
-    pub winner: String,
+    pub matched: Vec<String>,
     pub rule: Option<String>,
-    pub rule_name: String,
     pub model: Option<String>,
     pub accounts: Vec<String>,
     pub skipped: Vec<Skipped>,
+    pub rotated: Vec<String>,
 }
 
 impl Routing {
@@ -178,69 +224,20 @@ impl Routing {
     }
 }
 
-pub type Check<'a> = dyn Fn(Option<&str>, &str) -> Standing + 'a;
-
-fn usable(rule: &AiRule, model: Option<&str>, check: &Check<'_>, skipped: &mut Vec<Skipped>) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for account in &rule.accounts {
-        if kept.contains(account) {
-            continue;
-        }
-        match check(model, account).skip(rule.usage_cap) {
-            Some(skip) => skipped.push(Skipped { account: account.clone(), rule: rule.id.clone(), skip }),
-            None => kept.push(account.clone()),
-        }
-    }
-    kept
-}
-
-fn spread(mut accounts: Vec<String>, rule: &AiRule, turn: u64) -> Vec<String> {
-    if rule.spread == Spread::Rotate && !accounts.is_empty() {
-        let len = u64::try_from(accounts.len()).unwrap_or(1);
-        let start = usize::try_from(turn % len).unwrap_or(0);
-        accounts.rotate_left(start);
-    }
-    accounts
-}
-
-fn adopt(routing: &mut Routing, rule: &AiRule) {
-    routing.rule = Some(rule.id.clone());
-    routing.rule_name.clone_from(&rule.name);
-    routing.model.clone_from(&rule.model);
-}
-
-pub fn resolve(rules: &[AiRule], who: &Who, role: Option<&str>, check: &Check<'_>, turn: u64) -> Option<Routing> {
-    let chosen = winner(rules, who, role)?;
-    let mut skipped = Vec::new();
-    let mut routing = Routing { winner: chosen.id.clone(), rule_name: chosen.name.clone(), ..Routing::default() };
-    let own = spread(usable(chosen, chosen.model.as_deref(), check, &mut skipped), chosen, turn);
-    if !own.is_empty() {
-        adopt(&mut routing, chosen);
-        routing.accounts = own;
-    }
-    let backup = org_rule(rules, role).filter(|org| chosen.falls_back && org.id != chosen.id);
-    if let Some(org) = backup {
-        let model = if routing.accounts.is_empty() { org.model.as_deref() } else { chosen.model.as_deref() };
-        let more = spread(usable(org, model, check, &mut skipped), org, turn);
-        if routing.accounts.is_empty() && !more.is_empty() {
-            adopt(&mut routing, org);
-        }
-        for account in more {
-            if !routing.accounts.contains(&account) {
-                routing.accounts.push(account);
-            }
-        }
-    }
-    routing.skipped = skipped;
-    Some(routing)
-}
-
 pub fn account_ref(provider: &str, account: &str) -> String {
     format!("{provider}:{account}")
 }
 
 pub fn split_ref(reference: &str) -> Option<(&str, &str)> {
-    reference.split_once(':').filter(|(provider, _)| !provider.is_empty())
+    reference.split_once(':').filter(|(provider, _)| !provider.is_empty() && *provider != POOL)
+}
+
+pub fn pool_ref(id: &str) -> String {
+    format!("{POOL}:{id}")
+}
+
+pub fn pool_id(entry: &str) -> Option<&str> {
+    entry.strip_prefix(POOL).and_then(|rest| rest.strip_prefix(':'))
 }
 
 #[cfg(test)]

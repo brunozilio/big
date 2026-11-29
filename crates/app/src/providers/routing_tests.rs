@@ -3,6 +3,7 @@ use std::sync::Arc;
 use domain::billing::{AccountLimits, PlanLimits, PlanUsage, PlanWindow};
 use domain::data_policy::Requires;
 use domain::provider::ModelProvider;
+use domain::routing_rules::{Facts, RoutingBook};
 
 use super::*;
 use crate::providers::InMemoryProviderStore;
@@ -59,6 +60,8 @@ fn the_last_plan_usage_read_marks_the_account_and_a_key_has_none() {
         limits: PlanLimits::Known(usage),
     }]);
     assert_eq!(providers.standing(&device, anywhere(&requires)).used, Some(93.0));
+    let listed = providers.routing_accounts().into_iter().find(|account| account.reference == device);
+    assert_eq!(listed.and_then(|account| account.used), Some(93.0));
     assert_eq!(providers.standing(&reference(&providers, KEYED), anywhere(&requires)).used, None);
     let elsewhere = Target { provider: Some(KEYED), requires: &requires, model: None };
     assert!(providers.standing(&device, elsewhere).elsewhere);
@@ -70,14 +73,13 @@ fn a_rotating_rule_moves_on_only_when_a_run_takes_its_turn() {
     let providers = rig();
     let first = reference(&providers, KEYED);
     let second = reference(&providers, DEVICE);
-    let text =
-        format!(r#"{{"id":"r","subjects":[{{"kind":"org"}}],"accounts":["{first}","{second}"],"spread":"rotate"}}"#);
-    let rules = vec![serde_json::from_str::<AiRule>(&text).expect("rule")];
+    let text = format!(r#"{{"rules":[{{"id":"r","use":["{first}","{second}"],"spread":"rotate"}}]}}"#);
+    let book: RoutingBook = serde_json::from_str(&text).expect("book");
     let requires = Requires::default();
     let target = |_: Option<&str>| anywhere(&requires);
-    let tried = |advance| providers.route(&rules, &Who::default(), None, &target, advance).expect("routed").accounts;
-    assert_eq!(tried(false)[0], first);
-    assert_eq!(tried(true)[0], first);
-    assert_eq!(tried(true)[0], second);
-    assert_eq!(tried(false)[0], first);
+    let tried = || providers.route(&book, &Facts::default(), &target).expect("routed");
+    assert_eq!(tried().accounts[0], first);
+    assert_eq!(tried().accounts[0], first, "reading the route does not take a turn");
+    providers.advance(&tried().rotated);
+    assert_eq!(tried().accounts[0], second);
 }

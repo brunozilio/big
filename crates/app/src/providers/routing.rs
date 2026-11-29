@@ -4,14 +4,14 @@ use std::sync::{Arc, RwLock};
 use domain::billing::{AccountLimits, PlanLimits};
 use domain::data_policy::Requires;
 use domain::provider::{ModelProvider, ProviderAccount, ProviderKey};
-use domain::routing_rules::{self, AiRule, Routing, Standing, Who};
+use domain::routing_rules::{self, Facts, Routing, RoutingBook, Run, Standing};
 use platform::sync::Locked;
 
 use super::ModelProviders;
 
 pub trait AiRouting: Send + Sync {
-    fn rules(&self) -> Vec<AiRule>;
-    fn who(&self, owner: Option<&str>, item: Option<&str>) -> Who;
+    fn book(&self) -> RoutingBook;
+    fn facts(&self, run: Run<'_>) -> Facts;
 }
 
 static ROUTING: RwLock<Option<Arc<dyn AiRouting>>> = RwLock::new(None);
@@ -26,7 +26,7 @@ pub(crate) fn installed() -> Option<Arc<dyn AiRouting>> {
     ROUTING.read().ok().and_then(|held| held.clone())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RoutingAccount {
     pub reference: String,
     pub provider: ModelProvider,
@@ -34,6 +34,7 @@ pub struct RoutingAccount {
     pub service: bool,
     pub allowed: bool,
     pub lapsed: bool,
+    pub used: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +77,7 @@ impl ModelProviders {
                             service: super::gate::holder(provider, &way) == llm_providers::ways::SERVICE,
                             allowed: super::gate::allows(provider, &way),
                             lapsed: account.lapsed,
+                            used: self.used.locked().get(&(provider, account.label.clone())).copied(),
                         }
                     })
                     .collect::<Vec<_>>()
@@ -120,24 +122,21 @@ impl ModelProviders {
 
     pub fn route<'r>(
         &self,
-        rules: &[AiRule],
-        who: &Who,
-        role: Option<&str>,
+        book: &RoutingBook,
+        facts: &Facts,
         target: &dyn Fn(Option<&str>) -> Target<'r>,
-        advance: bool,
     ) -> Option<Routing> {
-        let chosen = routing_rules::winner(rules, who, role)?;
-        let turn = {
-            let mut turns = self.rotations.locked();
-            let counter = turns.entry(chosen.id.clone()).or_default();
-            let now = *counter;
-            if advance {
-                *counter += 1;
-            }
-            now
-        };
+        let turns = self.rotations.locked().clone();
+        let turn = |rule: &str| turns.get(rule).copied().unwrap_or_default();
         let check = |model: Option<&str>, reference: &str| self.standing(reference, target(model));
-        routing_rules::resolve(rules, who, role, &check, turn)
+        routing_rules::resolve(book, facts, &check, &turn)
+    }
+
+    pub(crate) fn advance(&self, rules: &[String]) {
+        let mut turns = self.rotations.locked();
+        for rule in rules {
+            *turns.entry(rule.clone()).or_default() += 1;
+        }
     }
 
     pub fn routed_key(&self, reference: &str) -> Option<(String, ProviderKey)> {

@@ -4,6 +4,11 @@
   "exports": [],
   "ids": [
     {
+      "from": "route:/api/ai/routing/preview",
+      "to": null,
+      "reason": "the AI routing screen no longer previews a rule; the resolution is covered by the server tests"
+    },
+    {
       "from": "route:/mcp/browser",
       "to": null,
       "reason": "the browser is a resource of the generic MCP route, asked for in the mcp-resources header"

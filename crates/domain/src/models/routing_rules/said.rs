@@ -45,14 +45,14 @@ pub fn skip_said(skip: Skip, language: Language) -> String {
 fn capped(used: f64, cap: u32, language: Language) -> String {
     let used = used.round();
     language.pick(
-        format!("the account used {used}% of its plan window, past the rule's limit of {cap}%"),
-        format!("la cuenta usó {used}% de la ventana de su plan, más que el límite de {cap}% de la regla"),
-        format!("a conta usou {used}% da janela do plano, acima do limite de {cap}% da regra"),
+        format!("the account used {used}% of its plan window, past its limit of {cap}%"),
+        format!("la cuenta usó {used}% de la ventana de su plan, más que su límite de {cap}%"),
+        format!("a conta usou {used}% da janela do plano, acima do limite de {cap}% da conta"),
     )
 }
 
 pub fn refusal(routing: &Routing, language: Language, label: &dyn Fn(&str) -> String) -> String {
-    let rule = &routing.rule_name;
+    let rules = routing.matched.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
     let reasons: Vec<String> = routing
         .skipped
         .iter()
@@ -60,14 +60,14 @@ pub fn refusal(routing: &Routing, language: Language, label: &dyn Fn(&str) -> St
         .collect();
     let why = if reasons.is_empty() {
         language
-            .pick("the rule names no account", "la regla no nombra ninguna cuenta", "a regra não nomeia nenhuma conta")
+            .pick("the rules name no account", "las reglas no nombran ninguna cuenta", "as regras não nomeiam nenhuma conta")
             .to_owned()
     } else {
         reasons.join("; ")
     };
     language.pick(
-        format!("No AI account of the rule \"{rule}\" can be used now ({why}). Ask an administrator to review the AI routing rules."),
-        format!("Ninguna cuenta de IA de la regla \"{rule}\" se puede usar ahora ({why}). Pide a un administrador que revise las reglas de uso de IA."),
-        format!("Nenhuma conta de IA da regra \"{rule}\" pode ser usada agora ({why}). Peça a um administrador que revise as regras de uso de IA."),
+        format!("No AI account of the matching rules ({rules}) can be used now ({why}). Ask an administrator to review the AI routing rules."),
+        format!("Ninguna cuenta de IA de las reglas que aplican ({rules}) se puede usar ahora ({why}). Pide a un administrador que revise las reglas de uso de IA."),
+        format!("Nenhuma conta de IA das regras que valem ({rules}) pode ser usada agora ({why}). Peça a um administrador que revise as regras de uso de IA."),
     )
 }

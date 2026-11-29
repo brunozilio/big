@@ -1,25 +1,27 @@
-use super::{AiRule, SubjectKind};
+use super::{AiRule, RoutingBook, pool_id};
 
 #[derive(Debug, Clone, Default)]
 pub struct Known {
     pub accounts: Vec<String>,
-    pub roles: Vec<String>,
-    pub people: Vec<String>,
-    pub teams: Vec<String>,
+    pub fields: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invalid {
     NoId,
     SameId(String),
-    NoSubject(String),
-    UnknownPerson(String, String),
-    UnknownTeam(String, String),
-    UnknownRole(String, String),
-    NoAccount(String),
+    NoUse(String),
     UnknownAccount(String, String),
+    UnknownPool(String, String),
+    UnknownField(String, String),
+    NoValues(String, String),
+    NestedPool(String, String),
+    UnknownValue(String, String, String),
+    NoPoolId,
+    SamePool(String),
+    SameAccount(String),
+    UnknownSetting(String),
     Cap(String),
-    TwoOrgRules(String),
 }
 
 impl Invalid {
@@ -35,106 +37,147 @@ impl Invalid {
                 format!("Dos reglas tienen el id {id}."),
                 format!("Duas regras têm o id {id}."),
             ],
-            Self::NoSubject(rule) => [
-                format!("The rule \"{rule}\" applies to no one: pick a person, a team or the organization."),
-                format!("La regla \"{rule}\" no se aplica a nadie: elige una persona, un equipo o la organización."),
-                format!("A regra \"{rule}\" não vale para ninguém: escolha uma pessoa, um time ou a organização."),
+            Self::NoUse(rule) => [
+                format!("The rule \"{rule}\" needs at least one AI account or pool."),
+                format!("La regla \"{rule}\" necesita al menos una cuenta de IA o un grupo."),
+                format!("A regra \"{rule}\" precisa de pelo menos uma conta de IA ou um grupo."),
             ],
-            Self::UnknownPerson(rule, id) => [
-                format!("The rule \"{rule}\" names a person who does not exist: {id}."),
-                format!("La regla \"{rule}\" nombra a una persona que no existe: {id}."),
-                format!("A regra \"{rule}\" nomeia uma pessoa que não existe: {id}."),
+            Self::UnknownAccount(owner, account) => [
+                format!("\"{owner}\" names an AI account that is not connected: {account}."),
+                format!("\"{owner}\" nombra una cuenta de IA que no está conectada: {account}."),
+                format!("\"{owner}\" nomeia uma conta de IA que não está conectada: {account}."),
             ],
-            Self::UnknownTeam(rule, id) => [
-                format!("The rule \"{rule}\" names a team that does not exist: {id}."),
-                format!("La regla \"{rule}\" nombra un equipo que no existe: {id}."),
-                format!("A regra \"{rule}\" nomeia um time que não existe: {id}."),
+            Self::UnknownPool(rule, pool) => [
+                format!("The rule \"{rule}\" names a pool that does not exist: {pool}."),
+                format!("La regla \"{rule}\" nombra un grupo que no existe: {pool}."),
+                format!("A regra \"{rule}\" nomeia um grupo que não existe: {pool}."),
             ],
-            Self::UnknownRole(rule, role) => [
-                format!("The rule \"{rule}\" names a role that does not exist: {role}."),
-                format!("La regla \"{rule}\" nombra un rol que no existe: {role}."),
-                format!("A regra \"{rule}\" nomeia um papel que não existe: {role}."),
+            Self::UnknownField(rule, field) => [
+                format!("The rule \"{rule}\" uses a condition that does not exist: {field}."),
+                format!("La regla \"{rule}\" usa una condición que no existe: {field}."),
+                format!("A regra \"{rule}\" usa uma condição que não existe: {field}."),
             ],
-            Self::NoAccount(rule) => [
-                format!("The rule \"{rule}\" needs at least one AI account."),
-                format!("La regla \"{rule}\" necesita al menos una cuenta de IA."),
-                format!("A regra \"{rule}\" precisa de pelo menos uma conta de IA."),
+            Self::NoValues(rule, field) => [
+                format!("A condition on {field} of the rule \"{rule}\" needs at least one value."),
+                format!("Una condición de {field} de la regla \"{rule}\" necesita al menos un valor."),
+                format!("Uma condição de {field} da regra \"{rule}\" precisa de pelo menos um valor."),
             ],
-            Self::UnknownAccount(rule, account) => [
-                format!("The rule \"{rule}\" names an AI account that is not connected: {account}."),
-                format!("La regla \"{rule}\" nombra una cuenta de IA que no está conectada: {account}."),
-                format!("A regra \"{rule}\" nomeia uma conta de IA que não está conectada: {account}."),
+            Self::NestedPool(pool, entry) => [
+                format!("The pool \"{pool}\" can hold only AI accounts, not another pool: {entry}."),
+                format!("El grupo \"{pool}\" solo puede tener cuentas de IA, no otro grupo: {entry}."),
+                format!("O grupo \"{pool}\" só pode ter contas de IA, não outro grupo: {entry}."),
             ],
-            Self::Cap(rule) => [
-                format!("The usage limit of the rule \"{rule}\" must be between 1 and 100%."),
-                format!("El límite de uso de la regla \"{rule}\" debe estar entre 1 y 100%."),
-                format!("O limite de uso da regra \"{rule}\" deve ficar entre 1 e 100%."),
+            Self::UnknownValue(rule, field, value) => [
+                format!("The rule \"{rule}\" names a {field} that does not exist: {value}."),
+                format!("La regla \"{rule}\" nombra un valor de {field} que no existe: {value}."),
+                format!("A regra \"{rule}\" nomeia um valor de {field} que não existe: {value}."),
             ],
-            Self::TwoOrgRules(role) => [
-                format!("Only one rule for the whole organization may cover {role}."),
-                format!("Solo una regla para toda la organización puede cubrir {role}."),
-                format!("Só uma regra para a organização inteira pode cobrir {role}."),
+            Self::NoPoolId => [
+                "Each pool needs an id.".into(),
+                "Cada grupo necesita un id.".into(),
+                "Cada grupo precisa de um id.".into(),
+            ],
+            Self::SamePool(id) => [
+                format!("Two pools have the id {id}."),
+                format!("Dos grupos tienen el id {id}."),
+                format!("Dois grupos têm o id {id}."),
+            ],
+            Self::SameAccount(account) => [
+                format!("The AI account {account} is listed twice."),
+                format!("La cuenta de IA {account} aparece dos veces."),
+                format!("A conta de IA {account} aparece duas vezes."),
+            ],
+            Self::UnknownSetting(account) => [
+                format!("A usage limit names an AI account that is not connected: {account}."),
+                format!("Un límite de uso nombra una cuenta de IA que no está conectada: {account}."),
+                format!("Um limite de uso nomeia uma conta de IA que não está conectada: {account}."),
+            ],
+            Self::Cap(account) => [
+                format!("The usage limit of {account} must be between 1 and 100%."),
+                format!("El límite de uso de {account} debe estar entre 1 y 100%."),
+                format!("O limite de uso de {account} deve ficar entre 1 e 100%."),
             ],
         }
     }
 }
 
-fn shown(rule: &AiRule) -> String {
-    if rule.name.trim().is_empty() { rule.id.clone() } else { rule.name.clone() }
+fn unique<'a>(ids: impl Iterator<Item = &'a str>, empty: Invalid, same: fn(String) -> Invalid) -> Result<(), Invalid> {
+    let mut seen: Vec<&str> = Vec::new();
+    for id in ids {
+        if id.trim().is_empty() {
+            return Err(empty);
+        }
+        if seen.contains(&id) {
+            return Err(same(id.to_owned()));
+        }
+        seen.push(id);
+    }
+    Ok(())
 }
 
-fn subjects(rule: &AiRule, known: &Known) -> Result<(), Invalid> {
-    if rule.subjects.is_empty() {
-        return Err(Invalid::NoSubject(shown(rule)));
-    }
-    for subject in &rule.subjects {
-        let id = subject.id.clone().unwrap_or_default();
-        match subject.kind {
-            SubjectKind::Person if !known.people.contains(&id) => return Err(Invalid::UnknownPerson(shown(rule), id)),
-            SubjectKind::Team if !known.teams.contains(&id) => return Err(Invalid::UnknownTeam(shown(rule), id)),
-            _ => {}
+fn conditions(rule: &AiRule, known: &Known) -> Result<(), Invalid> {
+    for condition in &rule.when {
+        let Some((_, values)) = known.fields.iter().find(|(key, _)| *key == condition.field) else {
+            return Err(Invalid::UnknownField(rule.shown(), condition.field.clone()));
+        };
+        if condition.values.is_empty() {
+            return Err(Invalid::NoValues(rule.shown(), condition.field.clone()));
+        }
+        if let Some(value) = condition.values.iter().find(|value| !values.contains(value)) {
+            return Err(Invalid::UnknownValue(rule.shown(), condition.field.clone(), value.clone()));
         }
     }
     Ok(())
 }
 
-fn one(rule: &AiRule, known: &Known) -> Result<(), Invalid> {
-    if rule.id.trim().is_empty() {
-        return Err(Invalid::NoId);
+fn uses(rule: &AiRule, book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
+    if rule.uses.is_empty() {
+        return Err(Invalid::NoUse(rule.shown()));
     }
-    subjects(rule, known)?;
-    if let Some(role) = rule.role.as_ref().filter(|role| !known.roles.iter().any(|key| key.eq_ignore_ascii_case(role)))
-    {
-        return Err(Invalid::UnknownRole(shown(rule), role.clone()));
-    }
-    if rule.accounts.is_empty() {
-        return Err(Invalid::NoAccount(shown(rule)));
-    }
-    if let Some(account) = rule.accounts.iter().find(|account| !known.accounts.contains(account)) {
-        return Err(Invalid::UnknownAccount(shown(rule), account.clone()));
-    }
-    if !(1..=100).contains(&rule.usage_cap) {
-        return Err(Invalid::Cap(shown(rule)));
-    }
-    Ok(())
-}
-
-pub fn validate(rules: &[AiRule], known: &Known, every_role: &str) -> Result<(), Invalid> {
-    let mut ids: Vec<&str> = Vec::new();
-    let mut org_roles: Vec<Option<String>> = Vec::new();
-    for rule in rules {
-        one(rule, known)?;
-        if ids.contains(&rule.id.as_str()) {
-            return Err(Invalid::SameId(rule.id.clone()));
-        }
-        ids.push(&rule.id);
-        if rule.is_org() {
-            let role = rule.role.as_deref().map(str::to_ascii_lowercase);
-            if org_roles.contains(&role) {
-                return Err(Invalid::TwoOrgRules(role.unwrap_or_else(|| every_role.to_owned())));
+    for entry in &rule.uses {
+        match pool_id(entry) {
+            Some(id) if !book.pools.iter().any(|pool| pool.id == id) => {
+                return Err(Invalid::UnknownPool(rule.shown(), id.to_owned()));
             }
-            org_roles.push(role);
+            Some(_) => {}
+            None if !known.accounts.contains(entry) => {
+                return Err(Invalid::UnknownAccount(rule.shown(), entry.clone()));
+            }
+            None => {}
         }
     }
     Ok(())
+}
+
+fn settings(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
+    unique(book.accounts.iter().map(|setting| setting.reference.as_str()), Invalid::UnknownSetting(String::new()), Invalid::SameAccount)?;
+    for setting in &book.accounts {
+        if !known.accounts.contains(&setting.reference) {
+            return Err(Invalid::UnknownSetting(setting.reference.clone()));
+        }
+        if setting.usage_cap.is_some_and(|cap| !(1..=100).contains(&cap)) {
+            return Err(Invalid::Cap(setting.reference.clone()));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
+    unique(book.rules.iter().map(|rule| rule.id.as_str()), Invalid::NoId, Invalid::SameId)?;
+    unique(book.pools.iter().map(|pool| pool.id.as_str()), Invalid::NoPoolId, Invalid::SamePool)?;
+    for pool in &book.pools {
+        if let Some(entry) = pool.accounts.iter().find(|entry| pool_id(entry).is_some()) {
+            let shown = if pool.name.trim().is_empty() { pool.id.clone() } else { pool.name.clone() };
+            return Err(Invalid::NestedPool(shown, entry.clone()));
+        }
+        if let Some(account) = pool.accounts.iter().find(|account| !known.accounts.contains(account)) {
+            let shown = if pool.name.trim().is_empty() { pool.id.clone() } else { pool.name.clone() };
+            return Err(Invalid::UnknownAccount(shown, account.clone()));
+        }
+    }
+    for rule in &book.rules {
+        conditions(rule, known)?;
+        uses(rule, book, known)?;
+    }
+    settings(book, known)
 }

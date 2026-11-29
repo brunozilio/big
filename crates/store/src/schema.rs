@@ -314,6 +314,17 @@ const MIGRATIONS: &[&str] = &[
         data TEXT NOT NULL
     );
 ",
+    "
+    CREATE TABLE ai_pools (
+        position INTEGER PRIMARY KEY,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE TABLE ai_accounts (
+        account TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

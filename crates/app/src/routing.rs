@@ -1,15 +1,20 @@
 use domain::credentials::PinnedModel;
 use domain::provider::ProviderKey;
-use domain::routing_rules::{AiRule, Routing, Who};
+use std::sync::Arc;
+
+use domain::routing_rules::{Facts, ROLE, Routing, RoutingBook, Run};
 use domain::{ModelOption, ModelProvider, PromptRequest};
 
 use crate::providers::ModelProviders;
-use crate::providers::routing::{Target, installed, served_by};
+use crate::providers::routing::{AiRouting, Target, installed, served_by};
 
 struct Asked<'a> {
     providers: &'a ModelProviders,
-    rules: &'a [AiRule],
-    who: Who,
+    routing: Arc<dyn AiRouting>,
+    book: RoutingBook,
+    owner: Option<String>,
+    item: Option<String>,
+    rotated: Vec<String>,
     request: PromptRequest,
 }
 
@@ -23,24 +28,36 @@ fn refusal(providers: &ModelProviders, routing: &Routing, request: &PromptReques
 }
 
 impl Asked<'_> {
-    fn routed(&self, role: Option<&str>, configured: Option<&str>, advance: bool) -> Option<Routing> {
+    fn facts(&self, role: Option<&str>, provider: ModelProvider) -> Facts {
+        let run = Run { owner: self.owner.as_deref(), item: self.item.as_deref(), role, provider: Some(provider.id()) };
+        self.routing.facts(run)
+    }
+
+    fn routed(&mut self, role: Option<&str>, configured: Option<&str>) -> Option<Routing> {
         let session = &self.request.session;
         let fallback = session.model.provider;
+        let facts = self.facts(role, served_by(configured.unwrap_or(&session.model.id), fallback));
         let requires = &session.requires;
         let target = |model: Option<&str>| {
             let model = model.or(configured).unwrap_or(&session.model.id);
             Target { provider: Some(served_by(model, fallback)), requires, model: Some(model.to_owned()) }
         };
-        self.providers.route(self.rules, &self.who, role, &target, advance)
+        let routing = self.providers.route(&self.book, &facts, &target)?;
+        for rule in &routing.rotated {
+            if !self.rotated.contains(rule) {
+                self.rotated.push(rule.clone());
+            }
+        }
+        Some(routing)
     }
 
-    fn rule_role(&self, routing: &Routing) -> Option<&str> {
-        let id = routing.rule.as_deref()?;
-        self.rules.iter().find(|rule| rule.id == id).and_then(|rule| rule.role.as_deref())
+    fn names_role(&self, routing: &Routing) -> bool {
+        let Some(id) = routing.rule.as_deref() else { return false };
+        self.book.rules.iter().any(|rule| rule.id == id && rule.conditions_on(ROLE))
     }
 
     fn main(&mut self, role: Option<&str>) -> bool {
-        let Some(routing) = self.routed(role, None, true) else { return false };
+        let Some(routing) = self.routed(role, None) else { return false };
         let session = &mut self.request.session;
         if let Some(model) = routing.model.as_ref().filter(|model| **model != session.model.id) {
             let provider = served_by(model, session.model.provider);
@@ -59,8 +76,8 @@ impl Asked<'_> {
 
     fn tier(&mut self, role: &str) {
         let configured = self.request.session.roles.get(role).map(str::to_owned);
-        let Some(routing) = self.routed(Some(role), configured.as_deref(), true) else { return };
-        let own = self.rule_role(&routing).is_some().then(|| routing.model.clone()).flatten();
+        let Some(routing) = self.routed(Some(role), configured.as_deref()) else { return };
+        let own = self.names_role(&routing).then(|| routing.model.clone()).flatten();
         let Some(model) = own.clone().or(configured) else { return };
         if model == self.request.session.model.id {
             return;
@@ -83,7 +100,7 @@ impl Asked<'_> {
             .filter_map(|provider| {
                 let requires = &self.request.session.requires;
                 let target = |_: Option<&str>| Target { provider: Some(provider), requires, model: None };
-                match self.providers.route(self.rules, &self.who, None, &target, false) {
+                match self.providers.route(&self.book, &self.facts(None, provider), &target) {
                     Some(routing) => keys(self.providers, &routing).into_iter().next().map(|(_, key)| (provider, key)),
                     None => self.providers.usable_key(provider).ok().map(|key| (provider, key)),
                 }
@@ -101,12 +118,14 @@ pub(crate) enum Applied {
 
 pub(crate) fn apply(providers: &ModelProviders, request: &mut PromptRequest) -> Applied {
     let Some(routing) = installed() else { return Applied::Nothing };
-    let rules = routing.rules();
-    if rules.is_empty() {
+    let book = routing.book();
+    if book.rules.is_empty() {
         return Applied::Nothing;
     }
-    let who = routing.who(request.host.owner.as_deref(), request.host.attribution.item.as_deref());
-    let mut asked = Asked { providers, rules: &rules, who, request: request.clone() };
+    let owner = request.host.owner.clone();
+    let item = request.host.attribution.item.clone();
+    let mut asked =
+        Asked { providers, routing, book, owner, item, rotated: Vec::new(), request: request.clone() };
     let tiers = agent_engine::tiers::current();
     let session_tier = tiers.all().iter().find(|spec| spec.session).map(|spec| spec.name.clone());
     let main = asked.main(session_tier.as_deref());
@@ -114,6 +133,7 @@ pub(crate) fn apply(providers: &ModelProviders, request: &mut PromptRequest) -> 
         asked.tier(&spec.name);
     }
     asked.request.host.credentials.other_models = asked.others();
+    providers.advance(&asked.rotated);
     *request = asked.request;
     if main { Applied::All } else { Applied::Roles }
 }

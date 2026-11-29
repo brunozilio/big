@@ -1,194 +1,275 @@
+use serde_json::json;
+
 use super::*;
 use crate::Language;
 
-fn rule(id: &str, subjects: Vec<Subject>, accounts: &[&str]) -> AiRule {
+fn rule(id: &str, when: Vec<Condition>, uses: &[&str]) -> AiRule {
     AiRule {
         id: id.into(),
         name: format!("rule {id}"),
-        subjects,
-        role: None,
-        accounts: accounts.iter().map(|account| (*account).to_owned()).collect(),
+        when,
+        uses: uses.iter().map(|entry| (*entry).to_owned()).collect(),
         model: None,
         spread: Spread::Order,
-        usage_cap: DEFAULT_CAP,
-        falls_back: false,
     }
 }
 
-fn ana_in(teams: &[&str]) -> Who {
-    Who { person: Some("ana".into()), teams: teams.iter().map(|team| (*team).to_owned()).collect() }
+fn book(rules: Vec<AiRule>) -> RoutingBook {
+    RoutingBook { rules, ..RoutingBook::default() }
+}
+
+fn ana() -> Facts {
+    Facts::default().with("person", &["ana"]).with("team", &["a", "b"]).with(ROLE, &["main"])
 }
 
 fn all_fine(_: Option<&str>, _: &str) -> Standing {
     Standing::default()
 }
 
+fn first_turn(_: &str) -> u64 {
+    0
+}
+
+fn routed(book: &RoutingBook, facts: &Facts, check: &Check<'_>) -> Routing {
+    resolve(book, facts, check, &first_turn).expect("a rule matched")
+}
+
 #[test]
-fn a_person_rule_beats_a_team_rule_which_beats_the_organization_rule() {
+fn every_matching_rule_adds_its_accounts_in_list_order_without_repeats() {
     let rules = vec![
-        rule("org", vec![Subject::org()], &["p:o"]),
-        rule("team", vec![Subject::team("a")], &["p:t"]),
-        rule("ana", vec![Subject::person("ana")], &["p:a"]),
+        rule("mine", vec![Condition::new("person", &["ana"])], &["p:1", "p:2"]),
+        rule("other", vec![Condition::new("person", &["bia"])], &["p:9"]),
+        rule("team", vec![Condition::new("team", &["b", "z"])], &["p:2", "p:3"]),
+        rule("all", Vec::new(), &["p:4", "p:1"]),
     ];
-    assert_eq!(winner(&rules, &ana_in(&["a"]), Some("main")).map(|r| r.id.as_str()), Some("ana"));
-    let bia = Who { person: Some("bia".into()), teams: vec!["a".into()] };
-    assert_eq!(winner(&rules, &bia, Some("main")).map(|r| r.id.as_str()), Some("team"));
-    let caio = Who { person: Some("caio".into()), teams: Vec::new() };
-    assert_eq!(winner(&rules, &caio, Some("main")).map(|r| r.id.as_str()), Some("org"));
+    let routing = routed(&book(rules), &ana(), &all_fine);
+    assert_eq!(routing.accounts, ["p:1", "p:2", "p:3", "p:4"]);
+    assert_eq!(routing.rule.as_deref(), Some("mine"));
+    assert_eq!(routing.matched, ["rule mine", "rule team", "rule all"]);
 }
 
 #[test]
-fn a_person_in_two_teams_gets_the_rule_higher_in_the_list() {
-    let rules = vec![rule("b", vec![Subject::team("b")], &["p:b"]), rule("a", vec![Subject::team("a")], &["p:a"])];
-    assert_eq!(winner(&rules, &ana_in(&["a", "b"]), None).map(|r| r.id.as_str()), Some("b"));
+fn the_admin_s_order_is_the_priority_whatever_the_rule_names() {
+    let rules =
+        vec![rule("all", Vec::new(), &["p:org"]), rule("mine", vec![Condition::new("person", &["ana"])], &["p:mine"])];
+    assert_eq!(routed(&book(rules), &ana(), &all_fine).accounts, ["p:org", "p:mine"]);
 }
 
 #[test]
-fn a_role_rule_serves_only_its_role_and_an_every_role_rule_serves_all() {
-    let mut small = rule("small", vec![Subject::org()], &["p:s"]);
-    small.role = Some("small".into());
-    let rules = vec![small, rule("all", vec![Subject::team("a")], &["p:a"])];
-    let who = ana_in(&["a"]);
-    assert_eq!(winner(&rules, &who, Some("small")).map(|r| r.id.as_str()), Some("all"), "team beats org");
-    let outsider = Who::default();
-    assert_eq!(winner(&rules, &outsider, Some("small")).map(|r| r.id.as_str()), Some("small"));
-    assert_eq!(winner(&rules, &outsider, Some("plan")), None);
+fn every_condition_of_a_rule_must_hold_and_an_empty_when_matches_any_run() {
+    let both = rule("both", vec![Condition::new("person", &["ana"]), Condition::new(ROLE, &["small"])], &["p:1"]);
+    let rules = book(vec![both]);
+    assert!(resolve(&rules, &ana(), &all_fine, &first_turn).is_none(), "ana's main run is not small");
+    let small = ana().with(ROLE, &["small"]);
+    assert_eq!(routed(&rules, &small, &all_fine).accounts, ["p:1"]);
+    let nobody = Facts::default();
+    assert!(resolve(&rules, &nobody, &all_fine, &first_turn).is_none(), "a missing fact never matches");
+    assert!(resolve(&book(vec![rule("any", Vec::new(), &["p:1"])]), &nobody, &all_fine, &first_turn).is_some());
+    assert!(resolve(&book(Vec::new()), &ana(), &all_fine, &first_turn).is_none());
 }
 
 #[test]
-fn no_rule_for_the_person_leaves_the_run_as_it_was() {
-    let rules = vec![rule("team", vec![Subject::team("z")], &["p:z"])];
-    assert!(resolve(&rules, &ana_in(&[]), Some("main"), &all_fine, 0).is_none());
-    assert!(resolve(&[], &ana_in(&[]), Some("main"), &all_fine, 0).is_none());
+fn a_pool_expands_in_its_order_and_mixes_with_accounts() {
+    let mut rules = book(vec![rule("r", Vec::new(), &["p:0", "pool:fast", "p:2"])]);
+    rules.pools.push(Pool { id: "fast".into(), name: "Fast".into(), accounts: vec!["p:2".into(), "p:1".into()] });
+    assert_eq!(routed(&rules, &ana(), &all_fine).accounts, ["p:0", "p:2", "p:1"]);
+    assert_eq!(split_ref(&pool_ref("fast")), None);
+    assert_eq!(split_ref(&account_ref("p", "a:b")), Some(("p", "a:b")));
 }
 
 #[test]
-fn accounts_are_tried_in_order_and_skipped_ones_say_why() {
-    let rules = vec![rule("r", vec![Subject::org()], &["p:busy", "p:off", "p:ok", "p:key"])];
+fn skipped_accounts_say_why_and_the_next_rule_takes_over() {
+    let mut rules =
+        book(vec![rule("first", Vec::new(), &["p:busy", "p:off"]), rule("next", Vec::new(), &["p:off", "p:ok"])]);
+    rules.rules[0].model = Some("p:big".into());
+    rules.rules[1].model = Some("p:mini".into());
+    rules.accounts.push(AccountSetting { reference: "p:busy".into(), usage_cap: Some(80) });
     let check = |_: Option<&str>, account: &str| match account {
-        "p:busy" => Standing { used: Some(95.0), ..Standing::default() },
+        "p:busy" => Standing { used: Some(85.0), ..Standing::default() },
         "p:off" => Standing { blocked: true, ..Standing::default() },
         _ => Standing::default(),
     };
-    let routing = resolve(&rules, &Who::default(), Some("main"), &check, 0).expect("routed");
-    assert_eq!(routing.accounts, ["p:ok", "p:key"]);
-    assert_eq!(routing.rule.as_deref(), Some("r"));
+    let routing = routed(&rules, &ana(), &check);
+    assert_eq!(routing.accounts, ["p:ok"]);
+    assert_eq!((routing.rule.as_deref(), routing.model.as_deref()), (Some("next"), Some("p:mini")));
     let skips: Vec<Skip> = routing.skipped.iter().map(|skipped| skipped.skip).collect();
-    assert_eq!(skips, [Skip::Capped { used: 95.0, cap: 90 }, Skip::Blocked]);
+    assert_eq!(skips, [Skip::Capped { used: 85.0, cap: 80 }, Skip::Blocked], "each account once");
 }
 
 #[test]
-fn an_account_under_the_cap_or_without_a_window_is_used() {
-    assert_eq!(Standing { used: Some(89.9), ..Standing::default() }.skip(90), None);
-    assert_eq!(Standing::default().skip(1), None);
-    assert!(Standing { lapsed: true, used: Some(99.0), ..Standing::default() }.skip(90) == Some(Skip::Lapsed));
+fn later_rules_are_checked_against_the_model_the_first_usable_rule_fixed() {
+    let mut rules = book(vec![rule("first", Vec::new(), &["q:1"]), rule("next", Vec::new(), &["r:1"])]);
+    rules.rules[0].model = Some("q:mini".into());
+    rules.rules[1].model = Some("r:mini".into());
+    let check = |model: Option<&str>, account: &str| Standing {
+        elsewhere: model.and_then(|model| model.split(':').next()) != account.split(':').next(),
+        ..Standing::default()
+    };
+    let routing = routed(&rules, &ana(), &check);
+    assert_eq!((routing.accounts.clone(), routing.model.as_deref()), (vec!["q:1".to_owned()], Some("q:mini")));
+    assert_eq!(routing.skipped[0].skip, Skip::Elsewhere);
 }
 
 #[test]
-fn a_rotating_rule_starts_each_run_on_the_next_account() {
-    let mut spread_rule = rule("r", vec![Subject::org()], &["p:1", "p:2", "p:3"]);
-    spread_rule.spread = Spread::Rotate;
-    let rules = vec![spread_rule];
-    let first = |turn| resolve(&rules, &Who::default(), None, &all_fine, turn).expect("routed").accounts;
-    assert_eq!(first(0), ["p:1", "p:2", "p:3"]);
-    assert_eq!(first(1), ["p:2", "p:3", "p:1"]);
-    assert_eq!(first(5), ["p:3", "p:1", "p:2"]);
+fn an_account_cap_only_applies_when_set_and_reached() {
+    assert_eq!(Standing { used: Some(89.9), ..Standing::default() }.skip(Some(90)), None);
+    assert_eq!(Standing { used: Some(99.0), ..Standing::default() }.skip(None), None, "no cap");
+    assert_eq!(Standing::default().skip(Some(1)), None, "no window read");
+    assert_eq!(
+        Standing { used: Some(90.0), ..Standing::default() }.skip(Some(90)),
+        Some(Skip::Capped { used: 90.0, cap: 90 })
+    );
+    assert_eq!(Standing { lapsed: true, used: Some(99.0), ..Standing::default() }.skip(Some(90)), Some(Skip::Lapsed));
 }
 
 #[test]
-fn a_rule_that_falls_back_continues_with_the_organization_rule() {
-    let mut own = rule("ana", vec![Subject::person("ana")], &["p:mine"]);
-    own.falls_back = true;
-    let mut org = rule("org", vec![Subject::org()], &["p:org"]);
-    org.model = Some("p:big".into());
-    let rules = vec![own.clone(), org.clone()];
-    let none_mine = |_: Option<&str>, account: &str| Standing { lapsed: account == "p:mine", ..Standing::default() };
-    let routing = resolve(&rules, &ana_in(&[]), Some("main"), &none_mine, 0).expect("routed");
-    assert_eq!((routing.rule.as_deref(), routing.accounts.clone()), (Some("org"), vec!["p:org".to_owned()]));
-    assert_eq!(routing.model.as_deref(), Some("p:big"), "the organization rule's own model");
-    assert_eq!(routing.winner, "ana", "the rule that won is still the person's");
-    let routing = resolve(&rules, &ana_in(&[]), Some("main"), &all_fine, 0).expect("routed");
-    assert_eq!(routing.accounts, ["p:mine", "p:org"], "the organization's accounts hand over after the own ones");
-    own.falls_back = false;
-    let routing = resolve(&[own, org], &ana_in(&[]), Some("main"), &none_mine, 0).expect("routed");
-    assert!(routing.refused());
+fn a_rotating_rule_starts_on_the_account_of_its_turn() {
+    let mut rules = book(vec![rule("r", Vec::new(), &["p:1", "p:2", "p:3"]), rule("s", Vec::new(), &["p:4"])]);
+    rules.rules[0].spread = Spread::Rotate;
+    let first = |turn: u64| resolve(&rules, &ana(), &all_fine, &move |_| turn).expect("routed");
+    assert_eq!(first(0).accounts, ["p:1", "p:2", "p:3", "p:4"]);
+    assert_eq!(first(1).accounts, ["p:2", "p:3", "p:1", "p:4"]);
+    assert_eq!(first(5).accounts, ["p:3", "p:1", "p:2", "p:4"]);
+    assert_eq!(first(0).rotated, ["r"]);
+}
+
+#[test]
+fn headroom_puts_the_account_with_most_capacity_left_first() {
+    let mut rules = book(vec![rule("r", Vec::new(), &["p:hot", "p:key", "p:warm", "p:low-cap"])]);
+    rules.rules[0].spread = Spread::Headroom;
+    rules.accounts.push(AccountSetting { reference: "p:low-cap".into(), usage_cap: Some(50) });
+    let check = |_: Option<&str>, account: &str| {
+        let used = match account {
+            "p:hot" => Some(80.0),
+            "p:warm" => Some(30.0),
+            "p:low-cap" => Some(5.0),
+            _ => None,
+        };
+        Standing { used, ..Standing::default() }
+    };
+    assert_eq!(routed(&rules, &ana(), &check).accounts, ["p:key", "p:warm", "p:low-cap", "p:hot"]);
+    let mut tie = book(vec![rule("t", Vec::new(), &["p:a", "p:b"])]);
+    tie.rules[0].spread = Spread::Headroom;
+    tie.accounts.push(AccountSetting { reference: "p:b".into(), usage_cap: Some(10) });
+    assert_eq!(routed(&tie, &ana(), &all_fine).accounts, ["p:a", "p:b"], "no usage is full headroom, ties keep order");
+}
+
+#[test]
+fn nothing_usable_refuses_naming_the_rules_and_each_account() {
+    let rules = book(vec![rule("mine", Vec::new(), &["p:mine"]), rule("x", Vec::new(), &["p:other"])]);
+    let lapsed = |_: Option<&str>, _: &str| Standing { lapsed: true, ..Standing::default() };
+    let routing = routed(&rules, &ana(), &lapsed);
+    assert!(routing.refused() && routing.rule.is_none());
     let said = refusal(&routing, Language::English, &|account| account.to_owned());
-    assert!(said.contains("rule ana") && said.contains("p:mine") && said.contains("expired"), "{said}");
+    assert!(said.contains("rule mine") && said.contains("rule x") && said.contains("p:other"), "{said}");
+    assert!(said.contains("expired"), "{said}");
+    let spanish = refusal(&routing, Language::Spanish, &|account| account.to_owned());
+    assert!(spanish.contains("expiró"), "{spanish}");
 }
 
 #[test]
-fn the_check_sees_the_model_the_rule_names() {
-    let mut own = rule("r", vec![Subject::org()], &["q:1"]);
-    own.model = Some("q:mini".into());
-    let check = |model: Option<&str>, _: &str| Standing { elsewhere: model != Some("q:mini"), ..Standing::default() };
-    let routing = resolve(&[own], &Who::default(), Some("small"), &check, 0).expect("routed");
-    assert_eq!(routing.accounts, ["q:1"]);
+fn plan_usage_is_wanted_sooner_only_for_accounts_near_their_cap() {
+    let mut rules = book(Vec::new());
+    rules.accounts.push(AccountSetting { reference: "p:1".into(), usage_cap: Some(80) });
+    rules.accounts.push(AccountSetting { reference: "p:2".into(), usage_cap: None });
+    assert!(!rules.wants_fresh_usage(&|_| Some(69.0)));
+    assert!(rules.wants_fresh_usage(&|account| (account == "p:1").then_some(70.0)));
+    assert!(!rules.wants_fresh_usage(&|account| (account == "p:2").then_some(99.0)));
 }
 
 fn known() -> Known {
     Known {
         accounts: vec!["p:1".into(), "p:2".into()],
-        roles: vec!["main".into(), "small".into()],
-        people: vec!["ana".into()],
-        teams: vec!["a".into()],
+        fields: vec![("person".into(), vec!["ana".into()]), (ROLE.into(), vec!["main".into(), "small".into()])],
     }
 }
 
 #[test]
-fn rules_naming_what_exists_are_valid() {
-    let mut small = rule("s", vec![Subject::org()], &["p:2"]);
-    small.role = Some("small".into());
-    let rules = vec![
-        rule("a", vec![Subject::person("ana"), Subject::team("a")], &["p:1"]),
-        rule("o", vec![Subject::org()], &["p:1"]),
-        small,
-    ];
-    assert_eq!(validate(&rules, &known(), "every role"), Ok(()));
+fn a_book_naming_what_exists_is_valid() {
+    let mut valid = book(vec![
+        rule("a", vec![Condition::new("person", &["ana"]), Condition::new(ROLE, &["small"])], &["p:1", "pool:x"]),
+        rule("b", Vec::new(), &["pool:x"]),
+    ]);
+    valid.rules[1].name = String::new();
+    valid.pools.push(Pool { id: "x".into(), name: String::new(), accounts: vec!["p:2".into()] });
+    valid.accounts.push(AccountSetting { reference: "p:1".into(), usage_cap: Some(100) });
+    valid.accounts.push(AccountSetting { reference: "p:2".into(), usage_cap: None });
+    assert_eq!(validate(&valid, &known()), Ok(()));
 }
 
 #[test]
-fn a_rule_naming_what_does_not_exist_is_refused() {
-    let refused = |rule: AiRule| validate(&[rule], &known(), "every role").err();
-    assert_eq!(
-        refused(rule("x", vec![Subject::person("zé")], &["p:1"])),
-        Some(Invalid::UnknownPerson("rule x".into(), "zé".into()))
-    );
-    assert!(matches!(refused(rule("x", vec![Subject::team("z")], &["p:1"])), Some(Invalid::UnknownTeam(..))));
-    assert!(matches!(refused(rule("x", vec![Subject::org()], &["p:9"])), Some(Invalid::UnknownAccount(..))));
-    assert!(matches!(refused(rule("x", vec![Subject::org()], &[])), Some(Invalid::NoAccount(..))));
-    assert!(matches!(refused(rule("x", Vec::new(), &["p:1"])), Some(Invalid::NoSubject(..))));
-    let mut role = rule("x", vec![Subject::org()], &["p:1"]);
-    role.role = Some("giant".into());
-    assert!(matches!(refused(role), Some(Invalid::UnknownRole(..))));
+fn a_book_naming_what_does_not_exist_is_refused() {
+    let refused = |rules: RoutingBook| validate(&rules, &known()).err();
+    assert_eq!(refused(book(vec![rule("x", Vec::new(), &[])])), Some(Invalid::NoUse("rule x".into())));
+    assert!(matches!(refused(book(vec![rule("x", Vec::new(), &["p:9"])])), Some(Invalid::UnknownAccount(..))));
+    assert!(matches!(refused(book(vec![rule("x", Vec::new(), &["pool:no"])])), Some(Invalid::UnknownPool(..))));
+    let odd = rule("x", vec![Condition::new("planet", &["mars"])], &["p:1"]);
+    assert!(matches!(refused(book(vec![odd])), Some(Invalid::UnknownField(..))));
+    let giant = rule("x", vec![Condition::new(ROLE, &["giant"])], &["p:1"]);
+    assert!(matches!(refused(book(vec![giant])), Some(Invalid::UnknownValue(..))));
+    let same = book(vec![rule("x", Vec::new(), &["p:1"]), rule("x", Vec::new(), &["p:2"])]);
+    assert_eq!(refused(same), Some(Invalid::SameId("x".into())));
+    assert_eq!(refused(book(vec![rule(" ", Vec::new(), &["p:1"])])), Some(Invalid::NoId));
     for cap in [0, 101] {
-        let mut capped = rule("x", vec![Subject::org()], &["p:1"]);
-        capped.usage_cap = cap;
-        assert!(matches!(refused(capped), Some(Invalid::Cap(..))), "{cap}");
+        let mut capped = book(Vec::new());
+        capped.accounts.push(AccountSetting { reference: "p:1".into(), usage_cap: Some(cap) });
+        assert_eq!(refused(capped), Some(Invalid::Cap("p:1".into())), "{cap}");
     }
-}
-
-#[test]
-fn only_one_organization_rule_per_role() {
-    let two = vec![rule("a", vec![Subject::org()], &["p:1"]), rule("b", vec![Subject::org()], &["p:2"])];
-    assert_eq!(validate(&two, &known(), "every role"), Err(Invalid::TwoOrgRules("every role".into())));
-    let mut small = rule("b", vec![Subject::org()], &["p:2"]);
-    small.role = Some("small".into());
-    assert_eq!(validate(&[rule("a", vec![Subject::org()], &["p:1"]), small], &known(), "every role"), Ok(()));
-    let same = vec![rule("a", vec![Subject::team("a")], &["p:1"]), rule("a", vec![Subject::team("a")], &["p:1"])];
-    assert_eq!(validate(&same, &known(), "every role"), Err(Invalid::SameId("a".into())));
+    let mut gone = book(Vec::new());
+    gone.accounts.push(AccountSetting { reference: "p:9".into(), usage_cap: None });
+    assert!(matches!(refused(gone), Some(Invalid::UnknownSetting(..))));
+    let mut pools = book(Vec::new());
+    pools.pools = vec![Pool { id: "x".into(), ..Pool::default() }, Pool { id: "x".into(), ..Pool::default() }];
+    assert_eq!(refused(pools), Some(Invalid::SamePool("x".into())));
+    let mut nested = book(Vec::new());
+    nested.pools = vec![Pool { id: "x".into(), accounts: vec!["pool:y".into()], ..Pool::default() }];
+    assert!(matches!(refused(nested), Some(Invalid::NestedPool(..))));
+    let empty = rule("x", vec![Condition::new(ROLE, &[])], &["p:1"]);
+    assert!(matches!(refused(book(vec![empty])), Some(Invalid::NoValues(..))));
+    let mut hollow = book(vec![rule("x", Vec::new(), &["pool:e"])]);
+    hollow.pools.push(Pool { id: "e".into(), ..Pool::default() });
+    assert_eq!(validate(&hollow, &known()), Ok(()), "an empty pool may be saved");
     assert!(Invalid::Cap("x".into()).said().iter().all(|text| text.contains("100")));
 }
 
 #[test]
-fn a_rule_reads_and_writes_the_shape_the_screen_uses() {
-    let text = r#"{"id":"r","name":"R","subjects":[{"kind":"team","id":"a"},{"kind":"org"}],"role":null,
-        "accounts":["p:1"],"model":null,"spread":"rotate","usageCap":80,"fallsBack":true}"#;
-    let read: AiRule = serde_json::from_str(text).expect("rule");
-    assert_eq!((read.spread, read.usage_cap, read.falls_back), (Spread::Rotate, 80, true));
-    let written = serde_json::to_value(&read).expect("json");
-    assert_eq!(written["role"], serde_json::Value::Null);
-    assert_eq!(written["subjects"][1], serde_json::json!({ "kind": "org" }));
-    let bare: AiRule = serde_json::from_str(r#"{"id":"r"}"#).expect("defaults");
-    assert_eq!((bare.usage_cap, bare.spread), (DEFAULT_CAP, Spread::Order));
-    assert_eq!(split_ref(&account_ref("p", "a:b")), Some(("p", "a:b")));
+fn a_book_reads_and_writes_the_shape_the_screen_uses() {
+    let text = json!({
+        "rules": [{ "id": "r", "name": "", "when": [{ "field": "team", "values": ["a"] }], "use": ["pool:x"],
+            "model": null, "spread": "headroom" }],
+        "pools": [{ "id": "x", "name": "X", "accounts": ["p:1"] }],
+        "accounts": [{ "ref": "p:1", "usageCap": null }],
+    });
+    let read: RoutingBook = serde_json::from_value(text.clone()).expect("book");
+    assert_eq!(read.rules[0].spread, Spread::Headroom);
+    assert_eq!(serde_json::to_value(&read).expect("json"), text);
+    let bare: AiRule = serde_json::from_value(json!({ "id": "r", "use": ["p:1"] })).expect("defaults");
+    assert_eq!((bare.spread, bare.when.len(), bare.model), (Spread::Order, 0, None));
+}
+
+#[test]
+fn old_rules_become_conditions_and_their_caps_move_to_the_accounts() {
+    let rows = vec![
+        json!({ "id": "org", "name": "Org", "subjects": [{ "kind": "org" }], "role": null, "accounts": ["p:1"],
+            "model": null, "spread": "order", "usageCap": 90, "fallsBack": false }),
+        json!({ "id": "both", "name": "Both", "subjects": [{ "kind": "team", "id": "a" }, { "kind": "person", "id": "ana" }],
+            "role": "small", "accounts": ["p:1", "p:2"], "model": "p:mini", "spread": "rotate", "usageCap": 70,
+            "fallsBack": true }),
+        json!({ "id": "team", "subjects": [{ "kind": "team", "id": "b" }], "accounts": ["p:3"] }),
+    ];
+    let mut accounts = vec![AccountSetting { reference: "p:3".into(), usage_cap: Some(50) }];
+    let (rules, changed) = upgraded(rows, &mut accounts).expect("migrated");
+    assert!(changed);
+    let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
+    assert_eq!(ids, ["both", "both-team", "team", "org"], "person before team before organization");
+    assert_eq!(rules[0].when, [Condition::new("person", &["ana"]), Condition::new(ROLE, &["small"])]);
+    assert_eq!(rules[1].when, [Condition::new("team", &["a"]), Condition::new(ROLE, &["small"])]);
+    assert_eq!((rules[1].spread, rules[1].model.as_deref(), rules[1].uses.len()), (Spread::Rotate, Some("p:mini"), 2));
+    assert!(rules[3].when.is_empty() && rules[3].uses == ["p:1"]);
+    let cap =
+        |reference: &str| accounts.iter().find(|setting| setting.reference == reference).and_then(|s| s.usage_cap);
+    assert_eq!((cap("p:1"), cap("p:2"), cap("p:3")), (Some(70), Some(70), Some(50)), "the lowest cap wins");
+    let fresh = vec![json!({ "id": "r", "when": [], "use": ["p:1"], "model": null, "spread": "order" })];
+    let (rules, changed) = upgraded(fresh, &mut accounts).expect("read");
+    assert!(!changed && rules[0].uses == ["p:1"]);
 }
