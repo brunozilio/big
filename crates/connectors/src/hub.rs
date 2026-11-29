@@ -145,6 +145,12 @@ impl Connectors {
         self.entry(key).map(|entry| crate::ownership::Credential::of(&entry.descriptor.auth, entry.provider.holder()))
     }
 
+    pub fn held(&self, key: &ProviderKey) -> Result<crate::ownership::Held, ActionError> {
+        self.entry(key).map(|entry| {
+            crate::ownership::Held::of(&entry.descriptor.auth, entry.provider.holder(), entry.provider.shared())
+        })
+    }
+
     pub fn told(&self, key: &ProviderKey, language: Language, text: &str) -> String {
         let said = self.entry(key).ok().and_then(|entry| entry.provider.messages(language).remove(text));
         said.unwrap_or_else(|| text.to_owned())

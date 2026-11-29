@@ -43,6 +43,29 @@ pub fn with_file(given: Map<String, Value>, section: &str, file: &Path) -> Map<S
     }
 }
 
+pub fn subtable(space: &str, name: &str) -> String {
+    format!("{space}.{name}")
+}
+
+pub fn platform(name: &str) -> bool {
+    brand::SECTIONS.iter().any(|(section, _)| *section == name)
+}
+
+pub fn former(found: Map<String, Value>, space: &str, name: &str) -> Map<String, Value> {
+    if found.is_empty() || platform(name) {
+        return Map::new();
+    }
+    let wanted = subtable(space, name);
+    tracing::warn!(section = name, %wanted, "the [{name}] section of {FILE} is deprecated: move its keys to [{wanted}]");
+    found
+}
+
+pub fn namespaced(read: &dyn Fn(&str) -> Map<String, Value>, space: &str, name: &str) -> Map<String, Value> {
+    let mut given = former(read(name), space, name);
+    given.extend(read(&subtable(space, name)));
+    given
+}
+
 pub fn read(section: &str) -> Map<String, Value> {
     files().iter().fold(built(section), |given, file| with_file(given, section, file))
 }

@@ -52,14 +52,43 @@ fn reader(named: &str, providers: &[Arc<dyn Provider>]) -> Result<Arc<dyn Provid
     Ok(Arc::clone(provider))
 }
 
+fn holder(reference: &str, providers: &[Arc<dyn Provider>]) -> Result<Arc<dyn Provider>, String> {
+    let holding: Vec<&Arc<dyn Provider>> = providers
+        .iter()
+        .filter(|provider| provider.secrets().is_some_and(|secrets| secrets.holds(reference)))
+        .collect();
+    let named = |listed: &[&Arc<dyn Provider>]| -> String {
+        listed.iter().map(|provider| provider.descriptor().key.as_str().to_owned()).collect::<Vec<_>>().join(", ")
+    };
+    match holding.as_slice() {
+        [only] => Ok(Arc::clone(only)),
+        [] => Err(format!(
+            "no connector says it holds the secret {reference}: name one in password_connector of the [database] section"
+        )),
+        several => Err(format!(
+            "the connectors {} all hold the secret {reference}: name one in password_connector of the [database] section",
+            named(several)
+        )),
+    }
+}
+
+fn chosen(
+    configured: Option<String>,
+    reference: &str,
+    providers: &[Arc<dyn Provider>],
+) -> Result<Arc<dyn Provider>, String> {
+    match configured {
+        Some(named) => reader(&named, providers),
+        None => holder(reference, providers),
+    }
+}
+
 pub fn read_with(provider: Arc<dyn Provider>, reference: String, field: String, reach: Reach) -> database::Password {
     Arc::new(move || {
         let secrets = provider.secrets().ok_or("the connector does not read secrets")?;
         let http = reach()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?;
+        let runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|error| error.to_string())?;
         let secret = runtime.block_on(secrets.secret(http.as_ref(), &reference)).map_err(|error| error.message)?;
         Ok(password_in(&secret, &field))
     })
@@ -73,9 +102,8 @@ fn reached() -> Result<Arc<dyn Http>, String> {
 fn password(providers: &[Arc<dyn Provider>]) -> Result<Option<database::Password>, String> {
     let Some(file) = configured(brand::database::PASSWORD_SECRET_FILE) else { return Ok(None) };
     let reference = read(&file)?;
-    let named = configured(brand::database::PASSWORD_CONNECTOR)
-        .ok_or_else(|| format!("{file}: no connector is configured to read the password"))?;
-    let provider = reader(&named, providers)?;
+    let provider = chosen(configured(brand::database::PASSWORD_CONNECTOR), &reference, providers)
+        .map_err(|error| format!("{file}: {error}"))?;
     let field = brand::database::PASSWORD_FIELD.trim().to_owned();
     Ok(Some(read_with(provider, reference, field, Arc::new(reached))))
 }

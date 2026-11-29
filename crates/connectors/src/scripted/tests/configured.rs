@@ -47,9 +47,9 @@ fn named(root: &Path, entry: &str, configuration: &Configuration) -> Result<Stri
 fn a_new_connector_reads_its_section_of_the_config_file_without_a_build() {
     let root = tempfile::tempdir().expect("root");
     let entry = written(root.path(), "newcomer", NEWCOMER);
-    let read = configuration(root.path(), "[newcomer]\ntitle = \"Notes\"\ntags = \"a b\"\n");
+    let read = configuration(root.path(), "[connectors.newcomer]\ntitle = \"Notes\"\ntags = \"a b\"\n");
     assert_eq!(named(root.path(), &entry, &read), Ok("Notes 21 a+b".to_owned()));
-    let changed = configuration(root.path(), "[newcomer]\ntitle = \"Pad\"\npages = 4\n");
+    let changed = configuration(root.path(), "[connectors.newcomer]\ntitle = \"Pad\"\npages = 4\n");
     assert_eq!(named(root.path(), &entry, &changed), Ok("Pad 5 ".to_owned()));
 }
 
@@ -57,7 +57,7 @@ fn a_new_connector_reads_its_section_of_the_config_file_without_a_build() {
 fn a_connector_without_a_schema_keeps_reading_its_section_as_text() {
     let root = tempfile::tempdir().expect("root");
     let entry = written(root.path(), "undeclared", UNDECLARED);
-    let read = configuration(root.path(), "[undeclared]\ntitle = \"Plain\"\npages = 4\n");
+    let read = configuration(root.path(), "[connectors.undeclared]\ntitle = \"Plain\"\npages = 4\n");
     assert_eq!(named(root.path(), &entry, &read), Ok("Plain string".to_owned()));
     assert_eq!(named(root.path(), &entry, &Configuration::built()), Ok("none undefined".to_owned()));
 }
@@ -67,9 +67,12 @@ fn a_section_that_breaks_the_schema_fails_only_its_connector() {
     let root = tempfile::tempdir().expect("root");
     let broken = written(root.path(), "newcomer", NEWCOMER);
     let fine = written(root.path(), "undeclared", UNDECLARED);
-    let read = configuration(root.path(), "[newcomer]\npages = \"many\"\n\n[undeclared]\ntitle = \"Still\"\n");
+    let read = configuration(
+        root.path(),
+        "[connectors.newcomer]\npages = \"many\"\n\n[connectors.undeclared]\ntitle = \"Still\"\n",
+    );
     let refused = named(root.path(), &broken, &read).err().unwrap_or_default();
-    assert!(refused.contains("the [newcomer] section of config.toml"), "{refused}");
+    assert!(refused.contains("the [connectors.newcomer] section of config.toml"), "{refused}");
     assert!(refused.contains("`title` is required") && refused.contains("`pages` must be a whole number"), "{refused}");
     assert_eq!(named(root.path(), &fine, &read), Ok("Still undefined".to_owned()));
 }
@@ -87,7 +90,7 @@ fn no_shipped_connector_takes_a_section_of_the_platform_config() {
     let built = Configuration::built();
     for entry in super::super::entries() {
         let named = entry.rsplit('/').nth(1).unwrap_or_default();
-        assert!(built.section(named).is_empty(), "{entry}: the defaults belong in the connector's config export");
+        assert!(built.connector(named).is_empty(), "{entry}: the defaults belong in the connector's config export");
     }
 }
 
@@ -99,6 +102,49 @@ fn a_connector_takes_its_declared_defaults_and_the_config_file_still_overrides_t
             .map(|provider| provider.script.data["config"]["host"].clone())
     };
     assert_eq!(host(&Configuration::built()), Ok(serde_json::json!("figma.com")));
-    let changed = Configuration::built().with_text("[figma]\nhost = \"figma.test\"\n");
+    let changed = Configuration::built().with_text("[connectors.figma]\nhost = \"figma.test\"\n");
     assert_eq!(host(&changed), Ok(serde_json::json!("figma.test")));
+}
+
+const SEES: &str = r#"import { looks, object, read } from "sdk/connectors/contracts.ts";
+export function provider(_args, ctx) {
+  const keys = Object.keys(ctx.config).sort().map((key) => `${key}=${ctx.config[key]}`).join(" ");
+  const shared = Object.keys(ctx.connectors).filter((key) => key.includes(".") || key === "title").length;
+  return { schema_version: 2, name: `${keys}|${shared}`, capabilities: ["notes"], auth: { kind: "token", fields: [] },
+    actions: [read("notes.list", object([]), object([]), looks())] };
+}
+export function call() { return null; }
+"#;
+
+#[test]
+fn the_connector_s_subtable_sits_beside_the_platform_keys_without_reaching_them() {
+    let root = tempfile::tempdir().expect("root");
+    let entry = written(root.path(), "seer", SEES);
+    let read = configuration(root.path(), "[connectors]\nmarker = \"own\"\n\n[connectors.seer]\ntitle = \"Mine\"\n");
+    assert_eq!(named(root.path(), &entry, &read), Ok("title=Mine|0".to_owned()));
+    assert_eq!(read.section("connectors")["marker"], "own");
+    assert!(!read.section("connectors").contains_key("title"));
+    let quoted = configuration(root.path(), "[ connectors . \"seer\" ]\ntitle = \"Quoted\"\n");
+    assert_eq!(named(root.path(), &entry, &quoted), Ok("title=Quoted|0".to_owned()));
+}
+
+#[test]
+fn a_former_top_level_section_still_reaches_its_connector_and_the_subtable_wins() {
+    let root = tempfile::tempdir().expect("root");
+    let entry = written(root.path(), "seer", SEES);
+    let former = configuration(root.path(), "[seer]\ntitle = \"Old\"\npages = 2\n");
+    assert_eq!(named(root.path(), &entry, &former), Ok("pages=2 title=Old|0".to_owned()));
+    let both = configuration(root.path(), "[seer]\ntitle = \"Old\"\npages = 2\n\n[connectors.seer]\ntitle = \"New\"\n");
+    assert_eq!(named(root.path(), &entry, &both), Ok("pages=2 title=New|0".to_owned()));
+}
+
+#[test]
+fn a_connector_named_like_a_platform_section_never_takes_that_section() {
+    let root = tempfile::tempdir().expect("root");
+    let platform = ["audit", "server", "web", "connectors"].into_iter().find(|name| crate::config::platform(name));
+    let platform = platform.expect("a platform section");
+    let entry = written(root.path(), platform, SEES);
+    assert_eq!(named(root.path(), &entry, &Configuration::built()), Ok("|0".to_owned()));
+    let text = format!("[{platform}]\nextra = \"x\"\n\n[connectors.{platform}]\ntitle = \"Own\"\n");
+    assert_eq!(named(root.path(), &entry, &configuration(root.path(), &text)), Ok("title=Own|0".to_owned()));
 }

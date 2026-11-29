@@ -32,7 +32,7 @@ function tokenFields(language: Language) {
 }
 
 export function provider(_args: { language?: Language }, _ctx: Ctx) {
-  const auth = { kind: "steps", using: "session" };
+  const auth = { kind: "steps", using: "session", shared: true };
   return { schema_version: 2, name: "Figma", logo: "logo.svg", capabilities: ["design"], auth, actions: design() };
 }
 

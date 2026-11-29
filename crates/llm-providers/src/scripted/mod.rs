@@ -123,7 +123,7 @@ pub const SECTION: &str = "llm";
 pub type Given<'a> = &'a (dyn Fn(&str) -> Map<String, Value> + Sync);
 
 pub fn section_of(named: &str) -> String {
-    format!("{SECTION}.{named}")
+    content::config::subtable(SECTION, named)
 }
 
 fn data_of(config: &Map<String, Value>) -> Value {
@@ -136,7 +136,7 @@ fn data_of(config: &Map<String, Value>) -> Value {
 
 fn script_of(modules: Vec<(String, String)>, named: &str, given: Given) -> Result<Script, String> {
     let section = section_of(named);
-    let given = given(&section);
+    let given = content::config::namespaced(given, SECTION, named);
     let mut script = Script { modules: Arc::new(modules), data: data_of(&given) };
     let local: Arc<dyn script::Host> = Arc::new(Local { provider: "" });
     let schema = script.invoke(content::config::EXPORT, json!({}), local).map_err(|error| error.to_string())?;

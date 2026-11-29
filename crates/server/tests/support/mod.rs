@@ -435,6 +435,7 @@ impl Provider for Web {
             site: String::new(),
             auth: AuthSpec::Loopback(Loopback::new(WebSignIn)),
             holder: Some(Credential::Service),
+            shared: false,
         };
         vec![
             AlternateAuth::token(

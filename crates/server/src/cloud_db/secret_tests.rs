@@ -11,7 +11,7 @@ use database::Target;
 use domain::connection::ProviderKey;
 use serde_json::Value;
 
-use super::{Reach, opened, password_in, read_with, reader};
+use super::{Reach, chosen, opened, password_in, read_with, reader};
 
 const REFERENCE: &str = "vault://databases/app";
 
@@ -26,6 +26,10 @@ impl SecretSource for Vault {
         } else {
             Err(ActionError::permanent(format!("no secret {reference}")))
         }
+    }
+
+    fn holds(&self, reference: &str) -> bool {
+        reference.starts_with("vault://")
     }
 }
 
@@ -120,4 +124,18 @@ fn the_password_is_the_declared_field_or_the_whole_secret() {
     assert_eq!(password_in(r#"{"username":"app","password":"s3cr3t"}"#, "password"), "s3cr3t");
     assert_eq!(password_in(r#"{"password":"s3cr3t"}"#, ""), r#"{"password":"s3cr3t"}"#);
     assert_eq!(password_in("plain", "password"), "plain");
+}
+
+#[test]
+fn without_a_name_the_one_connector_that_holds_the_reference_reads_it() {
+    let key =
+        |found: Result<Arc<dyn Provider>, String>| found.map(|provider| provider.descriptor().key.as_str().to_owned());
+    assert_eq!(key(chosen(None, REFERENCE, &providers())), Ok("vault".to_owned()));
+    assert_eq!(key(chosen(Some("vault".to_owned()), "other://x", &providers())), Ok("vault".to_owned()));
+    let nobody = key(chosen(None, "other://x", &providers())).err().unwrap_or_default();
+    assert!(nobody.starts_with("no connector says it holds the secret other://x"), "{nobody}");
+    let twice: Vec<Arc<dyn Provider>> = providers().into_iter().chain(providers()).collect();
+    let several = key(chosen(None, REFERENCE, &twice)).err().unwrap_or_default();
+    assert!(several.starts_with("the connectors vault, vault all hold the secret"), "{several}");
+    assert_eq!(key(chosen(Some("vault".to_owned()), REFERENCE, &twice)), Ok("vault".to_owned()));
 }

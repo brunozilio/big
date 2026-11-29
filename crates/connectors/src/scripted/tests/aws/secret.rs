@@ -29,6 +29,19 @@ fn the_connector_reads_secrets_and_names_the_task_variable() {
     assert_eq!(names.ok(), Some(json!([TASK])));
 }
 
+#[test]
+fn the_connector_says_it_holds_only_the_secrets_manager_arns() {
+    let provider = loaded("aws");
+    let holds =
+        |reference: &str| crate::provider::Provider::secrets(&provider).is_some_and(|secrets| secrets.holds(reference));
+    assert!(holds(ARN));
+    for other in
+        ["vault://databases/app", "arn:aws:ssm:eu-west-1:1:parameter/x", "arn:aws:secretsmanager::1:secret:x", ""]
+    {
+        assert!(!holds(other), "{other}");
+    }
+}
+
 #[tokio::test]
 async fn the_secret_is_read_with_the_task_credentials_and_signed_for_the_region() {
     let keys = r#"{"AccessKeyId":"ASIA1","SecretAccessKey":"sk","Token":"st","Expiration":"2100-01-01T00:00:00Z"}"#;

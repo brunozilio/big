@@ -59,6 +59,18 @@ impl Credential {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub credential: Credential,
+    pub shared: bool,
+}
+
+impl Held {
+    pub fn of(auth: &AuthSpec, declared: Option<Credential>, shared: bool) -> Self {
+        Self { credential: Credential::of(auth, declared), shared }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignInPolicy {
     allowed: Option<Vec<Credential>>,
@@ -91,6 +103,10 @@ impl SignInPolicy {
             None => true,
             Some(allowed) => allowed.contains(&credential) || self.any.iter().any(|key| key == provider),
         }
+    }
+
+    pub fn admits(&self, provider: &str, held: Held) -> bool {
+        held.shared || self.allows(provider, held.credential)
     }
 }
 
@@ -139,11 +155,18 @@ mod tests {
         assert!(!policy.allows("jira", Credential::Person));
         assert!(policy.allows("figma", Credential::Person));
         assert!(!SignInPolicy::parse("", "").allows("jira", Credential::Service));
+        let declared = Held { credential: Credential::Person, shared: true };
+        assert!(SignInPolicy::parse("service", "").admits("jira", declared));
+        assert!(!SignInPolicy::parse("service", "").admits("jira", Held { shared: false, ..declared }));
+        assert!(policy.admits("figma", Held { shared: false, ..declared }));
     }
 
     #[test]
     fn the_shipped_config_keeps_shared_mode_to_service_accounts() {
-        assert!(SignInPolicy::shared().allows("figma", Credential::Person));
+        let person = Held { credential: Credential::Person, shared: false };
+        assert!(!SignInPolicy::shared().admits("any", person));
+        assert!(SignInPolicy::shared().admits("any", Held { shared: true, ..person }));
+        assert!(brand::connectors::SHARED_SIGN_IN_ANY.trim().is_empty());
         assert!(!SignInPolicy::shared().allows("jira", Credential::Person));
         assert!(SignInPolicy::shared().allows("jira", Credential::Service));
         assert_eq!(PersonalAccounts::configured_for(true), PersonalAccounts::Deny);

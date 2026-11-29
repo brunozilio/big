@@ -350,11 +350,16 @@ pub struct AlternateAuth {
     pub site: String,
     pub auth: AuthSpec,
     pub holder: Option<crate::ownership::Credential>,
+    pub shared: bool,
 }
 
 impl AlternateAuth {
     pub fn credential(&self) -> crate::ownership::Credential {
         crate::ownership::Credential::of(&self.auth, self.holder)
+    }
+
+    pub fn held(&self) -> crate::ownership::Held {
+        crate::ownership::Held::of(&self.auth, self.holder, self.shared)
     }
 
     pub fn token(
@@ -372,6 +377,7 @@ impl AlternateAuth {
             site: site.to_owned(),
             auth: AuthSpec::Token(TokenSpec { fields, form }),
             holder: None,
+            shared: false,
         }
     }
 }

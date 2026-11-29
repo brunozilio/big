@@ -10,6 +10,11 @@ export function secretEnvironment(): string[] {
   return [TASK_PATH];
 }
 
+export function holdsSecret({ reference }: { reference: string }): boolean {
+  const [scheme, , service] = String(reference ?? "").split(":");
+  return scheme === "arn" && service === "secretsmanager" && regionOfReference(reference) !== undefined;
+}
+
 export function regionOfReference(reference: string): string | undefined {
   const region = reference.split(":")[3];
   return region === undefined || region === "" ? undefined : region;

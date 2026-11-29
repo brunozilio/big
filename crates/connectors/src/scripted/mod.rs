@@ -86,6 +86,7 @@ pub struct ScriptedProvider {
     labels: Labels,
     catalog: Vec<EventSpec>,
     holder: Option<Credential>,
+    shared: bool,
     ways: Ways,
 }
 
@@ -93,9 +94,13 @@ fn holder_of(auth: &Value) -> Option<Credential> {
     auth["holder"].as_str().and_then(Credential::parse)
 }
 
+fn shared_of(auth: &Value) -> bool {
+    auth["shared"].as_bool().unwrap_or(false)
+}
+
 fn data_of(config: Map<String, Value>, configuration: &Configuration) -> Value {
     let brand = json!({ "NAME": brand::NAME, "COMMAND": brand::COMMAND });
-    json!({ "config": config, "connectors": configuration.section("connectors"), "brand": brand })
+    json!({ "config": config, "connectors": configuration.section(config::SPACE), "brand": brand })
 }
 
 fn script_of(
@@ -104,12 +109,13 @@ fn script_of(
     configuration: &Configuration,
     overrides: &Map<String, Value>,
 ) -> Result<Script, String> {
-    let mut given = configuration.section(named);
+    let mut given = configuration.connector(named);
     given.extend(overrides.clone());
     let mut script = Script { modules: Arc::new(modules), data: data_of(given.clone(), configuration) };
     let schema = script.invoke_here(config::EXPORT, &json!({}), Arc::new(Local)).map_err(|error| error.message)?;
     if !schema.is_null() {
-        script.data["config"] = Value::Object(config::applied(named, &schema, &given)?);
+        let section = config::subtable(config::SPACE, named);
+        script.data["config"] = Value::Object(config::applied(&section, &schema, &given)?);
     }
     Ok(script)
 }
@@ -199,6 +205,7 @@ impl ScriptedProvider {
         let holder = holder_of(&declared.auth);
         let mut provider = ScriptedProvider {
             holder,
+            shared: shared_of(&declared.auth),
             key,
             script,
             descriptor,
@@ -369,6 +376,10 @@ impl Provider for ScriptedProvider {
         self.holder
     }
 
+    fn shared(&self) -> bool {
+        self.shared
+    }
+
     fn offered(&self, method: Option<&str>) -> Option<Offered> {
         Some(self.ways.offered(method))
     }
@@ -387,6 +398,7 @@ impl Provider for ScriptedProvider {
                     button: alternate.button,
                     site: alternate.site,
                     holder: holder_of(&alternate.auth),
+                    shared: shared_of(&alternate.auth),
                     auth,
                 })
             })

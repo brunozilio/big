@@ -78,3 +78,15 @@ fn without_a_section_every_kind_takes_the_declared_default_and_a_section_overrid
     let read = applied("x", &schema, &section).unwrap_or_default();
     assert_eq!((read["ratio"].clone(), read["tags"].clone(), read["pages"].clone()), (json!(1.5), json!(["c"]), json!(10)));
 }
+
+#[test]
+fn a_namespaced_name_reads_its_subtable_over_a_former_section_that_is_not_the_platform_s() {
+    let text = "[space.thing]\nurl = \"new\"\n\n[thing]\nurl = \"old\"\npages = 2\n\n[server]\nurl = \"platform\"\n";
+    let read = |section: &str| with_text(Map::new(), section, text);
+    assert_eq!(namespaced(&read, "space", "thing"), given(json!({ "url": "new", "pages": "2" })));
+    assert_eq!(namespaced(&read, "other", "thing"), given(json!({ "url": "old", "pages": "2" })));
+    assert!(platform("server") && !platform("thing"));
+    assert_eq!(namespaced(&read, "space", "server"), Map::new());
+    assert_eq!(former(Map::new(), "space", "thing"), Map::new());
+    assert_eq!(subtable("space", "thing"), "space.thing");
+}

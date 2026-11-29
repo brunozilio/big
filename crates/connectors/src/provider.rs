@@ -93,6 +93,10 @@ pub trait EventSource: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait SecretSource: Send + Sync + std::fmt::Debug {
     async fn secret(&self, http: &dyn Http, reference: &str) -> Result<String, ActionError>;
+
+    fn holds(&self, _reference: &str) -> bool {
+        false
+    }
 }
 
 #[async_trait]
@@ -132,6 +136,10 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
 
     fn holder(&self) -> Option<crate::ownership::Credential> {
         None
+    }
+
+    fn shared(&self) -> bool {
+        false
     }
 
     fn offered(&self, _method: Option<&str>) -> Option<crate::descriptor::Offered> {

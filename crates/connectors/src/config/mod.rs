@@ -3,7 +3,8 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-pub use content::config::{EXPORT, FILE, applied, files};
+pub use content::config::{EXPORT, FILE, applied, files, platform, subtable};
+pub const SPACE: &str = "connectors";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Configuration {
@@ -46,6 +47,14 @@ impl Configuration {
 
     pub fn section(&self, name: &str) -> Map<String, Value> {
         self.sections.get(name).cloned().unwrap_or_default()
+    }
+
+    pub fn namespaced(&self, space: &str, name: &str) -> Map<String, Value> {
+        content::config::namespaced(&|section| self.section(section), space, name)
+    }
+
+    pub fn connector(&self, name: &str) -> Map<String, Value> {
+        self.namespaced(SPACE, name)
     }
 }
 

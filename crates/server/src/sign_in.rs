@@ -140,17 +140,17 @@ fn descriptor(shared: &Shared, provider: &str) -> ApiResult<ProviderDescriptor> 
 
 fn chosen_auth(shared: &Shared, found: &ProviderDescriptor, method: Option<&str>) -> ApiResult<AuthSpec> {
     let connectors = &shared.backend.connectors;
-    let (auth, credential) = match method.filter(|method| !method.is_empty()) {
-        None => (found.auth.clone(), connectors.credential(&found.key).map_err(|_| no_such_way())?),
+    let (auth, held) = match method.filter(|method| !method.is_empty()) {
+        None => (found.auth.clone(), connectors.held(&found.key).map_err(|_| no_such_way())?),
         Some(method) => {
             let alternatives = connectors.alternatives(&found.key, shared.language()).unwrap_or_default();
             let alternative = alternatives.into_iter().find(|alternative| alternative.key == method);
             let alternative = alternative.ok_or_else(no_such_way)?;
-            let credential = alternative.credential();
-            (alternative.auth, credential)
+            let held = alternative.held();
+            (alternative.auth, held)
         }
     };
-    if !crate::scope::sign_in_policy().allows(found.key.as_str(), credential) {
+    if !crate::scope::sign_in_policy().admits(found.key.as_str(), held) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "sign_in_not_allowed", said_not_allowed()));
     }
     Ok(auth)
@@ -193,10 +193,11 @@ fn missing_client(found: &ProviderDescriptor, auth: &AuthSpec, language: Languag
     };
     client_id.trim().is_empty().then(|| {
         let name = &found.name;
+        let section = connectors::config::subtable(connectors::config::SPACE, found.key.as_str());
         language.pick(
-            format!("The {name} client id is missing: fill in the [connectors] section of config.toml."),
-            format!("Falta el client id de {name}: completa la sección [connectors] de config.toml."),
-            format!("Falta o client id do {name}: preencha a seção [connectors] do config.toml."),
+            format!("The {name} client id is missing: fill in the [{section}] section of config.toml."),
+            format!("Falta el client id de {name}: completa la sección [{section}] de config.toml."),
+            format!("Falta o client id do {name}: preencha a seção [{section}] do config.toml."),
         )
     })
 }

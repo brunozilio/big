@@ -30,7 +30,7 @@ export function headersOf(sent: Event[], token: string): Record<string, string> 
 export function deliver(ctx, creds: Creds, events: Event[]): AuditAck {
   if (events.length === 0) return { ack: 0 };
   const url = (setting(creds, URL_SETTING) ?? String(ctx.config?.url ?? "")).trim();
-  if (url === "") fail("permanent", "the sink names no destination: set url in the connection or in [webhook_jsonl] of config.toml");
+  if (url === "") fail("permanent", "the sink names no destination: set url in the connection or in [connectors.webhook_jsonl] of config.toml");
   const sent = events.slice(0, batchOf(ctx.config?.batch));
   fetch(ctx, { method: "POST", url, headers: headersOf(sent, creds?.token ?? ""), body: lines(sent) });
   return { ack: sent.length };

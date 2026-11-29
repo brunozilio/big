@@ -67,8 +67,8 @@ struct Way {
 fn ways_of(shared: &Shared, descriptor: &ProviderDescriptor) -> Vec<Way> {
     let connectors = &shared.backend.connectors;
     let policy = crate::scope::sign_in_policy();
-    let allowed = |credential| policy.allows(descriptor.key.as_str(), credential);
-    let main = connectors.credential(&descriptor.key).is_ok_and(allowed).then(|| Way {
+    let allowed = |held| policy.admits(descriptor.key.as_str(), held);
+    let main = connectors.held(&descriptor.key).is_ok_and(allowed).then(|| Way {
         method: None,
         label: String::new(),
         button: String::new(),
@@ -76,7 +76,7 @@ fn ways_of(shared: &Shared, descriptor: &ProviderDescriptor) -> Vec<Way> {
         auth: descriptor.auth.clone(),
     });
     let alternatives = connectors.alternatives(&descriptor.key, shared.language()).unwrap_or_default();
-    let others = alternatives.into_iter().filter(|alternative| allowed(alternative.credential())).map(|alternative| Way {
+    let others = alternatives.into_iter().filter(|alternative| allowed(alternative.held())).map(|alternative| Way {
         method: Some(alternative.key),
         label: alternative.label,
         button: alternative.button,

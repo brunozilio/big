@@ -60,6 +60,10 @@ impl Provider for Shared {
         self.0.holder()
     }
 
+    fn shared(&self) -> bool {
+        self.0.shared()
+    }
+
     fn offered(&self, method: Option<&str>) -> Option<crate::descriptor::Offered> {
         self.0.offered(method)
     }

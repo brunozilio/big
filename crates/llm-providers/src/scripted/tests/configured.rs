@@ -64,9 +64,17 @@ fn a_declared_default_reaches_the_provider_and_its_llm_section_overrides_it() {
     let plain = loaded("[llm]\nshared_sign_in = \"service\"\n").unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(plain.name(), "hello 0 none");
     assert_eq!(plain.settings(), &json!({ "greeting": "hello", "port": "0" }));
-    let text = "[llm]\ngreeting = \"ignored\"\n\n[llm.fixture]\ngreeting = \"hi\"\n\n[fixture]\nport = \"9\"\n";
+    let text = "[llm]\ngreeting = \"ignored\"\n\n[llm.fixture]\ngreeting = \"hi\"\n";
     let overridden = loaded(text).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(overridden.name(), "hi 0 none");
+}
+
+#[test]
+fn a_former_top_level_section_still_reaches_the_provider_and_its_llm_subtable_wins() {
+    let former = loaded("[fixture]\ngreeting = \"old\"\nport = \"9\"\n").unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(former.name(), "old 9 none");
+    let both = "[fixture]\ngreeting = \"old\"\nport = \"9\"\n\n[llm.fixture]\ngreeting = \"hi\"\n";
+    assert_eq!(loaded(both).unwrap_or_else(|error| panic!("{error}")).name(), "hi 9 none");
 }
 
 #[test]

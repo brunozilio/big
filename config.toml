@@ -13,7 +13,7 @@ marker = "ref"
 personal_accounts = "allow"
 shared_personal_accounts = "deny"
 shared_sign_in = "service"
-shared_sign_in_any = "figma"
+shared_sign_in_any = ""
 
 [llm]
 shared_sign_in = "service"
@@ -94,7 +94,7 @@ limit_mb = "10"
 url_file = ""
 ca_file = ""
 password_secret_file = ""
-password_connector = "aws"
+password_connector = ""
 password_field = "password"
 password_blocked = ""
 

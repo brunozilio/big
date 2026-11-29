@@ -5,7 +5,8 @@ pub fn values(text: &str) -> (Pairs, Vec<(String, Pairs)>) {
     let mut sections: Vec<(String, Pairs)> = Vec::new();
     for line in text.lines().map(|line| line.split_once('#').map_or(line, |(before, _)| before).trim()) {
         if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            sections.push((name.trim().to_owned(), Vec::new()));
+            let parts: Vec<&str> = name.split('.').map(|part| part.trim().trim_matches('"')).collect();
+            sections.push((parts.join("."), Vec::new()));
             continue;
         }
         let Some((key, value)) = line.split_once('=') else { continue };

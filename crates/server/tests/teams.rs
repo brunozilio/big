@@ -276,3 +276,59 @@ async fn in_shared_mode_a_person_s_ai_subscription_already_kept_is_flagged_and_n
     assert!(reason.contains("service credential") || reason.contains("credencial de serviço"), "{reason}");
     assert!(ai[1].get("reason").is_none(), "{listed}");
 }
+
+#[derive(Debug)]
+struct Declared(&'static str, bool);
+
+#[async_trait::async_trait]
+impl connectors::Provider for Declared {
+    fn descriptor(&self) -> connectors::ProviderDescriptor {
+        let mut descriptor = connectors::Provider::descriptor(&support::Picky);
+        descriptor.key = domain::connection::ProviderKey::from(self.0);
+        descriptor.name = self.0.into();
+        descriptor.auth = connectors::AuthSpec::Loopback(connectors::Loopback::new(support::WebSignIn));
+        descriptor
+    }
+
+    fn shared(&self) -> bool {
+        self.1
+    }
+
+    async fn call(
+        &self,
+        _: &dyn connectors::Http,
+        _: &connectors::Credentials,
+        _: &str,
+        _: &Value,
+        _: &str,
+    ) -> Result<Value, connectors::ActionError> {
+        Ok(json!({}))
+    }
+
+    async fn accounts(
+        &self,
+        _: &dyn connectors::Http,
+        _: &connectors::Credentials,
+    ) -> Result<Vec<connectors::AccountOption>, connectors::ActionError> {
+        Ok(Vec::new())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_a_personal_sign_in_the_connector_declares_shared_stays_offered() {
+    server::force_auth_mode(server::AuthMode::Shared);
+    let providers: Vec<std::sync::Arc<dyn connectors::Provider>> =
+        vec![std::sync::Arc::new(Declared("pairing", true)), std::sync::Arc::new(Declared("lonely", false))];
+    let world = World::equipped(support::Extra { providers, connections: Vec::new() }).await;
+    let ana = administrator(&world, "ana");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let providers = listed["providers"].as_array().cloned().unwrap_or_default();
+    let pairing = providers.iter().find(|provider| provider["key"] == "pairing").cloned().unwrap_or_default();
+    assert_eq!(pairing["signIn"].as_str(), Some("oauth"), "{listed}");
+    assert!(!providers.iter().any(|provider| provider["key"] == "lonely"), "{listed}");
+    let start = json!({ "fields": {}, "owner": "org" });
+    let (_, refused) = send(&world, &ana, Method::POST, "/api/connections/lonely/start", Some(start.clone())).await;
+    assert_eq!(refused["error"]["code"].as_str(), Some("sign_in_not_allowed"), "{refused}");
+    let (_, started) = send(&world, &ana, Method::POST, "/api/connections/pairing/start", Some(start)).await;
+    assert_ne!(started["error"]["code"].as_str(), Some("sign_in_not_allowed"), "{started}");
+}
