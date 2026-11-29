@@ -207,7 +207,7 @@ impl Connectors {
         settings: &Value,
     ) -> Result<Credentials, ActionError> {
         let token = self.keeper.access_token_of(&connection.id, &entry.descriptor.auth, &entry.alternatives).await?;
-        Ok(Credentials::new(&connection.id, &token, settings.clone()))
+        Ok(Credentials::new(&connection.id, &token, settings.clone()).by(self.method(&connection.id).await))
     }
 
     pub async fn access_token(&self, connection: &Connection) -> Result<String, ActionError> {
@@ -236,12 +236,13 @@ impl Connectors {
         idempotency_key: &str,
     ) -> Result<Value, ActionError> {
         let entry = self.entry(&connection.provider)?;
-        let spec = entry.descriptor.action(action).ok_or_else(|| unknown_action(action))?;
+        let offered = entry.provider.offered(self.method(&connection.id).await.as_deref());
+        let spec = match &offered {
+            Some(way) => way.action(action),
+            None => entry.descriptor.action(action),
+        };
+        let spec = spec.ok_or_else(|| unknown_action(action))?;
         let capability = Capability::of_action(action).ok_or_else(|| unknown_action(action))?;
-        let method = self.method(&connection.id).await;
-        if entry.provider.offered(method.as_deref()).is_some_and(|offered| !offered.takes(action)) {
-            return Err(unknown_action(action));
-        }
         if !connection.offers(&capability) {
             return Err(ActionError::permanent(format!(
                 "the connection `{}` does not offer `{capability}`",

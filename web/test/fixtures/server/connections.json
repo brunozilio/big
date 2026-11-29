@@ -26,6 +26,14 @@
       "logo": "<svg/>",
       "multiple": true,
       "name": "Fake",
+      "offers": {
+        "actions": 14,
+        "capabilities": [
+          "tracker",
+          "code",
+          "pipelines"
+        ]
+      },
       "signIn": "device",
       "site": "do Fake"
     },
@@ -64,6 +72,12 @@
       "logo": "<svg/>",
       "multiple": true,
       "name": "Picky",
+      "offers": {
+        "actions": 1,
+        "capabilities": [
+          "tracker"
+        ]
+      },
       "signIn": "device",
       "site": "do Picky"
     },
@@ -97,6 +111,12 @@
           ],
           "key": "api_token",
           "label": "Usar API token",
+          "offers": {
+            "actions": 1,
+            "capabilities": [
+              "code"
+            ]
+          },
           "signIn": "token",
           "site": "da Web"
         },
@@ -105,6 +125,12 @@
           "fields": [],
           "key": "service_login",
           "label": "Entrar com a conta de serviço",
+          "offers": {
+            "actions": 1,
+            "capabilities": [
+              "tracker"
+            ]
+          },
           "signIn": "oauth",
           "site": ""
         }
@@ -119,6 +145,12 @@
       "logo": "<svg/>",
       "multiple": true,
       "name": "Web",
+      "offers": {
+        "actions": 1,
+        "capabilities": [
+          "tracker"
+        ]
+      },
       "signIn": "oauth",
       "site": "do Web"
     },
@@ -134,6 +166,12 @@
       "logo": "<svg/>",
       "multiple": true,
       "name": "Handoff",
+      "offers": {
+        "actions": 1,
+        "capabilities": [
+          "tracker"
+        ]
+      },
       "signIn": "oauth",
       "site": "do Handoff"
     },
@@ -172,6 +210,12 @@
       "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 2v5M15 2v5\"/><path d=\"M6 7h12v4a6 6 0 0 1-12 0z\"/><path d=\"M12 17v5\"/></g></svg>",
       "multiple": true,
       "name": "MCP server",
+      "offers": {
+        "actions": 1,
+        "capabilities": [
+          "mcp"
+        ]
+      },
       "signIn": "oauth",
       "site": "do servidor MCP"
     },

@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, isMock } from '@/api'
-import type { Connection, FormField, Provider, SignInPoll } from '@/api/contract'
+import type { Connection, FormField, Provider, SignInPoll, WayOffers } from '@/api/contract'
 import { askRelay } from '@/api/relay'
 import { errorText, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
@@ -38,12 +38,19 @@ interface Way {
   fields: FormField[]
   button: string
   site: string
+  offers?: WayOffers
 }
 
 function wayOf(provider: Provider, method: string | null, t: T): Way {
   const alternative = provider.alternatives?.find((a) => a.key === method)
-  if (method && alternative) return { method, fields: alternative.fields, button: alternative.button, site: alternative.site }
-  return { method: provider.method, fields: provider.fields, button: provider.button ?? t('settings.signIn_with', { name: provider.name }), site: provider.site ?? t('settings.signIn_site', { name: provider.name }) }
+  if (method && alternative) return { method, fields: alternative.fields, button: alternative.button, site: alternative.site, offers: alternative.offers }
+  return { method: provider.method, fields: provider.fields, button: provider.button ?? t('settings.signIn_with', { name: provider.name }), site: provider.site ?? t('settings.signIn_site', { name: provider.name }), offers: provider.offers }
+}
+
+function offersText(offers: WayOffers, t: T): string {
+  const capabilities = offers.capabilities.join(', ')
+  if (offers.actions === 1) return t('settings.signIn_offersOne', { capabilities })
+  return t('settings.signIn_offers', { capabilities, count: offers.actions })
 }
 
 function flowOf(step: Step): string | null {
@@ -208,13 +215,19 @@ export function ConnectDialog({ provider: key, resume, onClose }: { provider: st
     ...(method && provider ? [{ key: null, label: provider.label ?? t('settings.signIn_withAccount', { name: provider.name }) }] : []),
     ...(provider?.alternatives ?? []).filter((a) => a.key !== method).map((a) => ({ key: a.key, label: a.label })),
   ]
+  const offers = ways.length > 0 && signIn.step.kind === 'start' && way?.offers && (
+    <p className="text-sm text-muted">{offersText(way.offers, t)}</p>
+  )
   const toggle = ways.length > 0 && (
-    <div className="flex flex-wrap gap-x-4 gap-y-1">
+    <div className="flex flex-col gap-2">
+      {offers}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
       {ways.map((w) => (
         <button key={w.key ?? ''} type="button" onClick={() => setMethod(w.key)} className="text-sm text-muted underline decoration-line-strong underline-offset-4 transition-colors hover:text-fg">
           {w.label}
         </button>
       ))}
+      </div>
     </div>
   )
   return (

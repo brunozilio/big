@@ -25,6 +25,7 @@ mod chats;
 mod cloud;
 mod cloud_db;
 mod connected_mcp;
+mod connection_ways;
 mod connections;
 mod connector_browser;
 mod connector_memory;

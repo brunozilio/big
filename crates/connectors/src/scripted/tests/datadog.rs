@@ -44,11 +44,11 @@ fn the_person_picks_the_site_and_an_unknown_one_is_refused() {
     assert_eq!(capabilities, ["mcp", "observability"].map(domain::connection::Capability::from));
     let main = provider.offered(None).unwrap_or_default();
     assert_eq!(main.capabilities, [domain::connection::Capability::from("mcp")]);
-    assert_eq!(main.actions, ["mcp.tools"]);
+    assert_eq!(main.names(), ["mcp.tools"]);
     let keys = provider.offered(Some("access_token")).unwrap_or_default();
     assert_eq!(keys.capabilities, [domain::connection::Capability::from("observability")]);
     assert_eq!(keys.actions.len(), 15);
-    assert!(keys.actions.iter().all(|action| action.starts_with("observability.")));
+    assert!(keys.names().iter().all(|action| action.starts_with("observability.")));
     assert!(!provider.presentation(Language::Portuguese).hidden);
     assert_eq!(provider.presentation(Language::English).button, "Continue on Datadog");
 }

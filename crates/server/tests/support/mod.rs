@@ -416,7 +416,8 @@ impl Provider for Web {
     fn offered(&self, method: Option<&str>) -> Option<connectors::Offered> {
         let (capability, action) =
             if method == Some("api_token") { ("code", "code.repos") } else { ("tracker", "tracker.search") };
-        Some(connectors::Offered { capabilities: vec![Capability::from(capability)], actions: vec![action.to_owned()] })
+        let actions: Vec<ActionSpec> = self.descriptor().actions.into_iter().filter(|spec| spec.name == action).collect();
+        Some(connectors::Offered { capabilities: vec![Capability::from(capability)], actions })
     }
 
     fn alternatives(&self, language: domain::Language) -> Vec<AlternateAuth> {

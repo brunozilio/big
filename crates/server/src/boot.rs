@@ -49,6 +49,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let calls = Arc::new(crate::usage_calls::StoredCalls(Arc::clone(&store)));
     let connectors = Connectors::from_providers(providers, http, keeper).with_redactor(Arc::clone(&redactor));
     let connectors = Arc::new(connectors.with_sink(sink).with_calls(calls));
+    crate::connection_ways::narrow(&store, &connectors).await;
     crate::trail::deliver(&store, &connectors)?;
     app::install_spend(Arc::new(crate::usage_calls::StoredSpend(Arc::clone(&store))));
     connectors::memory::install(Arc::new(crate::connector_memory::StoredMemory(Arc::clone(&store))));

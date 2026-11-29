@@ -41,6 +41,13 @@ describe('diálogo de conexão', () => {
     expect(dialog.getByRole('button', { name: 'Concluir' })).toBeTruthy()
   }, 10000)
 
+  test('cada forma de entrar diz o que dá acesso', async () => {
+    const dialog = await opened('github')
+    expect(dialog.getByText('Dá acesso a code, pipelines, com 24 ações')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: /token/i }))
+    expect(await dialog.findByText('Dá acesso a code, com 1 ação', {}, wait)).toBeTruthy()
+  }, 10000)
+
   test('provedor de IA usa o mesmo passo do navegador e o mesmo fim', async () => {
     const dialog = await opened('chatgpt')
     fireEvent.click(dialog.getByRole('button', { name: /Entrar com ChatGPT/ }))

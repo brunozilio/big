@@ -114,11 +114,11 @@ mod tests {
         assert_eq!(resolved.capabilities, [Capability::from("mcp"), Capability::from("observability")]);
         let names: Vec<&str> = resolved.actions.iter().map(|action| action.name.as_str()).collect();
         assert_eq!(names, ["mcp.tools", "observability.search"]);
-        assert_eq!(resolved.ways.offered(None).actions, ["mcp.tools"]);
-        assert_eq!(resolved.ways.offered(Some("access_token")).actions, ["observability.search"]);
+        assert_eq!(resolved.ways.offered(None).names(), ["mcp.tools"]);
+        assert_eq!(resolved.ways.offered(Some("access_token")).names(), ["observability.search"]);
         assert_eq!(resolved.ways.offered(Some("access_token")).capabilities, [Capability::from("observability")]);
-        assert_eq!(resolved.ways.offered(Some("other")).actions, ["mcp.tools"]);
-        assert_eq!(resolved.ways.offered(Some("gone")).actions, ["mcp.tools"]);
+        assert_eq!(resolved.ways.offered(Some("other")).names(), ["mcp.tools"]);
+        assert_eq!(resolved.ways.offered(Some("gone")).names(), ["mcp.tools"]);
     }
 
     #[test]
@@ -128,5 +128,17 @@ mod tests {
         assert!(resolved.ways.offered(None).actions.is_empty());
         let broken = json!([{ "key": "t", "capabilities": "tests" }]);
         assert!(resolve("z", &[], &[], &Value::Null, &broken).is_err_and(|error| error.contains("`t`")));
+    }
+
+    #[test]
+    fn two_ways_may_give_the_same_action_their_own_schema() {
+        let rest = ActionSpec::read("tests.run", json!({ "type": "object", "required": ["cycle"] }), json!({}), looked());
+        let alternatives = json!([{ "key": "rest", "actions": [serde_json::to_value(&rest).unwrap_or_default()] }]);
+        let main = [ActionSpec::read("tests.run", json!({ "type": "object" }), json!({}), looked())];
+        let resolved = resolve("z", &[Capability::from("tests")], &main, &Value::Null, &alternatives).expect("resolved");
+        let required = |method| resolved.ways.offered(method).action("tests.run").map(|spec| spec.input_schema["required"].clone());
+        assert_eq!(required(Some("rest")), Some(json!(["cycle"])));
+        assert_eq!(required(None), Some(Value::Null));
+        assert_eq!(resolved.actions.len(), 1);
     }
 }

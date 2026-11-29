@@ -672,6 +672,11 @@ export type AskResponse =
 
 export type SignInKind = 'oauth' | 'device' | 'sso' | 'browser' | 'token'
 
+export interface WayOffers {
+  capabilities: string[]
+  actions: number
+}
+
 export interface SignInAlternative {
   key: string
   label: string
@@ -679,6 +684,7 @@ export interface SignInAlternative {
   site: string
   signIn: SignInKind
   fields: FormField[]
+  offers?: WayOffers
 }
 
 export interface Provider {
@@ -693,6 +699,7 @@ export interface Provider {
   fields: FormField[]
   multiple: boolean
   alternatives?: SignInAlternative[]
+  offers?: WayOffers
   method?: string
   label?: string
   ai?: boolean

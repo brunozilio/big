@@ -86,11 +86,17 @@ fn ways_of(shared: &Shared, descriptor: &ProviderDescriptor) -> Vec<Way> {
     main.into_iter().chain(others).collect()
 }
 
-fn way_json(shared: &Shared, way: &Way) -> Value {
+fn offers_of(shared: &Shared, descriptor: &ProviderDescriptor, way: &Way) -> Value {
+    let offered = shared.backend.connectors.offered(&descriptor.key, way.method.as_deref());
+    let offered = offered.unwrap_or_else(|_| descriptor.clone());
+    json!({ "capabilities": offered.capabilities, "actions": offered.actions.len() })
+}
+
+fn way_json(shared: &Shared, descriptor: &ProviderDescriptor, way: &Way) -> Value {
     let (sign_in, fields) = sign_in_of(&way.auth, shared.language());
     json!({
         "key": way.method, "label": way.label, "button": way.button,
-        "site": way.site, "signIn": sign_in, "fields": fields,
+        "site": way.site, "signIn": sign_in, "fields": fields, "offers": offers_of(shared, descriptor, way),
     })
 }
 
@@ -100,7 +106,7 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
     let mut ways = ways_of(shared, descriptor).into_iter();
     let first = ways.next()?;
     let (sign_in, fields) = sign_in_of(&first.auth, shared.language());
-    let alternatives: Vec<Value> = ways.map(|way| way_json(shared, &way)).collect();
+    let alternatives: Vec<Value> = ways.map(|way| way_json(shared, descriptor, &way)).collect();
     let name = &descriptor.name;
     let button = said_with(shared, "Sign in with {}", "Iniciar sesión con {}", "Entrar com {}", name);
     let site = said_with(shared, "from {}", "de {}", "do {}", name);
@@ -111,7 +117,7 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
         "button": or(&first.button, or(&look.button, button)),
         "site": or(&first.site, or(&look.site, site)),
         "logo": logo(&descriptor.logo), "signIn": sign_in, "fields": fields, "multiple": true,
-        "alternatives": alternatives,
+        "alternatives": alternatives, "offers": offers_of(shared, descriptor, &first),
         "bindings": look.bindings,
         "custom": look.custom,
     });

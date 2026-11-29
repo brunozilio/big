@@ -16,11 +16,16 @@ pub struct Credentials {
     pub connection: ConnectionId,
     pub access_token: String,
     pub settings: Value,
+    pub method: Option<String>,
 }
 
 impl Credentials {
     pub fn new(connection: &ConnectionId, access_token: &str, settings: Value) -> Credentials {
-        Credentials { connection: connection.clone(), access_token: access_token.to_owned(), settings }
+        Credentials { connection: connection.clone(), access_token: access_token.to_owned(), settings, method: None }
+    }
+
+    pub fn by(self, method: Option<String>) -> Credentials {
+        Credentials { method, ..self }
     }
 
     pub fn setting(&self, name: &str) -> Option<&str> {

@@ -290,7 +290,7 @@ fn declared_events(script: &Script, key: &str) -> Result<Vec<EventSpec>, String>
 }
 
 pub(crate) fn creds_of(creds: &Credentials) -> Value {
-    json!({ "connection": creds.connection, "token": creds.access_token, "settings": creds.settings })
+    json!({ "connection": creds.connection, "token": creds.access_token, "settings": creds.settings, "method": creds.method })
 }
 
 fn entries() -> Vec<String> {

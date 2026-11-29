@@ -2,7 +2,7 @@ export type Language = "en" | "es" | "pt-BR";
 
 export type ErrorKind = "transient" | "auth" | "conflict" | "permanent" | "rate_limited";
 
-export type Creds = { connection: string; token: string; settings: Record<string, unknown> };
+export type Creds = { connection: string; token: string; settings: Record<string, unknown>; method?: string | null };
 
 export type Field = { name: string; label: string; help?: string; secret?: boolean; setting?: boolean; value?: string; optional?: boolean };
 
