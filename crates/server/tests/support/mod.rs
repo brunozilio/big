@@ -143,6 +143,14 @@ const ACTIONS: [&str; 13] = [
 
 #[async_trait]
 impl Provider for FakeProvider {
+    fn presentation(&self, _: domain::Language) -> connectors::Presentation {
+        let declared = json!({ "picks": [{
+            "key": "task", "capability": "tracker", "label": "Importar tarefa", "action": "tracker.search",
+            "args": { "query": "{query}" }, "list": "issues", "row": { "key": "ref", "title": "title" }, "becomes": { "source": "task" },
+        }] });
+        serde_json::from_value(declared).unwrap_or_default()
+    }
+
     fn descriptor(&self) -> ProviderDescriptor {
         ProviderDescriptor {
             key: ProviderKey::from("fake"),

@@ -73,14 +73,22 @@ impl PickSpec {
         !self.key.is_empty() && !self.action.is_empty() && !self.capability.is_empty() && !self.hidden
     }
 
+    pub fn source(&self) -> Option<&str> {
+        self.becomes["source"].as_str().filter(|kind| !kind.is_empty())
+    }
+
     pub fn shown(&self, language: Language, provider: &str) -> Value {
         let text = |value: &Value| localized(value, language, provider);
+        let mut becomes = self.becomes.clone();
+        if let Some(label) = becomes.get("label").cloned() {
+            becomes["label"] = text(&label);
+        }
         json!({
             "key": self.key, "capability": self.capability, "label": text(&self.label),
             "placeholder": text(&self.placeholder), "empty": text(&self.empty), "start": text(&self.start),
             "icon": self.icon, "scope": if self.scope.is_empty() { "application" } else { self.scope.as_str() },
             "badge": self.badge.as_ref().map(|badge| text(&badge.label)),
-            "becomes": self.becomes, "typed": self.typed, "excludes": self.excludes, "searches": searches(&self.args),
+            "becomes": becomes, "typed": self.typed, "excludes": self.excludes, "searches": searches(&self.args),
         })
     }
 

@@ -723,7 +723,7 @@ export interface PickSpec {
   icon: string | null
   scope: 'application' | 'repository'
   badge: string | null
-  becomes: { source: string } | 'base'
+  becomes: { source: string; label?: string } | 'base'
   typed: PickTyped[]
   excludes: string[]
   searches: boolean

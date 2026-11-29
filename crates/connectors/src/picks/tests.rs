@@ -79,3 +79,11 @@ fn the_shipped_defaults_cover_issue_pull_request_and_branch() {
     let keys: Vec<String> = super::defaults().into_iter().map(|spec| spec.key).collect();
     assert_eq!(keys, ["issue", "pull", "branch"]);
 }
+
+#[test]
+fn a_declared_kind_names_itself_in_the_language() {
+    let pick = spec(json!({ "key": "task", "capability": "tracker", "action": "tracker.search", "becomes": { "source": "task", "label": { "en": "Task", "es": "Tarea", "pt": "Tarefa" } } }));
+    assert_eq!(pick.source(), Some("task"));
+    assert_eq!(pick.shown(Language::English, "X")["becomes"], json!({ "source": "task", "label": "Task" }));
+    assert_eq!(spec(json!({ "key": "b", "becomes": "base" })).source(), None);
+}

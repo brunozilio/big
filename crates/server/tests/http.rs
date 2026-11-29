@@ -726,6 +726,11 @@ async fn a_new_item_needs_no_issue_and_keeps_the_base_branch_chosen_per_reposito
     assert_eq!(world.send(Method::POST, "/api/items", Some(unknown)).await.0, StatusCode::BAD_REQUEST);
     let odd = json!({ "text": "x", "sources": [{ "kind": "ticket", "subject": "K-1" }] });
     assert_eq!(world.send(Method::POST, "/api/items", Some(odd)).await.0, StatusCode::BAD_REQUEST);
+    let declared = json!({ "text": "", "sources": [{ "kind": "task", "connection": "c1", "subject": "T-9" }] });
+    let (status, task) = world.send(Method::POST, "/api/items", Some(declared)).await;
+    assert_eq!(status, StatusCode::OK, "the kind a connector declares is an origin: {task}");
+    assert_eq!(task["title"], "T-9");
+    assert_eq!(task["sources"][0]["kind"], "task");
     let branch = json!({ "sources": [{ "kind": "branch", "subject": "feature/x" }], "application": app });
     let (status, item) = world.send(Method::POST, "/api/items", Some(branch)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
@@ -1017,9 +1022,9 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
     let fake = listed["providers"].as_array().expect("providers").iter().find(|p| p["key"] == "fake").cloned();
     let picks = fake.map(|provider| provider["picks"].clone()).unwrap_or_default();
     let keys: Vec<&str> = picks.as_array().expect("picks").iter().filter_map(|pick| pick["key"].as_str()).collect();
-    assert_eq!(keys, ["issue", "pull", "branch"]);
-    assert_eq!(picks[0]["label"], "Importar issue do Fake");
-    assert_eq!(picks[0]["searches"], true);
+    assert_eq!(keys, ["task", "issue", "pull", "branch"]);
+    assert_eq!(picks[1]["label"], "Importar issue do Fake");
+    assert_eq!(picks[1]["searches"], true);
     let call = |args: Value| json!({ "action": "pick", "args": args });
     let found = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "issue", "query": "corr", "bound": "OPS" })))).await;
     assert_eq!(found.0, StatusCode::OK, "{}", found.1);

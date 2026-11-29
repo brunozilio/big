@@ -14,7 +14,7 @@ export type Pick = {
   list?: string;
   row: { key: string; title?: string; detail?: string; default?: string; muted?: string };
   badge?: { field: string; label: Text | string };
-  becomes: { source: string } | "base";
+  becomes: { source: string; label?: Text | string } | "base";
   typed?: { pattern: string; subject: string }[];
   excludes?: string[];
   hidden?: boolean;

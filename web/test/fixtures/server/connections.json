@@ -36,6 +36,23 @@
       },
       "picks": [
         {
+          "badge": null,
+          "becomes": {
+            "source": "task"
+          },
+          "capability": "tracker",
+          "empty": null,
+          "excludes": [],
+          "icon": null,
+          "key": "task",
+          "label": "Importar tarefa",
+          "placeholder": null,
+          "scope": "application",
+          "searches": true,
+          "start": null,
+          "typed": []
+        },
+        {
           "badge": "Na sprint",
           "becomes": {
             "source": "issue"

@@ -99,3 +99,19 @@ describe('opções do composer declaradas pelo conector', () => {
     expect(it.git).toEqual([{ repository: repo.id, name: repo.bindings?.code?.value ?? repo.directory, base: 'develop', head: null }])
   })
 })
+
+describe('tipo de origem declarado pelo conector', () => {
+  test('o nome do tipo vem da opção que o declara', async () => {
+    const { declaredKind, sourceLabel } = await import('@/screens/items/parts')
+    const { translate } = await import('@/i18n')
+    const t = ((key: string, vars?: Record<string, string>) => translate('pt-BR', key as never, vars)) as never
+    const task = spec({ key: 'task', capability: 'tracker', icon: 'task', becomes: { source: 'task', label: 'Tarefa' } })
+    const listed = { connections: [], providers: [provider('x', [spec({ key: 'branch', becomes: 'base' }), task])] } as unknown as Connections
+    expect(declaredKind(listed, 'task')).toBe(task)
+    expect(declaredKind(listed, 'nada')).toBeNull()
+    const source = { kind: 'task', key: 'T-9', connection: null, repository: null, provider: null, name: null, logo: null, url: null }
+    expect(sourceLabel(t, source, task)).toBe('Tarefa T-9')
+    expect(sourceLabel(t, source, null)).toBe('task T-9')
+    expect(sourceLabel(t, { ...source, kind: 'issue' })).toBe('Issue T-9')
+  })
+})

@@ -141,9 +141,25 @@ fn filled(value: &Value) -> Option<String> {
     value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
-fn source(found: &Value) -> ApiResult<Value> {
+pub(crate) fn declared_kinds(shared: &Shared) -> Vec<String> {
+    let connectors = &shared.backend.connectors;
+    let defaults = connectors::picks::defaults();
+    let mut kinds: Vec<String> = KINDS.iter().map(|kind| (*kind).to_owned()).collect();
+    for descriptor in connectors.descriptors() {
+        let look = connectors.presentation(&descriptor.key, shared.language()).unwrap_or_default();
+        let capabilities: Vec<String> = descriptor.capabilities.iter().map(|capability| capability.as_str().to_owned()).collect();
+        for spec in connectors::picks::declared(&look, &capabilities, &defaults) {
+            if let Some(kind) = spec.source().filter(|kind| !kinds.iter().any(|had| had == kind)) {
+                kinds.push(kind.to_owned());
+            }
+        }
+    }
+    kinds
+}
+
+fn source(found: &Value, kinds: &[String]) -> ApiResult<Value> {
     let kind = found["kind"].as_str().unwrap_or_default();
-    if !KINDS.contains(&kind) {
+    if !kinds.iter().any(|known| known == kind) {
         return Err(ApiError::bad(said(
             format!("Unknown source {kind}."),
             format!("No conozco el origen {kind}."),
@@ -243,9 +259,9 @@ fn matching<'a>(applications: &'a [Application], repo: &str) -> Option<(&'a Appl
 }
 
 impl<'a> Origin<'a> {
-    fn read(body: &Value, application: Option<&'a Application>) -> ApiResult<Origin<'a>> {
+    fn read(body: &Value, application: Option<&'a Application>, kinds: &[String]) -> ApiResult<Origin<'a>> {
         let listed = body["sources"].as_array().map(Vec::as_slice).unwrap_or_default();
-        let mut sources = listed.iter().map(source).collect::<ApiResult<Vec<_>>>()?;
+        let mut sources = listed.iter().map(|found| source(found, kinds)).collect::<ApiResult<Vec<_>>>()?;
         if let Some(key) = filled(&body["issue"]["key"])
             && !sources.iter().any(|source| source["kind"] == ISSUE)
         {
@@ -259,8 +275,9 @@ impl<'a> Origin<'a> {
         self.sources.iter().find(|source| source["kind"] == kind)
     }
 
-    fn primary(&self) -> &'static str {
-        KINDS.into_iter().find(|kind| self.of(kind).is_some()).unwrap_or("text")
+    fn primary(&self) -> &str {
+        let known = KINDS.into_iter().find(|kind| self.of(kind).is_some());
+        known.or_else(|| self.sources.first().and_then(|source| source["kind"].as_str())).unwrap_or("text")
     }
 
     async fn resolve(&mut self, shared: &Shared, applications: &'a [Application]) -> ApiResult<()> {
@@ -510,7 +527,7 @@ pub async fn create(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     let applications = crate::applications::all(&ctx, person.owner()).await?;
-    let mut origin = Origin::read(&body, chosen(&applications, &body)?)?;
+    let mut origin = Origin::read(&body, chosen(&applications, &body)?, &declared_kinds(&ctx))?;
     origin.resolve(&ctx, &applications).await?;
     let mut input = input(&ctx, &body, &origin)?;
     input["creator"] = json!(person.owner());

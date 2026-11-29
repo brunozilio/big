@@ -1,15 +1,15 @@
 import { api } from '@/api'
 import { ago, mins, now } from '@/api/clock'
-import { errorText, setItems } from '@/api/store'
+import { errorText, setItems, useStore } from '@/api/store'
 import type { ReactNode } from 'react'
 import { useT, type T } from '@/i18n'
 import { spoken } from '@/i18n/server'
-import type { ChangeRef, ExternalRef, Item, ItemSource, ItemStep, StepState } from '@/api/contract'
+import type { ChangeRef, Connections, ExternalRef, Item, ItemSource, ItemStep, PickSpec, StepState } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Badge, Spinner } from '@/ui/display'
 import { ProviderLogo } from '@/ui/domain'
-import { Icon, NamedIcon } from '@/ui/icon'
+import { Icon, isIconName, NamedIcon } from '@/ui/icon'
 import { motion, springPop } from '@/ui/motion'
 import { Tooltip } from '@/ui/overlay'
 import { DiffStat } from '@/ui/pill'
@@ -255,14 +255,23 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
 
 const SOURCE_KINDS = ['issue', 'pull_request', 'branch'] as const
 
-export function sourceLabel(t: T, source: ItemSource): string {
+export function declaredKind(connections: Connections | null, kind: string): PickSpec | null {
+  const picks = (connections?.providers ?? []).flatMap((p) => p.picks ?? [])
+  return picks.find((p) => p.becomes !== 'base' && p.becomes.source === kind) ?? null
+}
+
+export function sourceLabel(t: T, source: ItemSource, declared?: PickSpec | null): string {
   const kind = SOURCE_KINDS.find((k) => k === source.kind)
-  return `${kind ? t(`items.source_${kind}`) : source.kind} ${source.key}`
+  const named = declared && declared.becomes !== 'base' ? declared.becomes.label : undefined
+  return `${kind ? t(`items.source_${kind}`) : named ?? source.kind} ${source.key}`
 }
 
 export function SourceChip({ source, className }: { source: ItemSource; className?: string }) {
   const t = useT()
-  const glyph = source.kind === 'branch' ? 'branch' : source.kind === 'pull_request' ? 'hGitPullRequest' : 'sTicket'
+  const connections = useStore((s) => s.connections)
+  const declared = SOURCE_KINDS.some((k) => k === source.kind) ? null : declaredKind(connections, source.kind)
+  const named = declared?.icon && isIconName(declared.icon) ? declared.icon : null
+  const glyph = named ?? (source.kind === 'branch' ? 'branch' : source.kind === 'pull_request' ? 'hGitPullRequest' : 'sTicket')
   const body = (
     <>
       {source.logo && source.name ? <ProviderLogo logo={source.logo} name={source.name} size={13} className="text-fg" /> : <Icon name={glyph} size={13} />}
@@ -270,9 +279,9 @@ export function SourceChip({ source, className }: { source: ItemSource; classNam
     </>
   )
   const cls = cn('inline-flex h-6 min-w-0 max-w-[220px] shrink-0 items-center gap-1.5 rounded-control-sm bg-inset px-2 text-sm leading-none text-fg2', className)
-  if (!source.url) return <span aria-label={sourceLabel(t, source)} className={cls}>{body}</span>
+  if (!source.url) return <span aria-label={sourceLabel(t, source, declared)} className={cls}>{body}</span>
   return (
-    <a href={source.url} target="_blank" rel="noreferrer" aria-label={sourceLabel(t, source)} {...stop} className={cn(cls, 'transition-colors hover:bg-active hover:text-fg')}>{body}</a>
+    <a href={source.url} target="_blank" rel="noreferrer" aria-label={sourceLabel(t, source, declared)} {...stop} className={cn(cls, 'transition-colors hover:bg-active hover:text-fg')}>{body}</a>
   )
 }
 
