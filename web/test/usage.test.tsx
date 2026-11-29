@@ -71,7 +71,7 @@ describe('tela de uso', () => {
     await waitFor(() => expect(limits).toBe(2))
   })
 
-  test('sem assinatura de IA conectada aponta para as conexões', async () => {
+  test('sem assinatura de IA conectada aponta para os provedores de IA', async () => {
     const base = mockApi({ tickMs: 0, delayMs: 0 })
     const empty: Usage = { ...usageFixture(30, new Date()), totals: { costUsd: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, sessions: 0 }, byProvider: [], byModel: [], byAccount: [] }
     const view = await started({
@@ -83,8 +83,8 @@ describe('tela de uso', () => {
       usage: async () => empty,
       usageLimits: async () => ({ accounts: [] }),
     })
-    const link = await view.findByRole('link', { name: 'Ir para conexões' })
-    expect(link.getAttribute('href')).toBe('/settings/connections')
+    const link = await view.findByRole('link', { name: 'Ir para provedores de IA' })
+    expect(link.getAttribute('href')).toBe('/settings/ai')
     await waitFor(() => expect(view.getByText('Sem uso nos últimos 30 dias')).toBeTruthy())
     expect(view.queryByText('Limites do plano')).toBeNull()
   })

@@ -14,7 +14,7 @@ export function deciding(ready: boolean, applications: Application[] | null): bo
 }
 
 export function returnedTo(path: string, search: string): Resumed | null {
-  if (!path.startsWith('/settings/connections')) return null
+  if (!path.startsWith('/settings/connections') && !path.startsWith('/settings/ai')) return null
   const params = new URLSearchParams(search)
   const provider = params.get('connect')
   return provider ? { provider, flow: params.get('flow') } : null

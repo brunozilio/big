@@ -20,7 +20,7 @@ export function effortLabel(t: T, effort: Effort): string {
 
 export const DEFAULT_EFFORT: Effort = 'medium'
 
-export const AI_PROVIDERS = '/settings/connections?group=ai'
+export const AI_PROVIDERS = '/settings/ai'
 
 type View = 'effort' | 'model'
 

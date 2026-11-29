@@ -7,7 +7,7 @@ import { ConnectionIndicator } from '@/app/connection'
 import { hotkeyLabel, useEscapeBack, useHotkey } from '@/app/escape'
 import { deciding, needsOnboarding, returnedTo } from '@/app/gate'
 import { itemPath } from '@/app/palette'
-import { settingsTab } from '@/app/settingsNav'
+import { connectTab, settingsTab } from '@/app/settingsNav'
 import { useBrandTitle, useThemeSync } from '@/app/theme'
 import { useLanguageSync } from '@/i18n/sync'
 import { useT } from '@/i18n'
@@ -163,6 +163,17 @@ function useScrollMemory(page: Page) {
   return { root, remember: () => { saved.current = scroller()?.scrollTop ?? 0 } }
 }
 
+function useConnectTab(connecting: string | null, tab: string | undefined) {
+  const providers = useStore((s) => s.connections?.providers)
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!connecting || tab !== 'connections' || connectTab(connecting, providers) !== 'ai') return
+    navigate({ pathname: '/settings/ai', search: location.search }, { replace: true })
+  }, [connecting, tab, providers, location.search, navigate])
+  return (provider: string) => navigate(`/settings/${connectTab(provider, providers)}?connect=${encodeURIComponent(provider)}`)
+}
+
 function DeliveryPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -188,7 +199,7 @@ function DeliveryPage() {
     if (page === 'items') remember()
     navigate({ pathname: itemPath(id, step), search: location.search })
   }
-  const goConnect = (provider: string) => navigate(`/settings/connections?connect=${encodeURIComponent(provider)}`)
+  const goConnect = useConnectTab(connecting, params.tab)
   const patchSearch = (patch: (next: URLSearchParams) => void) => setSearch((before) => {
     const next = new URLSearchParams(before)
     patch(next)

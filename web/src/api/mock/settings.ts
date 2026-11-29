@@ -17,6 +17,7 @@ import type {
   Team,
   TeamListing,
 } from '../settingsContract'
+import { routingApi } from './routing'
 import { say } from './say'
 
 type Wait = <T>(value: () => T) => Promise<T>
@@ -282,6 +283,7 @@ export function mockSettings(wait: Wait, applications: () => Application[]): Set
     ...accessApi(wait),
     ...peopleApi(wait),
     ...teamsApi(wait),
+    ...routingApi(wait),
     artifactText: () => wait(() => say('artifactSample')),
   }
 }

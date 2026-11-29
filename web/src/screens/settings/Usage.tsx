@@ -64,7 +64,7 @@ function NoSubscription() {
         text={t('settings.usage_noSubscriptionText')}
         action={
           <Button asChild variant="primary">
-            <Link to="/settings/connections">{t('settings.usage_goConnections')}</Link>
+            <Link to="/settings/ai">{t('settings.usage_goAi')}</Link>
           </Button>
         }
       />

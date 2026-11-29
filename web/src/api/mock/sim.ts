@@ -73,7 +73,7 @@ export interface SimItem {
   triage?: Triage | null
 }
 
-export interface ConnectionState { id: string; provider: string; label: string; account: string; capabilities: string[]; status?: 'ok' | 'error' | 'blocked'; reason?: string }
+export interface ConnectionState { id: string; provider: string; label: string; account: string; capabilities: string[]; status?: 'ok' | 'error' | 'blocked'; reason?: string; way?: 'subscription' | 'api' }
 
 export const store = { clock: 0, items: [] as SimItem[], connections: [] as ConnectionState[] }
 

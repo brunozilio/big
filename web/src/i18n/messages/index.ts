@@ -12,8 +12,9 @@ import server from './server'
 import mock from './mock'
 import auth from './auth'
 import run from './run'
+import routing from './routing'
 
-export const NAMESPACES = [common, app, settings, items, chat, plan, blocks, editor, server, mock, auth, run] as const
+export const NAMESPACES = [common, app, settings, items, chat, plan, blocks, editor, server, mock, auth, run, routing] as const
 
 type KeysOf<S> = S extends Namespace<infer N, infer T> ? `${N}.${keyof T & string}` : never
 

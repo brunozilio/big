@@ -114,6 +114,7 @@ export const initialConnections = (): ConnectionState[] => [
   { id: 'c-veracode', provider: 'veracode', label: 'Veracode', account: 'API · acme', capabilities: ['security'] },
   { id: 'c-claude', provider: 'claude', label: 'Claude Team', account: 'Claude Team · ti@acme.com.br', capabilities: ['ai'] },
   { id: 'c-copilot', provider: 'copilot', label: 'Copilot Business', account: 'Copilot Business · acme', capabilities: ['ai'], status: 'error' },
+  { id: 'c-grok-api', provider: 'grok', label: 'xAI API', account: 'API key · acme', capabilities: ['ai'], way: 'api' },
   { id: 'c-kiro', provider: 'kiro', label: 'Kiro', account: 'Kiro Pro · bruno@acme.com.br', capabilities: ['ai'], status: 'blocked', reason: say('personalNotUsed', { name: 'Kiro' }) },
 ]
 

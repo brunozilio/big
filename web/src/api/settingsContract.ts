@@ -205,6 +205,67 @@ export interface TeamListing {
   serviceAccounts: ServiceAccount[]
 }
 
+export type AiSubjectKind = 'person' | 'team' | 'org'
+
+export interface AiSubject {
+  kind: AiSubjectKind
+  id?: string
+}
+
+export type AiSpread = 'order' | 'rotate'
+
+export interface AiRule {
+  id: string
+  name: string
+  subjects: AiSubject[]
+  role: string | null
+  accounts: string[]
+  model: string | null
+  spread: AiSpread
+  usageCap: number
+  fallsBack: boolean
+}
+
+export interface AiRole {
+  key: string
+  label: string
+}
+
+export interface AiAccount {
+  ref: string
+  provider: string
+  providerName: string
+  label: string
+  way: 'subscription' | 'api'
+  status: 'ok' | 'error' | 'blocked'
+  reason?: string
+}
+
+export interface AiNamed {
+  id: string
+  name: string
+}
+
+export interface AiRouting {
+  rules: AiRule[]
+  roles: AiRole[]
+  accounts: AiAccount[]
+  subjects: { people: AiNamed[]; teams: AiNamed[] }
+}
+
+export interface AiPreviewAsk {
+  person: string
+  role: string | null
+  application?: string
+}
+
+export interface AiPreview {
+  rule: string | null
+  accounts: string[]
+  skipped: { ref: string; reason: string }[]
+  refusal?: string
+}
+
 export interface SettingsApi {
   authMethods(): Promise<AuthMethods>
   me(): Promise<Me | null>
@@ -243,6 +304,9 @@ export interface SettingsApi {
   grantTeam(team: string, to: string): Promise<Team>
   revokeTeam(team: string, to: string): Promise<void>
   assignServiceAccount(key: string, owner: string): Promise<void>
+  aiRouting(): Promise<AiRouting>
+  saveAiRouting(rules: AiRule[]): Promise<AiRouting>
+  previewAiRouting(ask: AiPreviewAsk): Promise<AiPreview>
   artifactText(source: string): Promise<string>
 }
 
@@ -278,4 +342,6 @@ export const SETTINGS_ROUTES = {
   member: (id: string, user: string) => `${team(id)}/members/${encodeURIComponent(user)}`,
   grant: (id: string, to: string) => `${team(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',
+  aiRouting: '/api/ai/routing',
+  aiPreview: '/api/ai/routing/preview',
 }

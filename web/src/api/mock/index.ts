@@ -22,7 +22,7 @@ export interface MockOptions {
 
 function wireConnections(): Connections {
   const providers = allProviders().filter((p) => !p.hidden).map(({ capabilities, accounts: _a, choose: _h, paste: _p, hidden: _x, ...p }) => ({ ...p, ai: capabilities.includes('ai') }))
-  return { providers, connections: store.connections.map((c) => ({ ...c, status: c.status ?? 'ok' })), repositoryKinds: repositoryKinds() }
+  return { providers, connections: store.connections.map(({ way: _w, ...c }) => ({ ...c, status: c.status ?? 'ok' })), repositoryKinds: repositoryKinds() }
 }
 
 export function wireModels(): Models {
@@ -32,7 +32,7 @@ export function wireModels(): Models {
   return { models: served, default: served[0]?.id ?? null }
 }
 
-interface Flow { provider: string; polls: number; chosen: string | null; started: number; fields: Record<string, string> }
+interface Flow { provider: string; polls: number; chosen: string | null; started: number; fields: Record<string, string>; pasted?: boolean }
 
 function mcpServer(fields: Record<string, string>) {
   const url = (fields.url ?? '').trim()
@@ -209,7 +209,10 @@ export function mockApi(options: MockOptions = {}): Api {
       const flow = `f-${provider}-${Date.now()}`
       flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields })
       const pasted = method !== undefined && (p.alternatives?.find((a) => a.key === method)?.signIn ?? p.signIn) === 'token'
-      if (method === 'api_token' || method === 'access_keys' || pasted || server?.open) return { flow, kind: 'token' }
+      if (method === 'api_token' || method === 'access_keys' || pasted || server?.open) {
+        flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields, pasted: true })
+        return { flow, kind: 'token' }
+      }
       if (p.signIn === 'device' || p.signIn === 'sso' || method === 'sso') {
         const url = provider === 'aws' ? 'https://device.sso.us-east-1.amazonaws.com/' : provider === 'grok' ? 'https://accounts.x.ai/device' : 'https://github.com/login/device'
         return { flow, kind: 'device', url, code: provider === 'aws' ? 'KQTX-WMPB' : 'WDJB-MJHT', expiresIn: 900, interval: 1 }
@@ -223,10 +226,11 @@ export function mockApi(options: MockOptions = {}): Api {
     const n = store.connections.filter((c) => c.provider === f.provider).length
     const named = f.fields.label?.trim() || (f.provider === 'mcp' ? mcpServer(f.fields).host : '')
     const label = option?.label ?? (named || p?.name || f.provider)
-    const c = { id: `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [] }
+    const c = { id: `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [], ...(f.pasted && p?.capabilities.includes('ai') ? { way: 'api' as const } : {}) }
     connect(c)
     publish({ type: 'connections', connections: wireConnections() })
-    return { ...c, status: 'ok' }
+    const { way: _w, ...shown } = c
+    return { ...shown, status: 'ok' }
   }
 
   const failing = () => {

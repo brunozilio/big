@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '@/api'
-import type { BrandingPatch, Connection, Language, OutputStyle, Provider, Theme } from '@/api/contract'
+import type { BrandingPatch, Language, OutputStyle, Theme } from '@/api/contract'
 import { errorText, setBranding, useStore } from '@/api/store'
 import { SETTINGS_GROUPS, tabShown, type SettingsTab } from '@/app/settingsNav'
 import { useAdmin, useShared } from '@/api/me'
@@ -12,7 +12,7 @@ import { Icon } from '@/ui/icon'
 import { FadeIn } from '@/ui/motion'
 import { LANGUAGES, useLanguage, useT } from '@/i18n'
 import { groupName, styleDescription, styleName } from '@/i18n/server'
-import { ConnectionCard } from './ConnectionCard'
+import { providerCards } from './ConnectionCard'
 import { AccountPanel } from '../login/Account'
 
 export type { SettingsTab } from '@/app/settingsNav'
@@ -23,6 +23,7 @@ const MemoryView = lazy(() => import('./Memory').then((m) => ({ default: m.Memor
 const PermissionsView = lazy(() => import('./Permissions').then((m) => ({ default: m.PermissionsView })))
 const UsageView = lazy(() => import('./Usage').then((m) => ({ default: m.UsageView })))
 const LibraryView = lazy(() => import('./Library').then((m) => ({ default: m.LibraryView })))
+const AiProvidersView = lazy(() => import('./AiProviders').then((m) => ({ default: m.AiProvidersView })))
 const PeopleView = lazy(() => import('./People').then((m) => ({ default: m.PeopleView })))
 
 export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onConnect: (provider: string) => void }) {
@@ -31,7 +32,7 @@ export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTa
       <SettingsNav tab={tab} onTab={onTab} />
       <FadeIn key={tab} className="min-w-0">
         <Suspense fallback={<ListSkeleton />}>
-          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'browser' ? <BrowserView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
+          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'browser' ? <BrowserView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
         </Suspense>
       </FadeIn>
     </div>
@@ -143,23 +144,9 @@ function OutputStyleSection({ brand, styles, value, onChange }: { brand: string;
   )
 }
 
-export function accountsOf(provider: Provider, connections: Connection[]) {
-  return connections.filter((c) => c.provider === provider.key)
-}
-
-function providerCards(p: Provider, connections: Connection[], onConnect: (provider: string) => void) {
-  const accounts = accountsOf(p, connections)
-  if (!p.custom) return [<ConnectionCard key={p.key} provider={p} accounts={accounts} onConnect={onConnect} />]
-  return [
-    ...accounts.map((a) => <ConnectionCard key={`${p.key}:${a.id}`} provider={p} accounts={[a]} account={a} onConnect={onConnect} />),
-    <ConnectionCard key={p.key} provider={p} accounts={[]} onConnect={onConnect} />,
-  ]
-}
-
 function ConnectionsView({ onConnect }: { onConnect: (provider: string) => void }) {
   const t = useT()
   const data = useStore((s) => s.connections)
-  const admin = useAdmin()
   const [search] = useSearchParams()
   const focus = search.get('group')
   const loaded = !!data
@@ -169,7 +156,7 @@ function ConnectionsView({ onConnect }: { onConnect: (provider: string) => void 
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [focus, loaded])
   if (!data) return <GridSkeleton />
-  const providers = data.providers.filter((p) => admin || !p.ai)
+  const providers = data.providers.filter((p) => !p.ai)
   const groups = [...new Set(providers.map((p) => p.group))]
   return (
     <div className="space-y-8">
