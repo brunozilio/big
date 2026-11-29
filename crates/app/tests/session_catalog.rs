@@ -14,7 +14,7 @@ use domain::{AgentAsk, AskId, AskKind, EngineEvent, ModelOption, PromptRequest, 
 use serde_json::{Value, json};
 
 fn model() -> ModelOption {
-    ModelOption::new("claude-opus-5-5", "Opus 5.5")
+    ModelOption::new("acme-opus-5-5", "Opus 5.5")
 }
 
 fn backend(script: Vec<EngineEvent>) -> (LocalBackend, Receiver<()>) {

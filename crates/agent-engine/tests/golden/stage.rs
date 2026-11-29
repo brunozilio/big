@@ -83,7 +83,7 @@ impl Stage {
 
     pub fn request(&self, prompt: &str) -> PromptRequest {
         let mut request =
-            PromptRequest::plain(self.project.clone(), prompt, ModelOption::new("claude-opus-5-5", "Opus 5.5"));
+            PromptRequest::plain(self.project.clone(), prompt, ModelOption::new("acme-opus-5-5", "Opus 5.5"));
         request.host.extensions = Some(Extensions { home: Some(self.home.clone()), ..Extensions::default() });
         request
     }

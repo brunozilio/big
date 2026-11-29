@@ -74,7 +74,7 @@ fn a_side_question_skips_unanswered_calls_and_needs_an_answer() {
 fn the_conversation_reads_as_plain_lines_from_its_end() {
     let history = vec![
         Message::user("first"),
-        Message::assistant(vec![Block::Thinking { text: "hidden".into(), signature: None, origin: None }]),
+        Message::assistant(vec![Block::Thinking { text: "hidden".into(), payload: None, origin: None }]),
         Message::assistant(vec![Block::Text("second".into())]),
     ];
     assert_eq!(conversation_text(&history, 1000), "User: first\nAgent: second");

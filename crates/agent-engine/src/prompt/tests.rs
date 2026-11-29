@@ -16,7 +16,7 @@ fn speaks_as_brand_and_never_as_another_product() {
     everything.tools = vec![concat!("mcp__", brand::command!(), "_memory__memory_search").to_owned()];
     let prompt = system(&everything);
     assert!(prompt.starts_with(concat!("You are ", brand::name!(), ", an interactive agent")));
-    for other in ["Claude", "Anthropic", "claude.ai", "1Password", "CLAUDE.md", brand::COMPANY] {
+    for other in ["Acme", "AcmeCo", "acme.test", "1Password", "ACME.md", brand::COMPANY] {
         assert!(!prompt.contains(other), "the prompt names {other}");
     }
 }
@@ -134,7 +134,7 @@ fn finds_brand_md_first_then_agents_md() {
     std::fs::create_dir(home.path().join(brand::DIR)).expect("dir");
     std::fs::write(home.path().join(concat!(brand::dir!(), "/", brand::instructions!())), "mine").expect("write");
     std::fs::write(repo.path().join(brand::INSTRUCTIONS), "project").expect("write");
-    std::fs::write(repo.path().join("CLAUDE.md"), "not ours").expect("write");
+    std::fs::write(repo.path().join("ACME.md"), "not ours").expect("write");
     std::fs::write(repo.path().join("AGENTS.md"), "older").expect("write");
     std::fs::write(repo.path().join(brand::LOCAL_INSTRUCTIONS), "local").expect("write");
     let found: Vec<(Scope, String)> =

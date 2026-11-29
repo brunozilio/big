@@ -1,7 +1,7 @@
 import { usd } from "sdk/providers/index.ts";
 import { LOGO } from "../shared/plumbing.ts";
 
-export { base, catalog, check, headers, page, refresh, retriesAfterRefresh, tokens } from "../shared/plumbing.ts";
+export { base, catalog, check, encode, frame, headers, page, refresh, retriesAfterRefresh, tokens } from "../shared/plumbing.ts";
 
 export function provider() {
   return {
@@ -13,8 +13,6 @@ export function provider() {
     rank: 212,
     slot: "0x6669_7874_7572_6500_0000_0000_0000_0003",
     window: 100_000,
-    wire: "messages",
-    path: "/messages",
     smallModel: "mk-small-r",
     priceDate: "2026-01-01",
     basis: "subscription",

@@ -89,8 +89,14 @@ fn attribute(value: &str) -> String {
     value.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub const CHANNEL_METHOD: &str = "notifications/claude/channel";
-pub const CHANNEL_CAPABILITY: &str = "claude/channel";
+pub const CHANNEL_METHOD: &str = brand::mcp_channel::METHOD;
+pub const CHANNEL_CAPABILITY: &str = brand::mcp_channel::CAPABILITY;
+
+pub const SPOKEN_CAPABILITY: &str = "acme/channel";
+
+pub fn as_configured(script: &str) -> String {
+    script.replace(SPOKEN_CAPABILITY, CHANNEL_CAPABILITY)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channeled {

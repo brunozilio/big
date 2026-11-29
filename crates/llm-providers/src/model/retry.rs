@@ -33,12 +33,6 @@ pub(crate) fn retry_after(headers: &[(String, String)], now: SystemTime) -> Opti
     let header = |name: &str| {
         headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.trim().to_owned())
     };
-    if let Some(millis) = header("retry-after-ms").and_then(|value| value.parse::<f64>().ok())
-        && millis.is_finite()
-        && millis >= 0.0
-    {
-        return Some(Duration::try_from_secs_f64(millis / 1000.0).unwrap_or(Duration::MAX));
-    }
     let value = header("retry-after")?;
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(Duration::from_secs(seconds));
@@ -48,20 +42,10 @@ pub(crate) fn retry_after(headers: &[(String, String)], now: SystemTime) -> Opti
     Some(Duration::try_from(at.duration_since(now)).unwrap_or(Duration::ZERO))
 }
 
-pub(crate) async fn refusal(
-    response: super::http::Response,
-    cancel: &CancellationToken,
-    judge: fn(u16, &str) -> ModelError,
-) -> Failed {
-    let retry_after = retry_after(&response.headers, SystemTime::now());
-    let status = response.status;
-    match response.body.capped(cancel, ERROR_BODY_AT_MOST).await {
-        Ok(bytes) => Failed { error: judge(status, &String::from_utf8_lossy(&bytes)), retry_after },
-        Err(error) => error.into(),
-    }
+pub(crate) fn millis(asked: Option<f64>) -> Option<Duration> {
+    let asked = asked.filter(|ms| ms.is_finite() && *ms >= 0.0)?;
+    Some(Duration::try_from_secs_f64(asked / 1000.0).unwrap_or(Duration::MAX))
 }
-
-pub(crate) const ERROR_BODY_AT_MOST: usize = 64 * 1024;
 
 pub(crate) fn jittered(wait: Duration, random: u64) -> Duration {
     let half = wait / 2;

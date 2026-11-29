@@ -39,10 +39,10 @@ fn tiers_are_read_from_content_and_the_session_tier_is_no_role() {
 
 #[test]
 fn planning_turns_use_the_plan_model_and_the_rest_use_the_session_model() {
-    let set = roles(&[(PLAN, "claude:opus")]);
-    assert_eq!(set.for_turn("grok:grok-4", PermissionMode::Plan), "claude:opus");
-    assert_eq!(set.for_turn("grok:grok-4", PermissionMode::Auto), "grok:grok-4");
-    assert_eq!(ModelRoles::default().for_turn("grok:grok-4", PermissionMode::Plan), "grok:grok-4");
+    let set = roles(&[(PLAN, "acme:opus")]);
+    assert_eq!(set.for_turn("zeta:zeta-4", PermissionMode::Plan), "acme:opus");
+    assert_eq!(set.for_turn("zeta:zeta-4", PermissionMode::Auto), "zeta:zeta-4");
+    assert_eq!(ModelRoles::default().for_turn("zeta:zeta-4", PermissionMode::Plan), "zeta:zeta-4");
 }
 
 #[test]

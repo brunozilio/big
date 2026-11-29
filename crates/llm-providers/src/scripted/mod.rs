@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 pub use bridge::Script;
-use bridge::{WRAPPER, wrapper};
+use bridge::{WRAPPER, Worker, invoked, wrapper};
 use host::Local;
 
 use crate::prices::Prices;
@@ -57,10 +57,6 @@ struct Declared {
     #[serde(default)]
     window: u64,
     #[serde(default)]
-    wire: String,
-    #[serde(default)]
-    path: String,
-    #[serde(default)]
     framing: String,
     #[serde(default)]
     small_model: Option<String>,
@@ -78,6 +74,8 @@ struct Declared {
     prices: Prices,
     #[serde(default)]
     price_date: String,
+    #[serde(default)]
+    price_prefixes: Vec<String>,
     #[serde(default)]
     basis: Option<domain::billing::Basis>,
     #[serde(default)]
@@ -108,8 +106,6 @@ pub struct ScriptedProvider {
     rank: u8,
     slot: u128,
     window: u64,
-    wire: &'static str,
-    path: &'static str,
     framing: &'static str,
     small: Option<&'static str>,
     tiers: Vec<(String, &'static str)>,
@@ -120,13 +116,17 @@ pub struct ScriptedProvider {
     later_discount: Option<f64>,
     prices: Prices,
     price_date: &'static str,
+    price_prefixes: Vec<String>,
     basis: Option<domain::billing::Basis>,
     search_price: Option<u64>,
     owns: Vec<&'static str>,
     makers: Vec<(&'static str, &'static str)>,
     aliases: Vec<(String, &'static str)>,
     handling: domain::data_policy::Handling,
+    workers: Mutex<Vec<Worker>>,
 }
+
+const IDLE_WORKERS: usize = 4;
 
 pub const SECTION: &str = "llm";
 
@@ -210,8 +210,6 @@ impl ScriptedProvider {
             rank: declared.rank,
             slot: slot_of(&declared.slot),
             window: declared.window,
-            wire: intern(&declared.wire),
-            path: intern(&declared.path),
             framing: intern(&declared.framing),
             small: declared.small_model.as_deref().map(intern),
             tiers: declared
@@ -228,11 +226,13 @@ impl ScriptedProvider {
             later_discount: declared.later_discount.filter(|discount| (0.0..=1.0).contains(discount)),
             prices: declared.prices,
             price_date: intern(declared.price_date.trim()),
+            price_prefixes: declared.price_prefixes.into_iter().filter(|prefix| !prefix.is_empty()).collect(),
             basis: declared.basis,
             owns: declared.owns.iter().map(|prefix| intern(prefix)).collect(),
             makers: declared.makers.iter().map(|(word, logo)| (intern(word), intern(&logo_of(root, &folder, logo)))).collect(),
             aliases: declared.aliases.into_iter().map(|(short, full)| (short, intern(&full))).collect(),
             handling: crate::data_handling::read(&declared.region, &declared.data_handling),
+            workers: Mutex::new(Vec::new()),
             search_price: declared.search_price.filter(|usd| *usd >= 0.0).map(|usd| (usd * 1_000_000.0).round() as u64),
         })
     }
@@ -257,6 +257,20 @@ impl ScriptedProvider {
         self.script.invoke(function, input, self.local())
     }
 
+    fn hot(&self, function: &str, input: Value) -> Result<Value, ProviderError> {
+        let idle = self.workers.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let worker = match idle {
+            Some(worker) => worker,
+            None => self.script.worker(self.local())?,
+        };
+        let answer = invoked(&worker, function, input);
+        let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        if workers.len() < IDLE_WORKERS {
+            workers.push(worker);
+        }
+        answer
+    }
+
     fn read<T: DeserializeOwned>(&self, function: &str, input: Value) -> Result<T, ProviderError> {
         let value = self.invoke(function, input)?;
         serde_json::from_value(value)
@@ -271,14 +285,6 @@ impl ScriptedProvider {
             tracing::error!(provider = self.id, function, %error, "a provider script failed");
             T::default()
         })
-    }
-
-    fn named(&self, function: &str, model: Option<&ModelOption>, fallback: &'static str) -> &'static str {
-        if !self.offers(function) {
-            return fallback;
-        }
-        let chosen: String = self.quiet(function, json!({ "model": model }));
-        if chosen.is_empty() { fallback } else { intern(&chosen) }
     }
 
     fn own_tier(&self, tier: &str) -> Option<&'static str> {
@@ -355,34 +361,11 @@ impl Provider for ScriptedProvider {
     fn window(&self) -> u64 {
         self.window
     }
-    fn wire(&self, model: Option<&ModelOption>) -> &'static str {
-        self.named("wire", model, self.wire)
-    }
     fn base(&self, config: &Config) -> String {
         self.quiet("base", json!({ "config": config }))
     }
     fn headers(&self, config: &Config) -> Vec<(String, String)> {
         self.quiet("headers", json!({ "config": config }))
-    }
-    fn path(&self, config: &Config, model: Option<&ModelOption>, body: &Value) -> String {
-        if !self.offers("path") {
-            return self.path.to_owned();
-        }
-        let chosen: String = self.quiet("path", json!({ "model": model, "config": config, "body": body }));
-        if chosen.is_empty() { self.path.to_owned() } else { chosen }
-    }
-    fn shape(
-        &self,
-        model: Option<&ModelOption>,
-        body: &mut Value,
-        effort: &str,
-        intent: &Value,
-    ) -> Result<(), ProviderError> {
-        if self.offers("shape") {
-            *body =
-                self.invoke("shape", json!({ "model": model, "body": body, "effort": effort, "intent": intent }))?;
-        }
-        Ok(())
     }
     fn catalog(&self, config: &Config, after: &str) -> Call {
         self.optional_call("catalog", json!({ "config": config, "after": after })).unwrap_or_else(|| Call {
@@ -429,11 +412,6 @@ impl Provider for ScriptedProvider {
         let mut config: Config = self.read("connect", json!({ "method": method, "fields": fields }))?;
         method.trim().clone_into(&mut config.method);
         Ok(config)
-    }
-    fn bind(&self, config: &Config, body: &mut Value) {
-        if self.offers("bind") {
-            *body = self.quiet("bind", json!({ "config": config, "body": body }));
-        }
     }
     fn serves(&self, model: &str) -> bool {
         if self.serves_all {
@@ -488,6 +466,13 @@ impl Provider for ScriptedProvider {
     fn price_date(&self) -> &'static str {
         self.price_date
     }
+    fn price_name(&self, model: &str) -> String {
+        let mut name = model.rsplit(':').next().unwrap_or(model);
+        while let Some(rest) = self.price_prefixes.iter().find_map(|prefix| name.strip_prefix(prefix.as_str())) {
+            name = rest;
+        }
+        name.to_owned()
+    }
     fn basis(&self) -> domain::billing::Basis {
         self.basis.unwrap_or_else(|| if self.access.subscription() { domain::billing::Basis::Subscription } else { domain::billing::Basis::Api })
     }
@@ -502,10 +487,6 @@ impl Provider for ScriptedProvider {
             return Err(ProviderError::Invalid(format!("{} has no {step} for batches", self.name)));
         }
         self.invoke(step, input)
-    }
-    fn web_search(&self, model: &str) -> Option<Value> {
-        let native: Value = self.quiet("webSearch", json!({ "name": model }));
-        (!native.is_null()).then_some(native)
     }
     fn search(&self, config: &Config, query: &str) -> Option<Call> {
         self.optional_call("search", json!({ "config": config, "query": query }))
@@ -525,26 +506,36 @@ impl Provider for ScriptedProvider {
         }
         self.read("hits", json!({ "value": value }))
     }
-    fn tools_in_conversation(&self, model: &str) -> bool {
-        self.quiet("toolsInConversation", json!({ "name": model }))
-    }
-    fn turn_headers(&self, model: Option<&ModelOption>, body: &Value) -> Vec<(String, String)> {
-        self.quiet("turnHeaders", json!({ "model": model, "body": body }))
-    }
     fn retries_after_refresh(&self, status: u16) -> bool {
         self.quiet("retriesAfterRefresh", json!({ "status": status }))
     }
-    fn refusal(&self, status: u16, body: &str) -> Option<crate::Refusal> {
-        self.quiet("refusal", json!({ "status": status, "body": body }))
+    fn classify(&self, status: u16, headers: &[(String, String)], body: &str) -> Option<crate::Refusal> {
+        if !self.offers("classify") {
+            return None;
+        }
+        let input = json!({ "status": status, "headers": headers, "body": body });
+        let classified = self.hot("classify", input).and_then(|value| {
+            serde_json::from_value(value).map_err(|error| ProviderError::Invalid(error.to_string()))
+        });
+        classified.unwrap_or_else(|error| {
+            tracing::error!(provider = self.id, %error, "a provider script failed to classify a refusal");
+            None
+        })
     }
     fn framing(&self) -> &'static str {
         if self.framing.is_empty() { "ndjson" } else { self.framing }
     }
-    fn frame(&self, state: &Value, frame: &Value) -> Result<Value, ProviderError> {
+    fn encode(&self, input: Value) -> Result<Value, ProviderError> {
+        if !self.offers("encode") {
+            return Err(ProviderError::Invalid(format!("{} does not encode turns", self.name)));
+        }
+        self.hot("encode", input)
+    }
+    fn frame(&self, input: Value) -> Result<Value, ProviderError> {
         if !self.offers("frame") {
             return Err(ProviderError::Invalid(format!("{} does not read stream frames", self.name)));
         }
-        self.invoke("frame", json!({ "state": state, "frame": frame }))
+        self.hot("frame", input)
     }
     fn finish(&self, config: &Config, models: Vec<ModelOption>) -> Vec<ModelOption> {
         if !self.offers("finish") {

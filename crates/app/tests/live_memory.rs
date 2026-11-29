@@ -74,6 +74,6 @@ fn an_agent_searches_and_writes_project_memory() {
     assert!(reply.to_uppercase().contains("PERSIMMON"), "reply: {reply}");
     assert!(learned.iter().any(|m| m.text.to_lowercase().contains("tab")), "{learned:?}");
     let home = std::env::var("HOME").unwrap_or_default();
-    let native = Path::new(&home).join(".claude/projects").join(app::project_key(project.path())).join("memory");
-    assert!(!native.exists(), "Claude Code wrote its own memory at {}", native.display());
+    let native = Path::new(&home).join(".acme/projects").join(app::project_key(project.path())).join("memory");
+    assert!(!native.exists(), "Other Agent wrote its own memory at {}", native.display());
 }

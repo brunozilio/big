@@ -72,25 +72,24 @@ mod tests {
 
     #[test]
     fn a_model_lists_the_efforts_its_provider_declared_and_none_are_guessed_from_its_name() {
-        let mut opus = app::Model::new("anthropic:claude-opus-5-5", "Claude Opus 5.5");
+        let mut opus = app::Model::new("acmeco:acme-opus-5-5", "Acme Opus 5.5");
         opus.capabilities = Some(domain::model::ModelCapabilities { reasoning: true, ..Default::default() });
-        let listed = listing(&[opus, app::Model::new("anthropic:claude-opus-5-6", "Claude Opus 5.6")]);
-        assert_eq!(listed["default"], "anthropic:claude-opus-5-5");
+        let listed = listing(&[opus, app::Model::new("acmeco:acme-opus-5-6", "Acme Opus 5.6")]);
+        assert_eq!(listed["default"], "acmeco:acme-opus-5-5");
         assert_eq!(listed["models"][0]["efforts"], json!(["low", "medium", "high", "xhigh", "max"]));
         assert_eq!(listed["models"][1]["efforts"], json!([]));
         assert_eq!(listed["models"][0]["fast"], false);
     }
 
     #[test]
-    fn a_kiro_model_lists_the_efforts_its_catalog_declared() {
-        let mut opus = app::Model::new("kiro-subscription:claude-opus-4.6", "Claude Opus 4.6");
+    fn a_relay_model_lists_the_efforts_its_catalog_declared() {
+        let mut opus = app::Model::new("relay-sub:acme-opus-4.6", "Acme Opus 4.6");
         opus.capabilities = Some(domain::model::ModelCapabilities {
             reasoning: true,
-            adaptive_thinking: true,
             reasoning_levels: ["low", "medium", "high", "max"].map(String::from).to_vec(),
             ..Default::default()
         });
-        let listed = listing(&[opus, app::Model::new("kiro-subscription:claude-sonnet-4.5", "Claude Sonnet 4.5")]);
+        let listed = listing(&[opus, app::Model::new("relay-sub:acme-sonnet-4.5", "Acme Sonnet 4.5")]);
         assert_eq!(listed["models"][0]["efforts"], json!(["low", "medium", "high", "max"]));
         assert_eq!(listed["models"][1]["efforts"], json!([]));
     }

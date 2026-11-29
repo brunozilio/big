@@ -50,17 +50,17 @@ mod tests {
 
     #[test]
     fn the_user_s_choice_wins_when_the_provider_offers_it() {
-        let catalog = [offered("gpt-6-luna", Some(1)), offered("gpt-6.1-sol", Some(20))];
-        let chosen = choose("gpt-6.1-sol", Some("gpt-6-luna"), Some("other"), &catalog);
-        assert_eq!(chosen, SmallChoice { model: Some("gpt-6-luna".into()), ignored: None });
+        let catalog = [offered("orb-6-luna", Some(1)), offered("orb-6.1-sol", Some(20))];
+        let chosen = choose("orb-6.1-sol", Some("orb-6-luna"), Some("other"), &catalog);
+        assert_eq!(chosen, SmallChoice { model: Some("orb-6-luna".into()), ignored: None });
     }
 
     #[test]
     fn a_choice_the_provider_does_not_offer_is_reported_and_replaced() {
-        let catalog = [offered("gpt-6-luna", Some(1)), offered("gpt-6.1-sol", Some(20))];
-        let chosen = choose("gpt-6.1-sol", Some("claude-haiku-5-5"), Some("gpt-6-luna"), &catalog);
-        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
-        assert!(chosen.ignored.is_some_and(|why| why.contains("claude-haiku-5-5")));
+        let catalog = [offered("orb-6-luna", Some(1)), offered("orb-6.1-sol", Some(20))];
+        let chosen = choose("orb-6.1-sol", Some("acme-haiku-5-5"), Some("orb-6-luna"), &catalog);
+        assert_eq!(chosen.model.as_deref(), Some("orb-6-luna"));
+        assert!(chosen.ignored.is_some_and(|why| why.contains("acme-haiku-5-5")));
     }
 
     #[test]
@@ -79,8 +79,8 @@ mod tests {
 
     #[test]
     fn provider_prefixes_do_not_hide_a_match() {
-        let catalog = [offered("openai-subscription:gpt-6-luna", Some(1))];
-        let chosen = choose("openai-subscription:gpt-6.1-sol", Some("gpt-6-luna"), None, &catalog);
-        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
+        let catalog = [offered("orbit-sub:orb-6-luna", Some(1))];
+        let chosen = choose("orbit-sub:orb-6.1-sol", Some("orb-6-luna"), None, &catalog);
+        assert_eq!(chosen.model.as_deref(), Some("orb-6-luna"));
     }
 }

@@ -21,7 +21,6 @@ dev-term crates/domain/src/trace/runs/spans.rs: git: ("git status", info.status.
 dev-term crates/server/src/calls.rs: merged: Some("merged") => "merged",
 dev-term crates/server/src/calls.rs: pr: let args = json!({ "pr": raw });
 dev-term crates/server/src/calls.rs: pull request: let pull = caller.call(code::PULL_REQUEST, args.clone()).await?;
-dev-term crates/server/src/calls.rs: pull requests: "code.pulls" => Ok(pulls(&caller.call(code::PULL_REQUESTS, json!({ "repo": arg(args, "repo")? })).await?)),
 dev-term crates/server/src/change_view.rs: merged: value["merged"] = json!(false);
 dev-term crates/server/src/change_view.rs: merged: value["merged"] = json!(found.done);
 dev-term crates/server/src/folders.rs: git: dir.join(".git").exists()
@@ -68,14 +67,3 @@ dev-term crates/server/src/workspaces.rs: git: let mut command = platform::git::
 dev-term crates/server/src/workspaces.rs: git: pub const CREDENTIALS_PATH: &str = "/api/git/credentials/";
 dev-term crates/server/src/workspaces.rs: git: pub const HELPER_COMMAND: &str = "git-credential";
 dev-term crates/server/src/workspaces.rs: git: shared.backend.store.put_git_token(&token, owner, connection)?;
-provider-name crates/agent-engine/src/fake.rs: claude: let models = vec![ModelOption::new("claude-opus-5-5", "Opus 5.5")];
-provider-name crates/agent-engine/src/tools/builtin_skills.rs: claude: for other in ["Claude", "Anthropic", "claude.ai"] {
-provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_ANSWER: &str = "notifications/claude/channel/permission";
-provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_CAPABILITY: &str = "claude/channel/permission";
-provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_REQUEST: &str = "notifications/claude/channel/permission_request";
-provider-name crates/domain/src/tools/inbox.rs: claude: pub const CHANNEL_CAPABILITY: &str = "claude/channel";
-provider-name crates/domain/src/tools/inbox.rs: claude: pub const CHANNEL_METHOD: &str = "notifications/claude/channel";
-provider-name crates/llm-providers/src/testing.rs: claude: [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5")];
-provider-name crates/llm-providers/src/testing.rs: claude: const FAMILY_OWNS: &[&str] = &["claude-"];
-provider-name crates/server/src/discover.rs: claude: ("CLAUDE.md", read(folder, "CLAUDE.md")),
-provider-name crates/server/src/discover.rs: github: let listed = std::fs::read_dir(folder.join(".github/workflows")).ok()?;

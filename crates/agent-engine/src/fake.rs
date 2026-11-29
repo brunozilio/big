@@ -84,7 +84,7 @@ impl FakeEngine {
     }
 
     pub fn demo() -> Self {
-        let models = vec![ModelOption::new("claude-opus-5-5", "Opus 5.5")];
+        let models = vec![ModelOption::new("acme-opus-5-5", "Opus 5.5")];
         let script = vec![
             EngineEvent::SessionStarted(domain::SessionId("demo-session".into())),
             EngineEvent::ToolStarted(domain::ToolCall::new("t1", "Read", "src/main.rs")),
@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn request() -> PromptRequest {
-        PromptRequest::plain(PathBuf::from("/tmp"), "hi", ModelOption::new("claude-opus-5-5", "Opus 5.5"))
+        PromptRequest::plain(PathBuf::from("/tmp"), "hi", ModelOption::new("acme-opus-5-5", "Opus 5.5"))
     }
 
     #[test]

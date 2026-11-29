@@ -115,17 +115,6 @@ pub fn not_connected(provider: ModelProvider, model: &str) -> String {
     format!("{} is not connected, and {model} needs it: run `{} login`", name(provider), brand::COMMAND)
 }
 
-const UNDECLARED_OUTPUT_LIMIT: u64 = 8192;
-
-pub(crate) fn output_limit(model: Option<&domain::ModelOption>, body: &serde_json::Value) -> u64 {
-    let declared = model.and_then(|model| model.capabilities.as_ref()).and_then(|caps| caps.max_output_tokens);
-    match (declared.map(u64::from), body["max_tokens"].as_u64()) {
-        (Some(declared), Some(asked)) => declared.min(asked),
-        (Some(declared), None) => declared,
-        (None, _) => UNDECLARED_OUTPUT_LIMIT,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,19 +166,6 @@ export function provider() { return { id: "second-sub", name: "Second", rank: 20
     }
 
     #[test]
-    fn every_provider_speaks_a_wire_the_engine_has() {
-        for provider in builtin() {
-            let http: std::sync::Arc<dyn crate::model::http::Http> =
-                std::sync::Arc::new(crate::model::http::ScriptedHttp::new([]));
-            assert!(
-                crate::model::wires::open(provider.wire(None), http, None, *provider).is_some(),
-                "{}",
-                provider.id()
-            );
-        }
-    }
-
-    #[test]
     fn an_unknown_provider_is_named_by_its_id_and_cannot_be_used() {
         let unknown = ModelProvider::new("nobody");
         assert_eq!(name(unknown), "nobody");
@@ -198,11 +174,11 @@ export function provider() { return { id: "second-sub", name: "Second", rank: 20
 
     #[test]
     fn a_missing_connection_always_names_the_provider_or_the_model() {
-        let unset = not_connected(ModelProvider::new(""), "gpt-x");
+        let unset = not_connected(ModelProvider::new(""), "orb-x");
         let unnamed = not_connected(ModelProvider::new(" "), "");
         let known = not_connected(ModelProvider::new("nobody"), "m-1");
 
-        assert!(unset.starts_with("no provider is set for the model `gpt-x`"), "{unset}");
+        assert!(unset.starts_with("no provider is set for the model `orb-x`"), "{unset}");
         assert!(unnamed.starts_with("no provider is set for the chosen model"), "{unnamed}");
         assert!(known.starts_with("nobody is not connected, and the model `m-1` needs it"), "{known}");
         assert_eq!(name(ModelProvider::new("")), "no provider");

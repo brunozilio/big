@@ -44,7 +44,7 @@ fn says(text: &str) -> Arc<ScriptedModel> {
 }
 
 fn model() -> ModelOption {
-    ModelOption::new("claude-opus-5-5", "Opus 5.5")
+    ModelOption::new("acme-opus-5-5", "Opus 5.5")
 }
 
 #[test]

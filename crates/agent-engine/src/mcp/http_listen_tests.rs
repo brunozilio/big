@@ -31,7 +31,7 @@ impl Streamable {
         streams.clear();
         if let Some(stream) = latest {
             let note =
-                json!({ "jsonrpc": "2.0", "method": "notifications/claude/channel", "params": { "content": content } });
+                json!({ "jsonrpc": "2.0", "method": domain::inbox::CHANNEL_METHOD, "params": { "content": content } });
             let _ = stream.try_send(Ok(event(&note).into_bytes()));
             streams.push(stream);
         }
@@ -78,10 +78,10 @@ impl Http for Streamable {
             return Ok(Response { status: 202, headers: session, body: Body::from(Vec::new()) });
         };
         let result = match message["method"].as_str() {
-            Some("initialize") => json!({ "capabilities": { "experimental": { "claude/channel": {} } } }),
+            Some("initialize") => json!({ "capabilities": { "experimental": { (domain::inbox::CHANNEL_CAPABILITY): {} } } }),
             _ => json!({ "content": [{ "type": "text", "text": "sent" }] }),
         };
-        let progress = json!({ "jsonrpc": "2.0", "method": "notifications/claude/channel", "params": { "content": "while answering" } });
+        let progress = json!({ "jsonrpc": "2.0", "method": domain::inbox::CHANNEL_METHOD, "params": { "content": "while answering" } });
         let text = event(&progress) + &event(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
         Ok(Response { status: 200, headers: session, body: Body::from(text) })
     }

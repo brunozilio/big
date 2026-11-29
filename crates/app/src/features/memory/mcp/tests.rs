@@ -142,7 +142,7 @@ fn said(server: &LocalMcp, name: &str, arguments: Value) -> (String, bool) {
 #[test]
 fn another_agent_reads_and_writes_the_project_s_memory() {
     let memories = remembered(&["Run clippy before committing"]);
-    let server = MemoryEndpoint::for_agent(memories.clone(), "/repo".into(), "Kiro".into(), None, Viewer::default());
+    let server = MemoryEndpoint::for_agent(memories.clone(), "/repo".into(), "Relay".into(), None, Viewer::default());
     let listed = server.endpoint.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).expect("list");
     let names: Vec<&str> = listed["result"]["tools"]
         .as_array()
@@ -154,7 +154,7 @@ fn another_agent_reads_and_writes_the_project_s_memory() {
     for _ in 0..4 {
         assert_eq!(
             said(&server, MEMORY_SEARCH_TOOL, json!({ "query": "deploys" })).0,
-            "[1] semantic: Deploys go out on Tuesdays (from \"Kiro\")"
+            "[1] semantic: Deploys go out on Tuesdays (from \"Relay\")"
         );
     }
     assert_eq!(said(&server, "memory_revise", json!({ "id": 0, "text": "Run clippy and nextest" })).0, "Revised [0].");

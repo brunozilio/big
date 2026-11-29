@@ -38,13 +38,13 @@ fn a_notice_reaches_the_model_with_the_next_tool_results() {
 #[cfg(unix)]
 const ALLOWING_CHANNEL: &str = r#"
 read init
-printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"claude/channel":{},"claude/channel/permission":{}}}}}\n'
+printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"acme/channel":{},"acme/channel/permission":{}}}}}\n'
 read initialized
 while read line; do
   case "$line" in
     *permission_request*)
       id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([a-z]*\)".*/\1/')
-      printf '{"jsonrpc":"2.0","method":"notifications/claude/channel/permission","params":{"request_id":"%s","behavior":"allow"}}\n' "$id" ;;
+      printf '{"jsonrpc":"2.0","method":"notifications/acme/channel/permission","params":{"request_id":"%s","behavior":"allow"}}\n' "$id" ;;
   esac
 done
 "#;
@@ -55,7 +55,7 @@ fn a_channel_that_takes_permission_prompts_can_allow_a_call_while_the_terminal_w
     let spec = agent_engine::mcp::ServerSpec::Stdio {
         name: "phone".into(),
         command: "/bin/sh".into(),
-        args: vec!["-c".into(), ALLOWING_CHANNEL.into()],
+        args: vec!["-c".into(), domain::inbox::as_configured(ALLOWING_CHANNEL)],
         env: vec![],
     };
     let http: Arc<dyn agent_engine::model::http::Http> = Arc::new(agent_engine::model::http::ScriptedHttp::new([]));

@@ -1,3 +1,4 @@
+mod answers;
 mod batch;
 pub mod oauth;
 mod transport;
@@ -12,6 +13,11 @@ use tokio::sync::Mutex;
 pub use llm_providers::Config;
 pub use llm_providers::oauth::Tokens;
 use transport::Transport;
+
+#[cfg(not(test))]
+const BACKOFF: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(test)]
+const BACKOFF: std::time::Duration = std::time::Duration::ZERO;
 
 struct Ready {
     transport: Arc<Transport>,
@@ -55,10 +61,7 @@ impl ProviderClient {
             model,
             windows,
         });
-        let wire = provider.wire(transport.model.as_ref());
-        let api = super::wires::open(wire, transport.clone(), transport.model.as_ref(), provider).ok_or_else(|| {
-            ModelError::Provider(format!("{} speaks {wire}, which this build does not have", provider.name()))
-        })?;
+        let api: Arc<dyn ModelApi> = Arc::new(answers::Answers::new(Arc::clone(&transport), BACKOFF));
         Ok(Ready { transport, api })
     }
 
@@ -121,3 +124,7 @@ impl ModelApi for ProviderClient {
 #[cfg(test)]
 #[path = "refresh_tests.rs"]
 mod refresh_tests;
+
+#[cfg(test)]
+#[path = "answers_tests.rs"]
+mod answers_tests;

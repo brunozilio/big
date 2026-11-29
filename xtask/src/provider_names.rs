@@ -3,17 +3,30 @@ use std::path::{Path, PathBuf};
 
 const FOLDERS: [&str; 2] = ["content/connectors", "content/providers"];
 
-const NOT_A_PROVIDER: [&str; 3] = ["mcp", "quick", "prices"];
+const NOT_A_PROVIDER: [&str; 4] = ["mcp", "quick", "prices", "wires"];
+
+const KNOWN: [&str; 24] = [
+    "anthropic", "antigravity", "bedrock", "chatgpt", "claude", "codex", "copilot", "datadog", "deepseek", "figma",
+    "gemini", "gpt", "grok", "kiro", "llamacpp", "mistral", "ollama", "openai", "openrouter", "qwen", "vertex",
+    "veracode", "xai", "zephyr",
+];
 
 pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let names = names(root);
     let mut files = Vec::new();
     rust_files(&root.join("crates"), &mut files);
+    for folder in SPOKEN {
+        text_files(&root.join(folder), &mut files);
+    }
     let mut found = BTreeSet::new();
     for file in files {
         let shown = shown(root, &file);
         let source = std::fs::read_to_string(&file)?;
-        let code = crate::test_blocks::without_test_modules(&source).map_err(|why| format!("{shown}: {why}"))?;
+        let code = if shown.ends_with(".rs") {
+            crate::test_blocks::without_test_modules(&source).map_err(|why| format!("{shown}: {why}"))?
+        } else {
+            source
+        };
         let mut seen: BTreeMap<String, usize> = BTreeMap::new();
         for line in code.lines() {
             let lowered = line.to_ascii_lowercase();
@@ -29,7 +42,7 @@ pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> 
 }
 
 fn names(root: &Path) -> Vec<String> {
-    let mut names = Vec::new();
+    let mut names: Vec<String> = KNOWN.iter().map(|name| (*name).to_owned()).collect();
     for folder in FOLDERS {
         let Ok(entries) = std::fs::read_dir(root.join(folder)) else { continue };
         for entry in entries.flatten().filter(|entry| entry.path().is_dir()) {
@@ -42,6 +55,20 @@ fn names(root: &Path) -> Vec<String> {
     names.sort();
     names.dedup();
     names
+}
+
+const SPOKEN: [&str; 2] = ["content/agents", "content/skills"];
+
+fn text_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            text_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "md") {
+            files.push(path);
+        }
+    }
 }
 
 fn mentions(code: &str, name: &str) -> bool {

@@ -101,9 +101,9 @@ mod tests {
     const SERVER: &str = r#"
 read init
 id=$(printf '%s' "$init" | sed 's/.*"id":\([0-9]*\).*/\1/')
-printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{"tools":{},"experimental":{"claude/channel":{}}}}}\n' "$id"
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{"tools":{},"experimental":{"acme/channel":{}}}}}\n' "$id"
 read initialized
-printf '{"jsonrpc":"2.0","method":"notifications/claude/channel","params":{"content":"deploy please","meta":{"chat_id":"7"}}}\n'
+printf '{"jsonrpc":"2.0","method":"notifications/acme/channel","params":{"content":"deploy please","meta":{"chat_id":"7"}}}\n'
 cancelled=0
 while read line; do
   case "$line" in
@@ -120,7 +120,7 @@ done
         let spec = ServerSpec::Stdio {
             name: "chat".into(),
             command: "/bin/sh".into(),
-            args: vec!["-c".into(), SERVER.into()],
+            args: vec!["-c".into(), domain::inbox::as_configured(SERVER)],
             env: vec![],
         };
         let http: Arc<dyn Http> = Arc::new(ScriptedHttp::new([]));
@@ -138,7 +138,7 @@ done
 
         let bridge = Bridge(Arc::clone(&server));
         let hello = bridge.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
-        assert!(hello.expect("answer")["result"]["capabilities"]["experimental"]["claude/channel"].is_object());
+        assert!(hello.expect("answer")["result"]["capabilities"]["experimental"][domain::inbox::CHANNEL_CAPABILITY].is_object());
         let call = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "reply" } });
         let replied = bridge.handle(&call).expect("answer");
         assert_eq!(replied["id"], 9, "the run's own id comes back");
@@ -150,7 +150,7 @@ done
         let spec = ServerSpec::Stdio {
             name: "chat".into(),
             command: "/bin/sh".into(),
-            args: vec!["-c".into(), SERVER.into()],
+            args: vec!["-c".into(), domain::inbox::as_configured(SERVER)],
             env: vec![],
         };
         let http: Arc<dyn Http> = Arc::new(ScriptedHttp::new([]));

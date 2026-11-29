@@ -20,9 +20,9 @@ fn a_stop_hook_that_blocks_once_sends_the_model_back_to_work_then_lets_it_finish
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Finished."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Verified, finished."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -41,12 +41,12 @@ fn a_stop_hook_that_blocks_once_sends_the_model_back_to_work_then_lets_it_finish
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -69,13 +69,13 @@ fn a_stop_hook_that_always_blocks_is_overruled_after_three_blocks_with_a_notice(
         SessionStarted <session-1>
         Checkpoint(0)
         Text "One."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Two."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Three."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Four."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Notice("The Stop hook blocked completion 3 times in a row and blocked it again, so the turn ended anyway. Its reason: never done")
         Completed duration=<ms> cost=none
         == prompt: conversation ==
@@ -103,22 +103,22 @@ fn a_stop_hook_that_always_blocks_is_overruled_after_three_blocks_with_a_notice(
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=5
+        called model=acme-opus-5-5 stop=EndTurn messages=5
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=7
+        called model=acme-opus-5-5 stop=EndTurn messages=7
         event Usage
         message assistant
         event Notice

@@ -7,7 +7,7 @@ use crate::stage::Stage;
 
 fn small_window(stage: &Stage, prompt: &str) -> domain::PromptRequest {
     let mut request = stage.request(prompt);
-    request.session.model = ModelOption::new("claude-opus-5-5", "Opus 5.5").with_window(100_000);
+    request.session.model = ModelOption::new("acme-opus-5-5", "Opus 5.5").with_window(100_000);
     request
 }
 
@@ -39,14 +39,14 @@ fn a_nearly_full_context_window_is_compacted_mid_run_in_a_new_session_keeping_th
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=95000 output=50 cost=none
+        Usage model=acme-opus-5-5 input=95000 output=50 cost=none
         ToolStarted r1 Read "notes.txt" input="{\"file_path\":\"notes.txt\"}"
         ToolFinished r1
         ToolResult r1 ok "     1\talpha\n     2\tbeta\n"
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Compacted before=<tokens> after=<tokens> shrank=true summary="The user asked to read the notes; they say alpha and beta."
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -65,14 +65,14 @@ fn a_nearly_full_context_window_is_compacted_mid_run_in_a_new_session_keeping_th
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted r1
         event ToolFinished r1
         event ToolResult r1
         message user
-        called model=claude-opus-5-5 stop=EndTurn messages=2
+        called model=acme-opus-5-5 stop=EndTurn messages=2
         event Usage
         event Compacted
         restarted
@@ -80,7 +80,7 @@ fn a_nearly_full_context_window_is_compacted_mid_run_in_a_new_session_keeping_th
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -110,7 +110,7 @@ fn a_nearly_full_context_window_is_compacted_mid_run_and_a_resumed_session_s_log
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Hello there."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == first prompt: conversation ==
         user:
@@ -125,21 +125,21 @@ fn a_nearly_full_context_window_is_compacted_mid_run_and_a_resumed_session_s_log
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
         == second prompt: events ==
         SessionStarted <session-1>
         Checkpoint(1)
-        Usage model=claude-opus-5-5 input=95000 output=50 cost=none
+        Usage model=acme-opus-5-5 input=95000 output=50 cost=none
         ToolStarted r1 Read "notes.txt" input="{\"file_path\":\"notes.txt\"}"
         ToolFinished r1
         ToolResult r1 ok "     1\talpha\n     2\tbeta\n"
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Compacted before=<tokens> after=<tokens> shrank=true summary="They greeted each other, then the notes were read: alpha and beta."
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == second prompt: conversation ==
         user:
@@ -158,14 +158,14 @@ fn a_nearly_full_context_window_is_compacted_mid_run_and_a_resumed_session_s_log
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=3
+        called model=acme-opus-5-5 stop=ToolUse messages=3
         event Usage
         message assistant
         event ToolStarted r1
         event ToolFinished r1
         event ToolResult r1
         message user
-        called model=claude-opus-5-5 stop=EndTurn messages=4
+        called model=acme-opus-5-5 stop=EndTurn messages=4
         event Usage
         event Compacted
         restarted
@@ -173,7 +173,7 @@ fn a_nearly_full_context_window_is_compacted_mid_run_and_a_resumed_session_s_log
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -200,7 +200,7 @@ fn the_compact_command_summarises_a_kept_session_and_the_log_restarts() {
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Hello there."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == first prompt: conversation ==
         user:
@@ -215,13 +215,13 @@ fn the_compact_command_summarises_a_kept_session_and_the_log_restarts() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
         == compact command: events ==
         SessionStarted <session-1>
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Compacted before=<tokens> after=<tokens> shrank=true summary="They greeted each other."
         Completed duration=<ms> cost=none
         == compact command: conversation ==
@@ -231,7 +231,7 @@ fn the_compact_command_summarises_a_kept_session_and_the_log_restarts() {
         == compact command: log appended ==
         event SessionStarted
         opened
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         restarted
         message user
@@ -241,7 +241,7 @@ fn the_compact_command_summarises_a_kept_session_and_the_log_restarts() {
         SessionStarted <session-1>
         Checkpoint(1)
         Text "Yes."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt after compaction: conversation ==
         user:
@@ -259,7 +259,7 @@ fn the_compact_command_summarises_a_kept_session_and_the_log_restarts() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=2
+        called model=acme-opus-5-5 stop=EndTurn messages=2
         event Usage
         message assistant
         event Completed

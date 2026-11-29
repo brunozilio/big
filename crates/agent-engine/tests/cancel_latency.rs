@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use agent_engine::model::http::NetHttp;
 use agent_engine::model::scripted::ScriptedModel;
-use agent_engine::model::wires::chat::{Chat, Endpoint, Endpoints};
+use agent_engine::model::client::ProviderClient;
 use agent_engine::model::{BoxFuture, CancellationToken, ModelApi, ModelError, OnDelta, Reply, TurnRequest};
 use agent_engine::sessions::InMemorySessions;
 use agent_engine::transcript::Block;
@@ -129,20 +129,18 @@ fn stalled_stream() -> (String, Receiver<()>) {
     (format!("http://{address}"), heard)
 }
 
-struct Local(String);
-
-impl Endpoints for Local {
-    fn endpoint(&self, model: &str) -> Result<Endpoint, ModelError> {
-        Ok(Endpoint { base_url: self.0.clone(), model: model.to_owned() })
-    }
+fn served_at(base: &str) -> Arc<dyn ModelApi> {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../llm-providers/fixtures");
+    agent_engine::providers::install_scripted(&fixtures, "providers/turned/index.ts").expect("the fixture provider");
+    let key = domain::provider::ProviderKey::new(json!({ "api_key": "k", "base_url": base }).to_string());
+    Arc::new(ProviderClient::new(domain::ModelProvider::new("turned"), Arc::new(NetHttp), Arc::new(key)))
 }
 
 #[test]
 fn cancelling_a_run_whose_model_stream_has_stalled_ends_it_at_once() {
     let project = Project::new();
     let (base, streaming) = stalled_stream();
-    let chat: Arc<dyn ModelApi> = Arc::new(Chat::new(Arc::new(NetHttp), Arc::new(Local(base))).without_backoff());
-    let engine = Engine::new(Arc::new(One(chat)), Arc::new(InMemorySessions::default()));
+    let engine = Engine::new(Arc::new(One(served_at(&base))), Arc::new(InMemorySessions::default()));
     let (events, mut handle) = start(&engine, &project.request());
     streaming.recv_timeout(PATIENCE).expect("the model stream opened");
     std::thread::sleep(Duration::from_millis(100));

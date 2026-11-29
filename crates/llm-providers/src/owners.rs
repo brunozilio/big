@@ -32,8 +32,9 @@ pub fn logo(model: &str, served: domain::ModelProvider) -> &'static str {
 }
 
 pub fn priced(provider: &dyn Provider, model: &str, prompt_tokens: u64, cache: Cache) -> Option<TokenRates> {
-    crate::prices::overridden(provider.id(), model, prompt_tokens)
-        .or_else(|| provider.prices().rates(model, prompt_tokens, cache))
+    let named = provider.price_name(model);
+    crate::prices::overridden(provider.id(), &named, prompt_tokens)
+        .or_else(|| provider.prices().rates(&named, prompt_tokens, cache))
 }
 
 pub fn priced_way(
@@ -56,7 +57,7 @@ pub fn price_date(provider: &dyn Provider, way: &str) -> String {
 }
 
 pub fn later_discount(provider: &dyn Provider, model: &str) -> Option<f64> {
-    let declared = provider.prices().price(model).and_then(|price| price.later_discount);
+    let declared = provider.prices().price(&provider.price_name(model)).and_then(|price| price.later_discount);
     declared.or_else(|| provider.later_discount()).filter(|discount| (0.0..=1.0).contains(discount))
 }
 
@@ -67,7 +68,7 @@ pub fn efforts(model: &ModelOption) -> Vec<&'static str> {
     if !caps.reasoning_levels.is_empty() {
         return EFFORTS.into_iter().filter(|level| caps.reasoning_levels.iter().any(|given| given == level)).collect();
     }
-    if caps.reasoning || caps.adaptive_thinking { EFFORTS.to_vec() } else { Vec::new() }
+    if caps.reasoning { EFFORTS.to_vec() } else { Vec::new() }
 }
 
 fn bare(model: &str) -> &str {
@@ -81,7 +82,7 @@ mod tests {
         use domain::ModelOption;
         use domain::model::ModelCapabilities;
         let with = |caps: Option<ModelCapabilities>| {
-            let mut model = ModelOption::new("x:claude-opus-5-5", "x");
+            let mut model = ModelOption::new("x:acme-opus-5-5", "x");
             model.capabilities = caps;
             crate::efforts(&model)
         };
@@ -89,7 +90,6 @@ mod tests {
         let levels = ModelCapabilities { reasoning_levels: vec!["high".into(), "low".into()], ..Default::default() };
         assert_eq!(with(Some(levels)), ["low", "high"]);
         assert_eq!(with(Some(ModelCapabilities { reasoning: true, ..Default::default() })), crate::EFFORTS);
-        assert_eq!(with(Some(ModelCapabilities { adaptive_thinking: true, ..Default::default() })), crate::EFFORTS);
         assert!(with(Some(ModelCapabilities::default())).is_empty());
     }
 }

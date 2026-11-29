@@ -1,6 +1,6 @@
 use super::*;
 
-const KNOWN: [&str; 2] = ["claude-subscription", "openai-subscription"];
+const KNOWN: [&str; 2] = ["acme-sub", "orbit-sub"];
 
 fn window() -> Vec<String> {
     ["2026-11-21", "2026-11-22", "2026-11-23"].iter().map(|date| (*date).to_owned()).collect()
@@ -32,8 +32,8 @@ fn every_day_of_the_window_is_listed_even_without_use() {
 #[test]
 fn use_outside_the_window_is_left_out() {
     let mut tally = UsageTally::new(&window(), &KNOWN);
-    tally.add("s1", "2026-11-20", &spent("claude-subscription", "a", "opus", Some(1.0)));
-    tally.add("s1", "2026-11-22", &spent("claude-subscription", "a", "opus", Some(0.5)));
+    tally.add("s1", "2026-11-20", &spent("acme-sub", "a", "opus", Some(1.0)));
+    tally.add("s1", "2026-11-22", &spent("acme-sub", "a", "opus", Some(0.5)));
     let report = tally.report();
     assert_eq!(report.totals.cost.known_micros, 500_000);
     assert_eq!(report.totals.calls, 1);
@@ -45,10 +45,10 @@ fn use_outside_the_window_is_left_out() {
 fn use_is_ranked_by_the_agent_that_ran_the_session_and_a_plain_chat_has_none() {
     let agents = [("s1".to_owned(), "dev".to_owned()), ("s2".to_owned(), "planner".to_owned())].into();
     let mut tally = UsageTally::new(&window(), &KNOWN).with_agents(agents);
-    tally.add("s1", "2026-11-22", &spent("claude-subscription", "a", "opus", Some(1.0)));
-    tally.add("s1", "2026-11-23", &spent("claude-subscription", "a", "opus", Some(0.5)));
-    tally.add("s2", "2026-11-23", &spent("claude-subscription", "a", "opus", Some(0.25)));
-    tally.add("chat", "2026-11-23", &spent("claude-subscription", "a", "opus", Some(4.0)));
+    tally.add("s1", "2026-11-22", &spent("acme-sub", "a", "opus", Some(1.0)));
+    tally.add("s1", "2026-11-23", &spent("acme-sub", "a", "opus", Some(0.5)));
+    tally.add("s2", "2026-11-23", &spent("acme-sub", "a", "opus", Some(0.25)));
+    tally.add("chat", "2026-11-23", &spent("acme-sub", "a", "opus", Some(4.0)));
     let report = tally.report();
     let ranked: Vec<(&str, u64)> =
         report.by_agent.iter().map(|ranked| (ranked.id.as_str(), ranked.tally.calls)).collect();
@@ -59,9 +59,9 @@ fn use_is_ranked_by_the_agent_that_ran_the_session_and_a_plain_chat_has_none() {
 #[test]
 fn a_call_without_a_price_is_counted_apart_and_the_known_part_stays_a_partial() {
     let mut tally = UsageTally::new(&window(), &KNOWN);
-    tally.add("s1", "2026-11-23", &spent("claude-subscription", "a", "opus", Some(0.5)));
-    tally.add("s1", "2026-11-23", &spent("claude-subscription", "a", "opus", Some(0.25)));
-    tally.add("s1", "2026-11-23", &spent("claude-subscription", "a", "local", None));
+    tally.add("s1", "2026-11-23", &spent("acme-sub", "a", "opus", Some(0.5)));
+    tally.add("s1", "2026-11-23", &spent("acme-sub", "a", "opus", Some(0.25)));
+    tally.add("s1", "2026-11-23", &spent("acme-sub", "a", "local", None));
     let report = tally.report();
     assert_eq!((report.totals.cost.known_micros, report.totals.cost.unpriced_calls), (750_000, 1));
     assert_eq!(report.daily[2].tally.cost.unpriced_calls, 1);
@@ -72,7 +72,7 @@ fn a_call_without_a_price_is_counted_apart_and_the_known_part_stays_a_partial() 
 #[test]
 fn a_sub_agent_s_use_counts_too() {
     let mut tally = UsageTally::new(&window(), &KNOWN);
-    let inner = spent("claude-subscription", "a", "haiku", Some(0.25));
+    let inner = spent("acme-sub", "a", "haiku", Some(0.25));
     let nested = EngineEvent::AgentEvent {
         index: 0,
         event: Box::new(EngineEvent::AgentEvent { index: 1, event: Box::new(inner) }),
@@ -87,15 +87,15 @@ fn a_sub_agent_s_use_counts_too() {
 #[test]
 fn rankings_go_from_the_most_to_the_least_expensive() {
     let mut tally = UsageTally::new(&window(), &KNOWN);
-    tally.add("s1", "2026-11-21", &spent("openai-subscription", "y", "gpt-5", Some(0.1)));
-    tally.add("s2", "2026-11-22", &spent("claude-subscription", "a", "opus", Some(2.0)));
-    tally.add("s2", "2026-11-23", &spent("claude-subscription", "b", "opus", Some(1.0)));
-    tally.add("s3", "2026-11-23", &spent("openai-subscription", "y", "gpt-5", None));
+    tally.add("s1", "2026-11-21", &spent("orbit-sub", "y", "orb-5", Some(0.1)));
+    tally.add("s2", "2026-11-22", &spent("acme-sub", "a", "opus", Some(2.0)));
+    tally.add("s2", "2026-11-23", &spent("acme-sub", "b", "opus", Some(1.0)));
+    tally.add("s3", "2026-11-23", &spent("orbit-sub", "y", "orb-5", None));
     let report = tally.report();
     let providers: Vec<(&str, u64)> = report.by_provider.iter().map(|r| (r.id.as_str(), r.tally.calls)).collect();
-    assert_eq!(providers, [("claude-subscription", 2), ("openai-subscription", 2)]);
+    assert_eq!(providers, [("acme-sub", 2), ("orbit-sub", 2)]);
     let models: Vec<&str> = report.by_model.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(models, ["opus", "gpt-5"]);
+    assert_eq!(models, ["opus", "orb-5"]);
     let accounts: Vec<&str> = report.by_account.iter().map(|r| r.account.as_str()).collect();
     assert_eq!(accounts, ["a", "b", "y"]);
     assert_eq!(report.totals.sessions, 3);
@@ -103,21 +103,21 @@ fn rankings_go_from_the_most_to_the_least_expensive() {
         (report.totals.input, report.totals.output, report.totals.cache_read, report.totals.cache_write),
         (400, 40, 4000, 20)
     );
-    assert!((report.daily[2].by_provider["claude-subscription"] - 1.0).abs() < f64::EPSILON);
-    assert!(report.daily[2].by_model["gpt-5"].abs() < f64::EPSILON);
+    assert!((report.daily[2].by_provider["acme-sub"] - 1.0).abs() < f64::EPSILON);
+    assert!(report.daily[2].by_model["orb-5"].abs() < f64::EPSILON);
 }
 
 #[test]
 fn an_old_record_takes_its_provider_from_a_known_model_prefix_or_is_unknown() {
     let mut tally = UsageTally::new(&window(), &KNOWN);
-    tally.add("s1", "2026-11-23", &spent("", "", "openai-subscription:gpt-5", Some(0.2)));
+    tally.add("s1", "2026-11-23", &spent("", "", "orbit-sub:orb-5", Some(0.2)));
     tally.add("s1", "2026-11-23", &spent("", "", "mystery:model", Some(0.1)));
     tally.add("s1", "2026-11-23", &spent("", "", "opus", None));
     let report = tally.report();
     let providers: Vec<&str> = report.by_provider.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(providers, ["openai-subscription", UNKNOWN]);
+    assert_eq!(providers, ["orbit-sub", UNKNOWN]);
     let models: Vec<&str> = report.by_model.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(models, ["gpt-5", "mystery:model", "opus"]);
+    assert_eq!(models, ["orb-5", "mystery:model", "opus"]);
     assert!(report.by_account.iter().all(|r| r.account.is_empty()));
 }
 

@@ -61,7 +61,7 @@ fn cancelling_while_a_command_waits_for_permission_ends_in_cancelled_and_saves_t
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
         Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
         ToolFinished w1
@@ -81,7 +81,7 @@ fn cancelling_while_a_command_waits_for_permission_ends_in_cancelled_and_saves_t
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -114,7 +114,7 @@ fn cancelling_while_a_shell_command_runs_ends_in_cancelled_and_saves_the_stopped
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted b1 Bash "echo started; sleep 600" input="{\"command\":\"echo started; sleep 600\"}"
         ToolProgress b1 "started"
         ToolFinished b1
@@ -134,7 +134,7 @@ fn cancelling_while_a_shell_command_runs_ends_in_cancelled_and_saves_the_stopped
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted b1

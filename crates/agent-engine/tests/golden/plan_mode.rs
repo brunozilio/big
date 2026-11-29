@@ -28,25 +28,25 @@ fn plan_mode_refuses_an_edit_then_an_approved_plan_changes_mode_and_the_edit_run
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Write "out.txt" input="{\"content\":\"planned\\n\",\"file_path\":\"out.txt\"}"
         Refused { tool: "Write", reason: "Write is not available while planning: only read and search now, then present the plan." }
         ToolFinished w1
         ToolResult w1 failed "Write is not available while planning: only read and search now, then present the plan."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted p1 ExitPlanMode "" input="{\"plan\":\"1. Write out.txt\"}"
         Asked ask-<uuid>-p1 Plan { plan: "1. Write out.txt" }
         Answered ask-<uuid>-p1 Approve(Auto)
         ModeChanged(Auto)
         ToolFinished p1
         ToolResult p1 ok "The user approved your plan and planning is over. Start implementing it now, following the plan. Track the steps with the task tools if there are several."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w2 Write "out.txt" input="{\"content\":\"planned\\n\",\"file_path\":\"out.txt\"}"
         Edited(Edited { path: "<project>/out.txt", line: 1, removed: 0, added: 1 })
         ToolFinished w2
         ToolResult w2 ok "Created out.txt · Wrote 1 lines\n    1 + planned"
         Text "Implemented."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -73,7 +73,7 @@ fn plan_mode_refuses_an_edit_then_an_approved_plan_changes_mode_and_the_edit_run
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -81,7 +81,7 @@ fn plan_mode_refuses_an_edit_then_an_approved_plan_changes_mode_and_the_edit_run
         event ToolFinished w1
         event ToolResult w1
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=3
+        called model=acme-opus-5-5 stop=ToolUse messages=3
         event Usage
         message assistant
         event ToolStarted p1
@@ -93,7 +93,7 @@ fn plan_mode_refuses_an_edit_then_an_approved_plan_changes_mode_and_the_edit_run
         message user
         amended keep=4
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=5
+        called model=acme-opus-5-5 stop=ToolUse messages=5
         event Usage
         message assistant
         event ToolStarted w2
@@ -102,7 +102,7 @@ fn plan_mode_refuses_an_edit_then_an_approved_plan_changes_mode_and_the_edit_run
         event ToolResult w2
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=7
+        called model=acme-opus-5-5 stop=EndTurn messages=7
         event Usage
         message assistant
         event Completed
@@ -129,14 +129,14 @@ fn a_plan_sent_back_with_a_note_keeps_plan_mode_and_tells_the_model_why() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted p1 ExitPlanMode "" input="{\"plan\":\"1. Delete everything\"}"
         Asked ask-<uuid>-p1 Plan { plan: "1. Delete everything" }
         Answered ask-<uuid>-p1 DenyWith("too drastic")
         ToolFinished p1
         ToolResult p1 failed "The user wants to keep planning and did not approve the plan. Do not implement anything. They said: too drastic"
         Text "I will rethink."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -154,7 +154,7 @@ fn a_plan_sent_back_with_a_note_keeps_plan_mode_and_tells_the_model_why() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted p1
@@ -164,7 +164,7 @@ fn a_plan_sent_back_with_a_note_keeps_plan_mode_and_tells_the_model_why() {
         event ToolResult p1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed

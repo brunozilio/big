@@ -16,7 +16,7 @@ fn configured_agent_filters_tools_enforces_runtime_denial_and_selects_model_effo
         subagent_config::AgentConfig,
     };
     let mut rig = Rig::new(domain::Reviewer::Nobody);
-    rig.workspace.models.model = domain::ModelOption::new("family-key:claude-opus-5-5", "Opus")
+    rig.workspace.models.model = domain::ModelOption::new("family-key:acme-opus-5-5", "Opus")
         .served_by(domain::ModelProvider::new("family-key"));
     let found = FoundAgent {
         name: "reviewer".into(),
@@ -54,7 +54,7 @@ fn configured_agent_filters_tools_enforces_runtime_denial_and_selects_model_effo
     agent.run(&mut vec![Message::user("review")]).expect("run");
     assert!(!rig.dir.path().join("forbidden").exists());
     let calls = model.asked();
-    assert_eq!(calls[1].model, "claude-haiku-5-5");
+    assert_eq!(calls[1].model, "acme-haiku-5-5");
     assert_eq!(calls[1].effort, Effort::Low);
     assert_eq!(calls[1].tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Read"]);
     assert!(

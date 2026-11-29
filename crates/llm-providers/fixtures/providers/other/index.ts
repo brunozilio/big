@@ -1,7 +1,7 @@
 import { usd } from "sdk/providers/index.ts";
 import { LOGO, keyConnect, keyWays } from "../shared/plumbing.ts";
 
-export { base, catalog, check, headers, page, refresh, retriesAfterRefresh, tokens } from "../shared/plumbing.ts";
+export { base, catalog, check, encode, frame, headers, page, refresh, retriesAfterRefresh, tokens } from "../shared/plumbing.ts";
 
 export function provider() {
   return {
@@ -13,8 +13,6 @@ export function provider() {
     rank: 211,
     slot: "0x6669_7874_7572_6500_0000_0000_0000_0002",
     window: 400_000,
-    wire: "responses",
-    path: "/responses",
     owns: ["ot-"],
     makers: [["ot", LOGO]],
     smallModel: "ot-small",

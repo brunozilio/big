@@ -184,7 +184,7 @@ pub fn browser(provider: &dyn Provider, host: &dyn Host, flow: &Browser<'_>) -> 
 pub fn account_label(body: &str) -> Option<String> {
     let value: Value = serde_json::from_str(body).ok()?;
     let [id, access] = token_claims(&value);
-    [&value["account"]["email_address"], &value["account"]["email"], &value["email"], &id["email"], &access["email"]]
+    [&value["email"], &id["email"], &access["email"]]
         .into_iter()
         .find_map(|found| found.as_str().map(str::trim).filter(|text| text.contains('@') && text.len() <= 254))
         .map(str::to_owned)
@@ -218,8 +218,8 @@ mod tests {
         let claims = URL_SAFE_NO_PAD.encode(r#"{"email":"dev@example.com"}"#);
         let id_token = format!(r#"{{"access_token":"a","id_token":"h.{claims}.s"}}"#);
         assert_eq!(account_label(&id_token).as_deref(), Some("dev@example.com"));
-        let nested = r#"{"access_token":"a","account":{"email_address":"me@example.org"}}"#;
-        assert_eq!(account_label(nested).as_deref(), Some("me@example.org"));
+        assert_eq!(account_label(r#"{"access_token":"a","email":"me@example.org"}"#).as_deref(), Some("me@example.org"));
+        assert_eq!(account_label(r#"{"access_token":"a","account":{"email":"me@example.org"}}"#), None, "only standard claims");
         assert_eq!(account_label(r#"{"access_token":"a","account_id":"acct_123"}"#), None);
         assert_eq!(account_label(r#"{"email":"not an address"}"#), None);
         assert_eq!(account_label("not json"), None);

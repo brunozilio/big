@@ -38,18 +38,18 @@ impl ApiSource for Searching {
 #[test]
 fn a_run_searches_the_web_through_its_account() {
     let dir = tempfile::tempdir().expect("dir");
-    let search = Block::ToolUse { id: "s".into(), name: "WebSearch".into(), input: json!({"query": "kiro mcp"}) };
+    let search = Block::ToolUse { id: "s".into(), name: "WebSearch".into(), input: json!({"query": "relay mcp"}) };
     let agent = Arc::new(ScriptedModel::new([
         ScriptedModel::reply(vec![search]),
         ScriptedModel::reply(vec![Block::Text("Found it.".into())]),
     ]));
     let engine = Engine::new(Arc::new(Searching(agent.clone())), Arc::new(InMemorySessions::default()));
-    let mut request = PromptRequest::plain(dir.path().into(), "search the web for kiro mcp", model());
+    let mut request = PromptRequest::plain(dir.path().into(), "search the web for relay mcp", model());
     request.policy.reviewer = domain::Reviewer::Nobody;
 
     let events = finish(&start(&engine, &request));
 
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
     let seen = format!("{:?}", agent.asked()[1].messages);
-    assert!(seen.contains("[About kiro mcp](https://example.org/found)"), "{seen}");
+    assert!(seen.contains("[About relay mcp](https://example.org/found)"), "{seen}");
 }

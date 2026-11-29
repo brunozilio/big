@@ -63,9 +63,8 @@ mod tests {
     use domain::PermissionMode;
 
     #[test]
-    fn read_only_agents_cannot_write_and_none_names_another_product() {
+    fn read_only_agents_cannot_write() {
         for agent in all() {
-            assert!(!agent.instructions.contains("Claude"), "{}", agent.name);
             assert!(!agent.instructions.contains("{READ_ONLY}"), "{}", agent.name);
         }
         let named = |name: &str| all().into_iter().find(|agent| agent.name == name).expect("built in");

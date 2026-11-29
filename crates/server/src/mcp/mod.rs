@@ -247,8 +247,8 @@ mod tests {
         let made = session_id(&HeaderMap::new(), &initialize).expect("id");
         assert_ne!(made, EXTERNAL);
         let mut headers = HeaderMap::new();
-        headers.insert(SESSION_HEADER, HeaderValue::from_static("kiro-1"));
-        assert_eq!(session_id(&headers, &json!({ "id": 2, "method": "tools/list" })).expect("id"), "kiro-1");
+        headers.insert(SESSION_HEADER, HeaderValue::from_static("relay-1"));
+        assert_eq!(session_id(&headers, &json!({ "id": 2, "method": "tools/list" })).expect("id"), "relay-1");
         assert_eq!(session_id(&HeaderMap::new(), &json!({ "id": 2 })).expect("id"), EXTERNAL);
     }
 }

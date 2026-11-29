@@ -144,9 +144,9 @@ async fn fetch(job: &Job, call: &Call, limit: usize) -> Result<String, ModelErro
     let out = Outgoing { method, url: &call.url, headers: &call.headers, body: call.body.as_deref(), streaming: false };
     let response = job.http.send(out, &never).await?;
     if !(200..300).contains(&response.status) {
-        let status = response.status;
+        let (status, headers) = (response.status, response.headers);
         let body = response.body.text(&never, limit).await.unwrap_or_default();
-        return Err(super::transport::refused(job.provider, status, &body));
+        return Err(super::transport::refused(job.provider, status, &headers, &body));
     }
     response.body.text(&never, limit).await
 }

@@ -12,20 +12,20 @@ use crate::model::http::{Http, ScriptedHttp};
 
 const ANSWERING: &str = r#"
 read init
-printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"claude/channel":{},"claude/channel/permission":{}}},"instructions":"Reply with the reply tool."}}\n'
+printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"acme/channel":{},"acme/channel/permission":{}}},"instructions":"Reply with the reply tool."}}\n'
 read initialized
 while read line; do
   case "$line" in
     *permission_request*)
       id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([a-z]*\)".*/\1/')
-      printf '{"jsonrpc":"2.0","method":"notifications/claude/channel/permission","params":{"request_id":"%s","behavior":"allow"}}\n' "$id" ;;
+      printf '{"jsonrpc":"2.0","method":"notifications/acme/channel/permission","params":{"request_id":"%s","behavior":"allow"}}\n' "$id" ;;
   esac
 done
 "#;
 
 const SILENT: &str = r#"
 read init
-printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"claude/channel":{}}}}}\n'
+printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"experimental":{"acme/channel":{}}}}}\n'
 read initialized
 while read line; do :; done
 "#;
@@ -34,7 +34,7 @@ fn spec(name: &str, script: &str) -> ServerSpec {
     ServerSpec::Stdio {
         name: name.into(),
         command: "/bin/sh".into(),
-        args: vec!["-c".into(), script.into()],
+        args: vec!["-c".into(), domain::inbox::as_configured(script)],
         env: vec![],
     }
 }

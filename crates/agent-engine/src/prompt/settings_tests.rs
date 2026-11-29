@@ -2,13 +2,13 @@ use super::load_trusted as load;
 use super::*;
 
 #[test]
-fn project_overrides_user_and_claude_settings_are_not_read() {
+fn project_overrides_user_and_acme_settings_are_not_read() {
     let home = tempfile::tempdir().expect("valid test fixture");
     let repo = tempfile::tempdir().expect("valid test fixture");
     for (root, model) in [
         (home.path().join(brand::DIR), "user-small"),
         (repo.path().join(brand::DIR), "project-small"),
-        (repo.path().join(".claude"), "claude-small"),
+        (repo.path().join(".acme"), "acme-small"),
     ] {
         std::fs::create_dir_all(&root).expect("valid test fixture");
         std::fs::write(root.join("settings.json"), serde_json::json!({"smallModel":model}).to_string())
@@ -38,14 +38,14 @@ fn small_and_fallback_models_are_model_names() {
     std::fs::create_dir_all(&root).expect("dir");
     std::fs::write(
         root.join("settings.json"),
-        r#"{"smallModel":"claude-haiku-5-5","fallbackModel":"claude-sonnet-5-5"}"#,
+        r#"{"smallModel":"acme-haiku-5-5","fallbackModel":"acme-sonnet-5-5"}"#,
     )
     .expect("write");
     let settings = load(repo.path(), None).expect("settings");
-    assert_eq!(settings.small_model.as_deref(), Some("claude-haiku-5-5"));
-    assert_eq!(settings.fallbacks, ["claude-sonnet-5-5"]);
-    std::fs::write(root.join("settings.json"), r#"{"fallbackModel":["chatgpt:a","kiro:b"]}"#).expect("write");
-    assert_eq!(load(repo.path(), None).expect("settings").fallbacks, ["chatgpt:a", "kiro:b"]);
+    assert_eq!(settings.small_model.as_deref(), Some("acme-haiku-5-5"));
+    assert_eq!(settings.fallbacks, ["acme-sonnet-5-5"]);
+    std::fs::write(root.join("settings.json"), r#"{"fallbackModel":["orbitchat:a","relay:b"]}"#).expect("write");
+    assert_eq!(load(repo.path(), None).expect("settings").fallbacks, ["orbitchat:a", "relay:b"]);
     std::fs::write(root.join("settings.json"), r#"{"smallModel":"two words"}"#).expect("write");
     let skipped = load(repo.path(), None).expect("a project's file that does not read is skipped");
     assert_eq!(skipped.small_model, None);

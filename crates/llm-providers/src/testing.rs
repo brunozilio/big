@@ -1,4 +1,4 @@
-use domain::{Access, ModelOption};
+use domain::Access;
 use serde_json::Value;
 
 use super::{Call, Config, Page, Provider, ProviderError};
@@ -20,9 +20,9 @@ pub static FAMILY: Stand = Stand { id: "family-key", name: "Family Key", access:
 
 pub const METERED_WAY: &str = "metered";
 
-const FAMILY_OWNS: &[&str] = &["claude-"];
+const FAMILY_OWNS: &[&str] = &["acme-"];
 const FAMILY_ALIASES: [(&str, &str); 3] =
-    [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5")];
+    [("haiku", "acme-haiku-5-5"), ("sonnet", "acme-sonnet-5-5"), ("opus", "acme-opus-5-5")];
 
 impl Stand {
     fn family(&self) -> bool {
@@ -87,26 +87,19 @@ impl Provider for Stand {
     fn window(&self) -> u64 {
         1000
     }
-    fn wire(&self, _model: Option<&ModelOption>) -> &'static str {
-        "chat"
-    }
     fn base(&self, _config: &Config) -> String {
         format!("https://{}.test", self.id)
     }
     fn headers(&self, config: &Config) -> Vec<(String, String)> {
         vec![("authorization".into(), format!("Bearer {}", config.api_key))]
     }
-    fn path(&self, _config: &Config, _model: Option<&ModelOption>, _body: &Value) -> String {
-        "/chat".to_owned()
+    fn encode(&self, input: Value) -> Result<Value, ProviderError> {
+        let url = format!("{}/chat", input["base"].as_str().unwrap_or_default());
+        let config: Config = serde_json::from_value(input["config"].clone()).unwrap_or_default();
+        Ok(serde_json::json!({ "url": url, "headers": self.headers(&config), "body": input["turn"] }))
     }
-    fn shape(
-        &self,
-        _model: Option<&ModelOption>,
-        _body: &mut Value,
-        _effort: &str,
-        _intent: &Value,
-    ) -> Result<(), ProviderError> {
-        Ok(())
+    fn frame(&self, input: Value) -> Result<Value, ProviderError> {
+        Ok(serde_json::json!({ "state": input["state"], "out": input["frames"] }))
     }
     fn catalog(&self, config: &Config, after: &str) -> Call {
         Call::get(self, config, &format!("/models?after={after}"))

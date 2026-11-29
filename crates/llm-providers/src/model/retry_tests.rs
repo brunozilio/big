@@ -155,35 +155,15 @@ fn the_backoff_is_jittered_between_half_and_all_of_the_wait() {
 }
 
 #[test]
-fn retry_after_is_read_in_milliseconds_seconds_or_as_a_date() {
+fn retry_after_is_read_in_seconds_or_as_a_date() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_445_412_470);
     let after = |name: &str, value: &str| retry_after(&[(name.to_owned(), value.to_owned())], now);
-    assert_eq!(after("retry-after-ms", "1500"), Some(Duration::from_millis(1500)));
+    assert_eq!(after("x-wait-ms", "1500"), None, "only the standard header is the host's to read");
     assert_eq!(after("Retry-After", "7"), Some(Duration::from_secs(7)));
     assert_eq!(after("retry-after", "Wed, 21 Oct 2015 07:28:00 GMT"), Some(Duration::from_secs(10)));
     assert_eq!(after("retry-after", "Wed, 21 Oct 2015 07:00:00 GMT"), Some(Duration::ZERO));
     assert_eq!(after("retry-after", "soon"), None);
     assert_eq!(retry_after(&[], now), None);
-}
-
-#[test]
-fn an_error_answer_without_end_is_read_only_as_far_as_its_first_part() {
-    let endless = std::io::BufReader::new(std::io::repeat(b'x'));
-    let response = super::super::http::Response {
-        status: 500,
-        headers: Vec::new(),
-        body: super::super::http::Body::reader(endless),
-    };
-    static SAID: AtomicUsize = AtomicUsize::new(usize::MAX);
-    fn judge(_: u16, text: &str) -> ModelError {
-        SAID.store(text.len(), Ordering::SeqCst);
-        ModelError::Provider(String::new())
-    }
-    let started = Instant::now();
-    let failed = platform::runtime::block_on(refusal(response, &CancellationToken::new(), judge)).expect("runtime");
-    assert!(matches!(failed.error, ModelError::Provider(_)));
-    assert!(SAID.load(Ordering::SeqCst) <= ERROR_BODY_AT_MOST, "{}", SAID.load(Ordering::SeqCst));
-    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
 #[test]
@@ -199,9 +179,8 @@ fn a_short_answer_without_end_is_refused_past_its_limit() {
 }
 
 #[test]
-fn a_retry_after_too_large_to_be_a_duration_gives_up_instead_of_panicking() {
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_445_412_470);
-    let after = |value: &str| retry_after(&[("retry-after-ms".to_owned(), value.to_owned())], now);
+fn a_wait_too_large_to_be_a_duration_gives_up_instead_of_panicking() {
+    let after = |value: &str| millis(value.parse::<f64>().ok());
     for huge in ["1e300", "1.8e22", &f64::MAX.to_string()] {
         let asked = after(huge).expect("a wait was asked");
         assert!(asked > RETRY_AFTER_AT_MOST, "{huge}: {asked:?}");

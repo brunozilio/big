@@ -104,7 +104,6 @@ pub struct Transcript {
     pub cost: f64,
     pub usage: crate::billing::SessionUsage,
     pub context: u64,
-    pub last_call: Option<crate::cache_window::LastCall>,
     pub written: u64,
     pub activity: Option<String>,
     pub background: Vec<String>,

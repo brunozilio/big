@@ -2,13 +2,13 @@ use serde_json::{Map, Value, json};
 
 use super::http::Body;
 use super::sse::SseDecoder;
-use super::{CancellationToken, ModelError, event_stream};
+use super::{CancellationToken, ModelError, binary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
     Sse,
     Ndjson,
-    EventStream,
+    Binary,
     Raw,
 }
 
@@ -17,9 +17,9 @@ impl Framing {
         match name {
             "sse" => Ok(Self::Sse),
             "ndjson" => Ok(Self::Ndjson),
-            "aws-eventstream" => Ok(Self::EventStream),
+            "binary" => Ok(Self::Binary),
             "raw" => Ok(Self::Raw),
-            other => Err(format!("unknown framing {other}; use sse, ndjson, aws-eventstream or raw")),
+            other => Err(format!("unknown framing {other}; use sse, ndjson, binary or raw")),
         }
     }
 }
@@ -48,13 +48,40 @@ impl Framed {
         let next = match self.framing {
             Framing::Sse => self.sse(cancel).await,
             Framing::Ndjson => self.ndjson(cancel).await,
-            Framing::EventStream => self.frame(cancel).await,
+            Framing::Binary => self.frame(cancel).await,
             Framing::Raw => self.raw(cancel).await,
         };
         if !matches!(next, Ok(Some(_))) {
             self.ended = true;
         }
         next
+    }
+
+    pub fn ready(&self) -> bool {
+        if self.ended {
+            return false;
+        }
+        let pending = self.body.pending();
+        match self.framing {
+            Framing::Sse => pending.windows(2).any(|pair| pair == b"\n\n") || pending.windows(3).any(|three| three == b"\n\r\n"),
+            Framing::Ndjson => {
+                let whole = pending.iter().rposition(|byte| *byte == b'\n').map_or(&pending[..0], |end| &pending[..end]);
+                whole.iter().any(|byte| !byte.is_ascii_whitespace())
+            }
+            Framing::Binary => binary::whole(pending),
+            Framing::Raw => !pending.is_empty(),
+        }
+    }
+
+    pub async fn batch(&mut self, most: usize, cancel: &CancellationToken) -> Result<Vec<Value>, ModelError> {
+        let mut frames = Vec::new();
+        while let Some(frame) = self.next(cancel).await? {
+            frames.push(frame);
+            if frames.len() >= most || !self.ready() {
+                break;
+            }
+        }
+        Ok(frames)
     }
 
     async fn sse(&mut self, cancel: &CancellationToken) -> Result<Option<Value>, ModelError> {
@@ -90,7 +117,7 @@ impl Framed {
     }
 
     async fn frame(&mut self, cancel: &CancellationToken) -> Result<Option<Value>, ModelError> {
-        let Some(frame) = event_stream::next(&mut self.body, cancel).await? else {
+        let Some(frame) = binary::next(&mut self.body, cancel).await? else {
             return Ok(None);
         };
         let headers: Map<String, Value> =

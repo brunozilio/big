@@ -25,13 +25,13 @@ fn a_structured_result_is_emitted_when_the_model_calls_the_output_tool() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted s1 StructuredOutput "Structured result" input="{\"result\":{\"answer\":\"42\"}}"
         ToolFinished s1
         ToolResult s1 ok "Structured result accepted."
         StructuredOutput {"answer":"42"}
         Text "Reported."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -49,7 +49,7 @@ fn a_structured_result_is_emitted_when_the_model_calls_the_output_tool() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted s1
@@ -58,7 +58,7 @@ fn a_structured_result_is_emitted_when_the_model_calls_the_output_tool() {
         event StructuredOutput
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -84,14 +84,14 @@ fn a_model_that_forgets_the_structured_result_is_nudged_until_it_calls_the_tool(
         SessionStarted <session-1>
         Checkpoint(0)
         Text "The answer is 42."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted s1 StructuredOutput "Structured result" input="{\"result\":{\"answer\":\"42\"}}"
         ToolFinished s1
         ToolResult s1 ok "Structured result accepted."
         StructuredOutput {"answer":"42"}
         Text "Reported."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -114,11 +114,11 @@ fn a_model_that_forgets_the_structured_result_is_nudged_until_it_calls_the_tool(
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=3
+        called model=acme-opus-5-5 stop=ToolUse messages=3
         event Usage
         message assistant
         event ToolStarted s1
@@ -127,7 +127,7 @@ fn a_model_that_forgets_the_structured_result_is_nudged_until_it_calls_the_tool(
         event StructuredOutput
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=5
+        called model=acme-opus-5-5 stop=EndTurn messages=5
         event Usage
         message assistant
         event Completed
@@ -152,17 +152,17 @@ fn a_structured_result_that_breaks_the_schema_is_refused_and_not_emitted() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted s1 StructuredOutput "Structured result" input="{\"result\":{\"answer\":42}}"
         ToolFinished s1
         ToolResult s1 failed "Invalid input for StructuredOutput, so it did not run: /result/answer: 42 is not of type \"string\". Check the tool's parameters and call it again."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted s2 StructuredOutput "Structured result" input="{\"result\":{\"answer\":\"42\"}}"
         ToolFinished s2
         ToolResult s2 ok "Structured result accepted."
         StructuredOutput {"answer":"42"}
         Text "Reported."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -184,14 +184,14 @@ fn a_structured_result_that_breaks_the_schema_is_refused_and_not_emitted() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted s1
         event ToolFinished s1
         event ToolResult s1
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=3
+        called model=acme-opus-5-5 stop=ToolUse messages=3
         event Usage
         message assistant
         event ToolStarted s2
@@ -200,7 +200,7 @@ fn a_structured_result_that_breaks_the_schema_is_refused_and_not_emitted() {
         event StructuredOutput
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=5
+        called model=acme-opus-5-5 stop=EndTurn messages=5
         event Usage
         message assistant
         event Completed
@@ -223,13 +223,13 @@ fn a_model_that_never_gives_the_structured_result_fails_the_run_after_three_nudg
         SessionStarted <session-1>
         Checkpoint(0)
         Text "One."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Two."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Three."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Four."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Failure(Other)
         Failed("The model was asked 3 times to call StructuredOutput and never did, so the run stopped without a structured result.")
         == prompt: conversation ==
@@ -257,22 +257,22 @@ fn a_model_that_never_gives_the_structured_result_fails_the_run_after_three_nudg
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=5
+        called model=acme-opus-5-5 stop=EndTurn messages=5
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=7
+        called model=acme-opus-5-5 stop=EndTurn messages=7
         event Usage
         message assistant
         event Failure

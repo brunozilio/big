@@ -171,7 +171,7 @@ fn the_documented_full_example_reads_without_a_notice() {
     let example = json!({
         "smallModel": "haiku",
         "escalationModel": "opus",
-        "fallbackModel": ["sonnet", "gpt-5"],
+        "fallbackModel": ["sonnet", "orb-5"],
         "agent": null,
         "jsonSchema": null,
         "disabledMcpServers": ["sonar"],

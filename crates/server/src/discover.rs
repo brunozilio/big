@@ -93,6 +93,8 @@ fn project(folder: &Path) -> String {
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .map(|package| package["scripts"].to_string())
         .filter(|scripts| scripts != "null");
+    let notes = std::iter::once(brand::INSTRUCTIONS).chain(brand::agent::PROJECT_NOTES.split_whitespace());
+    let notes = notes.map(|name| (name, read(folder, name)));
     let parts = [
         ("package.json scripts", scripts),
         ("Cargo.toml", read(folder, "Cargo.toml")),
@@ -100,10 +102,10 @@ fn project(folder: &Path) -> String {
         ("Makefile", read(folder, "Makefile")),
         ("justfile", read(folder, "justfile")),
         ("CI run steps", workflow_runs(folder)),
-        ("CLAUDE.md", read(folder, "CLAUDE.md")),
     ];
     let found: Vec<String> = parts
         .into_iter()
+        .chain(notes)
         .filter_map(|(label, text)| text.map(|text| format!("### {label}\n{}", clipped(&text))))
         .collect();
     if found.is_empty() { String::new() } else { format!("## Project {}\n{}", folder.display(), found.join("\n\n")) }
@@ -274,7 +276,7 @@ mod tests {
     fn a_project_shows_its_scripts_and_instructions() {
         let folder = tempfile::tempdir().expect("dir");
         std::fs::write(folder.path().join("package.json"), r#"{"scripts":{"test":"bun test"}}"#).expect("write");
-        std::fs::write(folder.path().join("CLAUDE.md"), "Rode cargo nextest").expect("write");
+        std::fs::write(folder.path().join(brand::INSTRUCTIONS), "Rode cargo nextest").expect("write");
         let text = project(folder.path());
         assert!(text.contains("\"test\":\"bun test\"") && text.contains("Rode cargo nextest"), "{text}");
         assert!(project(&folder.path().join("nada")).is_empty());

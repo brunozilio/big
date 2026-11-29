@@ -11,7 +11,7 @@ use crossbeam_channel::Receiver;
 use domain::{AgentAsk, AskId, AskKind, Decision, EngineEvent, ModelOption, PromptRequest, RunId};
 
 fn model() -> ModelOption {
-    ModelOption::new("claude-opus-5-5", "Opus 5.5")
+    ModelOption::new("acme-opus-5-5", "Opus 5.5")
 }
 
 fn backend(engine: FakeEngine) -> (LocalBackend, Receiver<()>) {

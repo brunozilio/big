@@ -41,13 +41,13 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Write "work.txt" input="{\"content\":\"isolated\\n\",\"file_path\":\"work.txt\"}"
         Edited(Edited { path: "<project>/.<brand>/worktrees/<uuid>/work.txt", line: 1, removed: 0, added: 1 })
         ToolFinished w1
         ToolResult w1 ok "Created work.txt · Wrote 1 lines\n    1 + isolated"
         Text "Created."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Notice("Changes retained in worktree: <project>/.<brand>/worktrees/<uuid>")
         Completed duration=<ms> cost=none
         == prompt: conversation ==
@@ -66,7 +66,7 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -75,7 +75,7 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         event ToolResult w1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Notice

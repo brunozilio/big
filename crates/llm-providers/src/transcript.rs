@@ -12,8 +12,12 @@ pub enum Role {
 pub struct ReasoningOrigin(pub std::borrow::Cow<'static, str>);
 
 impl ReasoningOrigin {
-    pub const fn of(wire: &'static str) -> Self {
-        Self(std::borrow::Cow::Borrowed(wire))
+    pub const fn of(origin: &'static str) -> Self {
+        Self(std::borrow::Cow::Borrowed(origin))
+    }
+
+    pub fn named(origin: &str) -> Self {
+        Self(std::borrow::Cow::Owned(origin.to_owned()))
     }
 }
 
@@ -29,7 +33,8 @@ pub enum Block {
     },
     Thinking {
         text: String,
-        signature: Option<String>,
+        #[serde(default, alias = "signature")]
+        payload: Option<Value>,
         #[serde(default)]
         origin: Option<ReasoningOrigin>,
     },
@@ -174,7 +179,7 @@ mod tests {
         assert!(!replied(&mut history, Message::assistant(Vec::new())));
         assert!(!replied(&mut history, Message::assistant(vec![Block::Text(" \n".into())])));
         assert_eq!(history, [Message::user("go")]);
-        let thought = Block::Thinking { text: "hm".into(), signature: None, origin: None };
+        let thought = Block::Thinking { text: "hm".into(), payload: None, origin: None };
         assert!(replied(&mut history, Message::assistant(vec![thought])));
         assert!(replied(&mut history, Message::assistant(vec![Block::Text("Done.".into())])));
         assert_eq!(history.len(), 3);

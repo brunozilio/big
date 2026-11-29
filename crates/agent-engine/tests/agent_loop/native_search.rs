@@ -9,7 +9,7 @@ use crate::Rig;
 fn a_paused_search_turn_goes_on_with_its_results_and_no_new_prompt() {
     let rig = Rig::new(domain::Reviewer::Nobody);
     let searched = Block::Native {
-        origin: ReasoningOrigin::of("messages"),
+        origin: ReasoningOrigin::of("search"),
         item: json!({"type": "web_search_tool_result", "tool_use_id": "s1", "content": []}),
     };
     let model = ScriptedModel::new([

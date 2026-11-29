@@ -32,7 +32,7 @@ fn run(status: Status) -> Run {
     root.attrs = vec![("git status".into(), "clean".into())];
     let mut call = span_of(2, 1, SpanKind::Llm, "Opus", (10, 400));
     call.usage = Some(Usage {
-        model: "claude-opus".into(),
+        model: "acme-opus".into(),
         input: 1200,
         output: 80,
         cache_read: 900,
@@ -49,7 +49,7 @@ fn run(status: Status) -> Run {
         started_at_ms: 1_700_000_000_000,
         duration_ms: 900,
         waiting_ms: 0,
-        model: "claude-opus".into(),
+        model: "acme-opus".into(),
         status,
         cost_usd: 0.25,
         tokens: 2210,
@@ -95,7 +95,7 @@ fn a_run_is_a_trace_whose_model_and_tool_calls_are_child_spans_with_their_figure
     assert_eq!(attribute(root, &own("cost_usd")), &json!({"doubleValue": 0.25}));
     assert_eq!(attribute(root, &own("git_status")), &json!({"stringValue": "clean"}));
 
-    assert_eq!((call["name"].as_str(), call["kind"].as_u64()), (Some("chat claude-opus"), Some(3)));
+    assert_eq!((call["name"].as_str(), call["kind"].as_u64()), (Some("chat acme-opus"), Some(3)));
     assert_eq!(attribute(call, "gen_ai.usage.input_tokens"), &json!({"intValue": "1200"}));
     assert_eq!(attribute(call, "gen_ai.usage.output_tokens"), &json!({"intValue": "80"}));
     assert_eq!(attribute(call, "gen_ai.usage.cache_read_input_tokens"), &json!({"intValue": "900"}));

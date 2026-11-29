@@ -20,21 +20,22 @@ fn a_line_is_usd_per_million_and_a_later_tier_takes_over_above_its_size() {
 
 #[test]
 fn model_and_provider_names_match_their_config_keys() {
-    assert_eq!(key("copilot:claude-sonnet-4.5"), "claude_sonnet_4_5");
-    assert_eq!(key("kiro-subscription"), "kiro_subscription");
+    assert_eq!(key("pilot:acme-sonnet-4.5"), "acme_sonnet_4_5");
+    assert_eq!(key("relay-sub"), "relay_sub");
 }
 
 #[test]
 fn a_declared_price_is_found_by_any_spelling_of_the_model_and_tiers_by_prompt_size() {
     let prices = declared(serde_json::json!({
-        "claude-haiku-5.5": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125,
+        "acme-haiku-5.5": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125,
             "tiers": [{ "above": 100_000, "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 }] },
     }));
     let input = |model: &str, tokens| prices.rates(model, tokens, Cache::Short).map(|rates| rates.input);
-    assert_eq!(input("claude-haiku-5-5", 100_000), Some(100_000));
-    assert_eq!(input("kiro:global.anthropic.claude-haiku-5.5", 100_001), Some(500_000));
-    assert_eq!(input("claude-haiku-4-5", 0), None);
-    assert!(NONE.rates("claude-haiku-5-5", 0, Cache::Short).is_none());
+    assert_eq!(input("acme-haiku-5-5", 100_000), Some(100_000));
+    assert_eq!(input("reseller:acme-haiku-5.5", 100_001), Some(500_000));
+    assert_eq!(input("region.acme-haiku-5.5", 0), None, "a name the provider dresses up is its own to undress");
+    assert_eq!(input("acme-haiku-4-5", 0), None);
+    assert!(NONE.rates("acme-haiku-5-5", 0, Cache::Short).is_none());
 }
 
 #[test]
@@ -53,5 +54,5 @@ fn the_cache_write_can_be_priced_per_lifetime() {
 
 #[test]
 fn without_an_override_in_the_config_nothing_is_overridden() {
-    assert!(overridden("claude-subscription", "claude-opus-5-5", 0).is_none());
+    assert!(overridden("acme-sub", "acme-opus-5-5", 0).is_none());
 }

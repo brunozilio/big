@@ -2,9 +2,9 @@ use serde_json::{Value, json};
 
 use crate::tool_name::MCP_PREFIX;
 
-pub const PERMISSION_CAPABILITY: &str = "claude/channel/permission";
-pub const PERMISSION_REQUEST: &str = "notifications/claude/channel/permission_request";
-pub const PERMISSION_ANSWER: &str = "notifications/claude/channel/permission";
+pub const PERMISSION_CAPABILITY: &str = brand::mcp_channel::PERMISSION_CAPABILITY;
+pub const PERMISSION_REQUEST: &str = brand::mcp_channel::PERMISSION_REQUEST;
+pub const PERMISSION_ANSWER: &str = brand::mcp_channel::PERMISSION_ANSWER;
 pub const PREVIEW: usize = 200;
 
 const LETTERS: &[u8] = b"abcdefghijkmnopqrstuvwxyz";

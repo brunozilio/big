@@ -76,7 +76,7 @@ fn a_run_keeps_its_prompt_and_every_event_in_the_session_file() {
 fn a_call_keeps_the_model_that_answered_it() {
     let dir = tempfile::tempdir().expect("dir");
     let answered = ScriptedModel::reply(vec![Block::Text("Hi.".into())])
-        .map(|reply| agent_engine::model::Reply { served: Some("claude-haiku-4.5".into()), ..reply });
+        .map(|reply| agent_engine::model::Reply { served: Some("acme-haiku-4.5".into()), ..reply });
     let talk = Arc::new(ScriptedModel::new([answered]));
     let store = Arc::new(FileSessions::new(dir.path().join("native")));
     let engine = Engine::new(Arc::new(Source(Mutex::new(vec![talk]))), store.clone());
@@ -88,7 +88,7 @@ fn a_call_keeps_the_model_that_answered_it() {
         .iter()
         .filter_map(|e| if let Entry::Called { call, .. } = e { Some(call.served.as_deref()) } else { None })
         .collect();
-    assert_eq!(served, [Some("claude-haiku-4.5")]);
+    assert_eq!(served, [Some("acme-haiku-4.5")]);
 }
 
 #[test]

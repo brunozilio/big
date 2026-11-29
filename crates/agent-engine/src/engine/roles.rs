@@ -33,10 +33,10 @@ mod tests {
     fn what_the_session_asks_for_wins_over_the_settings_files() {
         let settings = Settings { small_model: Some("haiku".into()), ..Settings::default() };
         let mut asked = ModelRoles::default();
-        asked.set(SMALL, Some("grok-mini".into()));
+        asked.set(SMALL, Some("zeta-mini".into()));
         asked.set(PLAN, Some("opus".into()));
         let roles = merged(&asked, &settings);
         let all: Vec<(&str, &str)> = roles.iter().collect();
-        assert_eq!(all, [(PLAN, "opus"), (SMALL, "grok-mini")]);
+        assert_eq!(all, [(PLAN, "opus"), (SMALL, "zeta-mini")]);
     }
 }

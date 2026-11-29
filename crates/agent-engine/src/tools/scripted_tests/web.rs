@@ -501,7 +501,7 @@ fn web_search_keeps_its_description_and_is_offered_whatever_the_provider() {
     assert!(tool.spec.description.starts_with("Search the web for current information."));
     assert_eq!(tool.effects(&serde_json::Value::Null, &Workspace::new("/tmp")), vec![Effect::Fetch { host: None }]);
     assert_eq!(tool.summary(&json!({ "query": "rust" })), "rust");
-    for (provider, model) in [("anthropic", "claude-opus-5-5"), ("kiro-subscription", "auto"), ("nobody", "m")] {
+    for (provider, model) in [("acmeco", "acme-opus-5-5"), ("relay-sub", "auto"), ("nobody", "m")] {
         let mut workspace = Workspace::new("/tmp");
         workspace.models.model = domain::ModelOption {
             provider: domain::ModelProvider::new(provider),

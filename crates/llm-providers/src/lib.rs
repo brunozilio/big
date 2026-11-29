@@ -40,12 +40,14 @@ pub enum ProviderError {
     PortInUse(u16),
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 pub struct Refusal {
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
     pub message: String,
+    #[serde(default)]
+    pub retry_after_ms: Option<f64>,
 }
 
 pub trait Provider: Sync {
@@ -61,17 +63,8 @@ pub trait Provider: Sync {
     fn rank(&self) -> u8;
     fn slot(&self) -> u128;
     fn window(&self) -> u64;
-    fn wire(&self, model: Option<&ModelOption>) -> &'static str;
     fn base(&self, config: &Config) -> String;
     fn headers(&self, config: &Config) -> Vec<(String, String)>;
-    fn path(&self, config: &Config, model: Option<&ModelOption>, body: &Value) -> String;
-    fn shape(
-        &self,
-        model: Option<&ModelOption>,
-        body: &mut Value,
-        effort: &str,
-        intent: &Value,
-    ) -> Result<(), ProviderError>;
     fn catalog(&self, config: &Config, after: &str) -> Call;
     fn page(&self, config: &Config, value: &Value) -> Result<Page, ProviderError>;
 
@@ -102,8 +95,6 @@ pub trait Provider: Sync {
     fn pasted(&self, method: &str, _fields: &Value) -> Result<Config, ProviderError> {
         Err(ProviderError::Invalid(format!("{} has no way to sign in called {method}", self.name())))
     }
-
-    fn bind(&self, _config: &Config, _body: &mut Value) {}
 
     fn owns(&self) -> &[&'static str] {
         &[]
@@ -149,6 +140,10 @@ pub trait Provider: Sync {
         &prices::NONE
     }
 
+    fn price_name(&self, model: &str) -> String {
+        model.rsplit(':').next().unwrap_or(model).to_owned()
+    }
+
     fn price_date(&self) -> &'static str {
         ""
     }
@@ -167,10 +162,6 @@ pub trait Provider: Sync {
 
     fn batch(&self, step: &str, _input: Value) -> Result<Value, ProviderError> {
         Err(ProviderError::Invalid(format!("{} has no {step} for batches", self.name())))
-    }
-
-    fn web_search(&self, _model: &str) -> Option<Value> {
-        None
     }
 
     fn search(&self, _config: &Config, _query: &str) -> Option<Call> {
@@ -193,19 +184,11 @@ pub trait Provider: Sync {
         Err(ProviderError::Invalid(format!("{} has no web search of its own", self.name())))
     }
 
-    fn tools_in_conversation(&self, _model: &str) -> bool {
-        false
-    }
-
-    fn turn_headers(&self, _model: Option<&ModelOption>, _body: &Value) -> Vec<(String, String)> {
-        Vec::new()
-    }
-
     fn retries_after_refresh(&self, _status: u16) -> bool {
         false
     }
 
-    fn refusal(&self, _status: u16, _body: &str) -> Option<Refusal> {
+    fn classify(&self, _status: u16, _headers: &[(String, String)], _body: &str) -> Option<Refusal> {
         None
     }
 
@@ -213,7 +196,11 @@ pub trait Provider: Sync {
         "ndjson"
     }
 
-    fn frame(&self, _state: &Value, _frame: &Value) -> Result<Value, ProviderError> {
+    fn encode(&self, _input: Value) -> Result<Value, ProviderError> {
+        Err(ProviderError::Invalid(format!("{} does not encode turns", self.name())))
+    }
+
+    fn frame(&self, _input: Value) -> Result<Value, ProviderError> {
         Err(ProviderError::Invalid(format!("{} does not read stream frames", self.name())))
     }
 

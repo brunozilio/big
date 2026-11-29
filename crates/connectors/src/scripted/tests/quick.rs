@@ -157,7 +157,7 @@ async fn a_question_is_answered_with_its_sources_on_the_thread_asked() {
         json!({ "type": "text_delta", "scope": "task_lifecycle", "payload": { "delta": "noise" } }),
         json!({ "type": "text_delta", "scope": "chat", "payload": { "delta": "The launch is on Friday." } }),
         json!({ "type": "text_delta", "scope": "chat", "payload": { "delta": "\n<sources>\n[Launch plan](https://docs/plan)\n</sources>" } }),
-        json!({ "type": "turn_usage", "scope": "chat", "payload": { "served_model_id": "us.anthropic.claude-haiku" } }),
+        json!({ "type": "turn_usage", "scope": "chat", "payload": { "served_model_id": "us.acmeco.acme-haiku" } }),
         json!({ "type": "message_complete", "scope": "chat", "payload": {} }),
     ];
     let (tenant, served) = quick_cell(events).await;
@@ -170,7 +170,7 @@ async fn a_question_is_answered_with_its_sources_on_the_thread_asked() {
     assert_eq!(answer["sources"], json!([{ "title": "Launch plan", "url": "https://docs/plan" }]));
     assert_eq!(
         (answer["thread"].clone(), answer["model"].clone()),
-        (json!("th-1"), json!("us.anthropic.claude-haiku"))
+        (json!("th-1"), json!("us.acmeco.acme-haiku"))
     );
     let (path, heard) = served.await.unwrap_or_else(|error| panic!("{error}"));
     assert!(

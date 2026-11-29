@@ -29,7 +29,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
         Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
         Answered ask-<uuid>-w1 Allow
@@ -38,7 +38,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
         Steered("Also add tests")
         Unsteered([])
         Text "Written."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -57,7 +57,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -69,7 +69,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
         message user
         event Unsteered
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -95,10 +95,10 @@ fn a_message_steered_while_the_model_answers_without_tools_is_delivered_before_t
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Steered("Also add tests")
         Text "Tests added too."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -117,13 +117,13 @@ fn a_message_steered_while_the_model_answers_without_tools_is_delivered_before_t
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Steered
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed

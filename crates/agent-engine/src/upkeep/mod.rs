@@ -20,7 +20,11 @@ pub fn window(model: &ModelOption) -> u64 {
     if let Some(tokens) = model.window {
         return tokens;
     }
-    crate::providers::find(model.provider).map_or(200_000, |provider| provider.window())
+    crate::providers::find(model.provider).map_or_else(undeclared, |provider| provider.window())
+}
+
+fn undeclared() -> u64 {
+    brand::agent::UNDECLARED_WINDOW.parse().unwrap_or(200_000)
 }
 
 pub fn tokens(text: &str) -> u64 {
@@ -73,12 +77,12 @@ mod tests {
     use crate::model::scripted::ScriptedModel;
 
     fn model() -> ModelOption {
-        ModelOption::new("gpt-5-mini", "GPT-5 mini").with_window(131_072)
+        ModelOption::new("orb-5-mini", "ORB-5 mini").with_window(131_072)
     }
 
     fn template() -> TurnRequest {
         TurnRequest {
-            model: "qwen".into(),
+            model: "lumen".into(),
             system: "s".into(),
             messages: Vec::new(),
             tools: Vec::new(),

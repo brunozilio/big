@@ -4,7 +4,7 @@ use domain::billing::ModelUsage;
 
 fn call(input: u64, output: u64, cache_read: u64, cost: Option<f64>) -> EngineEvent {
     EngineEvent::Usage(ModelUsage {
-        model: "claude-opus-5-5".into(),
+        model: "acme-opus-5-5".into(),
         input,
         output,
         cache_read,
@@ -53,7 +53,7 @@ fn the_context_is_the_last_main_call_of_the_latest_session() {
     let (_, context) = tally(&[older, latest]);
     let context = context.expect("a measured context");
     assert_eq!(context.used, 21_050);
-    assert_eq!(context.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(context.model.as_deref(), Some("acme-opus-5-5"));
 }
 
 #[test]

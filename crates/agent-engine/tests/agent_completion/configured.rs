@@ -29,8 +29,8 @@ fn explore_runs_on_the_small_model_unless_it_names_its_own() {
     let dir = tempfile::tempdir().expect("dir");
     let mut workspace = Workspace::new(dir.path());
     workspace.models.model =
-        domain::ModelOption::new("claude-opus-5-5", "Opus").served_by(domain::ModelProvider::new("family-key"));
-    workspace.models.small_model = Some("claude-haiku-5-5".into());
+        domain::ModelOption::new("acme-opus-5-5", "Opus").served_by(domain::ModelProvider::new("family-key"));
+    workspace.models.small_model = Some("acme-haiku-5-5".into());
     let explore = |model: serde_json::Value| {
         ScriptedModel::reply(vec![call(
             "e",
@@ -42,8 +42,8 @@ fn explore_runs_on_the_small_model_unless_it_names_its_own() {
         ScriptedModel::new([explore(json!(null)), done("Found"), explore(json!("opus")), done("Found"), done("Done")]);
     run_named("Explore", json!({}), &model, &workspace, auto(Reviewer::Nobody));
     let asked = model.asked();
-    assert_eq!(asked[1].model, "claude-haiku-5-5");
-    assert_eq!(asked[3].model, "claude-opus-5-5", "an explicit model wins");
+    assert_eq!(asked[1].model, "acme-haiku-5-5");
+    assert_eq!(asked[3].model, "acme-opus-5-5", "an explicit model wins");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn child_omits_initial_instruction_files() {
     workspace.prompt_context = Some(Environment {
         cwd: dir.path().into(),
         instructions: vec![Instructions {
-            path: dir.path().join("CLAUDE.md"),
+            path: dir.path().join("ACME.md"),
             scope: Scope::Project,
             text: "PARENT_FILE_SENTINEL".into(),
         }],

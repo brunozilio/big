@@ -1,6 +1,6 @@
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
-use domain::{Language, ModelOption};
+use domain::Language;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
@@ -46,8 +46,11 @@ fn standard(arguments: &Value) -> Result<Value, String> {
     let status = u16::try_from(arguments["status"].as_u64().unwrap_or_default()).unwrap_or_default();
     let previous: Option<Tokens> = parsed(&arguments["previous"]);
     let now = moment(arguments, "now");
-    let tokens = oauth::standard(status, field(arguments, "body"), previous.as_ref(), now, |_| Ok(String::new()))
+    let mut tokens = oauth::standard(status, field(arguments, "body"), previous.as_ref(), now, |_| Ok(String::new()))
         .map_err(|error| super::bridge::encoded(&error))?;
+    if let Some(email) = arguments["email"].as_str().map(str::trim).filter(|email| email.contains('@')) {
+        tokens.email = Some(email.to_owned());
+    }
     serde_json::to_value(tokens).map_err(|error| error.to_string())
 }
 
@@ -67,15 +70,6 @@ fn query(arguments: &Value) -> Value {
     let found: serde_json::Map<String, Value> =
         url::form_urlencoded::parse(query.as_bytes()).map(|(key, value)| (key.into_owned(), json!(value))).collect();
     Value::Object(found)
-}
-
-fn models(function: &str, arguments: &Value) -> Option<Result<Value, String>> {
-    let model: Option<ModelOption> = parsed(&arguments["model"]);
-    Some(Ok(match function {
-        "models.outputLimit" => json!(crate::providers::output_limit(model.as_ref(), &arguments["body"])),
-        "models.toolsInConversation" => json!(crate::added_tools::openai(field(arguments, "name"))),
-        _ => return None,
-    }))
 }
 
 fn limit(function: &str, arguments: &Value) -> Option<Value> {
@@ -125,9 +119,6 @@ pub struct Local {
 
 impl Local {
     pub fn answer(&self, function: &str, arguments: &Value) -> Option<Result<Value, String>> {
-        if let Some(answer) = models(function, arguments) {
-            return Some(answer);
-        }
         if let Some(answer) = limit(function, arguments) {
             return Some(Ok(answer));
         }
@@ -148,12 +139,6 @@ impl Local {
             "clock.now" => Ok(json!(Timestamp::now().to_string())),
             "clock.later" => Ok(later(arguments)),
             "crypto.uuid" => Ok(json!(uuid::Uuid::new_v4().to_string())),
-            "catalog.model" => Ok(json!(catalog::model_of(
-                self.provider,
-                &arguments["item"],
-                arguments["id"].as_str().unwrap_or("id"),
-                arguments["window"].as_str().unwrap_or("max_input_tokens"),
-            ))),
             "catalog.option" => Ok(json!(catalog::option_of(
                 self.provider,
                 field(arguments, "id"),

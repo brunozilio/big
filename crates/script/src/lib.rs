@@ -7,6 +7,7 @@ pub mod cell;
 mod clock;
 pub mod session;
 pub mod typescript;
+pub mod worker;
 
 use clock::Clock;
 use rquickjs::{Context, Ctx, Function, Module, Runtime, Value as JsValue};
@@ -17,7 +18,7 @@ pub trait Host: Send + Sync {
 }
 
 const MOST_MEMORY: usize = 64 << 20;
-const MOST_STACK: usize = 1 << 20;
+pub(crate) const MOST_STACK: usize = 1 << 20;
 pub(crate) const BEYOND_THE_LIMIT: usize = 4 << 20;
 
 fn on_its_own_stack<T>(work: impl FnOnce() -> T) -> T {
@@ -31,7 +32,7 @@ pub(crate) fn runtime() -> rquickjs::Result<Runtime> {
     Ok(runtime)
 }
 
-const PRELUDE: &str = r#"
+pub(crate) const PRELUDE: &str = r#"
 const call = (name, value) => {
   const answer = JSON.parse(globalThis.__host(name, JSON.stringify(value === undefined ? null : value)));
   if (answer.error !== undefined) throw new Error(answer.error);
@@ -250,6 +251,12 @@ fn evaluate<'js>(
     data: &Value,
     host: Arc<dyn Host>,
 ) -> rquickjs::Result<Value> {
+    bridged(ctx, host)?;
+    let module = evaluated_entry(ctx, modules, entry)?;
+    called(ctx, &module, export, arguments, data)
+}
+
+pub(crate) fn bridged(ctx: &Ctx<'_>, host: Arc<dyn Host>) -> rquickjs::Result<()> {
     let bridge = Function::new(ctx.clone(), move |function: String, arguments: String| -> String {
         let arguments = serde_json::from_str(&arguments).unwrap_or(Value::Null);
         let answer = match host.call(&function, arguments) {
@@ -259,8 +266,16 @@ fn evaluate<'js>(
         answer.to_string()
     })?;
     ctx.globals().set("__host", bridge)?;
-    ctx.eval::<(), _>(PRELUDE)?;
-    let module = evaluated_entry(ctx, modules, entry)?;
+    ctx.eval::<(), _>(PRELUDE)
+}
+
+pub(crate) fn called<'js>(
+    ctx: &Ctx<'js>,
+    module: &Module<'js, rquickjs::module::Evaluated>,
+    export: &str,
+    arguments: &[Value],
+    data: &Value,
+) -> rquickjs::Result<Value> {
     let mut path = export.split('.');
     let mut value: JsValue = module.get(path.next().unwrap_or(export))?;
     for key in path {
@@ -288,7 +303,7 @@ fn single(name: &str, source: &str) -> Result<Vec<(String, String)>, String> {
     Ok(vec![(name.to_owned(), typescript::plain(name, source)?)])
 }
 
-fn evaluated_entry<'js>(
+pub(crate) fn evaluated_entry<'js>(
     ctx: &Ctx<'js>,
     modules: &[(String, String)],
     entry: &str,

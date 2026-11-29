@@ -17,17 +17,15 @@ pub struct ModelCapabilities {
     #[serde(default)]
     pub reasoning: bool,
     #[serde(default)]
-    pub adaptive_thinking: bool,
-    #[serde(default)]
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
     pub auto_compact_token_limit: Option<u64>,
     #[serde(default)]
-    pub effective_context_window_percent: Option<u32>,
-    #[serde(default)]
     pub reasoning_levels: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub endpoints: Vec<String>,
+    #[serde(flatten, default)]
+    pub declared: serde_json::Map<String, serde_json::Value>,
 }
 
 pub fn choose_model(models: &[ModelOption], wanted: Option<&str>) -> Option<ModelOption> {
@@ -165,25 +163,25 @@ mod tests {
     #[test]
     fn the_asked_model_wins_then_the_first() {
         let models = [
-            served("zenith:claude-opus-5-5", ModelProvider::new("zenith")),
-            served("acme:gpt-6", ModelProvider::new("acme")),
+            served("zenith:acme-opus-5-5", ModelProvider::new("zenith")),
+            served("acme:orb-6", ModelProvider::new("acme")),
         ];
-        assert_eq!(choose_model(&models, Some("gpt-6")).map(|m| m.id), Some("acme:gpt-6".into()));
-        assert_eq!(choose_model(&models, Some("ANTHROPIC:claude-opus-5-5")).map(|m| m.id), Some(models[0].id.clone()));
+        assert_eq!(choose_model(&models, Some("orb-6")).map(|m| m.id), Some("acme:orb-6".into()));
+        assert_eq!(choose_model(&models, Some("ACMECO:acme-opus-5-5")).map(|m| m.id), Some(models[0].id.clone()));
         assert_eq!(choose_model(&models, Some("gone")).map(|m| m.id), Some(models[0].id.clone()), "the first");
         assert_eq!(choose_model(&[], Some("x")), None);
     }
 
     #[test]
     fn an_unlisted_model_keeps_the_provider_its_id_names() {
-        let unlisted = ModelOption::unlisted(" acme:gpt-6 ");
-        assert_eq!((unlisted.id.as_str(), unlisted.provider.id()), ("acme:gpt-6", "acme"));
-        assert_eq!(ModelOption::unlisted("gpt-6").provider.id(), "");
+        let unlisted = ModelOption::unlisted(" acme:orb-6 ");
+        assert_eq!((unlisted.id.as_str(), unlisted.provider.id()), ("acme:orb-6", "acme"));
+        assert_eq!(ModelOption::unlisted("orb-6").provider.id(), "");
     }
 
     #[test]
     fn a_model_round_trips_with_its_provider() {
-        let model = ModelOption::new("gpt-6", "GPT-6").served_by(ModelProvider::new("acme"));
+        let model = ModelOption::new("orb-6", "ORB-6").served_by(ModelProvider::new("acme"));
         let json = serde_json::to_string(&model).expect("serialize");
         assert_eq!(serde_json::from_str::<ModelOption>(&json).expect("round trip"), model);
         assert!(json.contains(r#""provider":"acme""#), "{json}");

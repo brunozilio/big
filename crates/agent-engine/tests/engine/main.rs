@@ -81,7 +81,7 @@ fn finish(events: &Receiver<EngineEvent>) -> Vec<EngineEvent> {
 }
 
 fn model() -> ModelOption {
-    ModelOption::new("claude-opus-5-5", "Opus 5.5")
+    ModelOption::new("acme-opus-5-5", "Opus 5.5")
 }
 
 fn asked_in(dir: &std::path::Path, prompt: &str) -> PromptRequest {

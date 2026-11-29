@@ -47,10 +47,10 @@ fn summary(id: &'static str, label: &str, logo: &str) -> ProviderSummary {
 #[test]
 fn the_report_names_providers_and_counts_every_day() {
     let window = window(jiff::civil::date(2026, 11, 23), 7);
-    let mut tally = UsageTally::new(&window, &["claude-subscription"]);
+    let mut tally = UsageTally::new(&window, &["acme-sub"]);
     let usage = |provider: &str, cost| {
         EngineEvent::Usage(ModelUsage {
-            model: "claude-opus-4-5".into(),
+            model: "acme-opus-4-5".into(),
             input: 10,
             output: 5,
             estimated_cost_usd: Some(cost),
@@ -59,9 +59,9 @@ fn the_report_names_providers_and_counts_every_day() {
             ..ModelUsage::default()
         })
     };
-    tally.add("s", "2026-11-23", &usage("claude-subscription", 0.5));
+    tally.add("s", "2026-11-23", &usage("acme-sub", 0.5));
     tally.add("s", "2026-11-23", &usage("", 0.25));
-    let providers = [summary("claude-subscription", "Claude", "claude")];
+    let providers = [summary("acme-sub", "Acme", "acme")];
     let listed = listing(7, &window, &tally.report(), &providers, domain::Language::default());
     assert_eq!((listed["from"].as_str(), listed["to"].as_str()), (Some("2026-11-17"), Some("2026-11-23")));
     assert_eq!(listed["daily"].as_array().map(Vec::len), Some(7));
@@ -70,11 +70,11 @@ fn the_report_names_providers_and_counts_every_day() {
     assert_eq!(listed["totals"]["sessions"], 1);
     assert_eq!(
         listed["byProvider"][0],
-        json!({ "id": "claude-subscription", "name": "Claude", "logo": "claude", "costUsd": 0.5, "unpricedCalls": 0, "tokens": 15, "calls": 1, "cacheHitRate": 0.0 })
+        json!({ "id": "acme-sub", "name": "Acme", "logo": "acme", "costUsd": 0.5, "unpricedCalls": 0, "tokens": 15, "calls": 1, "cacheHitRate": 0.0 })
     );
     assert_eq!(listed["byProvider"][1]["name"], UNRECORDED);
-    assert_eq!(listed["byAccount"][0]["id"], "claude-subscription:fulano@x.com");
-    assert_eq!(listed["byModel"][0]["name"], "claude-opus-4-5");
+    assert_eq!(listed["byAccount"][0]["id"], "acme-sub:fulano@x.com");
+    assert_eq!(listed["byModel"][0]["name"], "acme-opus-4-5");
 }
 
 #[test]
@@ -101,12 +101,12 @@ fn a_way_that_names_itself_is_listed_under_its_own_name_with_its_provider_s_logo
 #[test]
 fn the_report_shows_the_known_part_and_how_many_calls_had_no_price() {
     let window = window(jiff::civil::date(2026, 11, 23), 7);
-    let mut tally = UsageTally::new(&window, &["claude-subscription"]);
+    let mut tally = UsageTally::new(&window, &["acme-sub"]);
     let call = |cost| {
         EngineEvent::Usage(ModelUsage {
-            model: "claude-opus-4-5".into(),
+            model: "acme-opus-4-5".into(),
             estimated_cost_usd: cost,
-            provider: "claude-subscription".into(),
+            provider: "acme-sub".into(),
             basis: "subscription".into(),
             ..ModelUsage::default()
         })

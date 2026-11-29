@@ -11,7 +11,7 @@ import {
   invalid,
   items,
   keyed,
-  model,
+  option,
   refreshable,
   standard,
 } from "sdk/providers/index.ts";
@@ -33,12 +33,19 @@ export function headers({ config }: { config: Config }) {
   return sent;
 }
 
+export function encode({ turn, config, base }) {
+  const { model, system, messages, tools, effort, max_tokens } = turn;
+  return { url: `${base}/turns`, headers: headers({ config }), body: { model, system, messages, tools, effort, max_tokens } };
+}
+
+export const frame = ({ state, frames }) => ({ state, out: frames });
+
 export const retriesAfterRefresh = ({ status }: { status: number }) => status === 401;
 
 export const catalog = ({ config }: { config: Config }) => get(config, API, headers({ config }), "/models");
 
 export function page({ value }, ctx) {
-  return { models: items(value, "models").map((item) => model(ctx, item)).filter((found) => found !== null), next: null };
+  return { models: items(value, "models").map((item) => ({ ...option(ctx, item.id, item.display_name ?? item.id), window: item.max_input_tokens ?? null })), next: null };
 }
 
 export function refresh({ previous }: { previous: Tokens }, ctx) {

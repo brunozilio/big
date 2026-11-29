@@ -105,6 +105,13 @@ pairing_seconds = "120"
 upload_limit_mb = "10"
 files_folder = "device-files"
 
+[mcp_channel]
+capability = "claude/channel"
+method = "notifications/claude/channel"
+permission_capability = "claude/channel/permission"
+permission_request = "notifications/claude/channel/permission_request"
+permission_answer = "notifications/claude/channel/permission"
+
 [mcp_server]
 route = "/mcp"
 token_file = "mcp.token"
@@ -168,6 +175,8 @@ concurrency = "4"
 
 [agent]
 stream_idle_seconds = "300"
+undeclared_window = "200000"
+project_notes = "AGENTS.md CLAUDE.md"
 parallel_agents = "4"
 mcp_defer_over = "20"
 

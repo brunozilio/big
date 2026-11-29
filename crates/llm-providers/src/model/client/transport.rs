@@ -1,10 +1,12 @@
 use super::super::{
-    BoxFuture, CancellationToken, KeySource, ModelError,
+    CancellationToken, KeySource, ModelError,
+    framing::Framing,
     http::{Http, Response},
+    turn::{Encoded, Opened},
 };
 use super::{Config, oauth};
 use llm_providers::{Provider, catalog, request};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::Read;
 use std::sync::Arc;
 
@@ -147,9 +149,9 @@ impl Transport {
             response = self.search_once(query, true, cancel).await?;
         }
         if !(200..300).contains(&response.status) {
-            let status = response.status;
+            let (status, headers) = (response.status, response.headers);
             let body = response.body.text(cancel, SEARCH_LIMIT).await.unwrap_or_default();
-            return Err(refused(self.provider, status, &body));
+            return Err(refused(self.provider, status, &headers, &body));
         }
         let text = response.body.text(cancel, SEARCH_LIMIT).await?;
         let value: Value = serde_json::from_str(&text)
@@ -166,72 +168,49 @@ impl Transport {
 
 const SEARCH_LIMIT: usize = 2 << 20;
 
-impl Http for Transport {
-    fn post_streaming<'a>(
-        &'a self,
-        _url: &'a str,
-        _headers: &'a [(String, String)],
-        body: &'a str,
-        cancel: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<Response, ModelError>> {
-        Box::pin(self.send(body, cancel))
-    }
-    fn post(&self, url: &str, headers: &[(String, String)], body: &str) -> Result<Response, String> {
-        self.post_model(url, headers, body).map_err(|error| error.to_string())
-    }
-    fn post_model(&self, _url: &str, _headers: &[(String, String)], body: &str) -> Result<Response, ModelError> {
-        platform::runtime::block_on(self.send(body, &CancellationToken::new()))
-            .unwrap_or_else(|error| Err(ModelError::Network(error.to_string())))
-    }
-}
-
 impl Transport {
-    async fn send(&self, body: &str, cancel: &CancellationToken) -> Result<Response, ModelError> {
-        let mut body: Value = serde_json::from_str(body).map_err(|e| ModelError::Provider(e.to_string()))?;
-        if body["intent"]["priority"] == "later" && self.provider.batches() {
-            match self.batched(body.clone(), cancel).await {
+    fn encode(&self, turn: &Value, config: &Config) -> Result<Encoded, ModelError> {
+        let input = json!({ "turn": turn, "model": self.model, "config": config, "base": config.base(self.provider) });
+        crate::model::turn::encoded(self.provider, input)
+    }
+
+    async fn post_turn(
+        &self,
+        turn: &Value,
+        config: &Config,
+        cancel: &CancellationToken,
+    ) -> Result<(Response, Framing, Value), ModelError> {
+        let encoded = self.encode(turn, config)?;
+        let response = self.http.post_streaming(&encoded.url, &encoded.headers, &encoded.body, cancel).await?;
+        Ok((response, encoded.framing, encoded.state))
+    }
+
+    pub(super) async fn open(&self, turn: &Value, cancel: &CancellationToken) -> Result<Opened, ModelError> {
+        if turn["intent"]["priority"] == "later" && self.provider.batches() {
+            match self.batched(turn, cancel).await {
                 Err(ModelError::Cancelled) => return Err(ModelError::Cancelled),
                 Err(error) => tracing::info!(provider = self.provider.id(), %error, "a low-priority call goes now"),
                 answered => return answered,
             }
         }
         let Some(_turn) = self.turns.take_unless(cancel).await else { return Err(ModelError::Cancelled) };
-        request::shape(self.provider, self.model.as_ref(), &mut body)?;
-        let turn_headers = self.provider.turn_headers(self.model.as_ref(), &body);
-        let shaped = body;
-        let bound = |config: &Config| {
-            let mut body = shaped.clone();
-            self.provider.bind(config, &mut body);
-            body.to_string()
-        };
-        let headers = |config: &Config| {
-            let mut headers = config.headers(self.provider);
-            headers.extend(turn_headers.iter().cloned());
-            headers
-        };
-        let mut config = self.config_under(false, cancel).await?;
-        let route = |config: &Config| {
-            format!("{}{}", config.base(self.provider), self.provider.path(config, self.model.as_ref(), &shaped))
-        };
-        let mut url = route(&config);
-        let mut response = self.http.post_streaming(&url, &headers(&config), &bound(&config), cancel).await?;
-        if self.provider.retries_after_refresh(response.status) {
-            drop(response);
-            config = self.config_under(true, cancel).await?;
-            url = route(&config);
-            response = self.http.post_streaming(&url, &headers(&config), &bound(&config), cancel).await?;
+        let config = self.config_under(false, cancel).await?;
+        let mut sent = self.post_turn(turn, &config, cancel).await?;
+        if self.provider.retries_after_refresh(sent.0.status) {
+            drop(sent);
+            let config = self.config_under(true, cancel).await?;
+            sent = self.post_turn(turn, &config, cancel).await?;
         }
+        let (mut response, framing, state) = sent;
         let limit = if response.status < 300 { request::STREAM_LIMIT } else { request::ERROR_LIMIT };
         response.body = response.body.bounded(limit);
-        Ok(response)
+        Ok(Opened { response, framing, state })
     }
-}
 
-impl Transport {
-    async fn batched(&self, mut body: Value, cancel: &CancellationToken) -> Result<Response, ModelError> {
-        request::shape(self.provider, self.model.as_ref(), &mut body)?;
+    async fn batched(&self, turn: &Value, cancel: &CancellationToken) -> Result<Opened, ModelError> {
         let config = self.config_under(false, cancel).await?;
-        self.provider.bind(&config, &mut body);
+        let Encoded { body, framing, state, .. } = self.encode(turn, &config)?;
+        let body = serde_json::from_str(&body).unwrap_or(Value::String(body));
         let mut hasher = std::hash::DefaultHasher::new();
         std::hash::Hash::hash(&config.headers(self.provider), &mut hasher);
         let key = format!("{}:{}", self.provider.id(), std::hash::Hasher::finish(&hasher));
@@ -239,7 +218,7 @@ impl Transport {
         let job = super::batch::Job { provider: self.provider, http: Arc::clone(&self.http), config, windows };
         let stream = super::batch::answer(job, key, body, cancel).await?;
         super::batch::mark();
-        Ok(Response { status: 200, headers: Vec::new(), body: stream.into() })
+        Ok(Opened { response: Response { status: 200, headers: Vec::new(), body: stream.into() }, framing, state })
     }
 }
 
@@ -252,42 +231,17 @@ pub(super) fn read(mut response: Response, limit: u64) -> Result<String, ModelEr
     Ok(text)
 }
 
-const SHOWN: usize = 300;
-
 fn accepted(provider: &dyn Provider, mut response: Response) -> Result<Response, ModelError> {
     if (200..300).contains(&response.status) {
         return Ok(response);
     }
     let mut bytes = Vec::new();
     let _ = response.body.by_ref().take(request::ERROR_LIMIT as u64).read_to_end(&mut bytes);
-    Err(refused(provider, response.status, &String::from_utf8_lossy(&bytes)))
+    Err(refused(provider, response.status, &response.headers, &String::from_utf8_lossy(&bytes)))
 }
 
-pub(super) fn refused(provider: &dyn Provider, status: u16, body: &str) -> ModelError {
-    let declared = provider.refusal(status, body).unwrap_or_default();
-    let message = match declared.message.trim() {
-        "" => plain(status, body),
-        told => told.to_owned(),
-    };
-    let kind = match (declared.kind.as_str(), status) {
-        ("", 401) => "unauthorized",
-        ("", 429 | 500..=599) => "overloaded",
-        (kind, _) => kind,
-    };
-    match kind {
-        "unauthorized" => ModelError::Unauthorized(message),
-        "overloaded" => ModelError::Overloaded(message),
-        _ => ModelError::Provider(message),
-    }
-}
-
-fn plain(status: u16, body: &str) -> String {
-    let shown: String = body.trim().chars().take(SHOWN).collect();
-    if shown.is_empty() {
-        format!("provider returned HTTP {status}")
-    } else {
-        format!("provider returned HTTP {status}: {shown}")
-    }
+pub(super) fn refused(provider: &dyn Provider, status: u16, headers: &[(String, String)], body: &str) -> ModelError {
+    crate::model::turn::classified(provider, status, headers, body).error
 }
 
 fn json_response(provider: &dyn Provider, response: Response) -> Result<Value, ModelError> {

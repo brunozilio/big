@@ -188,7 +188,7 @@ fn cut(blocks: Vec<Block>) -> Result<agent_engine::model::Reply, ModelError> {
 #[test]
 fn a_reply_cut_while_thinking_is_told_to_think_less() {
     let rig = Rig::new(domain::Reviewer::Nobody);
-    let thinking = Block::Thinking { text: "long".into(), signature: None, origin: None };
+    let thinking = Block::Thinking { text: "long".into(), payload: None, origin: None };
     let model = ScriptedModel::new([cut(vec![thinking]), ScriptedModel::reply(vec![Block::Text("Done.".into())])]);
     rig.run(&model, &mut vec![Message::user("finish")]).expect("continued");
     assert!(model.asked()[1].messages.last().expect("continuation").text().contains("Reason much more briefly"));

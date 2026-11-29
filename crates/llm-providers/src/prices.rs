@@ -57,10 +57,8 @@ impl<'de> Deserialize<'de> for Prices {
 
 impl Prices {
     pub fn price(&self, model: &str) -> Option<&Price> {
-        names(model).find_map(|name| {
-            let wanted = key(name);
-            self.0.iter().find(|(known, _)| *known == wanted).map(|(_, price)| price)
-        })
+        let wanted = key(model);
+        self.0.iter().find(|(known, _)| *known == wanted).map(|(_, price)| price)
     }
 
     pub fn rates(&self, model: &str, prompt_tokens: u64, cache: Cache) -> Option<TokenRates> {
@@ -105,15 +103,8 @@ fn micro(usd: f64) -> u64 {
 
 pub fn overridden(provider: &str, model: &str, prompt_tokens: u64) -> Option<TokenRates> {
     let table = brand::section(&format!("{TABLE}{}", key(provider)));
-    let line = names(model).find_map(|name| lookup(table, name))?;
+    let line = lookup(table, model)?;
     tier(line, prompt_tokens)
-}
-
-fn names(model: &str) -> impl Iterator<Item = &str> {
-    let bare = model.rsplit(':').next().unwrap_or(model);
-    std::iter::successors(Some(bare), |name| {
-        name.split_once('.').filter(|(lead, _)| lead.chars().all(|c| c.is_ascii_alphabetic())).map(|(_, rest)| rest)
-    })
 }
 
 fn lookup(pairs: &'static [(&'static str, &'static str)], name: &str) -> Option<&'static str> {

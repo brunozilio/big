@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn an_svg_is_sent_as_markup_for_the_page_to_draw_and_a_name_stays_a_name() {
         assert_eq!(logo(" <svg/>\n"), "<svg/>");
-        assert_eq!(logo("claude"), "claude");
+        assert_eq!(logo("acme"), "acme");
         assert_eq!(iso(0), "1970-01-01T00:00:00Z");
     }
 }

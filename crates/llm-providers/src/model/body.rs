@@ -89,6 +89,10 @@ impl Body {
         &self.buffer[self.at..]
     }
 
+    pub fn pending(&self) -> &[u8] {
+        self.buffered()
+    }
+
     fn take(&mut self, bytes: Vec<u8>) -> Result<(), String> {
         if let Some(remaining) = self.remaining.as_mut() {
             if bytes.len() > *remaining {

@@ -16,7 +16,7 @@ fn a_refusal_stop_reason_fails_the_run_and_keeps_what_was_said() {
         SessionStarted <session-1>
         Checkpoint(0)
         Text "I cannot help with that."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Failure(Other)
         Failed("The model declined to continue with this request.")
         == prompt: conversation ==
@@ -32,7 +32,7 @@ fn a_refusal_stop_reason_fails_the_run_and_keeps_what_was_said() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=Refusal messages=1
+        called model=acme-opus-5-5 stop=Refusal messages=1
         event Usage
         message assistant
         event Failure
@@ -58,9 +58,9 @@ fn a_reply_cut_at_the_output_limit_is_nudged_to_continue_until_it_ends() {
         SessionStarted <session-1>
         Checkpoint(0)
         Text "The answer starts"
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text " and ends here."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -79,12 +79,12 @@ fn a_reply_cut_at_the_output_limit_is_nudged_to_continue_until_it_ends() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=MaxTokens messages=1
+        called model=acme-opus-5-5 stop=MaxTokens messages=1
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -107,13 +107,13 @@ fn a_reply_cut_four_times_in_a_row_stops_the_run_at_the_cap() {
         SessionStarted <session-1>
         Checkpoint(0)
         Text "more "
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "more "
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "more "
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "more "
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Failure(Other)
         Failed("The reply hit the output limit 4 times in a row, so the run stopped.")
         == prompt: conversation ==
@@ -141,22 +141,22 @@ fn a_reply_cut_four_times_in_a_row_stops_the_run_at_the_cap() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=MaxTokens messages=1
+        called model=acme-opus-5-5 stop=MaxTokens messages=1
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=MaxTokens messages=3
+        called model=acme-opus-5-5 stop=MaxTokens messages=3
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=MaxTokens messages=5
+        called model=acme-opus-5-5 stop=MaxTokens messages=5
         event Usage
         message assistant
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=MaxTokens messages=7
+        called model=acme-opus-5-5 stop=MaxTokens messages=7
         event Usage
         message assistant
         event Failure
@@ -177,9 +177,9 @@ fn a_reply_cut_while_still_thinking_gets_the_briefer_reasoning_nudge() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Text "Short answer."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -194,12 +194,12 @@ fn a_reply_cut_while_still_thinking_gets_the_briefer_reasoning_nudge() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=MaxTokens messages=1
+        called model=acme-opus-5-5 stop=MaxTokens messages=1
         event Usage
         restarted
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
@@ -221,8 +221,8 @@ fn a_reply_that_is_empty_twice_ends_the_run_and_saves_no_assistant_message() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -234,9 +234,9 @@ fn a_reply_that_is_empty_twice_ends_the_run_and_saves_no_assistant_message() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         event Completed
         "##,

@@ -52,7 +52,7 @@ fn run_named(
         control: &control,
         emit: &emit,
         request: TurnRequest {
-            model: "claude-opus-5-5".into(),
+            model: "acme-opus-5-5".into(),
             system: workspace.prompt_context.as_ref().map(prompt::system).unwrap_or("Parent context".into()),
             messages: vec![],
             tools: Agent::specs(&tools),

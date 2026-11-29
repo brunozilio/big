@@ -10,7 +10,7 @@ fn commands_parse_with_their_arguments() {
     assert_eq!(Command::parse("/model"), Some(Command::Model(None)));
     assert_eq!(Command::parse("/diff"), Some(Command::Diff));
     assert_eq!(Command::parse("/diffs"), Some(Command::Diffs));
-    assert_eq!(Command::parse("/model claude-opus-5-5"), Some(Command::Model(Some("claude-opus-5-5".into()))));
+    assert_eq!(Command::parse("/model acme-opus-5-5"), Some(Command::Model(Some("acme-opus-5-5".into()))));
     assert_eq!(Command::parse("/mode plan"), Some(Command::Mode(Some(PermissionMode::Plan))));
     assert_eq!(Command::parse("/effort max"), Some(Command::Effort(Some(Effort::Max))));
     assert_eq!(Command::parse("/effort auto"), None);
@@ -155,11 +155,11 @@ fn model_takes_a_role_before_the_model_name() {
     assert_eq!(Command::parse("/model roles"), Some(Command::ModelRoles));
     assert_eq!(Command::parse("/model plan"), Some(Command::ModelRole(ModelRole::named("plan"), RoleChange::Pick)));
     assert_eq!(
-        Command::parse("/model Explore grok-subscription:grok-4.6-fast"),
-        Some(Command::ModelRole(explore(), RoleChange::Set("grok-subscription:grok-4.6-fast".into())))
+        Command::parse("/model Explore zeta-sub:zeta-4.6-fast"),
+        Some(Command::ModelRole(explore(), RoleChange::Set("zeta-sub:zeta-4.6-fast".into())))
     );
     assert_eq!(Command::parse("/model explore default"), Some(Command::ModelRole(explore(), RoleChange::Clear)));
-    assert_eq!(Command::parse("/model gpt-6.1-sol"), Some(Command::Model(Some("gpt-6.1-sol".into()))));
+    assert_eq!(Command::parse("/model orb-6.1-sol"), Some(Command::Model(Some("orb-6.1-sol".into()))));
 }
 
 #[test]
@@ -185,8 +185,8 @@ fn accounts_balance_names_how_the_session_provider_s_accounts_share_the_work() {
 fn model_fallbacks_shows_sets_or_clears_the_chain() {
     assert_eq!(Command::parse("/model fallbacks"), Some(Command::ModelFallbacks(RoleChange::Pick)));
     assert_eq!(
-        Command::parse("/model fallbacks grok-4.6  sonnet"),
-        Some(Command::ModelFallbacks(RoleChange::Set("grok-4.6  sonnet".into())))
+        Command::parse("/model fallbacks zeta-4.6  sonnet"),
+        Some(Command::ModelFallbacks(RoleChange::Set("zeta-4.6  sonnet".into())))
     );
     assert_eq!(Command::parse("/model fallbacks off"), Some(Command::ModelFallbacks(RoleChange::Clear)));
 }

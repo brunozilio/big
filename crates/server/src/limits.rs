@@ -89,15 +89,15 @@ mod tests {
             limits,
         };
         let accounts = [
-            account("claude-subscription", PlanLimits::Known(usage)),
-            account("grok-subscription", PlanLimits::Unsupported),
-            account("openai-subscription", PlanLimits::Failed("x".repeat(500))),
+            account("acme-sub", PlanLimits::Known(usage)),
+            account("zeta-sub", PlanLimits::Unsupported),
+            account("orbit-sub", PlanLimits::Failed("x".repeat(500))),
         ];
-        let shown = HashMap::from([("claude-subscription".to_owned(), (json!("Claude"), json!("<svg/>")))]);
+        let shown = HashMap::from([("acme-sub".to_owned(), (json!("Acme"), json!("<svg/>")))]);
         let listed = listing(&accounts, &shown);
         assert_eq!(
             listed["accounts"][0],
-            json!({"provider": "claude-subscription", "name": "Claude", "logo": "<svg/>", "account": "a@x",
+            json!({"provider": "acme-sub", "name": "Acme", "logo": "<svg/>", "account": "a@x",
                 "status": "ok", "error": null, "plan": "Max",
                 "windows": [{"id": "five_hour", "label": "Sessão (5 h)", "usedPercent": 42.0, "resetsAt": "2026-11-23T18:00:00Z", "startsAt": "2026-11-23T13:00:00Z"}]})
         );
@@ -105,6 +105,6 @@ mod tests {
         assert_eq!(listed["accounts"][1]["windows"], json!([]));
         assert_eq!(listed["accounts"][2]["status"], "error");
         assert_eq!(listed["accounts"][2]["error"].as_str().map(str::len), Some(ERROR_CHARS));
-        assert_eq!(listed["accounts"][2]["name"], "openai-subscription");
+        assert_eq!(listed["accounts"][2]["name"], "orbit-sub");
     }
 }

@@ -58,6 +58,19 @@ pub fn error_of(value: &Value) -> ProviderError {
     }
 }
 
+pub use script::worker::Worker;
+
+pub fn invoked(worker: &Worker, name: &str, input: Value) -> Result<Value, ProviderError> {
+    answered(worker.call("invoke", vec![json!(name), input]).map_err(ProviderError::Invalid)?)
+}
+
+fn answered(answer: Value) -> Result<Value, ProviderError> {
+    if let Some(error) = answer.get("error") {
+        return Err(error_of(error));
+    }
+    Ok(answer.get("ok").cloned().unwrap_or(Value::Null))
+}
+
 #[derive(Debug, Clone)]
 pub struct Script {
     pub modules: Arc<Vec<(String, String)>>,
@@ -70,11 +83,18 @@ impl Script {
     }
 
     pub fn invoke(&self, name: &str, input: Value, host: Arc<dyn script::Host>) -> Result<Value, ProviderError> {
-        let answer = self.run("invoke", &[json!(name), input], host).map_err(ProviderError::Invalid)?;
-        if let Some(error) = answer.get("error") {
-            return Err(error_of(error));
-        }
-        Ok(answer.get("ok").cloned().unwrap_or(Value::Null))
+        answered(self.run("invoke", &[json!(name), input], host).map_err(ProviderError::Invalid)?)
+    }
+
+    pub fn worker(&self, host: Arc<dyn script::Host>) -> Result<Worker, ProviderError> {
+        let loaded = script::worker::Loaded {
+            modules: Arc::clone(&self.modules),
+            entry: WRAPPER.to_owned(),
+            data: self.data.clone(),
+            host,
+            busy: script::MOST_BUSY,
+        };
+        Worker::start(loaded).map_err(ProviderError::Invalid)
     }
 
     fn run(&self, export: &str, arguments: &[Value], host: Arc<dyn script::Host>) -> Result<Value, String> {

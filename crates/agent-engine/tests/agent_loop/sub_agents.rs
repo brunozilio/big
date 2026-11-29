@@ -93,7 +93,7 @@ fn a_call_can_pick_the_sub_agent_s_model() {
         turn_limit: agent_engine::agent::MAX_TURNS,
     };
     agent.run(&mut vec![Message::user("go")]).expect("run");
-    assert_eq!(model.asked()[1].model, "claude-haiku-5-5", "the sub-agent's turn used the model it was given");
+    assert_eq!(model.asked()[1].model, "acme-haiku-5-5", "the sub-agent's turn used the model it was given");
     assert_eq!(model.asked()[2].model, "m", "the parent keeps its own");
 }
 

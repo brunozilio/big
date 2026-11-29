@@ -18,7 +18,7 @@ fn a_plain_answer_starts_a_session_and_a_second_prompt_resumes_it() {
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Hello."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == first prompt: conversation ==
         user:
@@ -33,7 +33,7 @@ fn a_plain_answer_starts_a_session_and_a_second_prompt_resumes_it() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
@@ -41,7 +41,7 @@ fn a_plain_answer_starts_a_session_and_a_second_prompt_resumes_it() {
         SessionStarted <session-1>
         Checkpoint(1)
         Text "Still here."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == second prompt: conversation ==
         user:
@@ -61,7 +61,7 @@ fn a_plain_answer_starts_a_session_and_a_second_prompt_resumes_it() {
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -82,12 +82,12 @@ fn a_tool_turn_starts_finishes_and_reports_the_tool_before_the_answer() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted r1 Read "notes.txt" input="{\"file_path\":\"notes.txt\"}"
         ToolFinished r1
         ToolResult r1 ok "     1\talpha\n     2\tbeta\n"
         Text "It says alpha and beta."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -105,7 +105,7 @@ fn a_tool_turn_starts_finishes_and_reports_the_tool_before_the_answer() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted r1
@@ -113,7 +113,7 @@ fn a_tool_turn_starts_finishes_and_reports_the_tool_before_the_answer() {
         event ToolResult r1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -172,7 +172,7 @@ fn two_read_only_calls_in_one_reply_run_as_a_batch_and_answer_in_call_order() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted r1 Read "a.txt" input="{\"file_path\":\"a.txt\"}"
         ToolFinished r1
         ToolResult r1 ok "     1\tfirst file\n"
@@ -180,7 +180,7 @@ fn two_read_only_calls_in_one_reply_run_as_a_batch_and_answer_in_call_order() {
         ToolFinished r2
         ToolResult r2 ok "     1\tsecond file\n"
         Text "Both read."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -200,7 +200,7 @@ fn two_read_only_calls_in_one_reply_run_as_a_batch_and_answer_in_call_order() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted r1
@@ -211,7 +211,7 @@ fn two_read_only_calls_in_one_reply_run_as_a_batch_and_answer_in_call_order() {
         event ToolResult r2
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed

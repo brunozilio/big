@@ -39,21 +39,21 @@ fn an_overloaded_model_falls_back_to_the_next_model_and_answers_once() {
     let stage = Stage::new();
     let model = stage.script([Err(ModelError::Overloaded("busy".into())), says("From the fallback.")]);
     let mut request = stage.request("hi");
-    request.session.fallbacks = vec!["claude-sonnet-5".into()];
+    request.session.fallbacks = vec!["acme-sonnet-5".into()];
 
     stage.play("prompt", &request);
 
     let asked: Vec<String> = model.asked().iter().map(|turn| turn.model.clone()).collect();
-    assert_eq!(asked, ["claude-opus-5-5", "claude-sonnet-5"]);
+    assert_eq!(asked, ["acme-opus-5-5", "acme-sonnet-5"]);
     stage.assert(
         r##"
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Rerouted(Rerouted { from: "claude-opus-5-5", to: Some("claude-sonnet-5"), failure: "overloaded", skipped: [] })
-        FellBack("claude-sonnet-5")
+        Rerouted(Rerouted { from: "acme-opus-5-5", to: Some("acme-sonnet-5"), failure: "overloaded", skipped: [] })
+        FellBack("acme-sonnet-5")
         Text "From the fallback."
-        Usage model=claude-sonnet-5 input=10 output=5 cost=none
+        Usage model=acme-sonnet-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -70,7 +70,7 @@ fn an_overloaded_model_falls_back_to_the_next_model_and_answers_once() {
         event Rerouted
         event FellBack
         event TextDelta
-        called model=claude-sonnet-5 stop=EndTurn messages=1
+        called model=acme-sonnet-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
@@ -98,7 +98,7 @@ fn a_conversation_too_long_for_the_model_is_compacted_and_the_turn_asked_again()
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Hello there."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == first prompt: conversation ==
         user:
@@ -113,17 +113,17 @@ fn a_conversation_too_long_for_the_model_is_compacted_and_the_turn_asked_again()
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=1
+        called model=acme-opus-5-5 stop=EndTurn messages=1
         event Usage
         message assistant
         event Completed
         == second prompt: events ==
         SessionStarted <session-1>
         Checkpoint(1)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Compacted before=<tokens> after=<tokens> shrank=true summary="They greeted each other."
         Text "Shorter now."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == second prompt: conversation ==
         user:
@@ -140,14 +140,14 @@ fn a_conversation_too_long_for_the_model_is_compacted_and_the_turn_asked_again()
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=EndTurn messages=4
+        called model=acme-opus-5-5 stop=EndTurn messages=4
         event Usage
         event Compacted
         restarted
         message user
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=2
+        called model=acme-opus-5-5 stop=EndTurn messages=2
         event Usage
         message assistant
         event Completed

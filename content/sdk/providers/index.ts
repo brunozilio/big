@@ -182,8 +182,8 @@ export function claims(ctx, jwt: string): any {
 
 export const later = (ctx, at: string, seconds: number): string | null => ctx.clock.later({ at, seconds });
 
-export function standard(ctx, input: { status: number; body: string; previous?: Tokens | null; now: string }): Tokens {
-  return ctx.oauth.standard({ status: input.status, body: input.body, previous: input.previous ?? null, now: input.now });
+export function standard(ctx, input: { status: number; body: string; previous?: Tokens | null; now: string; email?: string | null }): Tokens {
+  return ctx.oauth.standard({ status: input.status, body: input.body, previous: input.previous ?? null, now: input.now, email: input.email ?? null });
 }
 
 export type Browser = {
@@ -192,6 +192,7 @@ export type Browser = {
   authorize: (challenge: string, state: string, redirect: string) => string;
   exchange: (code: string, state: string, verifier: string, redirect: string) => TokenRequest;
   tokens: (input: { status: number; body: string; previous: Tokens | null; now: string }, ctx) => Tokens;
+  account?: (body: string) => string | null | undefined;
 };
 
 export function browser(ctx, flow: Browser): Tokens {
@@ -205,7 +206,7 @@ export function browser(ctx, flow: Browser): Tokens {
     const code = ctx.callback.code({ answer });
     const { status, body } = post(ctx, flow.exchange(code, state, verifier, listened.redirect));
     const tokens = flow.tokens({ status, body, previous: null, now: ctx.clock.now() }, ctx);
-    ctx.callback.signedIn({ answer, account: ctx.oauth.account(body) });
+    ctx.callback.signedIn({ answer, account: flow.account?.(body) ?? ctx.oauth.account(body) });
     return tokens;
   } catch (error) {
     ctx.callback.finish({ answer, error: described(error) });
@@ -234,17 +235,11 @@ export function option(ctx, id: string, label: string): Model {
   return ctx.catalog.option({ id, label });
 }
 
-export function model(ctx, item: unknown, fields?: { id: string; window: string }): Model | null {
-  return ctx.catalog.model({ item, id: fields?.id ?? "id", window: fields?.window ?? "max_input_tokens" });
-}
-
 export function capabilities(caps: Record<string, unknown>) {
   return {
     reasoning: false,
-    adaptive_thinking: false,
     max_output_tokens: null,
     auto_compact_token_limit: null,
-    effective_context_window_percent: null,
     reasoning_levels: [],
     endpoints: [],
     ...caps,
@@ -255,9 +250,6 @@ export function reasoning(model: Model, reasons: boolean): Model {
   if (model.capabilities) model.capabilities.reasoning = reasons;
   return model;
 }
-
-export const levels = (item: any): string[] =>
-  Array.isArray(item?.supported_reasoning_levels) ? item.supported_reasoning_levels.map((level) => level?.effort).filter((effort) => typeof effort === "string") : [];
 
 export function number(value: unknown): number | undefined {
   if (typeof value === "number") return value;
@@ -302,21 +294,6 @@ export function lifetime<T>(intent: Intent, lifetimes: { long: T; short: T }): T
   return cache === "long" ? lifetimes.long : lifetimes.short;
 }
 
-export function cacheMarks(body, mark: Record<string, unknown> | null) {
-  if (mark === null) return body;
-  body.cache_control = { ...mark };
-  for (const list of [body.system, body.tools]) {
-    const last = Array.isArray(list) ? list[list.length - 1] : undefined;
-    if (last && typeof last === "object") last.cache_control = { ...mark };
-  }
-  return body;
-}
-
-export function cacheKey(body, intent: Intent) {
-  if (typeof intent?.key === "string") body.prompt_cache_key = intent.key;
-  return body;
-}
-
 export function jsonLines(text: string): any[] {
   return String(text ?? "")
     .split("\n")
@@ -326,44 +303,6 @@ export function jsonLines(text: string): any[] {
       const found = parsed(line);
       return found === undefined ? [] : [found];
     });
-}
-
-function event(data: Record<string, unknown>): string {
-  return `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
-function blockEvents(block, index: number): string[] {
-  const kind = block?.type;
-  if (kind === "text") {
-    return [
-      event({ type: "content_block_start", index, content_block: { type: "text", text: "" } }),
-      event({ type: "content_block_delta", index, delta: { type: "text_delta", text: block.text ?? "" } }),
-    ];
-  }
-  if (kind === "thinking") {
-    return [
-      event({ type: "content_block_start", index, content_block: { type: "thinking", thinking: "" } }),
-      event({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: block.thinking ?? "" } }),
-      event({ type: "content_block_delta", index, delta: { type: "signature_delta", signature: block.signature ?? "" } }),
-    ];
-  }
-  if (kind === "tool_use") {
-    return [
-      event({ type: "content_block_start", index, content_block: { type: "tool_use", id: block.id, name: block.name, input: {} } }),
-      event({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input ?? {}) } }),
-    ];
-  }
-  return [event({ type: "content_block_start", index, content_block: block })];
-}
-
-export function messagesStream(message): string {
-  const blocks = Array.isArray(message?.content) ? message.content : [];
-  const usage = message?.usage ?? {};
-  const parts = [event({ type: "message_start", message: { ...message, content: [], usage } })];
-  blocks.forEach((block, index) => parts.push(...blockEvents(block, index), event({ type: "content_block_stop", index })));
-  parts.push(event({ type: "message_delta", delta: { stop_reason: message?.stop_reason ?? null }, usage }));
-  parts.push(event({ type: "message_stop" }));
-  return parts.join("");
 }
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -384,3 +323,47 @@ export function nearest(levels: string[], effort: string): string {
   const below = [...EFFORTS.slice(0, asked + 1)].reverse().find((level) => levels.includes(level));
   return below ?? EFFORTS.find((level) => levels.includes(level)) ?? "medium";
 }
+
+export type Image = { media_type: string; data: string };
+export type Block =
+  | { type: "text"; text: string }
+  | { type: "reminder"; text: string }
+  | ({ type: "image" } & Image)
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; id: string; content: string; is_error: boolean; images?: Image[] }
+  | { type: "thinking"; text: string; payload: unknown; origin: string | null }
+  | { type: "native"; origin: string; item: unknown };
+export type Turn = {
+  model: string;
+  system: string;
+  messages: { role: "user" | "assistant"; blocks: Block[] }[];
+  tools: { name: string; description: string; schema: unknown }[];
+  effort: string;
+  max_tokens: number;
+  intent: { cache: "long" | "short" | "none"; priority: "now" | "later"; key: string };
+  conversation: string;
+  kept: { value: unknown; sent: number } | null;
+};
+export type Framing = "sse" | "ndjson" | "binary" | "raw";
+export type EncodeInput = { turn: Turn; model: Model | null; config: Config; base: string };
+export type Encoded = { url: string; headers: Headers; body: string | object; state?: unknown; framing?: Framing };
+export type Stop = "end_turn" | "tool_use" | "max_tokens" | "refusal" | "pause_turn";
+export type FailureKind = "unauthorized" | "overloaded" | "too_long" | "provider" | "network";
+export type TurnEvent =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "seal"; payload: unknown; origin: string }
+  | { type: "break" }
+  | { type: "block"; block: Block }
+  | { type: "tool_input"; name: string; piece: string }
+  | { type: "searching"; id: string; query: string }
+  | { type: "searched"; id: string; found: string }
+  | { type: "usage"; input?: number; output?: number; cache_read?: number; cache_write?: number; searches?: number }
+  | { type: "stop"; reason: Stop }
+  | { type: "served"; model: string }
+  | { type: "keep"; value: unknown }
+  | { type: "error"; kind: FailureKind; message: string; retry_after_ms?: number }
+  | { type: "done" };
+export type FrameInput<S = unknown> = { state: S; frames: unknown[]; end: boolean };
+export type Framed<S = unknown> = { state: S; out: TurnEvent[] };
+export type Classified = { kind: FailureKind; message: string; retry_after_ms?: number } | null;

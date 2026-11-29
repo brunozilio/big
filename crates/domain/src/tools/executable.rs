@@ -26,17 +26,17 @@ mod tests {
 
     #[test]
     fn windows_spells_a_tool_with_the_extensions_it_starts() {
-        assert_eq!(file_names("windows", "claude"), ["claude.exe", "claude.cmd", "claude.bat"]);
+        assert_eq!(file_names("windows", "acme"), ["acme.exe", "acme.cmd", "acme.bat"]);
         assert_eq!(file_names("windows", "npx.cmd"), ["npx.cmd"]);
-        assert_eq!(file_names("macos", "claude"), ["claude"]);
+        assert_eq!(file_names("macos", "acme"), ["acme"]);
     }
 
     #[test]
     fn npms_extensionless_script_is_never_chosen_on_windows() {
         let npm = PathBuf::from(r"C:\Users\ana\AppData\Roaming").join("npm");
-        let script = npm.join("claude");
-        let shim = npm.join("claude.cmd");
-        let found = find("windows", &["claude"], std::slice::from_ref(&npm), |path| path == script || path == shim);
+        let script = npm.join("acme");
+        let shim = npm.join("acme.cmd");
+        let found = find("windows", &["acme"], std::slice::from_ref(&npm), |path| path == script || path == shim);
         assert_eq!(found, Some(shim));
     }
 
@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn earlier_folders_win_and_names_keep_their_order() {
         let (a, b) = (PathBuf::from("/a"), PathBuf::from("/b"));
-        let in_b = |path: &Path| path == Path::new("/b/kiro-cli") || path == Path::new("/a/kiro");
-        assert_eq!(find("macos", &["kiro-cli", "kiro"], &[a, b], in_b), Some(PathBuf::from("/b/kiro-cli")));
+        let in_b = |path: &Path| path == Path::new("/b/relay-cli") || path == Path::new("/a/relay");
+        assert_eq!(find("macos", &["relay-cli", "relay"], &[a, b], in_b), Some(PathBuf::from("/b/relay-cli")));
     }
 }

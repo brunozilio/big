@@ -100,17 +100,6 @@ fn a_provider_that_declares_no_region_or_retention_claims_none() {
 }
 
 #[test]
-fn each_provider_declares_its_own_native_web_search_per_model() {
-    let declared = r#"export function provider() { return { id: "searching", name: "Searching" }; }
-export const webSearch = ({ name }) => (name.startsWith("new-") ? { type: "search_new", name: "web_search" } : null);"#;
-    let searching = fixture("searching", &[("index.ts", declared)]);
-    assert_eq!(searching.web_search("new-1"), Some(serde_json::json!({ "type": "search_new", "name": "web_search" })));
-    assert_eq!(searching.web_search("old-1"), None);
-    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
-    assert_eq!(plain.web_search("new-1"), None);
-}
-
-#[test]
 fn a_provider_declares_who_holds_its_credential_and_the_ways_it_takes_a_pasted_one() {
     let root = std::env::temp_dir().join(format!("holder-{}", uuid::Uuid::new_v4()));
     let folder = root.join("providers/keyed");

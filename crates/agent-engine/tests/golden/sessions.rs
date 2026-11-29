@@ -34,7 +34,7 @@ fn a_session_cut_between_a_call_and_its_result_resumes_with_the_call_closed_as_i
         SessionStarted <session-1>
         Checkpoint(0)
         Text "Picking up where we stopped."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == resumed prompt: conversation ==
         user:
@@ -54,7 +54,7 @@ fn a_session_cut_between_a_call_and_its_result_resumes_with_the_call_closed_as_i
         event Checkpoint
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -214,7 +214,7 @@ fn a_title_chore_runs_while_the_session_is_held_and_leaves_the_conversation_as_i
     stage.assert(
         r##"
         == title chore: events ==
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Chore(Title("Greeting"))
         Completed duration=<ms> cost=none
         == title chore: conversation ==

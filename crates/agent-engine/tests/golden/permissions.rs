@@ -31,14 +31,14 @@ fn a_flagged_command_waits_for_the_user_and_runs_once_allowed() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
         Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
         Answered ask-<uuid>-w1 Allow
         ToolFinished w1
         ToolResult w1 ok "(no output)"
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -56,7 +56,7 @@ fn a_flagged_command_waits_for_the_user_and_runs_once_allowed() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -66,7 +66,7 @@ fn a_flagged_command_waits_for_the_user_and_runs_once_allowed() {
         event ToolResult w1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -94,7 +94,7 @@ fn a_flagged_command_the_user_denies_never_runs_and_the_model_reads_the_refusal(
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
         Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
         Answered ask-<uuid>-w1 Deny
@@ -102,7 +102,7 @@ fn a_flagged_command_the_user_denies_never_runs_and_the_model_reads_the_refusal(
         ToolFinished w1
         ToolResult w1 failed "The user did not allow Bash here. Do not retry it; ask them or take another approach."
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -120,7 +120,7 @@ fn a_flagged_command_the_user_denies_never_runs_and_the_model_reads_the_refusal(
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -131,7 +131,7 @@ fn a_flagged_command_the_user_denies_never_runs_and_the_model_reads_the_refusal(
         event ToolResult w1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
@@ -156,7 +156,7 @@ fn a_flagged_command_denied_with_a_note_carries_the_note_to_the_model() {
         == prompt: events ==
         SessionStarted <session-1>
         Checkpoint(0)
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
         Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
         Answered ask-<uuid>-w1 DenyWith("use notes.txt instead")
@@ -164,7 +164,7 @@ fn a_flagged_command_denied_with_a_note_carries_the_note_to_the_model() {
         ToolFinished w1
         ToolResult w1 failed "The user did not allow Bash here and said what to do instead: use notes.txt instead"
         Text "Done."
-        Usage model=claude-opus-5-5 input=10 output=5 cost=none
+        Usage model=acme-opus-5-5 input=10 output=5 cost=none
         Completed duration=<ms> cost=none
         == prompt: conversation ==
         user:
@@ -182,7 +182,7 @@ fn a_flagged_command_denied_with_a_note_carries_the_note_to_the_model() {
         opened
         event Checkpoint
         message user
-        called model=claude-opus-5-5 stop=ToolUse messages=1
+        called model=acme-opus-5-5 stop=ToolUse messages=1
         event Usage
         message assistant
         event ToolStarted w1
@@ -193,7 +193,7 @@ fn a_flagged_command_denied_with_a_note_carries_the_note_to_the_model() {
         event ToolResult w1
         message user
         event TextDelta
-        called model=claude-opus-5-5 stop=EndTurn messages=3
+        called model=acme-opus-5-5 stop=EndTurn messages=3
         event Usage
         message assistant
         event Completed
