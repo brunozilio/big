@@ -126,7 +126,9 @@ fn a_rule_s_own_model_on_another_provider_is_looked_up_in_that_provider_s_catalo
 fn a_role_rule_without_a_model_uses_its_accounts_with_the_tier_s_declared_model() {
     let (providers, first, _, other) = rig();
     let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
-    let small = rule(&format!(r#"{{"id":"cheap","when":[{{"field":"role","values":["small"]}}],"use":[{{"account":"{other}"}}]}}"#));
+    let small = rule(&format!(
+        r#"{{"id":"cheap","when":[{{"field":"role","values":["small"]}}],"use":[{{"account":"{other}"}}]}}"#
+    ));
     crate::install_ai_routing(rules(vec![small, team]));
     let mut request = run("ana");
     apply(&providers, &mut request);
@@ -140,6 +142,29 @@ fn a_role_rule_without_a_model_uses_its_accounts_with_the_tier_s_declared_model(
         "the rule below is the recourse"
     );
     assert_eq!(pinned.provider, KEYED_TOO);
+}
+
+#[test]
+fn a_role_rule_on_a_provider_that_takes_tiers_from_the_account_s_catalog_uses_its_first_model() {
+    let (providers, first, _, _) = rig();
+    let listed = ModelProvider::new("browser-sub");
+    providers.connect(
+        listed,
+        r#"{"access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"l@x.io"}"#,
+    );
+    let own = providers.routing_accounts().into_iter().find(|account| account.provider == listed).expect("connected");
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    let local = format!(
+        r#"{{"id":"local","when":[{{"field":"role","values":["explore"]}}],"use":[{{"account":"{}"}}]}}"#,
+        own.id
+    );
+    crate::install_ai_routing(rules(vec![rule(&local), team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    assert_eq!(request.session.roles.get("explore"), Some("browser-sub:big-too"), "the first model the account lists");
+    let pinned = request.host.credentials.pinned.iter().find(|pinned| pinned.model == "browser-sub:big-too");
+    let pinned = pinned.expect("the role is pinned to the account");
+    assert_eq!((pinned.provider, pinned.accounts[0].label.as_str()), (listed, "l@x.io"));
 }
 
 #[test]

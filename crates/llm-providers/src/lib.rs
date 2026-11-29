@@ -123,6 +123,10 @@ pub trait Provider: Sync {
         if tier == domain::model_roles::SMALL { self.small_model() } else { None }
     }
 
+    fn catalog_tiers(&self) -> bool {
+        false
+    }
+
     fn way_billing(&self, _method: &str) -> Option<&ways::WayBilling> {
         None
     }

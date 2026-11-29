@@ -37,6 +37,11 @@ pub fn tier_model(provider: &dyn Provider, method: &str, tier: &str) -> Option<S
     own.or_else(|| provider.tier_model(&tier).map(str::to_owned))
 }
 
+pub fn catalog_tiers(provider: &dyn Provider, method: &str) -> bool {
+    let own = declared(provider, method.trim()).and_then(|way| way.get("catalogTiers").and_then(Value::as_bool));
+    own.unwrap_or_else(|| provider.catalog_tiers())
+}
+
 pub fn shown_name(provider: &dyn Provider, method: &str) -> Option<String> {
     let name = billing(provider, method)?.name.as_deref()?.trim();
     (!name.is_empty()).then(|| name.to_owned())

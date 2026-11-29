@@ -64,6 +64,9 @@ impl Provider for Stand {
             _ => None,
         }
     }
+    fn catalog_tiers(&self) -> bool {
+        std::ptr::eq(self, &BROWSER)
+    }
     fn way_billing(&self, method: &str) -> Option<&crate::ways::WayBilling> {
         static METERED: std::sync::OnceLock<crate::ways::WayBilling> = std::sync::OnceLock::new();
         let declared = || {

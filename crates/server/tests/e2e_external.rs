@@ -50,14 +50,10 @@ async fn an_issue_moved_outside_is_put_back_and_a_deploy_approved_outside_lets_t
     let id = to_review(&server, "Mudanças por fora").await;
     assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo"]);
     hub.tracker.move_outside("K-101", "A fazer");
-    eventually("the status is put back", || hub.tracker.statuses_of("K-101").len() == 2).await;
+    let put_back = ("status".to_owned(), "reapplied".to_owned());
+    eventually("the status is put back", || reconciled(&server, &id).contains(&put_back)).await;
     assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo", "Fazendo"]);
     assert_eq!(hub.tracker.state().issues["K-101"].status, "Fazendo");
-    assert!(
-        reconciled(&server, &id).contains(&("status".into(), "reapplied".into())),
-        "{:?}",
-        reconciled(&server, &id)
-    );
 
     server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "", "notes": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;

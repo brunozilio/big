@@ -73,6 +73,8 @@ fn fits(model: &str, provider: ModelProvider, home: ModelProvider) -> bool {
     }
 }
 
+pub(crate) type Listed = Arc<std::sync::Mutex<HashMap<String, String>>>;
+
 pub(crate) type Models = Arc<std::sync::Mutex<HashMap<ModelProvider, Vec<ModelOption>>>>;
 
 fn former_ref(provider: ModelProvider, account: &ProviderAccount) -> String {
@@ -157,7 +159,7 @@ impl ModelProviders {
             return Standing { missing: true, ..Standing::default() };
         };
         let way = self.way_of(provider, account);
-        let serving = self.serving(provider, &way, &target);
+        let serving = self.served(provider, &way, &target, &|| self.first_listed(provider, account));
         let unmet = serving
             .as_deref()
             .filter(|model| !model.is_empty())
@@ -173,6 +175,23 @@ impl ModelProviders {
     }
 
     pub fn serving(&self, provider: ModelProvider, way: &str, target: &Target<'_>) -> Option<String> {
+        self.served(provider, way, target, &|| None)
+    }
+
+    pub(crate) fn serving_account(&self, id: &str, target: &Target<'_>) -> Option<String> {
+        let book = self.store.load();
+        let (provider, account) = book.by_handle(id)?;
+        let way = self.way_of(provider, account);
+        self.served(provider, &way, target, &|| self.first_listed(provider, account))
+    }
+
+    fn served(
+        &self,
+        provider: ModelProvider,
+        way: &str,
+        target: &Target<'_>,
+        listed: &dyn Fn() -> Option<String>,
+    ) -> Option<String> {
         if let Some(only) = target.only {
             return (only == provider).then(String::new);
         }
@@ -185,15 +204,34 @@ impl ModelProviders {
         if let Some(wanted) = target.wanted.as_deref().filter(|wanted| fits(wanted, provider, target.home)) {
             return Some(wanted.to_owned());
         }
-        let declared = target
-            .tier
-            .as_deref()
-            .and_then(|tier| llm_providers::ways::tier_model(agent_engine::providers::find(provider)?, way, tier));
-        if let Some(declared) = declared {
+        let found = agent_engine::providers::find(provider);
+        let declared = target.tier.as_deref().and_then(|tier| llm_providers::ways::tier_model(found?, way, tier));
+        let catalog = || {
+            let asks = target.tier.is_some() && found.is_some_and(|found| llm_providers::ways::catalog_tiers(found, way));
+            asks.then(listed).flatten()
+        };
+        if let Some(declared) = declared.or_else(catalog) {
             let own = provider == target.home || declared.starts_with(&format!("{}:", provider.id()));
             return Some(if own { declared.to_owned() } else { format!("{}:{declared}", provider.id()) });
         }
         target.last.as_deref().filter(|last| fits(last, provider, target.home)).map(str::to_owned)
+    }
+
+    fn first_listed(&self, provider: ModelProvider, account: &ProviderAccount) -> Option<String> {
+        let handle = account.handle.clone();
+        if let Some(first) = self.listed.locked().get(&handle) {
+            return Some(first.clone());
+        }
+        let key = self.account_key(provider, &account.id).ok()?;
+        let first = match self.catalog.models(provider, key) {
+            Ok(models) => models.into_iter().map(|model| model.id).find(|id| !id.trim().is_empty())?,
+            Err(error) => {
+                tracing::warn!(%error, "the account's catalog could not be read to pick a model for the tier");
+                return None;
+            }
+        };
+        self.listed.locked().insert(handle, first.clone());
+        Some(first)
     }
 
     pub fn described(&self, provider: ModelProvider, model: &str, key: &ProviderKey) -> ModelOption {
@@ -243,11 +281,6 @@ impl ModelProviders {
         let (provider, account) = book.by_handle(id)?;
         let key = self.account_key(provider, &account.id).ok()?;
         Some((provider, account.label.clone(), key))
-    }
-
-    pub fn routed_way(&self, id: &str) -> String {
-        let book = self.store.load();
-        book.by_handle(id).map(|(provider, account)| self.way_of(provider, account)).unwrap_or_default()
     }
 
     pub fn routed_key(&self, id: &str) -> Option<(String, ProviderKey)> {

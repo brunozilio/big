@@ -71,8 +71,7 @@ impl Asked<'_> {
 
     fn account(&self, pick: &Pick, wants: &Wants) -> Option<PoolAccount> {
         let (provider, label, key) = self.providers.routed_account(&pick.account)?;
-        let way = self.providers.routed_way(&pick.account);
-        let model = self.providers.serving(provider, &way, &self.target(pick.model.as_deref(), wants))?;
+        let model = self.providers.serving_account(&pick.account, &self.target(pick.model.as_deref(), wants))?;
         let session = &self.request.session.model;
         let model = if model == session.id && provider == session.provider {
             session.clone()

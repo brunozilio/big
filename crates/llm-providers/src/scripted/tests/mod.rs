@@ -33,7 +33,8 @@ fn a_provider_declares_the_discount_of_its_low_priority_mode_and_none_is_the_def
     let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/cheap/index.ts");
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(loaded.unwrap_or_else(|error| panic!("{error}")).later_discount(), Some(0.5));
-    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    let plain =
+        fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
     assert_eq!(plain.later_discount(), None);
 }
 
@@ -53,7 +54,8 @@ export function ways() { return [{ key: "sub", holder: "person" },
     let _ = std::fs::remove_dir_all(&root);
     let loaded = loaded.unwrap_or_else(|error| panic!("{error}"));
     let cache = crate::model::Cache::default();
-    let input = |way: &str| crate::priced_way(&loaded, way, "m-1", crate::Asked::today(0, cache)).map(|rates| rates.input);
+    let input =
+        |way: &str| crate::priced_way(&loaded, way, "m-1", crate::Asked::today(0, cache)).map(|rates| rates.input);
     assert_eq!((input("api_key"), input("sub"), input("")), (Some(1_000_000), Some(9_000_000), Some(9_000_000)));
     assert_eq!(
         crate::priced_way(&loaded, "api_key", "m-9", crate::Asked::today(0, cache)),
@@ -80,6 +82,18 @@ export function ways() { return [{ key: "sub", holder: "person" },
 }
 
 #[test]
+fn a_provider_or_one_of_its_ways_declares_that_tiers_come_from_the_account_s_catalog() {
+    let declared = r#"export function provider() { return { id: "listed", name: "Listed", catalogTiers: true }; }
+export function ways() { return [{ key: "local" }, { key: "fixed", catalogTiers: false, tierModels: { main: "m-1" } }]; }"#;
+    let listed = fixture("listed", &[("index.ts", declared)]);
+    let takes = |way: &str| crate::ways::catalog_tiers(&listed, way);
+    assert_eq!((listed.catalog_tiers(), takes("local"), takes(""), takes("fixed")), (true, true, true, false));
+    let plain =
+        fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    assert!(!plain.catalog_tiers() && !crate::ways::catalog_tiers(&plain, ""), "off unless declared");
+}
+
+#[test]
 fn a_provider_declares_where_and_how_it_keeps_data_and_a_model_may_say_otherwise() {
     let root = std::env::temp_dir().join(format!("handling-{}", uuid::Uuid::new_v4()));
     let folder = root.join("providers/regional");
@@ -101,7 +115,8 @@ export function handling({ name }) { return name.startsWith("eu-") ? { region: "
 
 #[test]
 fn a_provider_that_declares_no_region_or_retention_claims_none() {
-    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    let plain =
+        fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
     assert_eq!(plain.handling("any"), domain::data_policy::Handling::default());
 }
 
@@ -127,7 +142,10 @@ export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.k
     assert_eq!(keyed.ways(domain::Language::Portuguese)[0]["label"], "pt-BR");
     let pasted = keyed.pasted("api_key", &serde_json::json!({ "key": "k" }));
     assert_eq!(pasted.map(|config| config.api_key), Ok("api_key:k".to_owned()));
-    let bare = fixture("bare", &[("index.ts", r#"export function provider() { return { id: "bare", name: "Bare", access: "browser" }; }"#)]);
+    let bare = fixture(
+        "bare",
+        &[("index.ts", r#"export function provider() { return { id: "bare", name: "Bare", access: "browser" }; }"#)],
+    );
     assert_eq!(bare.holder(), None);
     assert!(!bare.shared());
     assert!(bare.ways(domain::Language::English).is_null());

@@ -55,6 +55,7 @@ pub struct ModelProviders {
     used: routing::Used,
     rotations: routing::Turns,
     models: routing::Models,
+    listed: routing::Listed,
 }
 
 impl std::fmt::Debug for ModelProviders {
@@ -82,6 +83,7 @@ impl ModelProviders {
             used: Arc::default(),
             rotations: Arc::default(),
             models: Arc::default(),
+            listed: Arc::default(),
         }
     }
 

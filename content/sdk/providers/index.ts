@@ -113,6 +113,7 @@ export function apiKeyWay(
     basis?: Basis;
     usage?: WayUsage;
     tierModels?: TierModels;
+    catalogTiers?: boolean;
     extra?: Record<string, unknown>[];
   },
 ) {
@@ -123,6 +124,7 @@ export function apiKeyWay(
     basis: way.basis ?? "api",
     ...(way.usage === undefined ? {} : { usage: way.usage }),
     ...(way.tierModels === undefined ? {} : { tierModels: way.tierModels }),
+    ...(way.catalogTiers === undefined ? {} : { catalogTiers: way.catalogTiers }),
     label: said(way.label),
     name: pick(language, "API key", "Clave de API", "Chave de API"),
     button: pick(language, "Connect", "Conectar", "Conectar"),

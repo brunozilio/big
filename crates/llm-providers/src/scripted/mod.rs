@@ -63,6 +63,8 @@ struct Declared {
     #[serde(default)]
     tier_models: std::collections::BTreeMap<String, String>,
     #[serde(default)]
+    catalog_tiers: bool,
+    #[serde(default)]
     way_name: Value,
     #[serde(default)]
     serves_all: bool,
@@ -109,6 +111,7 @@ pub struct ScriptedProvider {
     framing: &'static str,
     small: Option<&'static str>,
     tiers: Vec<(String, &'static str)>,
+    catalog_tiers: bool,
     way_name: Value,
     billing: std::sync::OnceLock<Vec<(String, crate::ways::WayBilling)>>,
     serves_all: bool,
@@ -219,6 +222,7 @@ impl ScriptedProvider {
                 .filter(|(tier, model)| !tier.is_empty() && !model.is_empty())
                 .map(|(tier, model)| (tier, intern(model)))
                 .collect(),
+            catalog_tiers: declared.catalog_tiers,
             billing: std::sync::OnceLock::new(),
             way_name: declared.way_name,
             serves_all: declared.serves_all,
@@ -425,6 +429,9 @@ impl Provider for ScriptedProvider {
     fn tier_model(&self, tier: &str) -> Option<&'static str> {
         let tier = tier.trim().to_ascii_lowercase();
         self.own_tier(&tier).or_else(|| (tier == domain::model_roles::SMALL).then_some(self.small).flatten())
+    }
+    fn catalog_tiers(&self) -> bool {
+        self.catalog_tiers
     }
     fn main_way_name(&self, language: Language) -> Option<String> {
         let said = match &self.way_name {

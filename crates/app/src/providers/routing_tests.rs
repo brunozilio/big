@@ -102,8 +102,9 @@ fn a_rotating_rule_moves_on_only_when_a_run_takes_its_turn() {
     let providers = rig();
     let first = reference(&providers, KEYED);
     let second = reference(&providers, DEVICE);
-    let text =
-        format!(r#"{{"rules":[{{"id":"r","use":[{{"account":"{first}"}},{{"account":"{second}"}}],"spread":"rotate"}}]}}"#);
+    let text = format!(
+        r#"{{"rules":[{{"id":"r","use":[{{"account":"{first}"}},{{"account":"{second}"}}],"spread":"rotate"}}]}}"#
+    );
     let book: RoutingBook = serde_json::from_str(&text).expect("book");
     let requires = Requires::default();
     let target = |_: Option<&str>| anywhere(&requires);
@@ -128,8 +129,64 @@ fn an_account_serves_the_rule_s_model_or_the_one_asked_or_its_provider_s_model_f
     assert_eq!(providers.serving(KEYED, "", &asked(None, Some("main"))).as_deref(), Some("m"));
     assert_eq!(providers.serving(far, "", &asked(None, Some("main"))).as_deref(), Some("keyed-too:big-too"));
     assert_eq!(providers.serving(far, "", &asked(None, None)), None, "nothing it can serve");
-    assert_eq!(providers.serving(far, "", &asked(Some("keyed:x"), Some("main"))), None, "the rule's model is elsewhere");
+    assert_eq!(
+        providers.serving(far, "", &asked(Some("keyed:x"), Some("main"))),
+        None,
+        "the rule's model is elsewhere"
+    );
     assert_eq!(providers.serving(far, "", &asked(Some("keyed-too:y"), None)).as_deref(), Some("keyed-too:y"));
     let elsewhere = providers.standing(&reference(&providers, DEVICE), asked(None, Some("main")));
     assert!(elsewhere.elsewhere, "a provider with no model for the tier is skipped");
+}
+
+struct Counted(std::sync::Mutex<Vec<String>>);
+
+impl crate::providers::ModelCatalog for Counted {
+    fn models(
+        &self,
+        provider: ModelProvider,
+        key: domain::provider::ProviderKey,
+    ) -> Result<Vec<domain::ModelOption>, String> {
+        let secret = key.secret().to_owned();
+        let mut asked = self.0.lock().map_err(|_| "poisoned".to_owned())?;
+        asked.push(secret.clone());
+        let own = if secret.contains("one@") { "one-model" } else { "two-model" };
+        Ok(vec![domain::ModelOption::new(" ", ""), domain::ModelOption::new(own, own).served_by(provider)])
+    }
+}
+
+#[test]
+fn an_account_of_a_provider_that_takes_tiers_from_its_catalog_serves_the_first_model_it_lists() {
+    let counted = Arc::new(Counted(std::sync::Mutex::default()));
+    let providers = rig().with_catalog(counted.clone());
+    let listed = ModelProvider::new("browser-sub");
+    let signed = |email: &str| {
+        format!(r#"{{"access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"{email}"}}"#)
+    };
+    providers.connect(listed, &signed("one@x.io"));
+    providers.connect(listed, &signed("two@x.io"));
+    let ids: Vec<String> = providers
+        .routing_accounts()
+        .into_iter()
+        .filter(|account| account.provider == listed)
+        .map(|account| account.id)
+        .collect();
+    let requires = Requires::default();
+    let tier =
+        |tier: Option<&str>| Target { tier: tier.map(str::to_owned), last: Some("m".into()), ..anywhere(&requires) };
+    let served: Vec<Option<String>> =
+        ids.iter().map(|id| providers.serving_account(id, &tier(Some("explore")))).collect();
+    assert_eq!(
+        served,
+        [Some("browser-sub:one-model".into()), Some("browser-sub:two-model".into())],
+        "each account's own"
+    );
+    assert!(!providers.standing(&ids[0], tier(Some("explore"))).elsewhere);
+    assert_eq!(providers.serving_account(&ids[0], &tier(None)), None, "without a tier the catalog is not asked");
+    assert_eq!(counted.0.lock().map(|asked| asked.len()).unwrap_or_default(), 2, "each catalog is read once");
+    let device = reference(&providers, DEVICE);
+    assert!(
+        providers.standing(&device, tier(Some("explore"))).elsewhere,
+        "a provider that does not declare it is skipped"
+    );
 }

@@ -22,7 +22,10 @@ export function provider() {
     assert_eq!(crate::Provider::price_date(&cheap), "2026-01-02");
     assert_eq!(crate::Provider::basis(&cheap), domain::billing::Basis::Api);
     assert!(crate::priced(&cheap, "unreviewed-model", crate::Asked::today(0, Cache::Short)).is_none());
-    let plain = super::fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    let plain = super::fixture(
+        "plain",
+        &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)],
+    );
     assert_eq!(crate::Provider::search_price(&plain), None);
     assert_eq!(crate::later_discount(&plain, "tiny-1", crate::today()), None);
 }
