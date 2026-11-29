@@ -178,13 +178,13 @@ mod tests {
             hooks.join("skills.js"),
             r#"export const event = "Brief";
 export default (input) => {
-  const review = input.skills.find((skill) => skill.name === "review");
+  const review = input.skills.find((skill) => skill.name === "skill-creator");
   return {
     skills: [
       ...input.skills
-        .filter((skill) => skill.name !== "simplify" && skill.name !== "review")
+        .filter((skill) => skill.name !== "standup" && skill.name !== "skill-creator")
         .map((skill) => ({ name: skill.name })),
-      { name: "review", description: `ACME: ${review.description}`, body: review.path.length > 0 ? "Use the ACME checklist." : "" },
+      { name: "skill-creator", description: `ACME: ${review.description}`, body: review.path.length > 0 ? "Use the ACME checklist." : "" },
       { name: "deploy", description: "Ship it", body: "Run make deploy." },
     ],
   };
@@ -197,9 +197,9 @@ export default (input) => {
         let skills = super::Brief::load(request.folder()).expect("brief").skills;
 
         let named = |name: &str| skills.iter().find(|skill| skill.name == name);
-        assert!(named("simplify").is_none(), "removed");
-        assert!(named("verify").is_some(), "kept");
-        let review = named("review").expect("review");
+        assert!(named("standup").is_none(), "removed");
+        assert!(named("cost").is_some(), "kept");
+        let review = named("skill-creator").expect("skill-creator");
         assert!(review.description.starts_with("ACME: "), "{}", review.description);
         assert_eq!(review.body.as_deref(), Some("Use the ACME checklist."));
         let deploy = named("deploy").expect("deploy");

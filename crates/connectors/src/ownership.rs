@@ -150,15 +150,15 @@ mod tests {
     #[test]
     fn the_open_policy_allows_everything_and_a_listed_one_only_its_credentials_and_exceptions() {
         assert!(SignInPolicy::open().allows("any", Credential::Person));
-        let policy = SignInPolicy::parse("service", "figma");
-        assert!(policy.allows("jira", Credential::Service));
-        assert!(!policy.allows("jira", Credential::Person));
-        assert!(policy.allows("figma", Credential::Person));
-        assert!(!SignInPolicy::parse("", "").allows("jira", Credential::Service));
+        let policy = SignInPolicy::parse("service", "drawings");
+        assert!(policy.allows("tickets", Credential::Service));
+        assert!(!policy.allows("tickets", Credential::Person));
+        assert!(policy.allows("drawings", Credential::Person));
+        assert!(!SignInPolicy::parse("", "").allows("tickets", Credential::Service));
         let declared = Held { credential: Credential::Person, shared: true };
-        assert!(SignInPolicy::parse("service", "").admits("jira", declared));
-        assert!(!SignInPolicy::parse("service", "").admits("jira", Held { shared: false, ..declared }));
-        assert!(policy.admits("figma", Held { shared: false, ..declared }));
+        assert!(SignInPolicy::parse("service", "").admits("tickets", declared));
+        assert!(!SignInPolicy::parse("service", "").admits("tickets", Held { shared: false, ..declared }));
+        assert!(policy.admits("drawings", Held { shared: false, ..declared }));
     }
 
     #[test]
@@ -167,8 +167,8 @@ mod tests {
         assert!(!SignInPolicy::shared().admits("any", person));
         assert!(SignInPolicy::shared().admits("any", Held { shared: true, ..person }));
         assert!(brand::connectors::SHARED_SIGN_IN_ANY.trim().is_empty());
-        assert!(!SignInPolicy::shared().allows("jira", Credential::Person));
-        assert!(SignInPolicy::shared().allows("jira", Credential::Service));
+        assert!(!SignInPolicy::shared().allows("tickets", Credential::Person));
+        assert!(SignInPolicy::shared().allows("tickets", Credential::Service));
         assert_eq!(PersonalAccounts::configured_for(true), PersonalAccounts::Deny);
         assert_eq!(PersonalAccounts::configured_for(false), PersonalAccounts::configured());
     }

@@ -41,7 +41,7 @@ pub(super) fn missing(spec: &ServerSpec) -> String {
 }
 
 fn not_yet(spec: &ServerSpec) -> String {
-    format!("{} is not installed yet; the LSP tool installs it on first use.", spec.name)
+    format!("{} is not installed yet; it is installed on first use.", spec.name)
 }
 
 fn recipe(spec: &ServerSpec) -> Option<Install> {

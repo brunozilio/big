@@ -13,6 +13,8 @@ use crate::{Rig, answering, tool_use};
 const PENDING: &str = "install the rust-analyzer language server: download https://example.invalid/ra.gz";
 
 fn rig(mut rig: Rig, missing: bool) -> (Rig, Arc<ScriptedServer>) {
+    let layer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/language-layer");
+    let _ = content::use_links(vec![layer]);
     std::fs::write(rig.dir.path().join("main.rs"), "fn main() {}\n").expect("source");
     let server = ScriptedServer::answering([Ok(json!(null))]);
     if missing {
@@ -22,16 +24,16 @@ fn rig(mut rig: Rig, missing: bool) -> (Rig, Arc<ScriptedServer>) {
     (rig, server)
 }
 
-fn hover(rig: &Rig) -> (String, bool) {
+fn outline(rig: &Rig) -> (String, bool) {
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![tool_use(
             "l",
-            "LSP",
-            json!({ "operation": "hover", "file_path": "main.rs", "line": 1, "character": 4 }),
+            "Outline",
+            json!({ "file_path": "main.rs" }),
         )]),
         ScriptedModel::reply(vec![Block::Text("Done".into())]),
     ]);
-    let mut history = vec![Message::user("hover")];
+    let mut history = vec![Message::user("outline")];
     let extra: Vec<Box<dyn Tool>> = Vec::new();
     rig.run_with(&model, &mut history, extra).expect("run");
     history
@@ -61,7 +63,7 @@ fn asked(rig: &Rig) -> Vec<String> {
 fn installing_a_missing_language_server_is_asked_first_and_a_refusal_installs_nothing() {
     let (rig, server) = rig(Rig::new(domain::Reviewer::Human), true);
     let answerer = answering(&rig, Decision::Deny);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     answerer.join().expect("answerer");
     let asked = asked(&rig);
     assert_eq!(asked.len(), 1, "{asked:?}");
@@ -74,7 +76,7 @@ fn installing_a_missing_language_server_is_asked_first_and_a_refusal_installs_no
 fn an_install_the_user_allows_runs_and_the_answer_follows() {
     let (rig, server) = rig(Rig::new(domain::Reviewer::Human), true);
     let answerer = answering(&rig, Decision::Allow);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     answerer.join().expect("answerer");
     assert!(!is_error, "{content}");
     assert!(content.starts_with("Installed the rust-analyzer language server"), "{content}");
@@ -84,7 +86,7 @@ fn an_install_the_user_allows_runs_and_the_answer_follows() {
 #[test]
 fn installing_runs_without_asking_when_bypassing_permissions() {
     let (rig, server) = rig(Rig::new(domain::Reviewer::Nobody), true);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     assert!(!is_error, "{content}");
     assert!(asked(&rig).is_empty());
     assert_eq!(server.installs.load(Ordering::SeqCst), 1);
@@ -93,7 +95,7 @@ fn installing_runs_without_asking_when_bypassing_permissions() {
 #[test]
 fn installing_while_planning_is_refused_without_asking() {
     let (rig, server) = rig(Rig::planning(), true);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     assert!(is_error && content.contains("planning"), "{content}");
     assert!(asked(&rig).is_empty());
     assert_eq!(server.installs.load(Ordering::SeqCst), 0);
@@ -103,7 +105,7 @@ fn installing_while_planning_is_refused_without_asking() {
 fn an_install_nobody_can_be_asked_about_is_refused() {
     let (mut rig, server) = rig(Rig::new(domain::Reviewer::Human), true);
     rig.control = rig.control.child_configured(None, true);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     assert!(is_error && content.contains("requires permission"), "{content}");
     assert!(asked(&rig).is_empty());
     assert_eq!(server.installs.load(Ordering::SeqCst), 0);
@@ -112,7 +114,7 @@ fn an_install_nobody_can_be_asked_about_is_refused() {
 #[test]
 fn a_server_already_there_is_used_without_asking() {
     let (rig, server) = rig(Rig::new(domain::Reviewer::Human), false);
-    let (content, is_error) = hover(&rig);
+    let (content, is_error) = outline(&rig);
     assert!(!is_error, "{content}");
     assert!(asked(&rig).is_empty());
     assert_eq!(server.installs.load(Ordering::SeqCst), 0);

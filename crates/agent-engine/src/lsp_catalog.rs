@@ -1,14 +1,20 @@
+use std::path::Path;
+
 use domain::lsp::ServerSpec;
 
 const FOLDER: &str = "language-servers/";
 
 pub fn shipped() -> Vec<ServerSpec> {
+    declared_in(content::folder().as_deref())
+}
+
+pub fn declared_in(folder: Option<&Path>) -> Vec<ServerSpec> {
     let mut specs: Vec<ServerSpec> = Vec::new();
-    for path in content::listed(FOLDER) {
+    for path in content::listed_in(folder, FOLDER) {
         if !(path.ends_with(".ts") || path.ends_with(".js")) {
             continue;
         }
-        let Some(declared) = content::value(&path, "spec") else {
+        let Some(declared) = content::value_in(folder, &path, "spec") else {
             tracing::warn!(path, "a language server declares no spec");
             continue;
         };
@@ -27,17 +33,35 @@ mod tests {
 
     use super::*;
 
+    const DOWNLOADED: &str = r#"export const spec = {
+  name: "notes-ls",
+  command: "notes-ls",
+  extensionToLanguage: { ".note": "notes" },
+  rootMarkers: ["notes.toml"],
+  install: { download: { program: "notes-ls", platforms: { "macos-aarch64": { url: "https://example.test/notes-ls-aarch64.gz", archive: "gzip", sha256: "ab" } } } },
+};
+"#;
+
+    fn written(folder: &Path, name: &str, text: &str) {
+        let dir = folder.join(FOLDER);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join(name), text).expect("write");
+    }
+
     #[test]
-    fn the_shipped_servers_come_from_content_with_their_recipes() {
-        let specs = shipped();
-        let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
-        assert_eq!(names, ["clangd", "gopls", "pyright", "rust-analyzer", "typescript"]);
-        let rust = specs.iter().find(|spec| spec.name == "rust-analyzer").expect("rust-analyzer");
-        assert_eq!(rust.extension_to_language.get(".rs").map(String::as_str), Some("rust"));
-        let Some(InstallSpec::Download(download)) = &rust.install else { panic!("a download: {:?}", rust.install) };
+    fn the_language_servers_come_from_the_content_with_their_recipes() {
+        let folder = tempfile::tempdir().expect("folder");
+        written(folder.path(), "notes.ts", DOWNLOADED);
+        written(folder.path(), "again.ts", &DOWNLOADED.replace("notes-ls-aarch64", "other"));
+        written(folder.path(), "broken.ts", "export const spec = { name: 3 };\n");
+        written(folder.path(), "README.md", "not a server\n");
+        let specs = declared_in(Some(folder.path()));
+        let mine: Vec<&ServerSpec> = specs.iter().filter(|spec| spec.name == "notes-ls").collect();
+        assert_eq!(mine.len(), 1, "a repeated name is kept once");
+        let notes = mine[0];
+        assert_eq!(notes.extension_to_language.get(".note").map(String::as_str), Some("notes"));
+        let Some(InstallSpec::Download(download)) = &notes.install else { panic!("a download: {:?}", notes.install) };
         let mac = download.platforms.get("macos-aarch64").expect("mac");
-        assert!(mac.url.ends_with("/rust-analyzer-aarch64-apple-darwin.gz"), "{}", mac.url);
-        assert_eq!(mac.sha256.len(), 64);
-        assert!(specs.iter().all(|spec| spec.install.is_some()), "every shipped server can be installed");
+        assert!(mac.url.ends_with("/other.gz"), "the first listed wins: {}", mac.url);
     }
 }

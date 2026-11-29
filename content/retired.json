@@ -272,6 +272,196 @@
       "from": "event:jira.status.changed",
       "to": null,
       "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.accounts_and_roles",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.identity",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/mcp.tools",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.aggregate",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.dashboard",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.dashboards",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.entities",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.hosts",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.incident",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.incidents",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metric",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metric_context",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metrics",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.monitors",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.notebook",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.notebooks",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.search",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.trace",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:figma/design.frame",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.cancel",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.create",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.get",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.update",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.cases",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.create_case",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.create_cycle",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.finish_cycle",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.record",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:aws",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:datadog",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:figma",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:mock-changes",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:zephyr",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:mock-changes.status.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
     }
   ]
 }

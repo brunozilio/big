@@ -77,20 +77,12 @@ dev-term crates/server/src/workspaces.rs: git: pub const HELPER_COMMAND: &str = 
 dev-term crates/server/src/workspaces.rs: git: shared.backend.store.put_git_token(&token, owner, connection)?;
 provider-name crates/agent-engine/src/fake.rs: claude: let models = vec![ModelOption::new("claude-opus-5-5", "Opus 5.5")];
 provider-name crates/agent-engine/src/tools/builtin_skills.rs: claude: for other in ["Claude", "Anthropic", "claude.ai"] {
-provider-name crates/domain/src/safety/permission/suggested.rs: aws: "aws",
 provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_ANSWER: &str = "notifications/claude/channel/permission";
 provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_CAPABILITY: &str = "claude/channel/permission";
 provider-name crates/domain/src/tools/channel_relay.rs: claude: pub const PERMISSION_REQUEST: &str = "notifications/claude/channel/permission_request";
 provider-name crates/domain/src/tools/inbox.rs: claude: pub const CHANNEL_CAPABILITY: &str = "claude/channel";
 provider-name crates/domain/src/tools/inbox.rs: claude: pub const CHANNEL_METHOD: &str = "notifications/claude/channel";
-provider-name crates/llm-providers/src/model/framing.rs: aws: "aws-eventstream" => Ok(Self::EventStream),
-provider-name crates/llm-providers/src/model/framing.rs: aws: other => Err(format!("unknown framing {other}; use sse, ndjson, aws-eventstream or raw")),
 provider-name crates/llm-providers/src/testing.rs: claude: [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5")];
 provider-name crates/llm-providers/src/testing.rs: claude: const FAMILY_OWNS: &[&str] = &["claude-"];
-provider-name crates/orchestrator/src/cloud.rs: aws: ("AWS_CONFIG_FILE".to_owned(), file.to_string_lossy().into_owned()),
-provider-name crates/orchestrator/src/cloud.rs: aws: ("AWS_PROFILE".to_owned(), brand::COMMAND.to_owned()),
-provider-name crates/orchestrator/src/cloud.rs: aws: ("AWS_SDK_LOAD_CONFIG".to_owned(), "1".to_owned()),
-provider-name crates/orchestrator/src/cloud.rs: aws: environment.push(("AWS_DEFAULT_REGION".to_owned(), region.to_owned()));
-provider-name crates/orchestrator/src/cloud.rs: aws: environment.push(("AWS_REGION".to_owned(), region.to_owned()));
 provider-name crates/server/src/discover.rs: claude: ("CLAUDE.md", read(folder, "CLAUDE.md")),
 provider-name crates/server/src/discover.rs: github: let listed = std::fs::read_dir(folder.join(".github/workflows")).ok()?;

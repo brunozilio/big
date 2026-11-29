@@ -136,7 +136,7 @@ mod tests {
         let folder = content::folder().expect("the content folder");
         let project = tempfile::tempdir().expect("dir");
         let workspace = Workspace::new(project.path());
-        let skill = folder.join("skills/code-review/medium.md");
+        let skill = folder.join("skills/skill-creator/SKILL.md");
         assert!(workspace.may_read(&skill), "an agent reads its own skills");
         assert!(
             workspace.bounds().guard(&workspace.place(&skill.display().to_string()).real).is_some(),

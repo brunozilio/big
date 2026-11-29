@@ -410,8 +410,8 @@ mod tests {
             .as_array()
             .expect("skills")
             .iter()
-            .find(|item| item["path"] == "skills/verify/SKILL.md");
-        assert!(skill.expect("verify")["files"].as_array().is_some_and(|files| !files.is_empty()));
+            .find(|item| item["path"] == "skills/skill-creator/SKILL.md");
+        assert!(skill.expect("skill-creator")["files"].as_array().is_some_and(|files| !files.is_empty()));
     }
 
     #[test]

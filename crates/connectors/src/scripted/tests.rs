@@ -5,18 +5,12 @@ use serde_json::json;
 use super::*;
 use crate::http::{FakeHttp, HttpResponse, Method};
 
-mod aws;
 mod configured;
-mod datadog;
-mod figma;
 mod labelled;
 mod mcp;
 mod microsoft;
-mod mock_changes;
 mod mock_purchasing;
 mod quick;
-mod zephyr;
-mod zephyr_fake;
 
 pub fn loaded(key: &str) -> ScriptedProvider {
     let entry = format!("{FOLDER}{key}/{ENTRY}");
@@ -48,21 +42,39 @@ fn every_built_in_connector_loads_with_a_logo_and_only_actions_of_its_capabiliti
     }
 }
 
+const SPOKEN: &str = r#"import { looks, object, read } from "sdk/connectors/contracts.ts";
+import { fetchJson, pick, unknownAction } from "sdk/connectors/index.ts";
+export function provider() {
+  return { schema_version: 2, name: "Spoken", capabilities: ["notes"], auth: { kind: "token", fields: [] },
+    actions: [read("notes.list", object([]), object([]), looks())] };
+}
+export function presentation({ language }) {
+  return { description: pick(language, "Your notes", "Tus notas", "Suas notas"), group: "notes", hidden: false };
+}
+export function accounts({ creds }, ctx) {
+  return [fetchJson(ctx, { method: "GET", url: "https://notes.test/me", headers: { authorization: `Bearer ${creds.token}` } })];
+}
+export function call({ action }) {
+  return unknownAction(action);
+}
+"#;
+
 #[tokio::test]
 async fn an_error_thrown_by_the_script_keeps_its_class() {
-    let provider = loaded("datadog");
-    let http = FakeHttp::new().once(Method::Post, "/v1/mcp", 401, r#"{"error":"invalid_token"}"#);
+    let (_folder, provider) = installed("spoken", SPOKEN);
+    let provider = provider.unwrap_or_else(|error| panic!("{error}"));
+    let http = FakeHttp::new().once(Method::Get, "/me", 401, r#"{"error":"invalid_token"}"#);
     let refused = provider.accounts(&http, &creds("at", json!({}))).await;
     assert_eq!(refused.map_err(|error| error.class), Err(crate::error::ErrorClass::Auth));
-    let unknown =
-        provider.call(&http, &creds("at", json!({ "url": "https://x" })), "tracker.issue", &json!({}), "k").await;
+    let unknown = provider.call(&http, &creds("at", json!({})), "tracker.issue", &json!({}), "k").await;
     assert!(unknown.is_err_and(|error| error.message.contains("tracker.issue")));
     let _ = HttpResponse::new(200, "");
 }
 
 #[test]
 fn the_presentation_runs_the_script_once_per_language() {
-    let provider = loaded("mock_changes");
+    let (_folder, provider) = installed("spoken", SPOKEN);
+    let provider = provider.unwrap_or_else(|error| panic!("{error}"));
     let started = std::time::Instant::now();
     let first = provider.presentation(Language::Portuguese);
     let ran = started.elapsed();

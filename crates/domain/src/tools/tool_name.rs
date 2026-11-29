@@ -18,7 +18,6 @@ pub enum ToolName {
     Grep,
     History,
     KillShell,
-    Lsp,
     ListMcpResources,
     ListSessions,
     Monitor,
@@ -47,7 +46,7 @@ pub enum ToolName {
 }
 
 impl ToolName {
-    pub const BUILTIN: [Self; 36] = [
+    pub const BUILTIN: [Self; 35] = [
         Self::AddRepository,
         Self::Agent,
         Self::Artifact,
@@ -60,7 +59,6 @@ impl ToolName {
         Self::Grep,
         Self::History,
         Self::KillShell,
-        Self::Lsp,
         Self::ListMcpResources,
         Self::ListSessions,
         Self::Monitor,
@@ -107,7 +105,6 @@ impl ToolName {
             Self::Grep => "Grep",
             Self::History => "History",
             Self::KillShell => "KillShell",
-            Self::Lsp => "LSP",
             Self::ListMcpResources => "ListMcpResources",
             Self::ListSessions => "ListSessions",
             Self::Monitor => "Monitor",
@@ -227,7 +224,6 @@ mod tests {
             assert_eq!(written, serde_json::json!(builtin.as_str()));
             assert_eq!(serde_json::from_value::<ToolName>(written).expect("read"), builtin);
         }
-        assert_eq!(ToolName::of("LSP"), ToolName::Lsp);
         assert_eq!(ToolName::of("REPL"), ToolName::Repl);
         assert_eq!(ToolName::of("deploy"), ToolName::Other("deploy".into()));
         assert_eq!(ToolName::of("mcp__docs__read"), ToolName::Mcp("mcp__docs__read".into()));

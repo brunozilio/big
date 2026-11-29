@@ -310,7 +310,7 @@ mod tests {
         first.bindings.insert("tracker".into(), jira);
         let mut second = first.clone();
         second.bindings.insert("tracker".into(), Binding::new("c-jira", "OPS"));
-        second.bindings.insert("tests".into(), Binding::new("c-zephyr", "QA"));
+        second.bindings.insert("tests".into(), Binding::new("c-tests", "QA"));
         assert_eq!(watched(&[first.clone(), second], "c-jira"), ["APP", "OPS"]);
         assert!(first.bindings["tracker"].holds("ops"));
         assert!(!first.bindings["tracker"].holds(""));

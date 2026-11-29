@@ -510,11 +510,11 @@ impl World {
         };
         store.save_connection(&record).expect("connection");
         if self.cloud {
-            let cloud = ConnectionRecord { id: "aws".into(), capabilities: vec!["cloud".into()], ..record };
+            let cloud = ConnectionRecord { id: "cloud1".into(), capabilities: vec!["cloud".into()], ..record };
             store.save_connection(&cloud).expect("cloud connection");
         }
         let tokens = Arc::new(MemoryTokenStore::new());
-        for id in ["c1", "aws"] {
+        for id in ["c1", "cloud1"] {
             tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.expect("grant");
         }
         let keeper = TokenKeeper::new(tokens, Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));

@@ -27,7 +27,7 @@ fn finds_the_project_s_the_user_s_and_the_host_s_skills() {
         "the project's, the user's and the host's first"
     );
     assert!(
-        names[3..].iter().any(|(name, _)| *name == "code-review"),
+        names[3..].iter().any(|(name, _)| *name == "skill-creator"),
         "then {brand_name}'s own",
         brand_name = brand::NAME
     );

@@ -10,7 +10,6 @@ export const spec = {
     "BashOutput",
     "KillShell",
     "Monitor",
-    "LSP",
     "History",
     "WebFetch",
     "WebSearch",

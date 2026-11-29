@@ -13,7 +13,6 @@ export const spec = {
     "Monitor",
     "Edit",
     "Write",
-    "LSP",
     "Skill",
     "TaskCreate",
     "TaskUpdate",
@@ -32,7 +31,7 @@ export const spec = {
   ],
   permissionMode: "auto",
   observer: ["observer"],
-  skills: ["verify"],
+  skills: [],
   avatar: {
     shape: "hexagon",
     color: "#f59e0b",

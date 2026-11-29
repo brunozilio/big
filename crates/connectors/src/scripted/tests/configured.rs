@@ -94,16 +94,22 @@ fn no_shipped_connector_takes_a_section_of_the_platform_config() {
     }
 }
 
+const DEFAULTS: &str = r#"import { looks, object, read } from "sdk/connectors/contracts.ts";
+export const config = { host: { required: true, default: "notes.example", description: "The host" } };
+export function provider(_args, ctx) {
+  return { schema_version: 2, name: ctx.config.host, capabilities: ["notes"], auth: { kind: "token", fields: [] },
+    actions: [read("notes.list", object([]), object([]), looks())] };
+}
+export function call() { return null; }
+"#;
+
 #[test]
 fn a_connector_takes_its_declared_defaults_and_the_config_file_still_overrides_them() {
-    let entry = format!("{FOLDER}figma/{ENTRY}");
-    let host = |configuration: &Configuration| {
-        ScriptedProvider::load_with(None, &entry, configuration)
-            .map(|provider| provider.script.data["config"]["host"].clone())
-    };
-    assert_eq!(host(&Configuration::built()), Ok(serde_json::json!("figma.com")));
-    let changed = Configuration::built().with_text("[connectors.figma]\nhost = \"figma.test\"\n");
-    assert_eq!(host(&changed), Ok(serde_json::json!("figma.test")));
+    let root = tempfile::tempdir().expect("root");
+    let entry = written(root.path(), "defaulted", DEFAULTS);
+    assert_eq!(named(root.path(), &entry, &Configuration::built()), Ok("notes.example".to_owned()));
+    let changed = configuration(root.path(), "[connectors.defaulted]\nhost = \"notes.test\"\n");
+    assert_eq!(named(root.path(), &entry, &changed), Ok("notes.test".to_owned()));
 }
 
 const SEES: &str = r#"import { looks, object, read } from "sdk/connectors/contracts.ts";

@@ -49,6 +49,7 @@ fn a_workflow_without_a_version_is_migrated_and_a_newer_one_is_refused() {
 fn a_release_package_is_read_as_a_versioned_package() {
     let (repo, resources) = repo_with("package", super::package::PACKAGE);
     write(&repo, "kit/release.ts", super::package::RELEASE);
+    write(&repo, "environments.ts", super::package::ENVIRONMENTS);
     let script = Script::load(&resources, "package").expect("package workflow");
     let options = &script.described["workflows"][0]["steps"][0]["options"];
     assert_eq!(options["schema_version"], content::schema::Contract::Package.current());

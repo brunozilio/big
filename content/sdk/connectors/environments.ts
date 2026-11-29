@@ -1,8 +1,6 @@
-import { environments } from "../../environments.ts";
-
 export type EnvironmentOption = { value: string; label: string };
 
-export function environmentOptions(): EnvironmentOption[] {
+export function environmentOptions(environments: unknown): EnvironmentOption[] {
   const listed: { id?: unknown; label?: unknown }[] = Array.isArray(environments) ? environments : [];
   return listed
     .map((env) => ({ value: String(env?.id ?? ""), label: String(env?.label ?? env?.id ?? "") }))

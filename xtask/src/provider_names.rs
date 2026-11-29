@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 const FOLDERS: [&str; 2] = ["content/connectors", "content/providers"];
 
-const NOT_A_PROVIDER: [&str; 4] = ["mcp", "quick", "prices", "mock_changes"];
+const NOT_A_PROVIDER: [&str; 3] = ["mcp", "quick", "prices"];
 
 pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let names = names(root);

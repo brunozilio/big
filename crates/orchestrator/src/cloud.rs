@@ -237,7 +237,7 @@ mod tests {
     fn an_agent_asks_for_the_cloud_with_true_or_a_connection() {
         let asked = |cloud: Value| wanted(&command(cloud), None).map(|(call, optional)| (call.connection, optional));
         assert_eq!(asked(json!(true)), Some((None, true)));
-        assert_eq!(asked(json!("aws-1")), Some((Some("aws-1".to_owned()), false)));
+        assert_eq!(asked(json!("cloud-1")), Some((Some("cloud-1".to_owned()), false)));
         assert_eq!(wanted(&command(json!(true)), None).map(|(call, _)| call.args), Some(json!({})));
         assert!(wanted(&command(json!(false)), None).is_none());
         assert!(wanted(&command(Value::Null), None).is_none());

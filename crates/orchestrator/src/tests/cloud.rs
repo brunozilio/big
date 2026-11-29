@@ -66,7 +66,7 @@ import { workflow } from "sdk";
 export default workflow({
   name: "cloudy",
   async run(ctx) {
-    const done = await ctx.agent("worker", "suba", { cloud: "aws-prod" });
+    const done = await ctx.agent("worker", "suba", { cloud: "cloud-prod" });
     return { text: done.text };
   },
 });
@@ -107,7 +107,7 @@ async fn the_agent_gets_the_account_and_role_chosen_for_its_application() {
     let mut world = World::new();
     world.cloud = true;
     world.provider.always("cloud.identity", json!({ "access_key_id": "AK", "secret_access_key": "SK", "region": "" }));
-    let chosen = store::Binding::new("aws", "111/Deploy");
+    let chosen = store::Binding::new("cloud1", "111/Deploy");
     let bindings = store::Bindings::from([("cloud".to_owned(), chosen)]);
     let application = store::Application { id: "app".into(), name: "Loja".into(), bindings, ..Default::default() };
     world.store().save_application(&application).expect("application");

@@ -21,6 +21,14 @@ export default workflow({
 });
 "#;
 
+pub(super) const ENVIRONMENTS: &str = r#"export const environments = [
+  { id: "develop", label: "Develop", short: "Develop", icon: "branch", lane: true, gate: { kind: "none" }, rollback: true },
+  { id: "hint", label: "Homologação interna", short: "HINT", icon: "sTest", gate: { kind: "merge", promotion: 0, title: "Promover {from} para {into}" }, autoPromote: true, rollback: true },
+  { id: "hext", label: "Homologação externa", short: "HEXT", icon: "globe", gate: { kind: "change", environment: "HST" }, seals: true },
+  { id: "prod", label: "Produção", short: "PROD", icon: "rocket", gate: { kind: "change", environment: "PRD" }, locksTasks: true },
+];
+"#;
+
 pub(super) const RELEASE: &str = r#"import { environments } from "../environments.ts";
 
 export default {
@@ -72,6 +80,7 @@ fn world() -> World {
     world.workflow("default", STORY);
     world.workflow("package", PACKAGE);
     world.write("kit/release.ts", RELEASE);
+    world.write("environments.ts", ENVIRONMENTS);
     world.write("branches.ts", BRANCHES);
     let fake = world.provider;
     fake.always("code.open_pull_request", json!({ "ref": "o/web#5" }));
