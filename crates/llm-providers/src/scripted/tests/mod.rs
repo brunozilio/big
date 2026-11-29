@@ -5,6 +5,7 @@ mod chatgpt;
 mod chatgpt_client;
 mod claude;
 mod claude_batch;
+mod configured;
 mod copilot;
 mod copilot_client;
 mod grok;

@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import {
   type Config,
   API_KEY,
@@ -48,6 +49,26 @@ const WINDOWS: [string, string, number][] = [
   ["seven_day_opus", "Opus", WEEK],
   ["seven_day_sonnet", "Sonnet", WEEK],
 ];
+
+export const config: ConfigSchema = {
+  client_id: { default: "9d1c250a-e61b-44d9-88ed-5944d1962f5e", description: "The OAuth client id" },
+  anthropic_beta: { default: "claude-code-20250219,oauth-2025-04-20", description: "The beta flags sent with the subscription" },
+  client_platform: { default: "claude_code_cli", description: "The client platform sent" },
+  client_version: { default: "2.1.330", description: "The client version sent" },
+  user_agent: { default: "claude-cli/2.1.330 (external, cli)", description: "The user agent sent" },
+  authorize_url: { default: "https://claude.com/cai/oauth/authorize", description: "Where the browser sign-in starts" },
+  token_url: { default: "https://platform.claude.com/v1/oauth/token", description: "Where tokens are issued and renewed" },
+  api: { default: "https://api.anthropic.com/v1", description: "The model API" },
+  api_version: { default: "2026-10-21", description: "The API version sent" },
+  subscription_api_version: { default: "2023-06-01", description: "The API version sent with the subscription" },
+  usage_url: { default: "https://api.anthropic.com/api/oauth/usage", description: "Where the plan usage is read" },
+  scopes: { default: "user:profile user:inference", description: "The OAuth scopes, separated by spaces" },
+  callback_port: { default: "0", description: "The port the sign-in listens on (0 picks a free one)" },
+  callback_path: { default: "/callback", description: "The path the sign-in returns to" },
+  fallback_models: { default: "claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-1", description: "The models offered when the catalog cannot be read, separated by spaces" },
+  cache_long: { default: "1h", description: "The long prompt cache lifetime" },
+  cache_short: { default: "5m", description: "The short prompt cache lifetime" },
+};
 
 export function provider() {
   return {

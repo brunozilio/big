@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import {
   type Config,
   API_KEY,
@@ -45,6 +46,22 @@ const WINDOWS: [string, string][] = [
   ["primary_window", "primary"],
   ["secondary_window", "secondary"],
 ];
+
+export const config: ConfigSchema = {
+  client_id: { default: "app_EMoamEEZ73f0CkXaXp7hrann", description: "The OAuth client id" },
+  authorize_url: { default: "https://auth.openai.com/oauth/authorize", description: "Where the browser sign-in starts" },
+  token_url: { default: "https://auth.openai.com/oauth/token", description: "Where tokens are issued and renewed" },
+  api: { default: "https://chatgpt.com/backend-api", description: "The model API" },
+  platform_api: { default: "https://api.openai.com/v1", description: "The public API used with an API key" },
+  scopes: { default: "openid profile email offline_access", description: "The OAuth scopes, separated by spaces" },
+  account_claim: { default: "https://api.openai.com/auth", description: "The token claim that holds the account" },
+  callback_port: { default: "1455", description: "The port the sign-in listens on (0 picks a free one)" },
+  callback_path: { default: "/auth/callback", description: "The path the sign-in returns to" },
+  originator: { default: "codex_cli_rs", description: "The originator sent" },
+  version: { default: "0.172.0", description: "The client version sent" },
+  user_agent: { default: "codex_cli_rs/0.172.0 (Mac OS 26.2.0; arm64) Apple_Terminal/464", description: "The user agent sent" },
+  instructions: { default: "You are Codex, based on GPT-5. You are running as a coding agent in the Codex CLI on a user's computer.", description: "The instructions the subscription API expects first" },
+};
 
 export function provider() {
   return {

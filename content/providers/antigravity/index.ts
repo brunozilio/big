@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import { type Config, type Model, type Tokens, API_KEY, apiKeyConfig, baseOf, apiKeyWay, keyed, browser, callback, capabilities, form, formRequest, instant, invalid, number, option, parsed, positive, refreshable, standard, unauthorized, window, words } from "sdk/providers/index.ts";
 import { VERTEX } from "../prices/vertex.ts";
 import { PRICE_DATE } from "../prices/date.ts";
@@ -5,6 +6,22 @@ import { PRICE_DATE } from "../prices/date.ts";
 const FREE_TIER = "free-tier";
 const ONBOARD_ATTEMPTS = 10;
 const ONBOARD_WAIT = 5;
+
+export const config: ConfigSchema = {
+  client_id: { default: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com", description: "The OAuth client id" },
+  client_secret: { default: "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", description: "The OAuth client secret" },
+  authorize_url: { default: "https://accounts.google.com/o/oauth2/v2/auth", description: "Where the browser sign-in starts" },
+  token_url: { default: "https://oauth2.googleapis.com/token", description: "Where tokens are issued and renewed" },
+  userinfo_url: { default: "https://www.googleapis.com/oauth2/v1/userinfo?alt=json", description: "Where the signed-in account is read" },
+  api: { default: "https://daily-cloudcode-pa.googleapis.com", description: "The model API" },
+  gemini_api: { default: "https://generativelanguage.googleapis.com/v1beta", description: "The Gemini API used with an API key" },
+  scopes: { default: "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs", description: "The OAuth scopes, separated by spaces" },
+  callback_port: { default: "51121", description: "The port the sign-in listens on (0 picks a free one)" },
+  callback_path: { default: "/oauth-callback", description: "The path the sign-in returns to" },
+  version: { default: "2.24.0", description: "The client version sent" },
+  default_project: { default: "rising-fact-p41fc", description: "The project used when the account names none" },
+  fallback_models: { default: "gemini-4-argon-high gemini-3.8-flash-high gemini-3.8-flash-medium gemini-3.8-flash-low claude-opus-5-5-high claude-sonnet-5-5-high gpt-oss-120b-medium", description: "The models offered when the catalog cannot be read, separated by spaces" },
+};
 
 export function provider() {
   return {

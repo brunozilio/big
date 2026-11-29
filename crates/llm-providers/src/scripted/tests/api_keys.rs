@@ -52,7 +52,7 @@ fn an_anthropic_api_key_speaks_the_messages_api_without_the_subscription_headers
     let (sent, body, reply) = keyed_turn(CLAUDE, "sk-ant-api03-1", MESSAGES);
     assert_eq!(sent.url, "https://api.anthropic.com/v1/messages");
     assert_eq!(header(&sent, "authorization").as_deref(), Some("Bearer sk-ant-api03-1"));
-    assert_eq!(header(&sent, "anthropic-version").as_deref(), Some(brand::claude::API_VERSION));
+    assert_eq!(header(&sent, "anthropic-version").as_deref(), Some("2026-10-21"));
     for absent in ["x-api-key", "anthropic-beta", "x-app", "anthropic-workspace-id"] {
         assert_eq!(header(&sent, absent), None, "{absent}");
     }
@@ -115,7 +115,7 @@ fn a_subscription_turn_of_claude_keeps_its_own_version_and_oauth_headers() {
         .turn_blocking(&request(&format!("{CLAUDE}:model-1")), &mut |_| {}, &CancellationToken::new())
         .unwrap_or_else(|error| panic!("{error}"));
     let sent = http.sent().remove(0);
-    assert_eq!(header(&sent, "anthropic-version").as_deref(), Some(brand::claude::SUBSCRIPTION_API_VERSION));
+    assert_eq!(header(&sent, "anthropic-version").as_deref(), Some("2023-06-01"));
     assert_eq!(header(&sent, "authorization").as_deref(), Some("Bearer access-1"));
     assert!(header(&sent, "anthropic-beta").is_some());
 }

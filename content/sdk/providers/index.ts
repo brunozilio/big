@@ -8,6 +8,8 @@ export type Tokens = {
   subject?: string | null;
 };
 export type Config = { api_key?: string; base_url?: string; auth?: Tokens | null; method?: string };
+export type ConfigField = { type?: "string" | "integer" | "number" | "boolean" | "list"; required?: boolean; default?: unknown; choices?: string[]; description?: string };
+export type ConfigSchema = Record<string, ConfigField>;
 export type Headers = [string, string][];
 export type Call = { url: string; headers: Headers; body?: string | null };
 export type TokenRequest = { url: string; contentType: string; body: string };

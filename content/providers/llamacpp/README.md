@@ -10,7 +10,7 @@ Connecting asks for a Hugging Face model, written like a GitHub repo
 (`owner/repo`, optionally `:QUANT`, e.g.
 `huihui-ai/Huihui-Qwen3.8-27B-abliterated:Q8_0`), then signs in the way
 `hf auth login` does: the OAuth device flow (RFC 8628) with the hf CLI's public
-client (`client_id` in `[llamacpp]`). `POST /oauth/device` gives a code and the
+client (`client_id` in the `config` export). `POST /oauth/device` gives a code and the
 page to approve it, `POST /oauth/token` is polled (`authorization_pending`,
 `slow_down`) until it answers with an access token and a refresh token, and
 `GET /api/whoami-v2` names the account. The token is renewed with a
@@ -20,7 +20,7 @@ The repo's `.gguf` files are listed with `GET /api/models/{repo}?blobs=true`.
 A repo that has only safetensors is served from its GGUF quantizations,
 found with `filter=base_model:quantized:{repo}` sorted by downloads, those
 named after the repo first. The quantization is the one asked for, or the
-first of `quants` in `[llamacpp]` that exists; split files (`-00001-of-0000N`)
+first of `quants` in the `config` export that exists; split files (`-00001-of-0000N`)
 come with all their parts. Each file is downloaded by the platform into the
 models folder (`[local_models] folder`, by default the app's data folder),
 resuming a `.part` left by an earlier try. Connecting again with another
@@ -36,4 +36,5 @@ reasoning, and tool calls inside `<tool_call>` either as XML
 (`<function=…><parameter=…>`, Qwen 3.5 and later) or JSON
 (`{"name", "arguments"}`, Qwen 3, Hermes). Add a format here to teach it
 another family. Sampling defaults (`temperature`, `top_p`, `top_k`, `min_p`)
-come from `[llamacpp]`.
+come from the `config` export; `[llm.llamacpp]` in `config.toml`
+overrides any of them.

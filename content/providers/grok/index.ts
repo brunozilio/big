@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import {
   type Config,
   API_KEY,
@@ -42,6 +43,15 @@ const FORM: [string, string][] = [
   ["content-type", "application/x-www-form-urlencoded"],
   ["accept", "application/json"],
 ];
+
+export const config: ConfigSchema = {
+  client_id: { default: "b1a00492-073a-47ea-816f-4c329264a828", description: "The OAuth client id" },
+  device_code_url: { default: "https://auth.x.ai/oauth2/device/code", description: "Where the device sign-in starts" },
+  token_url: { default: "https://auth.x.ai/oauth2/token", description: "Where tokens are issued and renewed" },
+  api: { default: "https://api.x.ai/v1", description: "The model API" },
+  usage_url: { default: "https://cli-chat-proxy.grok.com/v1/billing?format=credits", description: "Where the plan usage is read" },
+  scopes: { default: "openid profile email offline_access grok-cli:access api:access", description: "The OAuth scopes, separated by spaces" },
+};
 
 export function provider() {
   return {

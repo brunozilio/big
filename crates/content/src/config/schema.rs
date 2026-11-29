@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-pub const EXPORT: &str = "config";
+use super::{EXPORT, FILE};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,7 +93,7 @@ pub fn applied(section: &str, schema: &Value, given: &Map<String, Value>) -> Res
     let mut filled = Map::new();
     for key in given.keys().filter(|key| !fields.contains_key(*key)) {
         let known: Vec<&str> = fields.keys().map(String::as_str).collect();
-        problems.push(format!("`{key}` is not one of the keys the connector reads ({})", known.join(", ")));
+        problems.push(format!("`{key}` is not one of the keys it reads ({})", known.join(", ")));
     }
     for (key, field) in &fields {
         match given.get(key).or(field.default.as_ref()) {
@@ -109,8 +109,7 @@ pub fn applied(section: &str, schema: &Value, given: &Map<String, Value>) -> Res
         return Ok(filled);
     }
     Err(format!(
-        "the [{section}] section of {} does not match what the connector declares: {}",
-        super::FILE,
+        "the [{section}] section of {FILE} does not match what its `{EXPORT}` export declares: {}",
         problems.join("; ")
     ))
 }

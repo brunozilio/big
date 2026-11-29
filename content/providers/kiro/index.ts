@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import { type Config, type Tokens, account, invalid, refreshable, regional, unauthorized } from "sdk/providers/index.ts";
 import { BEDROCK } from "../prices/bedrock.ts";
 import { OPENAI } from "../prices/openai.ts";
@@ -7,6 +8,27 @@ import { tokens as socialTokens, refresh as socialRefresh } from "./auth.ts";
 import { tokens as organizationTokens, refresh as organizationRefresh, clientOf } from "./idc.ts";
 import { windows as windowsOf } from "./limits.ts";
 import { signIn as signInWith } from "./sign_in.ts";
+
+export const config: ConfigSchema = {
+  user_agent_streaming: { default: "aws-sdk-rust/1.10.0 ua/2.1 api/codewhispererstreaming/0.1.19636 os/macos lang/rust/1.94.1 md/appVersion-3.6.0 app/AmazonQ-For-CLI", description: "The user agent of the streaming API" },
+  user_agent_runtime: { default: "aws-sdk-rust/1.10.0 ua/2.1 api/codewhispererruntime/0.1.19636 os/macos lang/rust/1.94.1 md/appVersion-3.6.0 app/AmazonQ-For-CLI", description: "The user agent of the runtime API" },
+  portal_url: { default: "https://app.kiro.dev/signin", description: "Where the portal sign-in starts" },
+  token_url: { default: "https://prod.us-east-1.auth.desktop.kiro.dev/oauth/token", description: "Where tokens are issued and renewed" },
+  refresh_url: { default: "https://prod.us-east-1.auth.desktop.kiro.dev/refreshToken", description: "Where portal tokens are renewed" },
+  builder_id_url: { default: "https://view.awsapps.com/start", description: "The Builder ID start URL" },
+  oidc_url: { default: "https://oidc.{region}.amazonaws.com", description: "The OIDC service, with {region}" },
+  q_url: { default: "https://q.{region}.amazonaws.com/", description: "The Q service, with {region}" },
+  runtime_url: { default: "https://runtime.{region}.kiro.dev", description: "The runtime service, with {region}" },
+  management_url: { default: "https://management.{region}.kiro.dev", description: "The management service, with {region}" },
+  scopes: { default: "codewhisperer:completions codewhisperer:analysis codewhisperer:conversations", description: "The OAuth scopes, separated by spaces" },
+  callback_port: { default: "49153", description: "The port the sign-in listens on (0 picks a free one)" },
+  callback_path: { default: "/oauth/callback", description: "The path the sign-in returns to" },
+  organization_redirect: { default: "http://127.0.0.1:{port}/oauth/callback", description: "Where the organization sign-in returns, with {port}" },
+  region: { default: "us-east-1", description: "The default region" },
+  profile_regions: { default: "us-east-1 eu-central-1", description: "The regions searched for profiles, separated by spaces" },
+  client_name: { default: "Kiro CLI", description: "The name the OIDC client registers with" },
+  origin: { default: "KIRO_CLI", description: "The origin sent" },
+};
 
 export const CHAT = "AmazonCodeWhispererStreamingService.GenerateAssistantResponse";
 export const MODELS = "KiroControlPlaneBearerService.ListAvailableModels";

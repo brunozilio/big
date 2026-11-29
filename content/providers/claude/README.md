@@ -9,7 +9,7 @@ catalog answers empty, a fixed list of current models is offered.
 It also connects with an Anthropic API key (`ways` → `api_key`, holder
 `service`): the key an administrator creates in the organization's workspace
 at `platform.claude.com` goes as `Authorization: Bearer` with
-`anthropic-version` from `api_version` in `config.toml` (an optional workspace
+`anthropic-version` from `api_version` in the `config` export (an optional workspace
 ID goes as `anthropic-workspace-id`, for a key not scoped to one), the
 OAuth beta headers and the Claude Code identity line are left out (`bind`),
 the catalog is the same `/v1/models`, it is never refreshed and reads no plan

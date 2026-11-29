@@ -1,0 +1,51 @@
+mod schema;
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+pub use schema::applied;
+
+pub const EXPORT: &str = "config";
+pub const FILE: &str = "config.toml";
+
+pub fn files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    if super::mode() == super::Mode::Live
+        && let Some(repository) = super::live_root().parent()
+    {
+        files.push(repository.join(FILE));
+    }
+    files.extend(super::home().map(|home| home.join(FILE)));
+    files
+}
+
+pub fn built(section: &str) -> Map<String, Value> {
+    brand::section(section).iter().map(|(key, value)| ((*key).to_owned(), Value::from(*value))).collect()
+}
+
+pub fn with_text(mut given: Map<String, Value>, section: &str, text: &str) -> Map<String, Value> {
+    let (_, sections) = brand::pairs::values(text);
+    for (_, pairs) in sections.into_iter().filter(|(name, _)| name == section) {
+        given.extend(pairs.into_iter().map(|(key, value)| (key, Value::from(value))));
+    }
+    given
+}
+
+pub fn with_file(given: Map<String, Value>, section: &str, file: &Path) -> Map<String, Value> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => with_text(given, section, &text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => given,
+        Err(error) => {
+            tracing::warn!(file = %file.display(), %error, "the configuration file could not be read");
+            given
+        }
+    }
+}
+
+pub fn read(section: &str) -> Map<String, Value> {
+    files().iter().fold(built(section), |given, file| with_file(given, section, file))
+}
+
+#[cfg(test)]
+mod tests;

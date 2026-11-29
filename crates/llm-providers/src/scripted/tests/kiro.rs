@@ -10,14 +10,12 @@ const EAST: &str = "arn:aws:codewhisperer:us-east-1:699475941385:profile/EHGA3GR
 const CHAT: &str = "AmazonCodeWhispererStreamingService.GenerateAssistantResponse";
 const MODELS: &str = "KiroControlPlaneBearerService.ListAvailableModels";
 const USAGE: &str = "AmazonCodeWhispererService.GetUsageLimits";
+const STREAMING: &str = "aws-sdk-rust/1.10.0 ua/2.1 api/codewhispererstreaming/0.1.19636 os/macos lang/rust/1.94.1 md/appVersion-3.6.0 app/AmazonQ-For-CLI";
+const RUNTIME: &str = "aws-sdk-rust/1.10.0 ua/2.1 api/codewhispererruntime/0.1.19636 os/macos lang/rust/1.94.1 md/appVersion-3.6.0 app/AmazonQ-For-CLI";
 const REFRESH: &str = "https://prod.us-east-1.auth.desktop.kiro.dev/refreshToken";
 
 fn kiro() -> &'static dyn Provider {
     provider("kiro-subscription")
-}
-
-fn setting(key: &str) -> &'static str {
-    brand::section("kiro").iter().find(|(name, _)| *name == key).map_or("", |(_, value)| value)
 }
 
 fn signed_in(arn: &str) -> Config {
@@ -120,8 +118,8 @@ fn it_is_served_from_the_profiles_region_with_its_token() {
     assert!(headers.contains(&("authorization".into(), "Bearer a".into())));
     assert!(headers.contains(&("x-amz-target".into(), CHAT.into())));
     let agent = header(&headers, "user-agent");
-    assert_eq!(agent, Some(setting("user_agent_streaming")));
-    assert_eq!(header(&kiro().catalog(&config, "").headers, "user-agent"), Some(setting("user_agent_runtime")));
+    assert_eq!(agent, Some(STREAMING));
+    assert_eq!(header(&kiro().catalog(&config, "").headers, "user-agent"), Some(RUNTIME));
     assert!(headers.iter().any(|(name, value)| name == "x-amz-user-agent" && Some(value.as_str()) == agent));
     let without_arn = signed_in("");
     assert!(without_arn.validate(kiro()).is_err());

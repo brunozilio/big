@@ -6,7 +6,7 @@ Both spend a person's Copilot seat, so the token way declares holder
 `person` and shared mode offers neither unless `[llm] shared_sign_in_any`
 names `copilot-subscription`.
 
-Copilot is spoken as the Copilot CLI does (client id from `[copilot]` in `config.toml`,
+Copilot is spoken as the Copilot CLI does (client id from the `client_id` the provider declares in its `config` export,
 `Copilot-Integration-Id: copilot-developer-cli`): the GitHub token goes as
 is to the Copilot API named by `copilot_internal/user` (`endpoints.api`); it
 is never exchanged or refreshed, and classic `ghp_` tokens are refused.

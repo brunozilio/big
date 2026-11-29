@@ -118,18 +118,32 @@ pub struct ScriptedProvider {
     handling: domain::data_policy::Handling,
 }
 
-fn section(name: &str) -> Value {
-    let pairs: Map<String, Value> =
-        brand::section(name).iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect();
-    Value::Object(pairs)
+pub const SECTION: &str = "llm";
+
+pub type Given<'a> = &'a (dyn Fn(&str) -> Map<String, Value> + Sync);
+
+pub fn section_of(named: &str) -> String {
+    format!("{SECTION}.{named}")
 }
 
-fn data_of(name: &str) -> Value {
+fn data_of(config: &Map<String, Value>) -> Value {
     json!({
-        "config": section(name),
+        "config": config,
         "brand": { "NAME": brand::NAME, "COMMAND": brand::COMMAND },
         "platform": { "os": std::env::consts::OS, "arch": std::env::consts::ARCH },
     })
+}
+
+fn script_of(modules: Vec<(String, String)>, named: &str, given: Given) -> Result<Script, String> {
+    let section = section_of(named);
+    let given = given(&section);
+    let mut script = Script { modules: Arc::new(modules), data: data_of(&given) };
+    let local: Arc<dyn script::Host> = Arc::new(Local { provider: "" });
+    let schema = script.invoke(content::config::EXPORT, json!({}), local).map_err(|error| error.to_string())?;
+    if !schema.is_null() {
+        script.data["config"] = Value::Object(content::config::applied(&section, &schema, &given)?);
+    }
+    Ok(script)
 }
 
 fn logo_of(root: Option<&std::path::Path>, folder: &str, logo: &str) -> String {
@@ -155,15 +169,19 @@ fn call_of(value: &Value) -> Option<Call> {
 
 impl ScriptedProvider {
     pub fn load(entry: &str) -> Result<ScriptedProvider, String> {
-        ScriptedProvider::load_in(content::folder().as_deref(), entry)
+        ScriptedProvider::load_with(content::folder().as_deref(), entry, &content::config::read)
     }
 
     pub fn load_in(root: Option<&std::path::Path>, entry: &str) -> Result<ScriptedProvider, String> {
+        ScriptedProvider::load_with(root, entry, &content::config::built)
+    }
+
+    pub fn load_with(root: Option<&std::path::Path>, entry: &str, given: Given) -> Result<ScriptedProvider, String> {
         let mut modules = content::modules_in(root, entry)?;
         modules.push((WRAPPER.to_owned(), wrapper(entry)));
         let folder = entry.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
         let named = folder.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-        let script = Script { modules: Arc::new(modules), data: data_of(&named) };
+        let script = script_of(modules, &named, given)?;
         let local: Arc<dyn script::Host> = Arc::new(Local { provider: "" });
         let declared = script.invoke("provider", json!({}), Arc::clone(&local)).map_err(|error| error.to_string())?;
         let declared: Declared = serde_json::from_value(declared).map_err(|error| format!("{entry}: {error}"))?;
@@ -197,6 +215,10 @@ impl ScriptedProvider {
             handling: crate::data_handling::read(&declared.region, &declared.data_handling),
             search_price: declared.search_price.filter(|usd| *usd >= 0.0).map(|usd| (usd * 1_000_000.0).round() as u64),
         })
+    }
+
+    pub fn settings(&self) -> &Value {
+        &self.script.data["config"]
     }
 
     pub fn runs_here(&self) -> bool {
@@ -246,10 +268,14 @@ impl ScriptedProvider {
 }
 
 pub fn discover() -> Vec<ScriptedProvider> {
-    discover_in(content::folder().as_deref())
+    discover_with(content::folder().as_deref(), &content::config::read)
 }
 
 pub fn discover_in(root: Option<&std::path::Path>) -> Vec<ScriptedProvider> {
+    discover_with(root, &content::config::built)
+}
+
+pub fn discover_with(root: Option<&std::path::Path>, given: Given) -> Vec<ScriptedProvider> {
     let entries = content::listed_in(root, FOLDER);
     let entries = entries.iter().filter(|path| {
         path.strip_prefix(FOLDER)
@@ -257,7 +283,7 @@ pub fn discover_in(root: Option<&std::path::Path>) -> Vec<ScriptedProvider> {
             .is_some_and(|name| name.matches('/').count() == 1 && name.ends_with('/'))
     });
     let entries: Vec<&String> = entries.collect();
-    let loaded = platform::parallel::ordered(&entries, |entry| ScriptedProvider::load_in(root, entry));
+    let loaded = platform::parallel::ordered(&entries, |entry| ScriptedProvider::load_with(root, entry, given));
     let mut found: Vec<ScriptedProvider> = Vec::new();
     for (entry, loaded) in entries.into_iter().zip(loaded) {
         match loaded {

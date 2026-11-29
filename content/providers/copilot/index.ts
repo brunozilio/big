@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import {
   type Config,
   type Model,
@@ -42,6 +43,18 @@ const QUOTAS: [string, [string, string, string]][] = [
   ["completions", ["Completions", "Autocompletado", "Autocompletar"]],
 ];
 const PATHS: Record<string, string> = { messages: "/v1/messages", responses: "/responses", chat: "/chat/completions" };
+
+export const config: ConfigSchema = {
+  client_id: { default: "Ov23ctDVkRmgkPke0Mmm", description: "The OAuth client id" },
+  device_code_url: { default: "https://github.com/login/device/code", description: "Where the device sign-in starts" },
+  token_url: { default: "https://github.com/login/oauth/access_token", description: "Where tokens are issued and renewed" },
+  user_url: { default: "https://api.github.com/copilot_internal/user", description: "Where the signed-in user is read" },
+  api: { default: "https://api.githubcopilot.com", description: "The model API" },
+  scopes: { default: "read:user", description: "The OAuth scopes, separated by spaces" },
+  version: { default: "1.0.62", description: "The client version sent" },
+  api_version: { default: "2026-06-01", description: "The API version sent" },
+  integration: { default: "copilot-developer-cli", description: "The integration id sent" },
+};
 
 export function provider() {
   return {

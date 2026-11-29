@@ -1,3 +1,4 @@
+import type { ConfigSchema } from "sdk/providers/index.ts";
 import {
   type Config,
   type Model,
@@ -44,6 +45,18 @@ const FORMATS = [
   },
   { when: "", think: { open: "<think>", close: "</think>" } },
 ];
+
+export const config: ConfigSchema = {
+  hub: { default: "https://huggingface.co", description: "The model hub" },
+  client_id: { default: "26be6b09-91c5-47da-9861-d2d2bb7a7e36", description: "The OAuth client id" },
+  quants: { default: "Q4_K_M Q5_K_M Q4_K_S Q6_K Q8_0 IQ4_XS Q4_0", description: "The preferred quantizations, in order, separated by spaces" },
+  context: { default: "65536", description: "The context window in tokens" },
+  temperature: { default: "0.6", description: "The sampling temperature" },
+  top_p: { default: "0.95", description: "The nucleus sampling threshold" },
+  top_k: { default: "20", description: "How many tokens sampling keeps" },
+  min_p: { default: "0", description: "The minimum token probability kept" },
+  gpu_layers: { description: "How many layers run on the GPU" },
+};
 
 export function provider() {
   return {

@@ -1,13 +1,9 @@
-mod schema;
-
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
-pub use schema::{EXPORT, applied};
-
-pub const FILE: &str = "config.toml";
+pub use content::config::{EXPORT, FILE, applied, files};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Configuration {
@@ -51,17 +47,6 @@ impl Configuration {
     pub fn section(&self, name: &str) -> Map<String, Value> {
         self.sections.get(name).cloned().unwrap_or_default()
     }
-}
-
-pub fn files() -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    if content::mode() == content::Mode::Live
-        && let Some(repository) = content::live_root().parent()
-    {
-        files.push(repository.join(FILE));
-    }
-    files.extend(content::home().map(|home| home.join(FILE)));
-    files
 }
 
 #[cfg(test)]

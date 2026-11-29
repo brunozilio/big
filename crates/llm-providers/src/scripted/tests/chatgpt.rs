@@ -90,7 +90,7 @@ fn codex_gets_its_instructions_effort_and_no_strict_tools() {
     assert!(
         body["instructions"]
             .as_str()
-            .is_some_and(|s| s.starts_with(brand::chatgpt::INSTRUCTIONS) && s.ends_with("be brief"))
+            .is_some_and(|s| s.starts_with("You are Codex, based on GPT-5. You are running as a coding agent in the Codex CLI on a user's computer.") && s.ends_with("be brief"))
     );
     assert_eq!(body["reasoning"], json!({"effort": "xhigh", "summary": "auto"}));
     assert!(body.get("tool_choice").is_none() && body["tools"][0].get("strict").is_none());

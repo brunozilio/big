@@ -8,6 +8,7 @@ mod embedded {
 mod bridge_tests;
 #[cfg(test)]
 mod bundle;
+pub mod config;
 mod edit;
 #[cfg(test)]
 mod factory_tests;

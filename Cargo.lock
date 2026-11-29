@@ -967,6 +967,7 @@ version = "0.0.1"
 dependencies = [
  "brand",
  "script",
+ "serde",
  "serde_json",
  "tempfile",
  "tracing",
