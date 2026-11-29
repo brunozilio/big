@@ -67,10 +67,15 @@ fn resolve(resources: &Resources, from: Option<&str>, spec: &str, names: &[Strin
     )
     .ok_or_else(|| format!("the import {spec} was not found"))?;
     let table = content::moved::table();
-    let taken = content::moved::warned(&table, &found, names, importer);
+    let mut taken = content::moved::warned(&table, &found, names, importer);
     let moved = content::moved::entry(&table, &found).filter(|entry| resources.find(&entry.to).is_some());
     match moved {
-        Some(_) if !taken.is_empty() => Ok(format!("{MOVED}{found}?{}", taken.join(","))),
+        Some(_) if !taken.is_empty() => {
+            if names.iter().any(|name| name == "default") {
+                taken.push("default".to_owned());
+            }
+            Ok(format!("{MOVED}{found}?{}", taken.join(",")))
+        }
         _ => Ok(found),
     }
 }
@@ -88,7 +93,12 @@ fn shim(
     visit(resources, found, seen, modules)?;
     visit(resources, &entry.to, seen, modules)?;
     let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
-    let code = format!("export * from {};\nexport {{ {names} }} from {};\n", quoted(found), quoted(&entry.to));
+    let (kept, moved): (Vec<&str>, Vec<&str>) = names.split(',').partition(|name| *name == "default");
+    let mut code =
+        format!("export * from {};\nexport {{ {} }} from {};\n", quoted(found), moved.join(", "), quoted(&entry.to));
+    if !kept.is_empty() {
+        code.push_str(&format!("export {{ default }} from {};\n", quoted(found)));
+    }
     modules.push((id.to_owned(), code));
     Ok(())
 }

@@ -41,7 +41,8 @@ pub fn entry<'a>(table: &'a [Moved], found: &str) -> Option<&'a Moved> {
 
 pub fn warned(table: &[Moved], found: &str, names: &[String], importer: &str) -> Vec<String> {
     let Some(entry) = entry(table, found) else { return Vec::new() };
-    let taken: Vec<String> = names.iter().filter(|name| entry.names.contains(name)).cloned().collect();
+    let whole = names.iter().any(|name| name == "*");
+    let taken: Vec<String> = entry.names.iter().filter(|name| whole || names.contains(name)).cloned().collect();
     if !taken.is_empty() {
         let names = taken.join(", ");
         tracing::warn!(from = %entry.from, to = %entry.to, importer, names, "these names leave this module soon; import them from the new one");
@@ -68,6 +69,7 @@ mod tests {
         assert_eq!(warned(&table, "kit/index.js", &names(&["draft", "plan"]), "w.ts"), names(&["plan"]));
         assert!(warned(&table, "kit/index.js", &names(&["draft"]), "w.ts").is_empty());
         assert!(warned(&table, "other.js", &names(&["plan"]), "w.ts").is_empty());
+        assert_eq!(warned(&table, "kit/index.js", &names(&["default", "*"]), "w.ts"), names(&["plan", "merge"]));
     }
 
     #[test]

@@ -159,3 +159,74 @@ fn a_linked_folder_s_redirects_are_honored_together_with_the_shipped_steps() {
         "{lines:?}"
     );
 }
+
+const STAR_TABLE: &str = r#"{ "schema_version": 1, "exports": [
+  { "from": "sdk/steps/index.js", "to": "packages/kit/index.js", "names": ["build"] },
+  { "from": "lib/old.js", "to": "packages/kit/index.js", "names": ["build"] }] }"#;
+
+const STAR_FILES: [(&str, &str); 6] = [
+    ("packages/kit/build.js", KIT_STEP),
+    ("packages/kit/index.js", "export { default as build } from \"./build.js\";\n"),
+    ("lib/old.js", "export default \"rotulado\";\nexport const kept = 1;\n"),
+    ("lib/all.ts", "export * from \"sdk/steps\";\n"),
+    ("lib/some.ts", "export { build as made, draft } from \"sdk/steps\";\n"),
+    ("lib/none.ts", "export * from \"sdk\";\n"),
+];
+
+fn star_kinds(name: &str, source: &str) -> (Vec<String>, Vec<String>, serde_json::Value) {
+    let _folder = with_table(STAR_TABLE);
+    let dir = tempfile::tempdir().expect("dir");
+    let files = STAR_FILES.iter().copied().chain([("workflows/estrela.ts", source)]);
+    for (path, text) in files {
+        let file = dir.path().join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        std::fs::write(&file, text).expect("write");
+    }
+    let resources = Resources::new(Some(dir.path().to_path_buf()), None, Arc::new(content::builtin_text));
+    let heard = Heard::default();
+    let loaded = tracing::subscriber::with_default(heard.clone(), || Script::load(&resources, name));
+    let script = loaded.expect("the workflow loads through the bridge");
+    let described = script.described["workflows"][0].clone();
+    let steps = described["steps"].as_array().cloned().unwrap_or_default();
+    let kinds = steps.iter().filter_map(|step| step["step"].as_str()).map(str::to_owned).collect();
+    let lines = heard.0.lock().expect("lock").clone();
+    (kinds, lines, described)
+}
+
+fn warned_build(lines: &[String]) -> bool {
+    lines.iter().any(|line| line.contains("leave this module soon") && line.contains("build"))
+}
+
+#[test]
+fn a_namespace_import_of_a_module_whose_names_moved_still_sees_them_and_is_warned() {
+    let source = "import { workflow } from \"sdk\";\nimport * as steps from \"sdk/steps\";\nexport default workflow({ name: \"estrela\", steps: [steps.draft({ agent: \"drafter\" }), steps.build()] });\n";
+    let (kinds, lines, _) = star_kinds("estrela", source);
+    assert_eq!(kinds, ["draft", "build"]);
+    assert!(warned_build(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_default_and_a_namespace_import_together_keep_the_default_and_see_the_moved_names() {
+    let source = "import { workflow } from \"sdk\";\nimport label, * as old from \"../lib/old.js\";\nconst name = label === \"rotulado\" && old.kept === 1 ? \"estrela\" : \"errado\";\nexport default workflow({ name, steps: [old.build()] });\n";
+    let (kinds, lines, described) = star_kinds("estrela", source);
+    assert_eq!(kinds, ["build"]);
+    assert_eq!(described["name"], "estrela", "{described}");
+    assert!(warned_build(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_module_that_reexports_a_module_whose_names_moved_passes_them_on() {
+    let source = "import { workflow } from \"sdk\";\nimport * as all from \"../lib/all.ts\";\nimport { made, draft } from \"../lib/some.ts\";\nconst name = made === all.build ? \"estrela\" : \"errado\";\nexport default workflow({ name, steps: [draft({ agent: \"drafter\" }), all.build(), all.deliver()] });\n";
+    let (kinds, lines, described) = star_kinds("estrela", source);
+    assert_eq!(kinds, ["draft", "build", "deliver"]);
+    assert_eq!(described["name"], "estrela", "{described}");
+    assert!(warned_build(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_namespace_import_with_no_moved_names_and_a_named_import_without_them_are_left_alone() {
+    let source = "import * as sdk from \"../lib/none.ts\";\nimport { deliver } from \"sdk/steps\";\nexport default sdk.workflow({ name: \"estrela\", steps: [deliver()] });\n";
+    let (kinds, lines, _) = star_kinds("estrela", source);
+    assert_eq!(kinds, ["deliver"]);
+    assert!(!lines.iter().any(|line| line.contains("leave this module soon")), "{lines:?}");
+}
