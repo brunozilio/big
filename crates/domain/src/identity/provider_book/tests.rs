@@ -5,7 +5,7 @@ use crate::provider::ProviderInfo;
 const ACME: ModelProvider = ModelProvider::new("acme");
 
 fn account(label: &str, id: &str) -> ProviderAccount {
-    ProviderAccount { label: label.into(), since_unix: 10, id: id.into(), lapsed: false, way: String::new() }
+    ProviderAccount { label: label.into(), since_unix: 10, id: id.into(), lapsed: false, way: String::new(), handle: String::new() }
 }
 
 fn labels(book: &ProviderBook, provider: ModelProvider) -> Vec<&str> {
@@ -131,4 +131,24 @@ fn a_lapsed_account_is_marked_once_kept_on_disk_and_cleared_by_signing_in_again(
     assert_eq!(back.accounts(ACME).iter().map(|a| a.lapsed).collect::<Vec<_>>(), [false, true]);
     book.connect(ACME, account("b", "b"));
     assert!(!book.accounts(ACME)[1].lapsed);
+}
+#[test]
+fn every_account_gets_a_stable_handle_that_signing_in_again_keeps() {
+    let mut book = ProviderBook::default();
+    let other = ModelProvider::new("other");
+    book.connect(ACME, account("a", ""));
+    book.connect(other, ProviderAccount { handle: "kept".into(), ..account("b", "b") });
+    assert!(book.unstamped());
+    let mut made = 0;
+    assert!(book.stamp(&mut || {
+        made += 1;
+        format!("h{made}")
+    }));
+    assert!(!book.unstamped() && !book.stamp(&mut || "never".into()));
+    assert_eq!((book.accounts(ACME)[0].handle.as_str(), book.accounts(other)[0].handle.as_str()), ("h1", "kept"));
+    book.connect(ACME, ProviderAccount { label: "renamed".into(), handle: "new".into(), ..account("a", "") });
+    assert_eq!(book.accounts(ACME)[0].handle, "h1", "the same slot keeps its handle");
+    let (provider, found) = book.by_handle("kept").expect("found");
+    assert_eq!((provider, found.label.as_str()), (other, "b"));
+    assert!(book.by_handle("gone").is_none());
 }

@@ -72,14 +72,18 @@ async fn rig() -> Rig {
     let accounts = listed["accounts"].as_array().cloned().unwrap_or_default();
     let of = |provider: &str| {
         let found = accounts.iter().find(|account| account["provider"] == provider);
-        found.and_then(|account| account["ref"].as_str()).map(str::to_owned).expect("listed")
+        found.and_then(|account| account["id"].as_str()).map(str::to_owned).expect("listed")
     };
     let (key, personal) = (of("keyed"), of("device-sub"));
     Rig { world, boss, ana, key, personal }
 }
 
+fn accounts(ids: &[&str]) -> Vec<Value> {
+    ids.iter().map(|id| json!({ "account": id })).collect()
+}
+
 fn rule(id: &str, when: Value, uses: &[&str]) -> Value {
-    json!({ "id": id, "name": format!("Rule {id}"), "when": when, "use": uses, "model": null, "spread": "order" })
+    json!({ "id": id, "name": format!("Rule {id}"), "when": when, "use": accounts(uses), "model": null, "spread": "order" })
 }
 
 fn book(rules: Vec<Value>) -> Value {
@@ -96,12 +100,12 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let Rig { world, boss, ana, key, .. } = rig().await;
     let saved = json!({
         "rules": [
-            { "id": "r-1", "name": "", "when": [{ "field": "team", "values": ["a"] }], "use": ["pool:p-1"],
+            { "id": "r-1", "name": "", "when": [{ "field": "team", "values": ["a"] }], "use": [{ "pool": "p-1" }],
               "model": null, "spread": "headroom" },
-            { "id": "r-2", "name": "All", "when": [], "use": [key], "model": "keyed:big", "spread": "rotate" },
+            { "id": "r-2", "name": "All", "when": [], "use": [{ "account": key }], "model": "keyed:big", "spread": "rotate" },
         ],
         "pools": [{ "id": "p-1", "name": "Shared", "accounts": [key] }],
-        "accounts": [{ "ref": key, "usageCap": 80 }],
+        "accounts": [{ "id": key, "usageCap": 80, "window": " w " }],
     });
     assert_eq!(send(&world, &ana, Method::GET, "/api/ai/routing", None).await.0, 403);
     assert_eq!(send(&world, &ana, Method::PUT, "/api/ai/routing", Some(saved.clone())).await.0, 403);
@@ -110,7 +114,7 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     assert_eq!((&listed["rules"], &listed["pools"]), (&saved["rules"], &saved["pools"]));
     let keys: Vec<&str> =
         listed["fields"].as_array().into_iter().flatten().filter_map(|field| field["key"].as_str()).collect();
-    for wanted in ["person", "team", "role", "application", "workflow", "provider"] {
+    for wanted in ["person", "team", "role", "application", "workflow", "provider", "agent"] {
         assert!(keys.contains(&wanted), "{wanted}: {keys:?}");
     }
     assert!(listed["fields"].as_array().into_iter().flatten().all(|field| field["label"].is_string()));
@@ -120,12 +124,18 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     assert!(teams.contains("Time A") && teams.contains("Time B"), "{teams}");
     assert!(field(&listed, "person")["values"].to_string().contains("\"ana\""), "{listed}");
     let accounts = listed["accounts"].as_array().cloned().unwrap_or_default();
-    let keyed = accounts.iter().find(|account| account["ref"] == key.as_str()).expect("the key");
-    assert_eq!((&keyed["way"], &keyed["status"]), (&json!("api"), &json!("ok")), "{keyed}");
-    assert_eq!((&keyed["usageCap"], &keyed["usage"]), (&json!(80), &Value::Null), "{keyed}");
+    let keyed = accounts.iter().find(|account| account["id"] == key.as_str()).expect("the key");
+    assert_eq!(keyed["status"], json!("ok"), "{keyed}");
+    assert!(keyed["way"].is_string() && keyed["wayLabel"].is_string(), "{keyed}");
+    assert_eq!((&keyed["usageCap"], &keyed["usage"], &keyed["window"]), (&json!(80), &Value::Null, &json!("w")), "{keyed}");
+    assert_eq!((&keyed["windows"], keyed["models"].is_array()), (&json!([]), true), "{keyed}");
     let device = accounts.iter().find(|account| account["provider"] == "device-sub").expect("the subscription");
-    assert_eq!((&device["way"], &device["status"]), (&json!("subscription"), &json!("blocked")), "{device}");
-    assert!(device["reason"].is_string() && device["usageCap"].is_null(), "{device}");
+    assert_eq!(device["status"], json!("blocked"), "{device}");
+    assert!(device["reason"].is_string() && device["usageCap"].is_null() && device["window"].is_null(), "{device}");
+    let spreads: Vec<&str> =
+        listed["spreads"].as_array().into_iter().flatten().filter_map(|spread| spread["key"].as_str()).collect();
+    assert_eq!(spreads, ["order", "rotate", "headroom"]);
+    assert!(listed["spreads"].as_array().into_iter().flatten().all(|spread| spread["label"].is_string()));
     let (_, again) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
     assert_eq!((&again["rules"], &again["accounts"]), (&listed["rules"], &listed["accounts"]));
     let gone = send(&world, &boss, Method::POST, "/api/ai/routing/preview", Some(json!({ "person": "ana" }))).await;
@@ -136,11 +146,12 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
 async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required() {
     let Rig { world, boss, key, .. } = rig().await;
     let put = |body: Value| send(&world, &boss, Method::PUT, "/api/ai/routing", Some(body));
-    let (status, refused) = put(book(vec![rule("x", json!([]), &["keyed:gone"])])).await;
+    let (status, refused) = put(book(vec![rule("x", json!([]), &["gone-account"])])).await;
     assert_eq!(status, 400, "{refused}");
-    assert!(refused.to_string().contains("keyed:gone"), "{refused}");
+    assert!(refused.to_string().contains("gone-account"), "{refused}");
     assert_eq!(put(book(vec![rule("x", json!([]), &[])])).await.0, 400, "no account");
-    assert_eq!(put(book(vec![rule("x", json!([]), &["pool:none"])])).await.0, 400, "no such pool");
+    let pooled = json!({ "id": "x", "name": "", "when": [], "use": [{ "pool": "none" }], "model": null, "spread": "order" });
+    assert_eq!(put(book(vec![pooled])).await.0, 400, "no such pool");
     let planet = json!([{ "field": "planet", "values": ["mars"] }]);
     assert_eq!(put(book(vec![rule("x", planet, &[&key])])).await.0, 400, "no such field");
     let (status, said) = put(book(vec![rule("x", json!([{ "field": "team", "values": ["nope"] }]), &[&key])])).await;
@@ -149,20 +160,20 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
     assert_eq!(put(book(vec![rule("x", giant, &[&key])])).await.0, 400, "no such role");
     assert_eq!(put(book(vec![rule("x", json!([]), &[&key]), rule("x", json!([]), &[&key])])).await.0, 400);
     for cap in [json!(0), json!(101)] {
-        let body = json!({ "rules": [], "pools": [], "accounts": [{ "ref": key, "usageCap": cap }] });
+        let body = json!({ "rules": [], "pools": [], "accounts": [{ "id": key, "usageCap": cap, "window": null }] });
         assert_eq!(put(body).await.0, 400, "{cap}");
     }
     let pools =
-        json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": ["keyed:gone"] }], "accounts": [] });
+        json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": ["gone-account"] }], "accounts": [] });
     assert_eq!(put(pools).await.0, 400);
     let empty = json!([{ "field": "team", "values": [] }]);
     assert_eq!(put(book(vec![rule("x", empty, &[&key])])).await.0, 400, "a condition needs a value");
-    let nested = json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": ["pool:q"] }], "accounts": [] });
-    assert_eq!(put(nested).await.0, 400, "pools hold accounts only");
+    let nested = json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": [{ "pool": "q" }] }], "accounts": [] });
+    assert_eq!(put(nested).await.0, 422, "pools hold account ids only");
     let bare = json!({
         "rules": [{ "id": "rule-1764400000000-1", "name": "", "when": [],
-            "use": [key, "pool:empty"], "model": "", "spread": "order" }],
-        "pools": [{ "id": "empty", "name": "", "accounts": [] }], "accounts": [{ "ref": key, "usageCap": null }],
+            "use": [{ "account": key }, { "pool": "empty" }], "model": "", "spread": "order" }],
+        "pools": [{ "id": "empty", "name": "", "accounts": [] }], "accounts": [{ "id": key, "usageCap": null, "window": "" }],
     });
     let (status, saved) = put(bare).await;
     assert_eq!(status, 200, "{saved}");
@@ -173,7 +184,7 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
 fn routed(world: &World, owner: &str, role: &str) -> Option<domain::routing_rules::Routing> {
     let run = domain::routing_rules::Run { owner: Some(owner), role: Some(role), ..Default::default() };
     let facts = orchestrator::ai_routing::facts(&world.store, run);
-    world.client.ai_route(&world.store.ai_routing().expect("book"), &facts)
+    world.client.ai_route(&orchestrator::ai_routing::book(&world.store, Vec::new()).expect("book"), &facts)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -203,4 +214,26 @@ async fn matching_rules_chain_in_list_order_past_a_blocked_subscription() {
     let label = |reference: &str| world.client.ai_account_label(reference);
     let said = domain::routing_rules::refusal(&refused, domain::Language::English, &label);
     assert!(said.contains("Rule mine") && said.contains("a@x.io"), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_saved_with_the_old_account_names_are_read_with_the_stable_ids() {
+    use domain::routing_rules::{AccountSetting, AiRule, Pool, RoutingBook, Use};
+    let Rig { world, boss, key, .. } = rig().await;
+    let accounts = world.client.ai_accounts();
+    let former = accounts.iter().find(|account| account.id == key).map(|account| account.former.clone()).expect("key");
+    let old = RoutingBook {
+        rules: vec![AiRule { id: "o".into(), uses: vec![Use::Account(former.clone())], ..AiRule::default() }],
+        pools: vec![Pool { id: "p".into(), name: "P".into(), accounts: vec![former.clone()] }],
+        accounts: vec![AccountSetting::capped(&former, Some(70))],
+    };
+    world.store.set_ai_routing(&old).expect("old names");
+    let (status, listed) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
+    assert_eq!(status, 200, "{listed}");
+    assert_eq!(listed["rules"][0]["use"], json!([{ "account": key }]), "{listed}");
+    assert_eq!(listed["pools"][0]["accounts"], json!([key]));
+    let keyed = listed["accounts"].as_array().into_iter().flatten().find(|account| account["id"] == key.as_str());
+    assert_eq!(keyed.map(|account| account["usageCap"].clone()), Some(json!(70)));
+    let kept = orchestrator::ai_routing::book(&world.store, Vec::new()).expect("kept");
+    assert_eq!(kept.rules[0].uses, [Use::Account(key.clone())], "the new names are saved");
 }

@@ -6,8 +6,9 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use domain::Language;
 use domain::principal::Principal;
-use domain::routing_rules::{self, Facts, RoutingBook, Run};
+use domain::routing_rules::{self, AccountSetting, AiRule, Facts, Pool, RoutingBook, Run, Spread, Use};
 use orchestrator::ai_routing::Catalog;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use store::Store;
 
@@ -41,40 +42,52 @@ impl UsageTiming {
     }
 }
 
-struct StoredRouting(Arc<Store>);
+struct StoredRouting {
+    store: Arc<Store>,
+    client: app::Client,
+}
+
+fn former(accounts: &[app::RoutingAccount]) -> Vec<(String, String)> {
+    accounts.iter().map(|account| (account.former.clone(), account.id.clone())).collect()
+}
+
+fn stored(store: &Store, accounts: &[app::RoutingAccount]) -> store::Result<RoutingBook> {
+    orchestrator::ai_routing::book(store, former(accounts))
+}
 
 impl app::AiRouting for StoredRouting {
     fn book(&self) -> RoutingBook {
-        self.0.ai_routing().unwrap_or_else(|error| {
+        stored(&self.store, &self.client.ai_accounts()).unwrap_or_else(|error| {
             tracing::warn!(%error, "the AI routing rules could not be read; runs use the accounts as before");
             RoutingBook::default()
         })
     }
 
     fn facts(&self, run: Run<'_>) -> Facts {
-        orchestrator::ai_routing::facts(&self.0, run)
+        orchestrator::ai_routing::facts(&self.store, run)
     }
 
     fn role_fields(&self) -> Vec<String> {
-        orchestrator::ai_routing::reading(&orchestrator::ai_routing::declared(), routing_rules::ROLE)
+        orchestrator::ai_routing::role_fields(&orchestrator::ai_routing::declared())
     }
 }
 
 pub fn install(shared: &Ctx) {
-    app::install_ai_routing(Arc::new(StoredRouting(Arc::clone(&shared.backend.store))));
+    let store = Arc::clone(&shared.backend.store);
+    app::install_ai_routing(Arc::new(StoredRouting { store, client: shared.backend.client.clone() }));
 }
 
 fn wants_usage(shared: &Shared, timing: UsageTiming, last: Option<Instant>) -> bool {
-    let Ok(book) = shared.backend.store.ai_routing() else { return false };
+    let accounts = shared.backend.client.ai_accounts();
+    let Ok(book) = stored(&shared.backend.store, &accounts) else { return false };
     if book.rules.is_empty() {
         return false;
     }
     if last.is_none_or(|read| read.elapsed() >= timing.refresh) {
         return true;
     }
-    let accounts = shared.backend.client.ai_accounts();
-    book.wants_fresh_usage(timing.near, &|reference| {
-        accounts.iter().find(|account| account.reference == reference).and_then(|account| account.used)
+    book.wants_fresh_usage(timing.near, &|id, window| {
+        accounts.iter().find(|account| account.id == id).and_then(|account| routing_rules::used_in(&account.windows, window))
     })
 }
 
@@ -114,18 +127,44 @@ fn status(account: &app::RoutingAccount, language: Language) -> (&'static str, O
     }
 }
 
-fn account_json(shared: &Shared, book: &RoutingBook, account: &app::RoutingAccount, language: Language) -> Value {
-    let summaries = crate::ai::listed(shared);
-    let summary = summaries.iter().find(|summary| summary.provider == account.provider);
+struct Seen {
+    language: Language,
+    summaries: Vec<domain::provider::ProviderSummary>,
+    models: Vec<app::Model>,
+}
+
+fn seen(shared: &Shared) -> Seen {
+    let models = crate::models::known(shared).unwrap_or_else(|error| {
+        tracing::warn!(?error, "the models of the AI accounts could not be listed");
+        Vec::new()
+    });
+    Seen { language: shared.language(), summaries: crate::ai::listed(shared), models }
+}
+
+fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) -> Value {
+    let summary = seen.summaries.iter().find(|summary| summary.provider == account.provider);
     let name = summary.map_or_else(
         || account.provider.id().to_owned(),
         |summary| if summary.label.is_empty() { summary.name.clone() } else { summary.label.clone() },
     );
-    let (status, reason) = status(account, language);
+    let (status, reason) = status(account, seen.language);
+    let (way, way_label) = app::way_shown(account.provider, &account.way, seen.language);
+    let window = book.window(&account.id);
+    let windows: Vec<Value> = account
+        .windows
+        .iter()
+        .map(|found| json!({ "id": found.id, "label": found.label, "usage": found.used }))
+        .collect();
+    let models: Vec<Value> = seen
+        .models
+        .iter()
+        .filter(|model| model.provider == account.provider)
+        .map(|model| json!({ "id": model.id, "label": model.label }))
+        .collect();
     let mut shown = json!({
-        "ref": account.reference, "provider": account.provider.id(), "providerName": name,
-        "label": account.label, "way": if account.service { "api" } else { "subscription" }, "status": status,
-        "usageCap": book.cap(&account.reference), "usage": account.used,
+        "id": account.id, "provider": account.provider.id(), "providerName": name, "label": account.label,
+        "way": way, "wayLabel": way_label, "status": status, "usageCap": book.cap(&account.id), "window": window,
+        "usage": routing_rules::used_in(&account.windows, window), "windows": windows, "models": models,
     });
     if let Some(reason) = reason {
         shown["reason"] = json!(reason);
@@ -154,26 +193,31 @@ fn fields_json(catalog: &Catalog<'_>) -> ApiResult<Vec<Value>> {
         .collect())
 }
 
-fn listing(shared: &Shared, book: &RoutingBook) -> ApiResult<Value> {
-    let language = shared.language();
-    let accounts: Vec<Value> = shared
-        .backend
-        .client
-        .ai_accounts()
+fn spreads_json(language: Language) -> Vec<Value> {
+    Spread::ALL
         .iter()
-        .map(|account| account_json(shared, book, account, language))
-        .collect();
+        .map(|spread| json!({ "key": spread.key(), "label": routing_rules::spread_said(*spread, language) }))
+        .collect()
+}
+
+fn listing(shared: &Shared, book: &RoutingBook, accounts: &[app::RoutingAccount]) -> ApiResult<Value> {
+    let seen = seen(shared);
+    let shown: Vec<Value> = accounts.iter().map(|account| account_json(&seen, book, account)).collect();
     Ok(json!({
-        "rules": book.rules, "pools": book.pools, "accounts": accounts, "fields": fields_json(&catalog(shared))?,
+        "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared))?,
+        "spreads": spreads_json(seen.language),
     }))
+}
+
+fn current(shared: &Shared) -> ApiResult<Value> {
+    let accounts = shared.backend.client.ai_accounts();
+    listing(shared, &stored(&shared.backend.store, &accounts)?, &accounts)
 }
 
 pub async fn get(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
     admin(&ctx, &person)?;
     let shared = Arc::clone(&ctx);
-    let listed = tokio::task::spawn_blocking(move || listing(&shared, &shared.backend.store.ai_routing()?))
-        .await
-        .map_err(ApiError::failed)??;
+    let listed = tokio::task::spawn_blocking(move || current(&shared)).await.map_err(ApiError::failed)??;
     Ok(reply(listed))
 }
 
@@ -186,7 +230,40 @@ fn trimmed(text: &str) -> String {
     text.trim().to_owned()
 }
 
-fn tidy(book: &mut RoutingBook) {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingBody {
+    id: String,
+    #[serde(default)]
+    usage_cap: Option<u32>,
+    #[serde(default)]
+    window: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Body {
+    #[serde(default)]
+    rules: Vec<AiRule>,
+    #[serde(default)]
+    pools: Vec<Pool>,
+    #[serde(default)]
+    accounts: Vec<SettingBody>,
+}
+
+fn tidy_use(entry: Use) -> Option<Use> {
+    let (id, pool) = match entry {
+        Use::Account(id) => (trimmed(&id), false),
+        Use::Pool(id) => (trimmed(&id), true),
+    };
+    match (id.is_empty(), pool) {
+        (true, _) => None,
+        (false, true) => Some(Use::Pool(id)),
+        (false, false) => Some(Use::Account(id)),
+    }
+}
+
+fn tidy(body: Body) -> RoutingBook {
+    let mut book = RoutingBook { rules: body.rules, pools: body.pools, accounts: Vec::new() };
     for rule in &mut book.rules {
         rule.id = trimmed(&rule.id);
         rule.model = rule.model.take().map(|model| trimmed(&model)).filter(|model| !model.is_empty());
@@ -194,34 +271,42 @@ fn tidy(book: &mut RoutingBook) {
             condition.field = trimmed(&condition.field);
             condition.values = condition.values.iter().map(|value| trimmed(value)).filter(|v| !v.is_empty()).collect();
         }
-        rule.uses = rule.uses.iter().map(|entry| trimmed(entry)).filter(|entry| !entry.is_empty()).collect();
+        rule.uses = std::mem::take(&mut rule.uses).into_iter().filter_map(tidy_use).collect();
     }
     for pool in &mut book.pools {
         pool.id = trimmed(&pool.id);
         pool.accounts = pool.accounts.iter().map(|account| trimmed(account)).filter(|a| !a.is_empty()).collect();
     }
-    for setting in &mut book.accounts {
-        setting.reference = trimmed(&setting.reference);
-    }
+    book.accounts = body
+        .accounts
+        .into_iter()
+        .map(|setting| AccountSetting {
+            account: trimmed(&setting.id),
+            usage_cap: setting.usage_cap,
+            window: setting.window.map(|window| trimmed(&window)).filter(|window| !window.is_empty()),
+        })
+        .collect();
+    book
 }
 
-fn saved(shared: &Shared, person: &Principal, mut book: RoutingBook) -> ApiResult<Value> {
-    tidy(&mut book);
-    let accounts = shared.backend.client.ai_accounts().into_iter().map(|account| account.reference).collect();
-    let known = orchestrator::ai_routing::known(&catalog(shared), accounts)?;
+fn saved(shared: &Shared, person: &Principal, body: Body) -> ApiResult<Value> {
+    let book = tidy(body);
+    let accounts = shared.backend.client.ai_accounts();
+    let ids = accounts.iter().map(|account| account.id.clone()).collect();
+    let known = orchestrator::ai_routing::known(&catalog(shared), ids)?;
     routing_rules::validate(&book, &known).map_err(|error| invalid(&error))?;
     shared.backend.store.set_ai_routing(&book)?;
     tracing::info!(
         target: "audit", by = %person.user.as_str(), rules = book.rules.len(), pools = book.pools.len(),
         "ai_routing.saved"
     );
-    listing(shared, &book)
+    listing(shared, &book, &accounts)
 }
 
 pub async fn put(
     State(ctx): State<Ctx>,
     Extension(person): Extension<Principal>,
-    Json(body): Json<RoutingBook>,
+    Json(body): Json<Body>,
 ) -> ApiResult<Response> {
     admin(&ctx, &person)?;
     let shared = Arc::clone(&ctx);

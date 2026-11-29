@@ -1,4 +1,4 @@
-use super::{Routing, Skip};
+use super::{Routing, Skip, Spread};
 use crate::Language;
 
 pub fn skip_said(skip: Skip, language: Language) -> String {
@@ -60,7 +60,11 @@ pub fn refusal(routing: &Routing, language: Language, label: &dyn Fn(&str) -> St
         .collect();
     let why = if reasons.is_empty() {
         language
-            .pick("the rules name no account", "las reglas no nombran ninguna cuenta", "as regras não nomeiam nenhuma conta")
+            .pick(
+                "the rules name no account",
+                "las reglas no nombran ninguna cuenta",
+                "as regras não nomeiam nenhuma conta",
+            )
             .to_owned()
     } else {
         reasons.join("; ")
@@ -70,4 +74,12 @@ pub fn refusal(routing: &Routing, language: Language, label: &dyn Fn(&str) -> St
         format!("Ninguna cuenta de IA de las reglas que aplican ({rules}) se puede usar ahora ({why}). Pide a un administrador que revise las reglas de uso de IA."),
         format!("Nenhuma conta de IA das regras que valem ({rules}) pode ser usada agora ({why}). Peça a um administrador que revise as regras de uso de IA."),
     )
+}
+
+pub fn spread_said(spread: Spread, language: Language) -> &'static str {
+    match spread {
+        Spread::Order => language.pick("In order", "En orden", "Em ordem"),
+        Spread::Rotate => language.pick("Rotate", "Alternar", "Revezar"),
+        Spread::Headroom => language.pick("Most headroom", "Más holgura", "Mais folga"),
+    }
 }

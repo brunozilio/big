@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import type { AiCondition, AiPool, AiRouting, AiRule, AiSpread } from '@/api/settingsContract'
-import { useStore } from '@/api/store'
+import type { AiCondition, AiPool, AiRouting, AiRule } from '@/api/settingsContract'
 import { Button, IconButton } from '@/ui/button'
 import { Input, MultiSelect, SegmentedControl, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
@@ -61,28 +60,16 @@ function Conditions({ rule, routing, onChange }: { rule: AiRule; routing: AiRout
   )
 }
 
-function Spread({ rule, onChange }: { rule: AiRule; onChange: (spread: AiSpread) => void }) {
-  const t = useT()
-  return (
-    <SegmentedControl<AiSpread>
-      size="sm"
-      value={rule.spread}
-      onChange={onChange}
-      options={[
-        { value: 'order', label: t('routing.spreadOrder') },
-        { value: 'rotate', label: t('routing.spreadRotate') },
-        { value: 'headroom', label: t('routing.spreadHeadroom') },
-      ]}
-    />
-  )
+function Spread({ rule, routing, onChange }: { rule: AiRule; routing: AiRouting; onChange: (spread: string) => void }) {
+  return <SegmentedControl<string> size="sm" value={rule.spread} onChange={onChange} options={routing.spreads.map((s) => ({ value: s.key, label: s.label }))} />
 }
 
 export function RuleEditor({ rule, routing, pools, onChange }: { rule: AiRule; routing: AiRouting; pools: AiPool[]; onChange: (rule: AiRule) => void }) {
   const t = useT()
   const id = useId()
   const look = useRefLook(routing, pools)
-  const models = modelsFor(rule.use, pools, routing.accounts, useStore((s) => s.models?.models ?? []))
-  const modelOptions = [{ value: DEFAULT_MODEL, label: t('routing.defaultModel') }, ...models.map((m) => ({ value: m.id, label: m.name }))]
+  const models = modelsFor(rule.use, pools, routing.accounts)
+  const modelOptions = [{ value: DEFAULT_MODEL, label: t('routing.defaultModel') }, ...models.map((m) => ({ value: m.id, label: m.label }))]
   return (
     <div className="space-y-4 border-t bg-inset/40 px-4 py-4">
       <Labeled label={t('routing.use')}>
@@ -96,7 +83,7 @@ export function RuleEditor({ rule, routing, pools, onChange }: { rule: AiRule; r
           <Select label={t('routing.model')} value={rule.model ?? DEFAULT_MODEL} options={modelOptions} onValueChange={(v) => onChange({ ...rule, model: v === DEFAULT_MODEL ? null : v })} />
         </Labeled>
         <Labeled label={t('routing.spread')}>
-          <div><Spread rule={rule} onChange={(spread) => onChange({ ...rule, spread })} /></div>
+          <div><Spread rule={rule} routing={routing} onChange={(spread) => onChange({ ...rule, spread })} /></div>
         </Labeled>
       </div>
       <Labeled label={t('routing.name')} id={`${id}-name`}>

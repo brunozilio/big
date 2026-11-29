@@ -1,56 +1,95 @@
 import { ApiError } from '../http'
-import type { AiAccount, AiField, AiLimit, AiPool, AiRouting, AiRoutingChange, AiRule, SettingsApi } from '../settingsContract'
+import type { AiAccount, AiAccountSetting, AiField, AiPool, AiRouting, AiRoutingChange, AiRule, AiSpread, AiUse, AiWindow, SettingsApi } from '../settingsContract'
 import { MODELS, providers } from './fixtures'
 import { say } from './say'
 import { store } from './sim'
 
 type Wait = <T>(value: () => T) => Promise<T>
 
-const USAGE: Record<string, number> = { 'claude:c-claude': 62, 'claude:c-claude-dev': 18, 'claude:c-claude-ops': 91 }
+type Setting = Omit<AiAccountSetting, 'id'>
+
+const USAGE: Record<string, [number, number]> = { 'c-claude': [62, 35], 'c-claude-dev': [18, 9], 'c-claude-ops': [91, 48] }
 
 const POOL = 'p-claude-production'
 
+export function accountId(connection: string): string {
+  return `acct-${connection.replace(/^c-/, '')}`
+}
+
 function fields(): AiField[] {
+  const known = providers().filter((p) => p.capabilities.includes('ai'))
   return [
     { key: 'person', label: say('fieldPerson'), values: [{ id: 'u-ana', label: 'Ana Souza' }, { id: 'u-bia', label: 'Bia Lima' }, { id: 'u-caio', label: 'Caio Prado' }] },
     { key: 'team', label: say('fieldTeam'), values: [{ id: 'loja', label: 'Loja' }, { id: 'financeiro', label: 'Financeiro' }] },
     { key: 'role', label: say('fieldRole'), values: [{ id: 'main', label: say('roleMain') }, { id: 'plan', label: say('rolePlan') }, { id: 'explore', label: say('roleExplore') }, { id: 'small', label: say('roleSmall') }] },
     { key: 'application', label: say('fieldApplication'), values: [{ id: 'app-store', label: say('appStore') }, { id: 'app-finance', label: say('appFinance') }] },
+    { key: 'workflow', label: say('fieldWorkflow'), values: [{ id: 'feature', label: 'feature' }, { id: 'bugfix', label: 'bugfix' }] },
+    { key: 'provider', label: say('fieldProvider'), values: known.map((p) => ({ id: p.key, label: p.name })) },
+    { key: 'agent', label: say('fieldAgent'), values: [{ id: 'house-reviewer', label: 'house-reviewer' }, { id: 'Explore', label: 'Explore' }, { id: 'general-purpose', label: 'general-purpose' }] },
+  ]
+}
+
+function spreads(): AiSpread[] {
+  return [
+    { key: 'order', label: say('spreadOrder') },
+    { key: 'rotate', label: say('spreadRotate') },
+    { key: 'headroom', label: say('spreadHeadroom') },
   ]
 }
 
 function initialPools(): AiPool[] {
-  return [{ id: POOL, name: say('poolClaudeProduction'), accounts: ['claude:c-claude', 'claude:c-claude-dev', 'claude:c-claude-ops'] }]
+  return [{ id: POOL, name: say('poolClaudeProduction'), accounts: [accountId('c-claude'), accountId('c-claude-dev'), accountId('c-claude-ops')] }]
 }
 
 function initialRules(): AiRule[] {
   return [
-    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }], use: ['claude:c-claude'], model: 'claude-opus', spread: 'order' },
-    { id: 'r-caio', name: say('ruleCaioPool'), when: [{ field: 'person', values: ['u-caio'] }], use: [`pool:${POOL}`], model: null, spread: 'headroom' },
-    { id: 'r-always', name: '', when: [], use: [`pool:${POOL}`, 'grok:c-grok-api'], model: null, spread: 'rotate' },
+    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }], use: [{ account: accountId('c-claude') }], model: 'claude-opus', spread: 'order' },
+    { id: 'r-caio', name: say('ruleCaioPool'), when: [{ field: 'person', values: ['u-caio'] }], use: [{ pool: POOL }], model: null, spread: 'headroom' },
+    { id: 'r-always', name: '', when: [], use: [{ pool: POOL }, { account: accountId('c-grok-api') }], model: null, spread: 'rotate' },
   ]
 }
 
-function initialCaps(): Record<string, number> {
-  return { 'claude:c-claude': 80, 'claude:c-claude-ops': 90 }
+function initialSettings(): Record<string, Setting> {
+  return { [accountId('c-claude')]: { usageCap: 80, window: null }, [accountId('c-claude-ops')]: { usageCap: 90, window: 'week' } }
 }
 
-export function aiAccounts(caps: Record<string, number | null> = {}): AiAccount[] {
+function windowsOf(connection: string): AiWindow[] {
+  const usage = USAGE[connection]
+  if (!usage) return []
+  return [
+    { id: 'session', label: say('windowSession'), usage: usage[0] },
+    { id: 'week', label: say('windowWeek'), usage: usage[1] },
+  ]
+}
+
+function usageIn(windows: AiWindow[], window: string | null): number | null {
+  if (windows.length === 0) return null
+  return windows.find((w) => w.id === window)?.usage ?? Math.max(...windows.map((w) => w.usage))
+}
+
+export function aiAccounts(settings: Record<string, Setting> = {}): AiAccount[] {
   const known = providers()
   return store.connections
     .filter((c) => c.capabilities.includes('ai'))
     .map((c) => {
-      const ref = `${c.provider}:${c.id}`
+      const id = accountId(c.id)
+      const setting = settings[id] ?? { usageCap: null, window: null }
+      const way = c.way ?? 'subscription'
+      const windows = windowsOf(c.id)
       return {
-        ref,
+        id,
         provider: c.provider,
         providerName: known.find((p) => p.key === c.provider)?.name ?? c.provider,
         label: c.label,
-        way: c.way ?? 'subscription',
+        way,
+        wayLabel: way === 'api' ? say('wayApi') : say('waySubscription'),
         status: c.status ?? 'ok',
         ...(c.reason ? { reason: c.reason } : {}),
-        usageCap: caps[ref] ?? null,
-        usage: USAGE[ref] ?? null,
+        usageCap: setting.usageCap,
+        window: setting.window,
+        usage: usageIn(windows, setting.window),
+        windows,
+        models: MODELS.filter((m) => m.provider === c.provider).map((m) => ({ id: m.id, label: m.name })),
       }
     })
 }
@@ -66,61 +105,64 @@ function uniqueIds(rules: AiRule[], pools: AiPool[]) {
   }
 }
 
+function checkedUse(use: AiUse, name: string, accounts: AiAccount[], pools: AiPool[]) {
+  if ('pool' in use) {
+    if (!pools.some((pool) => pool.id === use.pool)) throw invalid('routingUnknownPool', name)
+  } else if (!accounts.some((account) => account.id === use.account)) throw invalid('routingUnknownAccount', name)
+}
+
 function checkedRule(rule: AiRule, at: number, accounts: AiAccount[], pools: AiPool[], known: AiField[]) {
   const name = rule.name.trim() || say('routingRuleN', { n: at + 1 })
   if (rule.use.length === 0) throw invalid('routingNoUse', name)
-  for (const ref of rule.use) {
-    if (ref.startsWith('pool:')) {
-      if (!pools.some((pool) => `pool:${pool.id}` === ref)) throw invalid('routingUnknownPool', name)
-    } else if (!accounts.some((account) => account.ref === ref)) throw invalid('routingUnknownAccount', name)
-  }
+  for (const use of rule.use) checkedUse(use, name, accounts, pools)
   for (const condition of rule.when) {
     const field = known.find((f) => f.key === condition.field)
     if (!field) throw invalid('routingUnknownField', name)
     if (condition.values.some((value) => !field.values.some((v) => v.id === value))) throw invalid('routingUnknownValue', name)
   }
+  if (!spreads().some((s) => s.key === rule.spread)) throw invalid('routingUnknownSpread', name)
   if (rule.model !== null && !MODELS.some((model) => model.id === rule.model)) throw invalid('routingUnknownModel', name)
 }
 
-function checkedLimits(limits: AiLimit[], accounts: AiAccount[]): Record<string, number | null> {
-  const caps: Record<string, number | null> = {}
-  for (const limit of limits) {
-    const account = accounts.find((a) => a.ref === limit.ref)
+function checkedSettings(settings: AiAccountSetting[], accounts: AiAccount[]): Record<string, Setting> {
+  const kept: Record<string, Setting> = {}
+  for (const setting of settings) {
+    const account = accounts.find((a) => a.id === setting.id)
     if (!account) throw new ApiError(400, 'invalid', say('routingUnknownLimit'))
-    const cap = limit.usageCap
+    const cap = setting.usageCap
     if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 100)) throw invalid('routingBadCap', `${account.providerName} · ${account.label}`)
-    caps[limit.ref] = cap
+    kept[setting.id] = { usageCap: cap, window: setting.window?.trim() || null }
   }
-  return caps
+  return kept
 }
 
 function checked(change: AiRoutingChange, accounts: AiAccount[]) {
   uniqueIds(change.rules, change.pools)
   for (const pool of change.pools) {
-    if (pool.accounts.some((ref) => !accounts.some((a) => a.ref === ref))) throw invalid('routingPoolUnknownAccount', pool.name.trim() || pool.id)
+    if (pool.accounts.some((id) => !accounts.some((a) => a.id === id))) throw invalid('routingPoolUnknownAccount', pool.name.trim() || pool.id)
   }
   const known = fields()
   change.rules.forEach((rule, at) => checkedRule(rule, at, accounts, change.pools, known))
   return {
     rules: change.rules.map((rule) => ({ ...rule, name: rule.name.trim() })),
     pools: change.pools.map((pool) => ({ ...pool, name: pool.name.trim() })),
-    caps: checkedLimits(change.accounts, accounts),
+    settings: checkedSettings(change.accounts, accounts),
   }
 }
 
 export function routingApi(wait: Wait): Pick<SettingsApi, 'aiRouting' | 'saveAiRouting'> {
-  let state: { rules: AiRule[]; pools: AiPool[]; caps: Record<string, number | null> } | null = null
-  const current = () => (state ??= { rules: initialRules(), pools: initialPools(), caps: initialCaps() })
+  let state: { rules: AiRule[]; pools: AiPool[]; settings: Record<string, Setting> } | null = null
+  const current = () => (state ??= { rules: initialRules(), pools: initialPools(), settings: initialSettings() })
   const shape = (): AiRouting => {
     const now = current()
-    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(now.caps), fields: fields() }
+    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(now.settings), fields: fields(), spreads: spreads() }
   }
   return {
     aiRouting: () => wait(shape),
     saveAiRouting: (change) =>
       wait(() => {
-        const next = checked(structuredClone(change), aiAccounts(current().caps))
-        state = { rules: next.rules, pools: next.pools, caps: { ...current().caps, ...next.caps } }
+        const next = checked(structuredClone(change), aiAccounts(current().settings))
+        state = { rules: next.rules, pools: next.pools, settings: { ...current().settings, ...next.settings } }
         return shape()
       }),
   }

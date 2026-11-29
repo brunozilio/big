@@ -1,13 +1,13 @@
 export const fields = [
   {
     key: "person",
-    fact: "person",
+    fact: "person.id",
     values: "people",
     label: { en: "Person", es: "Persona", pt: "Pessoa" },
   },
   {
     key: "team",
-    fact: "teams",
+    fact: ["person.teams", "team", "application.team"],
     values: "teams",
     label: { en: "Team", es: "Equipo", pt: "Time" },
   },
@@ -19,7 +19,7 @@ export const fields = [
   },
   {
     key: "application",
-    fact: "application",
+    fact: "application.id",
     values: "applications",
     label: { en: "Application", es: "Aplicación", pt: "Aplicação" },
   },

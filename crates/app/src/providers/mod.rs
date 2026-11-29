@@ -201,7 +201,9 @@ impl ModelProviders {
             .unwrap_or_else(|| accounts::unnamed(config, label, self.store.load().accounts(provider).len()));
         let id = self.store.load().slot_for(provider, &label, || uuid::Uuid::new_v4().to_string());
         self.secrets.set(slot(provider, &id), &account::secrets(config)?)?;
-        let account = ProviderAccount { label, since_unix: self.now(), id, lapsed: false, way: config.method.clone() };
+        let handle = uuid::Uuid::new_v4().to_string();
+        let account =
+            ProviderAccount { label, since_unix: self.now(), id, lapsed: false, way: config.method.clone(), handle };
         self.store
             .update(&mut |book| {
                 book.connect(provider, account.clone());

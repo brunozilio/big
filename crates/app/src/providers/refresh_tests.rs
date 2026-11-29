@@ -126,6 +126,7 @@ fn a_refused_refresh_marks_the_account_lapsed_and_signing_in_again_clears_it() {
         id: "id".into(),
         lapsed: false,
         way: String::new(),
+        handle: String::new(),
     };
     book.update(&mut |kept| kept.connect(OTHER, account.clone())).expect("book");
     let source =

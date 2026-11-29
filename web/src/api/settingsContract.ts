@@ -205,20 +205,20 @@ export interface TeamListing {
   serviceAccounts: ServiceAccount[]
 }
 
-export type AiSpread = 'order' | 'rotate' | 'headroom'
-
 export interface AiCondition {
   field: string
   values: string[]
 }
 
+export type AiUse = { account: string } | { pool: string }
+
 export interface AiRule {
   id: string
   name: string
   when: AiCondition[]
-  use: string[]
+  use: AiUse[]
   model: string | null
-  spread: AiSpread
+  spread: string
 }
 
 export interface AiPool {
@@ -227,27 +227,42 @@ export interface AiPool {
   accounts: string[]
 }
 
+export interface AiChoice {
+  id: string
+  label: string
+}
+
+export interface AiWindow {
+  id: string
+  label: string
+  usage: number
+}
+
 export interface AiAccount {
-  ref: string
+  id: string
   provider: string
   providerName: string
   label: string
-  way: 'subscription' | 'api'
+  way: string
+  wayLabel: string
   status: 'ok' | 'error' | 'blocked'
   reason?: string
   usageCap: number | null
+  window: string | null
   usage: number | null
-}
-
-export interface AiFieldValue {
-  id: string
-  label: string
+  windows: AiWindow[]
+  models: AiChoice[]
 }
 
 export interface AiField {
   key: string
   label: string
-  values: AiFieldValue[]
+  values: AiChoice[]
+}
+
+export interface AiSpread {
+  key: string
+  label: string
 }
 
 export interface AiRouting {
@@ -255,17 +270,19 @@ export interface AiRouting {
   pools: AiPool[]
   accounts: AiAccount[]
   fields: AiField[]
+  spreads: AiSpread[]
 }
 
-export interface AiLimit {
-  ref: string
+export interface AiAccountSetting {
+  id: string
   usageCap: number | null
+  window: string | null
 }
 
 export interface AiRoutingChange {
   rules: AiRule[]
   pools: AiPool[]
-  accounts: AiLimit[]
+  accounts: AiAccountSetting[]
 }
 
 export interface SettingsApi {

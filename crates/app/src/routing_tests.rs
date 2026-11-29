@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::routing_rules::{AiRule, Facts, ROLE, RoutingBook, Run};
+use domain::routing_rules::{AiRule, Facts, RoutingBook, Run};
 use domain::{ModelOption, ModelProvider, PromptRequest};
 
 use super::*;
@@ -9,6 +9,7 @@ use crate::secrets::InMemorySecretStore;
 
 const KEYED: ModelProvider = ModelProvider::new("keyed");
 const KEYED_TOO: ModelProvider = ModelProvider::new("keyed-too");
+const ROLE: &str = "role";
 
 struct Fixed(RoutingBook);
 
@@ -23,6 +24,10 @@ impl crate::AiRouting for Fixed {
         facts.set(ROLE, run.role.map(str::to_owned).into_iter().collect());
         facts
     }
+
+    fn role_fields(&self) -> Vec<String> {
+        vec![ROLE.to_owned()]
+    }
 }
 
 fn rules(rules: Vec<AiRule>) -> Arc<Fixed> {
@@ -36,7 +41,7 @@ fn rig() -> (ModelProviders, String, String, String) {
     providers.connect(KEYED, "sk-key-0123456789aaaa");
     providers.connect(KEYED, "sk-key-0123456789bbbb");
     providers.connect(KEYED_TOO, "sk-key-0123456789cccc");
-    let refs: Vec<String> = providers.routing_accounts().into_iter().map(|account| account.reference).collect();
+    let refs: Vec<String> = providers.routing_accounts().into_iter().map(|account| account.id).collect();
     (providers, refs[0].clone(), refs[1].clone(), refs[2].clone())
 }
 
@@ -54,10 +59,10 @@ fn run(owner: &str) -> PromptRequest {
 fn rules_route_the_session_and_a_role_to_their_own_accounts() {
     let (providers, first, second, other) = rig();
     let team = rule(&format!(
-        r#"{{"id":"team","name":"Team","when":[{{"field":"team","values":["a"]}}],"use":["{second}","{first}"]}}"#
+        r#"{{"id":"team","name":"Team","when":[{{"field":"team","values":["a"]}}],"use":[{{"account":"{second}"}},{{"account":"{first}"}}]}}"#
     ));
     let small = rule(&format!(
-        r#"{{"id":"small","when":[{{"field":"person","values":["ana"]}},{{"field":"role","values":["small"]}}],"use":["{other}"],"model":"keyed-too:mini"}}"#
+        r#"{{"id":"small","when":[{{"field":"person","values":["ana"]}},{{"field":"role","values":["small"]}}],"use":[{{"account":"{other}"}}],"model":"keyed-too:mini"}}"#
     ));
     crate::install_ai_routing(rules(vec![small, team]));
     let mut request = run("ana");
@@ -74,7 +79,7 @@ fn rules_route_the_session_and_a_role_to_their_own_accounts() {
 #[test]
 fn a_rule_with_no_usable_account_refuses_the_run_and_says_why() {
     let (providers, _, _, other) = rig();
-    let only = rule(&format!(r#"{{"id":"x","name":"Elsewhere","use":["{other}"]}}"#));
+    let only = rule(&format!(r#"{{"id":"x","name":"Elsewhere","use":[{{"account":"{other}"}}]}}"#));
     crate::install_ai_routing(rules(vec![only]));
     let mut request = run("bia");
     assert_eq!(apply(&providers, &mut request), Applied::All);

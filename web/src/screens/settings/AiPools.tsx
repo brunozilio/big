@@ -4,7 +4,7 @@ import { Card } from '@/ui/display'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-import { blankPool } from './aiRules'
+import { accountUse, blankPool } from './aiRules'
 import { RefList, useRefLook } from './AiRefList'
 
 function PoolCard({ pool, routing, pools, onChange, onRemove }: { pool: AiPool; routing: AiRouting; pools: AiPool[]; onChange: (pool: AiPool) => void; onRemove: () => void }) {
@@ -20,7 +20,7 @@ function PoolCard({ pool, routing, pools, onChange, onRemove }: { pool: AiPool; 
           <Icon name="trash" size={14} />
         </IconButton>
       </div>
-      <RefList label={t('routing.accountsOf', { name })} refs={pool.accounts} options={look.accountOptions} addLabel={t('routing.addAccount')} look={look} onChange={(accounts) => onChange({ ...pool, accounts })} />
+      <RefList label={t('routing.accountsOf', { name })} refs={pool.accounts.map(accountUse)} options={look.accountOptions} addLabel={t('routing.addAccount')} look={look} onChange={(refs) => onChange({ ...pool, accounts: refs.flatMap((ref) => ('account' in ref ? [ref.account] : [])) })} />
     </Card>
   )
 }

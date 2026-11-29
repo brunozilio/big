@@ -1,11 +1,41 @@
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{AccountSetting, AiRule, Condition, ROLE, Spread};
+use super::{AccountSetting, AiRule, Condition, Pool, RoutingBook, Spread, Use};
 
 const OLD_CAP: u32 = 90;
+const OLD_POOL: &str = "pool:";
 const PERSON: &str = "person";
 const TEAM: &str = "team";
+const ROLE: &str = "role";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upgrade {
+    pub person: String,
+    pub team: String,
+    pub role: String,
+    pub former: Vec<(String, String)>,
+}
+
+impl Default for Upgrade {
+    fn default() -> Self {
+        Self { person: PERSON.to_owned(), team: TEAM.to_owned(), role: ROLE.to_owned(), former: Vec::new() }
+    }
+}
+
+impl Upgrade {
+    fn account(&self, id: &str) -> String {
+        self.former.iter().find(|(old, _)| old == id).map_or_else(|| id.to_owned(), |(_, new)| new.clone())
+    }
+}
+
+pub(super) fn former_use(text: &str) -> Use {
+    match text.strip_prefix(OLD_POOL) {
+        Some(pool) => Use::Pool(pool.to_owned()),
+        None => Use::Account(text.to_owned()),
+    }
+}
 
 fn old_cap() -> u32 {
     OLD_CAP
@@ -48,16 +78,16 @@ fn ids_of(old: &OldRule, kind: &str) -> Vec<String> {
     old.subjects.iter().filter(|subject| subject.kind == kind).filter_map(|subject| subject.id.clone()).collect()
 }
 
-fn split(old: OldRule) -> Vec<(u8, AiRule)> {
+fn split(old: OldRule, upgrade: &Upgrade) -> Vec<(u8, AiRule)> {
     let mut role: Vec<Condition> = Vec::new();
     if let Some(named) = old.role.as_deref().map(str::trim).filter(|named| !named.is_empty()) {
-        role.push(Condition::new(ROLE, &[named]));
+        role.push(Condition::new(&upgrade.role, &[named]));
     }
     let base = AiRule {
         id: old.id.clone(),
         name: old.name.clone(),
         when: role.clone(),
-        uses: old.accounts.clone(),
+        uses: old.accounts.iter().map(|text| former_use(text)).collect(),
         model: old.model.clone(),
         spread: old.spread,
     };
@@ -66,31 +96,34 @@ fn split(old: OldRule) -> Vec<(u8, AiRule)> {
     }
     let (people, teams) = (ids_of(&old, PERSON), ids_of(&old, TEAM));
     let mut parts: Vec<(u8, AiRule)> = Vec::new();
-    for (level, field, values) in [(0, PERSON, people), (1, TEAM, teams)] {
+    for (level, kind, field, values) in [(0, PERSON, &upgrade.person, people), (1, TEAM, &upgrade.team, teams)] {
         if values.is_empty() {
             continue;
         }
         let mut rule = base.clone();
         if !parts.is_empty() {
-            rule.id = format!("{}-{field}", old.id);
+            rule.id = format!("{}-{kind}", old.id);
         }
-        rule.when.insert(0, Condition { field: field.to_owned(), values });
+        rule.when.insert(0, Condition { field: field.clone(), values });
         parts.push((level, rule));
     }
     if parts.is_empty() { vec![(2, base)] } else { parts }
 }
 
-fn lower_cap(accounts: &mut Vec<AccountSetting>, reference: &str, cap: u32) {
-    match accounts.iter_mut().find(|setting| setting.reference == reference) {
+fn lower_cap(accounts: &mut Vec<AccountSetting>, account: &str, cap: u32) {
+    match accounts.iter_mut().find(|setting| setting.account == account) {
         Some(setting) => setting.usage_cap = Some(setting.usage_cap.map_or(cap, |own| own.min(cap))),
-        None => accounts.push(AccountSetting { reference: reference.to_owned(), usage_cap: Some(cap) }),
+        None => accounts.push(AccountSetting::capped(account, Some(cap))),
     }
 }
 
-pub fn upgraded(rows: Vec<Value>, accounts: &mut Vec<AccountSetting>) -> serde_json::Result<(Vec<AiRule>, bool)> {
+fn rules_of(
+    rows: Vec<Value>,
+    accounts: &mut Vec<AccountSetting>,
+    upgrade: &Upgrade,
+) -> serde_json::Result<Vec<AiRule>> {
     if !rows.iter().any(is_old) {
-        let rules = rows.into_iter().map(serde_json::from_value).collect::<serde_json::Result<_>>()?;
-        return Ok((rules, false));
+        return rows.into_iter().map(serde_json::from_value).collect();
     }
     let mut ranked: Vec<(u8, AiRule)> = Vec::new();
     for row in rows {
@@ -102,8 +135,54 @@ pub fn upgraded(rows: Vec<Value>, accounts: &mut Vec<AccountSetting>) -> serde_j
         for account in &old.accounts {
             lower_cap(accounts, account, old.usage_cap);
         }
-        ranked.extend(split(old));
+        ranked.extend(split(old, upgrade));
     }
     ranked.sort_by_key(|(level, _)| *level);
-    Ok((ranked.into_iter().map(|(_, rule)| rule).collect(), true))
+    Ok(ranked.into_iter().map(|(_, rule)| rule).collect())
+}
+
+fn renamed(book: &mut RoutingBook, upgrade: &Upgrade) {
+    for rule in &mut book.rules {
+        for entry in &mut rule.uses {
+            if let Use::Account(id) = entry {
+                *id = upgrade.account(id);
+            }
+        }
+    }
+    for pool in &mut book.pools {
+        pool.accounts = pool.accounts.iter().map(|id| upgrade.account(id)).collect();
+    }
+    let mut kept: Vec<AccountSetting> = Vec::new();
+    for mut setting in std::mem::take(&mut book.accounts) {
+        setting.account = upgrade.account(&setting.account);
+        if !kept.iter().any(|known| known.account == setting.account) {
+            kept.push(setting);
+        }
+    }
+    book.accounts = kept;
+}
+
+fn read<T: DeserializeOwned>(rows: &[Value]) -> serde_json::Result<Vec<T>> {
+    rows.iter().cloned().map(serde_json::from_value).collect()
+}
+
+fn differs<T: serde::Serialize>(kept: &[T], raw: &[Value]) -> serde_json::Result<bool> {
+    let now: Vec<Value> = kept.iter().map(serde_json::to_value).collect::<serde_json::Result<_>>()?;
+    Ok(now != raw)
+}
+
+pub fn upgraded(
+    rules: Vec<Value>,
+    pools: Vec<Value>,
+    accounts: Vec<Value>,
+    upgrade: &Upgrade,
+) -> serde_json::Result<(RoutingBook, bool)> {
+    let raw = (rules.clone(), pools.clone(), accounts.clone());
+    let mut settings: Vec<AccountSetting> = read(&accounts)?;
+    let rules = rules_of(rules, &mut settings, upgrade)?;
+    let pools: Vec<Pool> = read(&pools)?;
+    let mut book = RoutingBook { rules, pools, accounts: settings };
+    renamed(&mut book, upgrade);
+    let changed = differs(&book.rules, &raw.0)? || differs(&book.pools, &raw.1)? || differs(&book.accounts, &raw.2)?;
+    Ok((book, changed))
 }

@@ -1,35 +1,42 @@
-import type { Model } from '@/api/contract'
-import type { AiAccount, AiCondition, AiPool, AiRouting, AiRoutingChange, AiRule } from '@/api/settingsContract'
+import type { AiAccount, AiChoice, AiCondition, AiPool, AiRouting, AiRoutingChange, AiRule, AiUse } from '@/api/settingsContract'
 import type { T } from '@/i18n'
 
 export const DEFAULT_MODEL = '*'
-export const POOL = 'pool:'
+export const BUSIEST = '*'
+
+export interface Setting {
+  usageCap: number | null
+  window: string | null
+}
 
 export interface Draft {
   rules: AiRule[]
   pools: AiPool[]
-  caps: Record<string, number | null>
+  settings: Record<string, Setting>
 }
 
 export function draftOf(routing: AiRouting): Draft {
-  return { rules: routing.rules, pools: routing.pools, caps: Object.fromEntries(routing.accounts.map((a) => [a.ref, a.usageCap])) }
+  return { rules: routing.rules, pools: routing.pools, settings: Object.fromEntries(routing.accounts.map((a) => [a.id, { usageCap: a.usageCap, window: a.window }])) }
 }
 
-export function capOf(draft: Draft, account: AiAccount): number | null {
-  return account.ref in draft.caps ? (draft.caps[account.ref] ?? null) : account.usageCap
+export function settingOf(draft: Draft, account: AiAccount): Setting {
+  return draft.settings[account.id] ?? { usageCap: account.usageCap, window: account.window }
 }
 
 export function isDirty(draft: Draft, routing: AiRouting): boolean {
   if (JSON.stringify(draft.rules) !== JSON.stringify(routing.rules)) return true
   if (JSON.stringify(draft.pools) !== JSON.stringify(routing.pools)) return true
-  return routing.accounts.some((a) => capOf(draft, a) !== a.usageCap)
+  return routing.accounts.some((a) => {
+    const setting = settingOf(draft, a)
+    return setting.usageCap !== a.usageCap || setting.window !== a.window
+  })
 }
 
 export function changeOf(draft: Draft, routing: AiRouting): AiRoutingChange {
   return {
     rules: draft.rules.map((rule) => ({ ...rule, when: rule.when.filter((c) => c.values.length > 0) })),
     pools: draft.pools,
-    accounts: routing.accounts.map((a) => ({ ref: a.ref, usageCap: capOf(draft, a) })),
+    accounts: routing.accounts.map((a) => ({ id: a.id, ...settingOf(draft, a) })),
   }
 }
 
@@ -48,8 +55,8 @@ export function freshId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${made}`
 }
 
-export function blankRule(): AiRule {
-  return { id: freshId('rule'), name: '', when: [], use: [], model: null, spread: 'order' }
+export function blankRule(routing: AiRouting): AiRule {
+  return { id: freshId('rule'), name: '', when: [], use: [], model: null, spread: routing.spreads[0]?.key ?? '' }
 }
 
 export function blankPool(name: string): AiPool {
@@ -63,26 +70,51 @@ export function parsedCap(raw: string): number | null {
   return Math.min(100, Math.max(1, n))
 }
 
+export function usageOf(account: AiAccount, window: string | null): number | null {
+  if (account.windows.length === 0) return account.usage
+  const chosen = window === null ? undefined : account.windows.find((w) => w.id === window)
+  return chosen?.usage ?? Math.max(...account.windows.map((w) => w.usage))
+}
+
+export function useKey(use: AiUse): string {
+  return JSON.stringify(use)
+}
+
+export function useOf(key: string): AiUse {
+  return JSON.parse(key) as AiUse
+}
+
+export function accountUse(id: string): AiUse {
+  return { account: id }
+}
+
 export function accountName(account: AiAccount): string {
   return `${account.providerName} · ${account.label}`
 }
 
-export function refName(ref: string, routing: AiRouting, pools: AiPool[], t: T): string {
-  if (ref.startsWith(POOL)) {
-    const pool = pools.find((p) => `${POOL}${p.id}` === ref)
+export function refName(use: AiUse, routing: AiRouting, pools: AiPool[], t: T): string {
+  if ('pool' in use) {
+    const pool = pools.find((p) => p.id === use.pool)
     return pool ? pool.name.trim() || t('routing.unnamed') : t('routing.gone')
   }
-  const account = routing.accounts.find((a) => a.ref === ref)
+  const account = routing.accounts.find((a) => a.id === use.account)
   return account ? accountName(account) : t('routing.gone')
 }
 
-export function accountsUsed(use: string[], pools: AiPool[]): string[] {
-  return use.flatMap((ref) => (ref.startsWith(POOL) ? (pools.find((p) => `${POOL}${p.id}` === ref)?.accounts ?? []) : [ref]))
+export function accountsUsed(use: AiUse[], pools: AiPool[]): string[] {
+  return use.flatMap((entry) => ('pool' in entry ? (pools.find((p) => p.id === entry.pool)?.accounts ?? []) : [entry.account]))
 }
 
-export function modelsFor(use: string[], pools: AiPool[], accounts: AiAccount[], models: Model[]): Model[] {
-  const providers = new Set(accountsUsed(use, pools).map((ref) => accounts.find((a) => a.ref === ref)?.provider).filter((p): p is string => !!p))
-  return models.filter((m) => providers.has(m.provider))
+export function modelsFor(use: AiUse[], pools: AiPool[], accounts: AiAccount[]): AiChoice[] {
+  const seen = new Map<string, AiChoice>()
+  for (const id of accountsUsed(use, pools)) {
+    for (const model of accounts.find((a) => a.id === id)?.models ?? []) if (!seen.has(model.id)) seen.set(model.id, model)
+  }
+  return [...seen.values()]
+}
+
+export function spreadLabel(rule: AiRule, routing: AiRouting): string {
+  return routing.spreads.find((s) => s.key === rule.spread)?.label ?? rule.spread
 }
 
 export function conditionText(condition: AiCondition, routing: AiRouting): string {

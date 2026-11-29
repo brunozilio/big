@@ -13,6 +13,8 @@ pub struct ProviderAccount {
     pub lapsed: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub way: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub handle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

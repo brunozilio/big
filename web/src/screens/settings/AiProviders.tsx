@@ -11,7 +11,7 @@ import { useT } from '@/i18n'
 import { AccountsSection } from './AiAccounts'
 import { PoolsSection } from './AiPools'
 import { RuleList } from './AiRuleList'
-import { blankRule, capOf, changeOf, type Draft, draftOf, isDirty, POOL } from './aiRules'
+import { blankRule, changeOf, type Draft, draftOf, isDirty, type Setting, settingOf } from './aiRules'
 
 type Loaded = { state: 'loading' } | { state: 'denied' } | { state: 'failed' } | { state: 'ready'; routing: AiRouting }
 
@@ -53,7 +53,7 @@ function RulesSection({ draft, routing, onChange }: { draft: Draft; routing: AiR
   const t = useT()
   const [open, setOpen] = useState<string | null>(null)
   const add = () => {
-    const rule = blankRule()
+    const rule = blankRule(routing)
     onChange({ ...draft, rules: [rule, ...draft.rules] })
     setOpen(rule.id)
   }
@@ -78,7 +78,7 @@ function Routing({ routing, onSaved, onConnect }: { routing: AiRouting; onSaved:
     setDraft(next)
     setError(null)
   }
-  const pools = (next: AiPool[], dropped?: string) => change({ ...draft, pools: next, rules: dropped ? draft.rules.map((r) => ({ ...r, use: r.use.filter((ref) => ref !== `${POOL}${dropped}`) })) : draft.rules })
+  const pools = (next: AiPool[], dropped?: string) => change({ ...draft, pools: next, rules: dropped ? draft.rules.map((r) => ({ ...r, use: r.use.filter((ref) => !('pool' in ref) || ref.pool !== dropped) })) : draft.rules })
   const save = () => {
     setBusy(true)
     setError(null)
@@ -93,7 +93,7 @@ function Routing({ routing, onSaved, onConnect }: { routing: AiRouting; onSaved:
   }
   return (
     <>
-      <AccountsSection accounts={routing.accounts} capOf={(a: AiAccount) => capOf(draft, a)} onCap={(ref, cap) => change({ ...draft, caps: { ...draft.caps, [ref]: cap } })} onConnect={onConnect} />
+      <AccountsSection accounts={routing.accounts} settingOf={(a: AiAccount) => settingOf(draft, a)} onSetting={(id: string, setting: Setting) => change({ ...draft, settings: { ...draft.settings, [id]: setting } })} onConnect={onConnect} />
       <PoolsSection pools={draft.pools} routing={routing} onChange={pools} />
       <RulesSection draft={draft} routing={routing} onChange={change} />
       <SaveBar dirty={dirty} busy={busy} error={error} onDiscard={() => change(draftOf(routing))} onSave={save} />
@@ -113,7 +113,7 @@ export function AiProvidersView({ onConnect }: { onConnect: (provider: string) =
   }
   return (
     <div className="space-y-10">
-      <AccountsSection accounts={null} capOf={() => null} onCap={() => undefined} onConnect={onConnect} />
+      <AccountsSection accounts={null} settingOf={() => ({ usageCap: null, window: null })} onSetting={() => undefined} onConnect={onConnect} />
       {loaded.state === 'loading' && <ListSkeleton rows={3} />}
       {loaded.state === 'denied' && <p role="alert" className="text-sm text-muted">{t('routing.denied')}</p>}
       {loaded.state === 'failed' && <p role="alert" className="text-sm text-danger-fg">{t('routing.loadFailed')}</p>}

@@ -3,24 +3,35 @@ import type { AiAccount } from '@/api/settingsContract'
 import { useStore } from '@/api/store'
 import { cn } from '@/ui/cn'
 import { Badge, GridSkeleton } from '@/ui/display'
-import { Input } from '@/ui/form'
+import { Input, Select } from '@/ui/form'
 import { useT } from '@/i18n'
-import { accountName, parsedCap } from './aiRules'
+import { accountName, BUSIEST, parsedCap, type Setting, usageOf } from './aiRules'
 import { accountsOf, ConnectionCard } from './ConnectionCard'
 
-function AccountRow({ account, cap, onCap }: { account: AiAccount; cap: number | null; onCap: (cap: number | null) => void }) {
+function WindowPick({ account, setting, onSetting }: { account: AiAccount; setting: Setting; onSetting: (setting: Setting) => void }) {
+  const t = useT()
+  if (account.windows.length === 0) return null
+  const options = [{ value: BUSIEST, label: t('routing.busiest') }, ...account.windows.map((w) => ({ value: w.id, label: w.label }))]
+  const value = setting.window !== null && account.windows.some((w) => w.id === setting.window) ? setting.window : BUSIEST
+  return <Select size="sm" label={t('routing.windowOf', { name: accountName(account) })} value={value} options={options} className="w-40 shrink-0" onValueChange={(v) => onSetting({ ...setting, window: v === BUSIEST ? null : v })} />
+}
+
+function AccountRow({ account, setting, onSetting }: { account: AiAccount; setting: Setting; onSetting: (setting: Setting) => void }) {
   const t = useT()
   const name = accountName(account)
-  const over = account.usage !== null && cap !== null && account.usage >= cap
+  const cap = setting.usageCap
+  const usage = usageOf(account, setting.window)
+  const over = usage !== null && cap !== null && usage >= cap
   const trouble = account.status === 'ok' ? null : (account.reason ?? (account.status === 'blocked' ? t('settings.notUsedHere') : t('routing.accountFailing')))
   return (
-    <li data-account={account.ref} className="flex items-center gap-2.5 py-1.5 pl-3 pr-1.5">
+    <li data-account={account.id} className="flex flex-wrap items-center gap-2.5 py-1.5 pl-3 pr-1.5">
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm text-fg">{account.label}</span>
         {trouble && <span title={trouble} className={cn('block truncate text-xs', account.status === 'blocked' ? 'text-warning-fg' : 'text-danger-fg')}>{trouble}</span>}
       </span>
-      <Badge tone="outline">{account.way === 'api' ? t('routing.wayApi') : t('routing.waySubscription')}</Badge>
-      {account.usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', over ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: account.usage })}</span>}
+      {account.wayLabel && <Badge tone="outline">{account.wayLabel}</Badge>}
+      {usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', over ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: Math.round(usage) })}</span>}
+      <WindowPick account={account} setting={setting} onSetting={onSetting} />
       <Input
         aria-label={t('routing.limitOf', { name })}
         type="number"
@@ -32,19 +43,19 @@ function AccountRow({ account, cap, onCap }: { account: AiAccount; cap: number |
         leading={<span className="text-xs text-muted">{t('routing.limit')}</span>}
         value={cap ?? ''}
         trailing={cap !== null && <span className="text-sm text-muted">%</span>}
-        onChange={(e) => onCap(parsedCap(e.target.value))}
+        onChange={(e) => onSetting({ ...setting, usageCap: parsedCap(e.target.value) })}
       />
     </li>
   )
 }
 
-function ProviderAccounts({ provider, accounts, capOf, onCap }: { provider: Provider; accounts: AiAccount[]; capOf: (account: AiAccount) => number | null; onCap: (ref: string, cap: number | null) => void }) {
+function ProviderAccounts({ provider, accounts, settingOf, onSetting }: { provider: Provider; accounts: AiAccount[]; settingOf: (account: AiAccount) => Setting; onSetting: (id: string, setting: Setting) => void }) {
   const t = useT()
   if (accounts.length === 0) return null
   return (
     <div className="mt-1.5 rounded-control bg-surface shadow-card">
       <ul aria-label={t('routing.accountsOf', { name: provider.name })} className="divide-y">
-        {accounts.map((a) => <AccountRow key={a.ref} account={a} cap={capOf(a)} onCap={(cap) => onCap(a.ref, cap)} />)}
+        {accounts.map((a) => <AccountRow key={a.id} account={a} setting={settingOf(a)} onSetting={(setting) => onSetting(a.id, setting)} />)}
       </ul>
     </div>
   )
@@ -52,12 +63,12 @@ function ProviderAccounts({ provider, accounts, capOf, onCap }: { provider: Prov
 
 interface Props {
   accounts: AiAccount[] | null
-  capOf: (account: AiAccount) => number | null
-  onCap: (ref: string, cap: number | null) => void
+  settingOf: (account: AiAccount) => Setting
+  onSetting: (id: string, setting: Setting) => void
   onConnect: (provider: string) => void
 }
 
-export function AccountsSection({ accounts, capOf, onCap, onConnect }: Props) {
+export function AccountsSection({ accounts, settingOf, onSetting, onConnect }: Props) {
   const t = useT()
   const data = useStore((s) => s.connections)
   if (!data) return <GridSkeleton groups={1} />
@@ -72,7 +83,7 @@ export function AccountsSection({ accounts, capOf, onCap, onConnect }: Props) {
           {providers.map((p) => (
             <div key={p.key} data-ai-provider={p.key}>
               <ConnectionCard provider={p} accounts={accountsOf(p, data.connections)} onConnect={onConnect} />
-              <ProviderAccounts provider={p} accounts={(accounts ?? []).filter((a) => a.provider === p.key)} capOf={capOf} onCap={onCap} />
+              <ProviderAccounts provider={p} accounts={(accounts ?? []).filter((a) => a.provider === p.key)} settingOf={settingOf} onSetting={onSetting} />
             </div>
           ))}
         </div>

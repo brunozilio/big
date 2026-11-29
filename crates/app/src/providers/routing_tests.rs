@@ -6,7 +6,7 @@ use domain::provider::ModelProvider;
 use domain::routing_rules::{Facts, RoutingBook};
 
 use super::*;
-use crate::providers::InMemoryProviderStore;
+use crate::providers::{InMemoryProviderStore, ProviderStore};
 use crate::secrets::InMemorySecretStore;
 
 const KEYED: ModelProvider = ModelProvider::new("keyed");
@@ -26,7 +26,7 @@ fn rig() -> ModelProviders {
 
 fn reference(providers: &ModelProviders, provider: ModelProvider) -> String {
     let found = providers.routing_accounts().into_iter().find(|account| account.provider == provider);
-    found.map(|account| account.reference).expect("connected")
+    found.map(|account| account.id).expect("connected")
 }
 
 fn anywhere(requires: &Requires) -> Target<'_> {
@@ -34,15 +34,37 @@ fn anywhere(requires: &Requires) -> Target<'_> {
 }
 
 #[test]
-fn each_connected_account_is_listed_with_its_reference_and_its_way() {
+fn each_connected_account_is_listed_with_its_stable_id_and_its_way() {
     let providers = rig();
     let accounts = providers.routing_accounts();
     let keyed = accounts.iter().find(|account| account.provider == KEYED).expect("keyed");
     let device = accounts.iter().find(|account| account.provider == DEVICE).expect("device");
-    assert!(keyed.reference.starts_with("keyed:") && keyed.service, "{keyed:?}");
+    assert!(!keyed.id.is_empty() && keyed.id != device.id && keyed.service, "{keyed:?}");
+    assert!(keyed.former.starts_with("keyed:"), "{keyed:?}");
     assert_eq!((device.label.as_str(), device.service), ("a@x.io", false));
-    assert!(providers.routed_key(&keyed.reference).is_some());
-    assert!(providers.account_label(&device.reference).ends_with("a@x.io"));
+    assert!(providers.routed_key(&keyed.id).is_some());
+    assert!(providers.account_label(&device.id).ends_with("a@x.io"));
+    assert_eq!(providers.routing_accounts(), accounts, "the ids stay the same");
+}
+
+#[test]
+fn an_account_saved_before_stable_ids_gets_one_once() {
+    llm_providers::testing::install();
+    let store = Arc::new(InMemoryProviderStore::default());
+    let old = domain::provider::ProviderAccount {
+        label: "…aaaa".into(),
+        since_unix: 1,
+        id: String::new(),
+        lapsed: false,
+        way: String::new(),
+        handle: String::new(),
+    };
+    store.update(&mut |book| book.connect(KEYED, old.clone())).expect("an old account");
+    let providers = ModelProviders::new(store.clone(), Arc::new(InMemorySecretStore::default()));
+    let first = providers.routing_accounts();
+    assert_eq!((first.len(), first[0].former.as_str()), (1, "keyed:…aaaa"));
+    assert_eq!(store.load().accounts(KEYED)[0].handle, first[0].id, "the id is kept");
+    assert_eq!(providers.routing_accounts()[0].id, first[0].id);
 }
 
 #[test]
@@ -50,19 +72,26 @@ fn the_last_plan_usage_read_marks_the_account_and_a_key_has_none() {
     let providers = rig();
     let requires = Requires::default();
     let device = reference(&providers, DEVICE);
-    assert_eq!(providers.standing(&device, anywhere(&requires)).used, None, "nothing read yet");
-    let window =
-        |used| PlanWindow { id: "w".into(), label: "W".into(), used_percent: used, resets_at: None, starts_at: None };
-    let usage = PlanUsage { plan: None, windows: vec![window(40.0), window(93.0)] };
+    assert_eq!(providers.standing(&device, anywhere(&requires)).used(None), None, "nothing read yet");
+    let window = |id: &str, used| PlanWindow {
+        id: id.into(),
+        label: id.to_uppercase(),
+        used_percent: used,
+        resets_at: None,
+        starts_at: None,
+    };
+    let usage = PlanUsage { plan: None, windows: vec![window("a", 40.0), window("b", 93.0)] };
     providers.remember_limits(&[AccountLimits {
         provider: DEVICE,
         account: "a@x.io".into(),
         limits: PlanLimits::Known(usage),
     }]);
-    assert_eq!(providers.standing(&device, anywhere(&requires)).used, Some(93.0));
-    let listed = providers.routing_accounts().into_iter().find(|account| account.reference == device);
-    assert_eq!(listed.and_then(|account| account.used), Some(93.0));
-    assert_eq!(providers.standing(&reference(&providers, KEYED), anywhere(&requires)).used, None);
+    let standing = providers.standing(&device, anywhere(&requires));
+    assert_eq!((standing.used(None), standing.used(Some("a"))), (Some(93.0), Some(40.0)), "each window is kept");
+    let listed = providers.routing_accounts().into_iter().find(|account| account.id == device).expect("listed");
+    let ids: Vec<(&str, &str)> = listed.windows.iter().map(|w| (w.id.as_str(), w.label.as_str())).collect();
+    assert_eq!(ids, [("a", "A"), ("b", "B")]);
+    assert_eq!(providers.standing(&reference(&providers, KEYED), anywhere(&requires)).used(None), None);
     let elsewhere = Target { provider: Some(KEYED), requires: &requires, model: None };
     assert!(providers.standing(&device, elsewhere).elsewhere);
     assert!(providers.standing("keyed:gone", anywhere(&requires)).missing);
@@ -73,7 +102,8 @@ fn a_rotating_rule_moves_on_only_when_a_run_takes_its_turn() {
     let providers = rig();
     let first = reference(&providers, KEYED);
     let second = reference(&providers, DEVICE);
-    let text = format!(r#"{{"rules":[{{"id":"r","use":["{first}","{second}"],"spread":"rotate"}}]}}"#);
+    let text =
+        format!(r#"{{"rules":[{{"id":"r","use":[{{"account":"{first}"}},{{"account":"{second}"}}],"spread":"rotate"}}]}}"#);
     let book: RoutingBook = serde_json::from_str(&text).expect("book");
     let requires = Requires::default();
     let target = |_: Option<&str>| anywhere(&requires);

@@ -83,13 +83,39 @@ impl ProviderBook {
         }
     }
 
-    pub fn connect(&mut self, provider: ModelProvider, account: ProviderAccount) {
+    pub fn connect(&mut self, provider: ModelProvider, mut account: ProviderAccount) {
         let all = self.accounts.entry(provider).or_default();
         self.active.insert(provider, account.id.clone());
         match all.iter_mut().find(|kept| kept.id == account.id) {
-            Some(kept) => *kept = account,
+            Some(kept) => {
+                if !kept.handle.is_empty() {
+                    account.handle = kept.handle.clone();
+                }
+                *kept = account;
+            }
             None => all.push(account),
         }
+    }
+
+    pub fn unstamped(&self) -> bool {
+        self.accounts.values().flatten().any(|account| account.handle.trim().is_empty())
+    }
+
+    pub fn stamp(&mut self, fresh: &mut dyn FnMut() -> String) -> bool {
+        let mut stamped = false;
+        for account in self.accounts.values_mut().flatten() {
+            if account.handle.trim().is_empty() {
+                account.handle = fresh();
+                stamped = true;
+            }
+        }
+        stamped
+    }
+
+    pub fn by_handle(&self, handle: &str) -> Option<(ModelProvider, &ProviderAccount)> {
+        self.accounts
+            .iter()
+            .find_map(|(provider, all)| all.iter().find(|account| account.handle == handle).map(|found| (*provider, found)))
     }
 
     pub fn use_account(&mut self, provider: ModelProvider, wanted: &str) -> Result<&ProviderAccount, String> {

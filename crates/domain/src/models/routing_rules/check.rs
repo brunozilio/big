@@ -1,4 +1,4 @@
-use super::{AiRule, RoutingBook, pool_id};
+use super::{AiRule, RoutingBook, Use};
 
 #[derive(Debug, Clone, Default)]
 pub struct Known {
@@ -15,7 +15,6 @@ pub enum Invalid {
     UnknownPool(String, String),
     UnknownField(String, String),
     NoValues(String, String),
-    NestedPool(String, String),
     UnknownValue(String, String, String),
     NoPoolId,
     SamePool(String),
@@ -61,11 +60,6 @@ impl Invalid {
                 format!("A condition on {field} of the rule \"{rule}\" needs at least one value."),
                 format!("Una condición de {field} de la regla \"{rule}\" necesita al menos un valor."),
                 format!("Uma condição de {field} da regra \"{rule}\" precisa de pelo menos um valor."),
-            ],
-            Self::NestedPool(pool, entry) => [
-                format!("The pool \"{pool}\" can hold only AI accounts, not another pool: {entry}."),
-                format!("El grupo \"{pool}\" solo puede tener cuentas de IA, no otro grupo: {entry}."),
-                format!("O grupo \"{pool}\" só pode ter contas de IA, não outro grupo: {entry}."),
             ],
             Self::UnknownValue(rule, field, value) => [
                 format!("The rule \"{rule}\" names a {field} that does not exist: {value}."),
@@ -135,28 +129,31 @@ fn uses(rule: &AiRule, book: &RoutingBook, known: &Known) -> Result<(), Invalid>
         return Err(Invalid::NoUse(rule.shown()));
     }
     for entry in &rule.uses {
-        match pool_id(entry) {
-            Some(id) if !book.pools.iter().any(|pool| pool.id == id) => {
-                return Err(Invalid::UnknownPool(rule.shown(), id.to_owned()));
+        match entry {
+            Use::Pool(id) if !book.pools.iter().any(|pool| pool.id == *id) => {
+                return Err(Invalid::UnknownPool(rule.shown(), id.clone()));
             }
-            Some(_) => {}
-            None if !known.accounts.contains(entry) => {
-                return Err(Invalid::UnknownAccount(rule.shown(), entry.clone()));
+            Use::Account(id) if !known.accounts.contains(id) => {
+                return Err(Invalid::UnknownAccount(rule.shown(), id.clone()));
             }
-            None => {}
+            Use::Pool(_) | Use::Account(_) => {}
         }
     }
     Ok(())
 }
 
 fn settings(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
-    unique(book.accounts.iter().map(|setting| setting.reference.as_str()), Invalid::UnknownSetting(String::new()), Invalid::SameAccount)?;
+    unique(
+        book.accounts.iter().map(|setting| setting.account.as_str()),
+        Invalid::UnknownSetting(String::new()),
+        Invalid::SameAccount,
+    )?;
     for setting in &book.accounts {
-        if !known.accounts.contains(&setting.reference) {
-            return Err(Invalid::UnknownSetting(setting.reference.clone()));
+        if !known.accounts.contains(&setting.account) {
+            return Err(Invalid::UnknownSetting(setting.account.clone()));
         }
         if setting.usage_cap.is_some_and(|cap| !(1..=100).contains(&cap)) {
-            return Err(Invalid::Cap(setting.reference.clone()));
+            return Err(Invalid::Cap(setting.account.clone()));
         }
     }
     Ok(())
@@ -166,10 +163,6 @@ pub fn validate(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
     unique(book.rules.iter().map(|rule| rule.id.as_str()), Invalid::NoId, Invalid::SameId)?;
     unique(book.pools.iter().map(|pool| pool.id.as_str()), Invalid::NoPoolId, Invalid::SamePool)?;
     for pool in &book.pools {
-        if let Some(entry) = pool.accounts.iter().find(|entry| pool_id(entry).is_some()) {
-            let shown = if pool.name.trim().is_empty() { pool.id.clone() } else { pool.name.clone() };
-            return Err(Invalid::NestedPool(shown, entry.clone()));
-        }
         if let Some(account) = pool.accounts.iter().find(|account| !known.accounts.contains(account)) {
             let shown = if pool.name.trim().is_empty() { pool.id.clone() } else { pool.name.clone() };
             return Err(Invalid::UnknownAccount(shown, account.clone()));

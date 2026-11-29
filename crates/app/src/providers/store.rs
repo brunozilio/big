@@ -77,6 +77,7 @@ mod tests {
             id: String::new(),
             lapsed: false,
             way: String::new(),
+            handle: String::new(),
         };
         book.connect(ModelProvider::new("keyed"), account);
         store.save(&book).expect("save");
@@ -99,6 +100,7 @@ mod tests {
             id: String::new(),
             lapsed: false,
             way: String::new(),
+            handle: String::new(),
         };
         store.update(&mut |book| book.connect(ModelProvider::new("keyed"), account.clone())).expect("update");
 

@@ -7,13 +7,11 @@ import { Icon } from '@/ui/icon'
 import { Collapse } from '@/ui/motion'
 import { type T, useT } from '@/i18n'
 import { RuleEditor } from './AiRuleEditor'
-import { moved, refName, whenText } from './aiRules'
-
-const SPREAD = { order: 'routing.spreadOrder', rotate: 'routing.spreadRotate', headroom: 'routing.spreadHeadroom' } as const
+import { moved, refName, spreadLabel, whenText } from './aiRules'
 
 function summary(rule: AiRule, routing: AiRouting, pools: AiPool[], t: T): string {
   const used = rule.use.length === 0 ? t('routing.nothingUsed') : rule.use.map((ref) => refName(ref, routing, pools, t)).join(', ')
-  return [rule.name.trim() ? whenText(rule, routing, t) : null, used, t(SPREAD[rule.spread])].filter(Boolean).join(' · ')
+  return [rule.name.trim() ? whenText(rule, routing, t) : null, used, spreadLabel(rule, routing)].filter(Boolean).join(' · ')
 }
 
 interface RowProps {

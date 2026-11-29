@@ -141,7 +141,7 @@ describe('provedores de IA no modo mock', () => {
     await pick(view, editor, 'Adicionar conta ou pool', /xAI API/)
     await saved(view)
     const first = (await api.aiRouting()).rules[0]
-    expect(first).toMatchObject({ name: '', when: [], use: ['grok:c-grok-api'], model: null, spread: 'order' })
+    expect(first).toMatchObject({ name: '', when: [], use: [{ account: 'acct-grok-api' }], model: null, spread: 'order' })
     expect(reached).toEqual([])
   })
 
@@ -162,11 +162,11 @@ describe('provedores de IA no modo mock', () => {
     await saved(view)
     const routing = await api.aiRouting()
     const pool = routing.pools.find((p) => p.name === 'Reserva')
-    expect(pool?.accounts).toEqual(['claude:c-claude-dev'])
+    expect(pool?.accounts).toEqual(['acct-claude-dev'])
     expect(routing.rules[0]).toMatchObject({
       id: 'r-store-plans',
       when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }, { field: 'person', values: ['u-ana'] }],
-      use: ['claude:c-claude', `pool:${pool?.id}`],
+      use: [{ account: 'acct-claude' }, { pool: pool?.id }],
       spread: 'headroom',
     })
   })
@@ -177,10 +177,10 @@ describe('provedores de IA no modo mock', () => {
     fireEvent.change(view.getByLabelText('Limite de Claude · Claude Team'), { target: { value: '' } })
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
     await saved(view)
-    const caps = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.ref, a.usageCap]))
-    expect(caps['claude:c-claude-dev']).toBe(70)
-    expect(caps['claude:c-claude']).toBeNull()
-    expect(caps['claude:c-claude-ops']).toBe(90)
+    const caps = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.id, a.usageCap]))
+    expect(caps['acct-claude-dev']).toBe(70)
+    expect(caps['acct-claude']).toBeNull()
+    expect(caps['acct-claude-ops']).toBe(90)
   })
 
   test('reordena regras e contas do pool, e descarta', async () => {
@@ -196,7 +196,7 @@ describe('provedores de IA no modo mock', () => {
     await saved(view)
     const routing = await api.aiRouting()
     expect(routing.rules.map((r) => r.id)).toEqual(['r-caio', 'r-store-plans', 'r-always'])
-    expect(routing.pools[0]?.accounts).toEqual(['claude:c-claude', 'claude:c-claude-ops', 'claude:c-claude-dev'])
+    expect(routing.pools[0]?.accounts).toEqual(['acct-claude', 'acct-claude-ops', 'acct-claude-dev'])
   })
 
   test('o erro de validação do servidor aparece', async () => {
@@ -205,5 +205,61 @@ describe('provedores de IA no modo mock', () => {
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     expect((await view.findByRole('alert', {}, wait)).textContent).toContain('precisa usar pelo menos uma conta ou pool')
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
+  })
+
+  test('a conta mostra a forma e as janelas que o servidor declara, e a janela escolhida sai no salvar', async () => {
+    const { api, view } = await opened()
+    const grok = view.container.querySelector('[data-account="acct-grok-api"]') as HTMLElement
+    expect(within(grok).getByText('Chave de API')).toBeTruthy()
+    expect(within(grok).queryByRole('combobox')).toBeNull()
+    const ops = view.container.querySelector('[data-account="acct-claude-ops"]') as HTMLElement
+    expect(within(ops).getByText('48% usado')).toBeTruthy()
+    await pick(view, ops, 'Janela de Claude · Claude Max · ops', 'Mais usada')
+    expect(within(ops).getByText('91% usado')).toBeTruthy()
+    const team = view.container.querySelector('[data-account="acct-claude"]') as HTMLElement
+    await pick(view, team, 'Janela de Claude · Claude Team', 'Semana')
+    await saved(view)
+    const windows = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.id, a.window]))
+    expect(windows['acct-claude']).toBe('week')
+    expect(windows['acct-claude-ops']).toBeNull()
+    expect(reached).toEqual([])
+  })
+
+  test('os modelos de uma regra são os que as contas dela declaram', async () => {
+    const { view } = await opened()
+    fireEvent.click(view.getByRole('button', { name: 'Nova regra' }))
+    const editor = rules(view).querySelector('li') as HTMLElement
+    await pick(view, editor, 'Adicionar conta ou pool', /xAI API/)
+    fireEvent.keyDown(within(editor).getByRole('combobox', { name: 'Modelo' }), { key: 'Enter' })
+    expect(view.queryByRole('option', { name: 'Claude Opus' })).toBeNull()
+    fireEvent.keyDown(await view.findByRole('option', { name: 'Padrão' }), { key: 'Escape' })
+    await pick(view, editor, 'Adicionar conta ou pool', 'Claude produção')
+    await pick(view, editor, 'Modelo', 'Claude Opus')
+    expect(within(editor).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Em ordem', 'Revezar', 'Mais folga'])
+  })
+
+  test('campos e distribuições vêm do servidor, sem lista fixa na tela', async () => {
+    const api = await started()
+    const base = api.aiRouting
+    setApi({
+      ...api,
+      aiRouting: async () => {
+        const routing = await base()
+        return {
+          ...routing,
+          fields: [...routing.fields, { key: 'zone', label: 'Zona', values: [{ id: 'z1', label: 'Zona Um' }] }],
+          spreads: [{ key: 'custom', label: 'Sob medida' }],
+        }
+      },
+    })
+    const view = shown(<AiProvidersView onConnect={() => undefined} />)
+    await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+    fireEvent.click(view.getByRole('button', { name: 'Nova regra' }))
+    const editor = rules(view).querySelector('li') as HTMLElement
+    expect(within(editor).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Sob medida'])
+    fireEvent.click(within(editor).getByRole('button', { name: 'Condição' }))
+    await pick(view, editor, 'Campo', 'Zona')
+    await pick(view, editor, 'Zona', 'Zona Um')
+    expect(reached).toEqual([])
   })
 })

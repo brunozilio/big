@@ -107,6 +107,7 @@ export function apiKeyWay(
     holder: "service",
     basis: way.basis ?? "api",
     label: said(way.label),
+    name: pick(language, "API key", "Clave de API", "Chave de API"),
     button: pick(language, "Connect", "Conectar", "Conectar"),
     site: way.site,
     fields: [

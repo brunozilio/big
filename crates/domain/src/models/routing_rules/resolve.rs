@@ -21,7 +21,7 @@ fn usable(
             continue;
         }
         let standing = check(model, &account);
-        match standing.skip(book.cap(&account)) {
+        match standing.skip(book.cap(&account), book.window(&account)) {
             Some(skip) if !routing.skipped.iter().any(|skipped| skipped.account == account) => {
                 routing.skipped.push(Skipped { account, rule: rule.id.clone(), skip });
             }
@@ -42,7 +42,7 @@ fn spread(mut kept: Vec<Kept>, book: &RoutingBook, rule: &AiRule, turn: &Turn<'_
         }
         Spread::Rotate => {}
         Spread::Headroom => {
-            let room = |kept: &Kept| kept.standing.headroom(book.cap(&kept.account));
+            let room = |kept: &Kept| kept.standing.headroom(book.cap(&kept.account), book.window(&kept.account));
             kept.sort_by(|a, b| room(b).total_cmp(&room(a)));
         }
     }
