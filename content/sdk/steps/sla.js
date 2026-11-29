@@ -15,7 +15,7 @@ function listed(value) {
 }
 
 async function calendarOf(ctx, opts) {
-  if (opts.calendar === false) return undefined;
+  if (!opts.calendar) return undefined;
   const chosen = object(opts.calendar);
   const year = new Date(ctx.now()).getUTCFullYear();
   const args = { from: `${year}-01-01`, to: `${year + 1}-12-31` };

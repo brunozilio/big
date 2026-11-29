@@ -211,7 +211,7 @@ import { approve } from "sdk/steps";
 
 export default workflow({
   name: "prazo",
-  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail", calendar: false })],
+  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail" })],
 });
 "#;
 

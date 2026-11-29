@@ -13,14 +13,20 @@ import { workflow, role } from "sdk";
 import { approve } from "sdk/steps";
 export default workflow({
   name: "prazo",
-  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail", calendar: false })],
+  steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail" })],
 });
 "#;
 
 const BUSINESS: &str = r#"
 import { workflow } from "sdk";
 import { approve } from "sdk/steps";
-export default workflow({ name: "uteis", steps: [approve({ sla: "1d" })] });
+export default workflow({ name: "uteis", steps: [approve({ sla: "1d", calendar: true })] });
+"#;
+
+const WALL: &str = r#"
+import { workflow } from "sdk";
+import { approve } from "sdk/steps";
+export default workflow({ name: "corrido", steps: [approve({ sla: "1d" })] });
 "#;
 
 const PLAIN: &str = r#"
@@ -97,7 +103,7 @@ async fn without_an_answer_the_request_is_reminded_climbs_to_the_next_role_and_t
 const PICKY: &str = r#"
 import { workflow, role } from "sdk";
 import { approve } from "sdk/steps";
-export default workflow({ name: "exigente", steps: [approve({ assignTo: role("gerente"), sla: "24h", remind: ["20h"], escalate: [role("diretor"), role("ceo")], calendar: false })] });
+export default workflow({ name: "exigente", steps: [approve({ assignTo: role("gerente"), sla: "24h", remind: ["20h"], escalate: [role("diretor"), role("ceo")] })] });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,7 +135,18 @@ async fn a_wrong_answer_after_the_escalation_keeps_the_deadline_and_the_new_assi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_clock_counts_business_hours_by_default() {
+async fn the_clock_counts_wall_hours_by_default() {
+    let world = World::new();
+    world.workflow("corrido", WALL);
+    let kernel = world.start().await;
+    let id = kernel.create_item("corrido", json!({})).expect("item");
+    let waiting = until(&kernel, &id, |item| !item.deadlines.is_empty()).await;
+    let at = notified_at(&waiting);
+    assert_eq!(waiting.deadlines.values().next().expect("deadline").due, at + 24 * HOUR);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_calendar_counts_business_hours() {
     let world = World::new();
     world.workflow("uteis", BUSINESS);
     let kernel = world.start().await;
@@ -162,7 +179,7 @@ async fn a_wait_without_an_sla_keeps_no_clock_and_the_tick_leaves_it_alone() {
 const HELD: &str = r#"
 import { workflow, role } from "sdk";
 import { approve } from "sdk/steps";
-export default workflow({ name: "segura", steps: [approve({ sla: "24h", escalate: [role("diretor")], calendar: false })] });
+export default workflow({ name: "segura", steps: [approve({ sla: "24h", escalate: [role("diretor")] })] });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]

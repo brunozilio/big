@@ -103,8 +103,8 @@ import { approve, handoff } from "sdk/steps";
 export default workflow({
   name: "prazo",
   steps: [
-    approve({ assignTo: role("gerente"), sla: "24h", remind: ["4h", "nunca"], escalate: [role("diretor")], onExpire: "fail" }),
-    handoff({ sla: "2d", calendar: false, onExpire: "pass" }),
+    approve({ assignTo: role("gerente"), sla: "24h", remind: ["4h", "nunca"], escalate: [role("diretor")], onExpire: "fail", calendar: true }),
+    handoff({ sla: "2d", onExpire: "pass" }),
   ],
 });
 "#;
@@ -133,6 +133,7 @@ fn an_sla_sends_the_clock_with_the_holidays_and_an_expired_wait_follows_on_expir
     let wanted =
         json!({ "capability": "calendar", "action": "holidays", "args": { "from": "1970-01-01", "to": "1971-12-31" } });
     assert_eq!((&calls[0]["args"], &calls[0]["optional"]), (&wanted, &json!(true)));
+    assert!(calls.iter().all(|command| command["step"] != "handoff"), "no calendar, no holidays call");
     let waits = of_kind(&asked, "wait.human");
     let sla = json!({
         "within": 86_400_000,
