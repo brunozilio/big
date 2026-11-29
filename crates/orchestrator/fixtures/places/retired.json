@@ -1,0 +1,472 @@
+{
+  "schema_version": 1,
+  "imports": [],
+  "exports": [],
+  "ids": [
+    {
+      "from": "route:/api/ai/routing/preview",
+      "to": null,
+      "reason": "the AI routing screen no longer previews a rule; the resolution is covered by the server tests"
+    },
+    {
+      "from": "route:/api/browser",
+      "to": null,
+      "reason": "the device relay pairs any device the linked content declares; the browser moved to its own repository"
+    },
+    {
+      "from": "route:/mcp/browser",
+      "to": null,
+      "reason": "the browser is a resource of the generic MCP route, asked for in the mcp-resources header"
+    },
+    {
+      "from": "action:github/code.branches",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.files_diff",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.git_credentials",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.merge",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.merge_branches",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.open_pull_request",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.pull_request",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.pull_requests",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.repos",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.resolve_thread",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.review_comments",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/code.submit_review",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.job_log",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.pending_deployments",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.review_deployment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.run",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:github/pipelines.runs",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.attach",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.comment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.create_issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.fields",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.link_issues",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.schema",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.search",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.set_impediment",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.statuses",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.transition",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:jira/tracker.update_issue",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:sonarqube/quality.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:sonarqube/quality.report",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.findings",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:veracode/security.status",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:github",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:jira",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:sonarqube",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:veracode",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.deployment.waiting",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.closed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.merged",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.pr.updated",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.review.submitted",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:github.run.finished",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.comment.added",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.impediment.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.issue.created",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:jira.status.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.accounts_and_roles",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.identity",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:aws/cloud.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/mcp.tools",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.aggregate",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.dashboard",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.dashboards",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.entities",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.hosts",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.incident",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.incidents",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metric",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metric_context",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.metrics",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.monitors",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.notebook",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.notebooks",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.search",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:datadog/observability.trace",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:figma/design.frame",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.cancel",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.create",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.get",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:mock-changes/changes.update",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.cases",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.create_case",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.create_cycle",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.finish_cycle",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.options",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.projects",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "action:zephyr/tests.record",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:aws",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:datadog",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:figma",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:mock-changes",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "connector:zephyr",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "event:mock-changes.status.changed",
+      "to": null,
+      "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    }
+  ]
+}

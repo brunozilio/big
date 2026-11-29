@@ -46,6 +46,7 @@ fn application(first: &Path, second: &Path) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_of_an_application_gets_a_worktree_per_repository_and_its_own_workflows() {
+    crate::kinds::declared_for_tests();
     let mut world = World::new();
     world.init_git();
     let first = world.dir.path().join("web");
@@ -169,6 +170,7 @@ export default workflow({
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_application_s_variables_reach_its_commands_and_agents_without_entering_the_item() {
+    crate::kinds::declared_for_tests();
     let mut world = World::new();
     world.init_git();
     world.workflow("ambiente", ENVIRONMENT);

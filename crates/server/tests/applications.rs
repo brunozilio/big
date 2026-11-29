@@ -37,6 +37,8 @@ async fn the_first_run_starts_without_any_application() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn applications_are_created_changed_checked_and_removed() {
+    let declared = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places");
+    let _ = content::use_folder(declared);
     let world = World::new().await;
     let (web, api) = (folder(&world, "web"), folder(&world, "api"));
     let body = json!({

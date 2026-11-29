@@ -139,6 +139,11 @@ pub fn listed(language: Language) -> Vec<RepositoryKind> {
 }
 
 #[cfg(test)]
+pub(crate) fn declared_for_tests() {
+    let _ = content::use_folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places"));
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -147,13 +152,13 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_content_declares_the_five_kinds_in_the_language_asked() {
+    fn the_platform_only_declares_a_folder_the_agent_works_in_directly() {
         let english = listed_in(None, Language::English);
-        assert_eq!(keys(&english), ["application", "library", "configuration", "infrastructure", "tests"]);
-        assert_eq!(english[1].label, "Library");
-        let portuguese = listed_in(None, Language::Portuguese);
-        assert_eq!(portuguese[0].label, "Aplicação");
-        assert_eq!(listed_in(None, Language::Spanish)[4].label, "Pruebas");
+        assert_eq!(keys(&english), ["folder"]);
+        assert_eq!(english[0].label, "Folder");
+        assert_eq!(english[0].workspace, IN_PLACE);
+        assert_eq!(listed_in(None, Language::Portuguese)[0].label, "Pasta");
+        assert!(fields_in(None, Language::English).is_empty(), "the fields come from the content a package brings");
     }
 
     #[test]
@@ -171,8 +176,9 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_content_declares_the_fields_of_a_place_and_skips_what_it_cannot_read() {
-        let found = fields_in(None, Language::Portuguese);
+    fn a_package_declares_the_fields_of_a_place_and_what_cannot_be_read_is_skipped() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places");
+        let found = fields_in(Some(&fixture), Language::Portuguese);
         let keys: Vec<&str> = found.iter().map(|field| field.key.as_str()).collect();
         assert_eq!(keys, ["remote", "run", "verify", "e2e", "e2eDirectory"]);
         assert_eq!(found[1].label, "Rodar");
@@ -180,18 +186,21 @@ mod tests {
         assert_eq!(found[4].kind, SUBFOLDER);
         let odd = json!([{ "key": "a", "type": "nada" }, { "key": "b", "type": "text" }, { "key": "b", "type": "lines" }, { "type": "text" }]);
         assert_eq!(declared_fields(odd).iter().map(|field| field.key.as_str()).collect::<Vec<_>>(), ["b"]);
-        assert!(closing().contains("AddRepository"));
+    }
+
+    #[test]
+    fn the_tool_offers_the_declared_kinds_and_only_the_declared_fields() {
         let spec = content::value_in(None, "tools/conditional/AddRepository.ts", "spec").unwrap_or_default();
         let properties = &spec["input"]["properties"];
-        assert_eq!(properties["run"]["type"], "array", "the tool asks for each declared field");
-        assert_eq!(properties["e2eDirectory"]["type"], "string");
-        assert!(properties["remote"].is_null(), "a field with nothing to tell the agent stays out");
-        assert_eq!(properties["kind"]["enum"][0], "application");
+        assert_eq!(properties["kind"]["enum"], json!(["folder"]));
+        assert!(properties["run"].is_null(), "with no package the platform asks for no development field");
+        assert!(properties["directory"].is_object());
+        assert_eq!(closing(), "");
     }
 
     #[test]
     fn each_field_is_cleaned_by_the_type_it_declares() {
-        let fields = fields_in(None, Language::English);
+        let fields = fields_in(Some(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places")), Language::English);
         let clean = |name: &str, value: Value| normalized(&fields, name, &value);
         assert_eq!(clean("run", json!(" bun dev ")), Ok(Some(json!(["bun dev"]))));
         assert_eq!(clean("verify", json!(["bun test", " ", " lint "])), Ok(Some(json!(["bun test", "lint"]))));

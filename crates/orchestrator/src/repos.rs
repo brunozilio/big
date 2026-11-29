@@ -203,6 +203,7 @@ mod tests {
 
     #[test]
     fn the_application_s_repositories_come_in_order_with_their_commands() {
+        crate::kinds::declared_for_tests();
         let input = json!({ "application": { "repositories": [
             { "id": "web", "directory": "/src/web", "kind": "application", "bindings": { "code": { "connection": "c", "value": "acme/web" } },
               "run": "bun dev", "verify": ["bun test", " "] },

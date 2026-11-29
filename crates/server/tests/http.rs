@@ -277,8 +277,9 @@ async fn connections_list_sign_in_with_a_device_choose_an_account_and_disconnect
     );
     let kinds: Vec<&str> =
         listed["repositoryKinds"].as_array().into_iter().flatten().filter_map(|kind| kind["key"].as_str()).collect();
-    assert_eq!(kinds, ["application", "library", "configuration", "infrastructure", "tests"]);
-    assert_eq!(listed["repositoryKinds"][0], json!({ "key": "application", "label": "Aplicação" }));
+    assert_eq!(kinds, ["folder"], "the platform only knows a folder; a package brings its own kinds");
+    assert_eq!(listed["repositoryKinds"][0], json!({ "key": "folder", "label": "Pasta", "workspace": "folder" }));
+    assert_eq!(listed["repositoryFields"], json!([]));
     fixture("connections", &listed);
     let (status, started) =
         world.send(Method::POST, "/api/connections/fake/start", Some(json!({ "fields": {} }))).await;
