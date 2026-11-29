@@ -13,6 +13,7 @@ pub struct Checkout {
     pub kind: String,
     pub fields: Value,
     pub read_only: bool,
+    pub in_place: bool,
 }
 
 impl Checkout {
@@ -24,6 +25,7 @@ impl Checkout {
             kind: String::new(),
             fields: Value::Null,
             read_only: false,
+            in_place: true,
         }
     }
 }
@@ -78,6 +80,7 @@ fn checkout(repository: &Value) -> Checkout {
         name,
         directory,
         kind: text(repository, "kind"),
+        in_place: crate::kinds::in_place(&text(repository, "kind")),
         fields: own_fields(repository),
         read_only: repository["readOnly"].as_bool() == Some(true),
     }
@@ -96,6 +99,7 @@ pub fn of_input(input: &Value, fallback: Option<&Path>) -> Vec<Checkout> {
         kind: String::new(),
         fields: Value::Null,
         read_only: false,
+        in_place: false,
     }]
 }
 
@@ -159,6 +163,12 @@ fn kind_note(kind: &str) -> String {
 }
 
 pub fn summary(worktree: &Worktree, base: Option<&str>, commit: Option<&str>) -> Value {
+    if worktree.checkout.in_place && !worktree.checkout.read_only {
+        return json!({
+            "id": worktree.checkout.id, "name": worktree.checkout.name, "worktree": worktree.path.to_string_lossy(),
+            "inPlace": true,
+        });
+    }
     if worktree.checkout.read_only {
         return json!({
             "id": worktree.checkout.id, "name": worktree.checkout.name, "worktree": worktree.path.to_string_lossy(),
@@ -174,6 +184,14 @@ pub fn summary(worktree: &Worktree, base: Option<&str>, commit: Option<&str>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_worked_in_place_reports_no_branch_base_or_commit() {
+        let checkout = Checkout { id: "n".into(), name: "notas".into(), ..Checkout::scratch(Path::new("/w/notas")) };
+        let tree = Worktree { checkout, path: PathBuf::from("/w/notas"), branch: String::new() };
+        let shown = summary(&tree, Some("abc"), Some("def"));
+        assert_eq!(shown, json!({ "id": "n", "name": "notas", "worktree": "/w/notas", "inPlace": true }));
+    }
 
     #[test]
     fn an_item_without_an_application_has_the_default_directory_only() {

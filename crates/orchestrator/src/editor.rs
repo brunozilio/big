@@ -57,6 +57,7 @@ mod tests {
             kind: String::new(),
             fields: serde_json::Value::Null,
             read_only: false,
+            in_place: false,
         }
     }
 

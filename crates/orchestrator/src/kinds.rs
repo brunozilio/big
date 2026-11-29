@@ -12,6 +12,14 @@ pub struct RepositoryKind {
     pub key: String,
     #[serde(default)]
     pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub workspace: String,
+}
+
+pub const IN_PLACE: &str = "folder";
+
+pub fn in_place(kind: &str) -> bool {
+    !kind.is_empty() && listed(Language::English).iter().any(|known| known.key == kind && known.workspace == IN_PLACE)
 }
 
 fn declared(found: Value) -> Vec<RepositoryKind> {
@@ -156,8 +164,8 @@ mod tests {
         }"#;
         std::fs::write(folder.path().join(FILE), source).expect("file");
         let found = listed_in(Some(folder.path()), Language::English);
-        let mobile = RepositoryKind { key: "mobile".into(), label: "Mobile app".into() };
-        let docs = RepositoryKind { key: "docs".into(), label: "docs".into() };
+        let mobile = RepositoryKind { key: "mobile".into(), label: "Mobile app".into(), workspace: String::new() };
+        let docs = RepositoryKind { key: "docs".into(), label: "docs".into(), workspace: String::new() };
         assert_eq!(found, [mobile, docs]);
         assert_eq!(serde_json::to_value(&found[0]).expect("json"), json!({ "key": "mobile", "label": "Mobile app" }));
     }
@@ -194,6 +202,18 @@ mod tests {
         assert_eq!(clean("mine", json!(" valor ")), Ok(Some(json!("valor"))));
         assert_eq!(clean("mine", json!({ "a": 1 })), Ok(Some(json!({ "a": 1 }))));
         assert_eq!(clean("mine", Value::Null), Ok(None));
+    }
+
+    #[test]
+    fn a_kind_can_declare_that_the_agent_works_in_the_folder_itself() {
+        let folder = tempfile::tempdir().expect("folder");
+        let source = r#"export function kinds() { return [{ key: "notes", label: "Notas", workspace: "folder" }, { key: "app" }]; }"#;
+        std::fs::write(folder.path().join(FILE), source).expect("file");
+        let found = listed_in(Some(folder.path()), Language::English);
+        assert_eq!(found[0].workspace, IN_PLACE);
+        assert!(found[1].workspace.is_empty(), "with nothing declared the place keeps its own git worktree");
+        assert!(!in_place("application"), "the shipped kinds keep a worktree");
+        assert!(!in_place(""));
     }
 
     #[test]

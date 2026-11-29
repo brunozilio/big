@@ -91,6 +91,12 @@ pub async fn worktree(
     if checkout.read_only {
         return consulted(shared, checkout, branch).await;
     }
+    if checkout.in_place {
+        let folder = checkout.directory.clone().filter(|folder| folder.is_dir()).ok_or_else(|| {
+            Failure::permanent(format!("the place {} has no folder on this machine", checkout.name))
+        })?;
+        return Ok(Worktree { checkout, path: folder, branch: String::new() });
+    }
     let (data, branch) = (shared.config.data.clone(), branch.to_owned());
     let folder = repos::folder(&branch, &checkout.id);
     let (repo, named) = (checkout.directory.clone(), branch.clone());
@@ -130,8 +136,9 @@ pub async fn worktrees(shared: &Shared, item: &ItemId, wanted: Option<&str>) -> 
 }
 
 async fn heads(worktrees: &[Worktree]) -> Result<Vec<Option<String>>, Failure> {
-    let places: Vec<PathBuf> = worktrees.iter().map(|worktree| worktree.path.clone()).collect();
-    blocking(move || places.iter().map(|place| git::head(place)).collect()).await
+    let places: Vec<Option<PathBuf>> =
+        worktrees.iter().map(|worktree| (!worktree.checkout.in_place).then(|| worktree.path.clone())).collect();
+    blocking(move || places.iter().map(|place| place.as_deref().and_then(git::head)).collect()).await
 }
 
 pub fn in_place(command: &Command) -> bool {
@@ -345,7 +352,7 @@ impl AgentEffect<'_> {
         let collected = self.drive(&request).await?;
         let pushed: Vec<(PathBuf, String)> = trees
             .iter()
-            .filter(|tree| !here && !tree.checkout.read_only)
+            .filter(|tree| !here && !tree.checkout.read_only && !tree.checkout.in_place)
             .map(|tree| (tree.path.clone(), tree.branch.clone()))
             .collect();
         blocking(move || {
