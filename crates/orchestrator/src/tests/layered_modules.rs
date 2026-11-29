@@ -86,3 +86,65 @@ fn the_bundle_is_kept_until_a_file_it_read_changes_or_one_appears_in_a_higher_la
     let shadowed = bundle(&layers.resources(), "workflows/zz.ts").expect("shadowed");
     assert!(named(&shadowed).is_some_and(|code| code.contains("three")), "a file in a higher layer wins at once");
 }
+
+fn listed(imports: &[(&str, &str)], exports: &str) -> String {
+    let imports: Vec<String> =
+        imports.iter().map(|(from, to)| format!(r#"{{ "from": "{from}", "to": "{to}" }}"#)).collect();
+    format!(r#"{{ "schema_version": 1, "imports": [{}], "exports": [{exports}] }}"#, imports.join(","))
+}
+
+#[test]
+fn a_resource_layer_declares_its_own_redirects_and_the_higher_layer_wins() {
+    let layers = Layered::new();
+    let user = listed(&[("workflows/lib/old.ts", "workflows/lib/user.ts")], "");
+    let moved = r#"{ "from": "workflows/lib/kit.ts", "to": "workflows/lib/pkg.ts", "names": ["moved"] }"#;
+    let repo = listed(&[("workflows/lib/old.ts", "workflows/lib/repo.ts"), ("agents/lib/old.ts", "agents/lib/new.ts")], moved);
+    placed(layers.user.path(), content::retired::TABLE, &user);
+    placed(layers.repo.path(), content::retired::TABLE, &repo);
+    placed(layers.user.path(), "workflows/lib/user.ts", "export const named = \"user\";\n");
+    placed(layers.repo.path(), "workflows/lib/repo.ts", "export const named = \"repo\";\n");
+    placed(layers.user.path(), "workflows/lib/kit.ts", "export const kept = \"-kept\";\n");
+    placed(layers.user.path(), "workflows/lib/pkg.ts", "export const moved = \"-moved\";\n");
+    placed(
+        layers.repo.path(),
+        "workflows/zz.ts",
+        "import { workflow } from \"sdk\";\nimport { named } from \"./lib/old\";\nimport { moved, kept } from \"./lib/kit\";\nexport default workflow({ name: named + moved + kept, steps: [] });\n",
+    );
+    let script = crate::activation::Script::load(&layers.resources(), "zz").expect("the workflow loads");
+    assert_eq!(script.target["workflow"], "repo-moved-kept");
+    placed(layers.user.path(), "agents/lib/new.ts", "export const said = \"novo\";\n");
+    placed(layers.repo.path(), "agents/zz.ts", "import { said } from \"./lib/old\";\nexport const spec = { name: \"zz\" };\nexport default said;\n");
+    let (_, body) = front(&layers.resources(), "zz");
+    assert_eq!(body, "novo", "an agent reads the redirects of the resource layers too");
+}
+
+const GUARDED: &str = r#"import { refused } from "./lib/guard";
+export const spec = { name: "zz" };
+export const hooks = { PreToolUse: [{ matcher: "Bash", run: (input: any) => refused(input.tool_input.command) }] };
+export const intercept = { tool: [{ matcher: "Read", run: (input: any, ctx: any, next: any) => next(input) }] };
+export default "Guarda.";
+"#;
+
+#[test]
+fn an_agent_s_hooks_and_interceptors_import_through_the_layers_of_the_agent() {
+    let layers = Layered::new();
+    placed(
+        layers.user.path(),
+        "agents/lib/guard.ts",
+        "export const refused = (command: string) => command.includes(\"rm\") ? { decision: \"block\", reason: \"camada\" } : null;\n",
+    );
+    placed(layers.repo.path(), "agents/zz.ts", GUARDED);
+    let (header, _) = front(&layers.resources(), "zz");
+    let config = agent_engine::tools::subagent_config::AgentConfig::parse(&header).expect("config");
+    let workspace = agent_engine::tools::Workspace::new(layers.repo.path());
+    let input = |command: &str| serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } });
+    let pre = agent_engine::hooks::HookEvent::PreToolUse;
+    let blocked = config.hooks.run(pre, "Bash", input("rm -rf x"), &workspace).expect("ran");
+    assert_eq!(blocked.blocked.as_deref(), Some("camada"), "the helper of the other layer is read");
+    assert_eq!(config.hooks.run(pre, "Bash", input("ls"), &workspace).expect("ran").blocked, None);
+    let run = &config.intercept.tool[0].run;
+    let (file, _) = run.rsplit_once('#').expect("an export");
+    assert_eq!(content::unscoped(file), layers.repo.path().join("agents/zz.ts").display().to_string());
+    let (_, modules) = content::scoped_modules(file).expect("kept").expect("modules");
+    assert!(modules.iter().any(|(path, _)| path == "agents/lib/guard.ts"), "{modules:?}");
+}

@@ -182,6 +182,13 @@ impl Resources {
     }
 
     fn runs_from(&self, found: &Resource) -> String {
+        let runs = self.on_disk(found);
+        let scope = crate::bundle::Layers(self).scope();
+        let source: content::Shared = Arc::new(crate::bundle::Owned(self.clone()));
+        content::scoped(&runs, &scope, &found.path, source)
+    }
+
+    fn on_disk(&self, found: &Resource) -> String {
         if found.origin == Origin::Builtin {
             return format!("{}{}", agent_engine::hooks::BUILTIN_SCRIPT, found.path);
         }

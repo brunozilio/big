@@ -41,8 +41,7 @@ fn default_fixtures(file: &Path) -> PathBuf {
 }
 
 fn execute(file: &Path, name: Option<String>, fixtures: &Path, item: &str) -> Result<ExitCode, String> {
-    let text = std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let workflow = without_sdk_imports(&text);
+    let workflow = content::workflow_run::load(file)?;
     let names = content::workflow_run::describe(&workflow)?;
     let chosen = match name {
         Some(name) if names.contains(&name) => name,
@@ -68,12 +67,4 @@ fn execute(file: &Path, name: Option<String>, fixtures: &Path, item: &str) -> Re
 fn read_json(path: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-}
-
-fn without_sdk_imports(text: &str) -> String {
-    let package = format!("\"{}\"", crate::sdk::package_name());
-    text.lines()
-        .filter(|line| !(line.trim_start().starts_with("import ") && line.contains(&package)))
-        .collect::<Vec<_>>()
-        .join("\n")
 }

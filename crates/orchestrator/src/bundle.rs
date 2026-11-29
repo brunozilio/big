@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::resources::{Resources, script_candidates};
 
-pub const ENTRY: &str = "@entry";
+pub use content::workflow_run::ENTRY;
 
 const SDK: &str = "sdk";
 
@@ -23,6 +23,26 @@ impl Layers<'_> {
     }
 }
 
+pub(crate) struct Owned(pub(crate) Resources);
+
+impl content::Source for Owned {
+    fn text(&self, path: &str) -> Option<String> {
+        Layers(&self.0).text(path)
+    }
+
+    fn base(&self, from: &str, spec: &str) -> Result<String, String> {
+        Layers(&self.0).base(from, spec)
+    }
+
+    fn candidates(&self, base: &str) -> Vec<String> {
+        Layers(&self.0).candidates(base)
+    }
+
+    fn tables(&self) -> Vec<String> {
+        Layers(&self.0).tables()
+    }
+}
+
 impl content::Source for Layers<'_> {
     fn text(&self, path: &str) -> Option<String> {
         self.0.find(path).map(|found| found.text)
@@ -33,8 +53,8 @@ impl content::Source for Layers<'_> {
             let folder = Path::new(from).parent().unwrap_or(Path::new(""));
             content::normalized(&folder.join(spec))
                 .ok_or_else(|| format!("the import {spec} leaves the resource folders"))
-        } else if spec == SDK || spec.starts_with("sdk/") {
-            Ok(spec.to_owned())
+        } else if let Some(path) = content::sdk_path(spec) {
+            Ok(path)
         } else {
             Err(format!("the import {spec} is not the sdk nor a relative path"))
         }
@@ -43,13 +63,15 @@ impl content::Source for Layers<'_> {
     fn candidates(&self, base: &str) -> Vec<String> {
         if base == SDK { script_candidates("sdk/index") } else { script_candidates(base) }
     }
+
+    fn tables(&self) -> Vec<String> {
+        let layered = self.0.layer_dirs().filter_map(|(_, dir)| content::user_text(Some(dir), content::retired::TABLE));
+        layered.chain(content::retired::layers()).collect()
+    }
 }
 
 pub fn bundle(resources: &Resources, root: &str) -> Result<Bundle, String> {
     let layers = Layers(resources);
-    let sdk = content::Walk::new(&layers).resolve(SDK, SDK, &[])?;
-    let mut modules = layers.modules(&[&sdk, root])?;
-    let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
-    modules.push((ENTRY.to_owned(), format!("import {};\nexport {{ host }} from {};\n", quoted(root), quoted(&sdk))));
+    let modules = content::workflow_run::bundled(&layers, &layers.scope(), root)?;
     Ok(Bundle { modules })
 }

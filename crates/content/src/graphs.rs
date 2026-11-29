@@ -39,6 +39,10 @@ impl Source for Traced<'_> {
     fn candidates(&self, base: &str) -> Vec<String> {
         self.source.candidates(base)
     }
+
+    fn tables(&self) -> Vec<String> {
+        self.source.tables()
+    }
 }
 
 #[derive(Clone)]
@@ -94,7 +98,7 @@ pub fn modules_from(
 }
 
 fn keyed(source: &dyn Source, key: u64, entries: &[&str]) -> Result<Vec<(String, String)>, String> {
-    let tables = hashed(&super::retired::layers());
+    let tables = hashed(&source.tables());
     let known = graphs().lock().ok().and_then(|graphs| graphs.get(&key).cloned());
     if let Some(graph) = known.filter(|graph| graph.tables == tables)
         && holds(source, &graph.probes)

@@ -61,8 +61,8 @@ pub fn hook(event: HookEvent, at: usize, hook: &Handler) -> Result<(), String> {
 
 fn script_file(command: &str) -> bool {
     match super::scripts::target(command) {
-        (file, "default") => file.ends_with(".js"),
-        (file, _) => file.ends_with(".js") || file.ends_with(".ts"),
+        (file, "default") => content::unscoped(file).ends_with(".js"),
+        (file, _) => content::unscoped(file).ends_with(".js") || content::unscoped(file).ends_with(".ts"),
     }
 }
 

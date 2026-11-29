@@ -25,6 +25,7 @@ mod render;
 mod render_graph_tests;
 pub mod retired;
 pub mod schema;
+mod scopes;
 #[cfg(test)]
 mod sdk_tests;
 #[cfg(test)]
@@ -34,9 +35,10 @@ pub mod workflow_run;
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use graphs::modules_from;
+pub use scopes::{Shared, scoped, scoped_modules, unscoped};
 pub use modules::{
     Source, Walk, bytes_in, exported_with, exports_with, listed, listed_in, modules, modules_at, modules_in,
-    modules_with, normalized,
+    modules_with, normalized, package, sdk_path,
 };
 pub use place::{
     Mode, folder, home, installs, is_linked, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,

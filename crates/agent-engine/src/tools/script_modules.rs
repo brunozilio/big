@@ -26,6 +26,11 @@ impl script::Host for Refused {
 }
 
 pub(crate) fn loaded(file: &str) -> Result<Loaded, String> {
+    if let Some(scoped) = content::scoped_modules(file) {
+        let (entry, modules) = scoped?;
+        return Ok(Loaded { entry, modules });
+    }
+    let file = content::unscoped(file);
     let entry = match file.strip_prefix(BUILTIN_SCRIPT) {
         Some(path) => path.to_owned(),
         None => std::path::absolute(file).map_err(|error| format!("{file}: {error}"))?.display().to_string(),

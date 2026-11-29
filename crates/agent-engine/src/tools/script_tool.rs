@@ -57,6 +57,7 @@ impl Origin {
     }
 
     pub fn of_script(shown: &str, home: Option<&Path>) -> Self {
+        let shown = content::unscoped(shown);
         let owned = |home: &Path| {
             let folder = home.join(brand::DIR);
             let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());

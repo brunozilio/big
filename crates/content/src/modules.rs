@@ -3,7 +3,6 @@ use std::path::{Component, Path, PathBuf};
 
 use script::typescript::compile_named;
 
-const SDK: &str = "sdk/";
 const ENDINGS: [&str; 5] = ["", ".ts", ".js", "/index.ts", "/index.js"];
 
 pub fn normalized(path: &Path) -> Option<String> {
@@ -44,6 +43,23 @@ pub trait Source {
     fn base(&self, from: &str, spec: &str) -> Result<String, String>;
 
     fn candidates(&self, base: &str) -> Vec<String>;
+
+    fn tables(&self) -> Vec<String> {
+        super::retired::layers()
+    }
+}
+
+pub fn package() -> String {
+    format!("@{}/sdk", brand::COMPANY.to_lowercase())
+}
+
+pub fn sdk_path(spec: &str) -> Option<String> {
+    let package = package();
+    let rest = spec.strip_prefix(package.as_str()).or_else(|| spec.strip_prefix("sdk"))?;
+    if rest.is_empty() {
+        return Some("sdk".to_owned());
+    }
+    rest.strip_prefix('/').filter(|rest| !rest.is_empty()).map(|rest| format!("sdk/{rest}"))
 }
 
 pub struct Walk<'a> {
@@ -62,10 +78,11 @@ impl std::fmt::Debug for Walk<'_> {
 
 impl<'a> Walk<'a> {
     pub fn new(source: &'a dyn Source) -> Self {
+        let tables = source.tables();
         Self {
             source,
-            retired: super::retired::table(),
-            moved: super::moved::table(),
+            retired: tables.iter().flat_map(|text| super::retired::parse(text)).collect(),
+            moved: tables.iter().flat_map(|text| super::moved::parse(text)).collect(),
             seen: BTreeSet::new(),
             modules: Vec::new(),
         }
@@ -105,9 +122,9 @@ impl<'a> Walk<'a> {
     }
 }
 
-struct Layered<'a> {
-    folder: Option<&'a Path>,
-    entry: Option<(&'a str, &'a str)>,
+pub(crate) struct Layered<'a> {
+    pub(crate) folder: Option<&'a Path>,
+    pub(crate) entry: Option<(&'a str, &'a str)>,
 }
 
 impl Source for Layered<'_> {
@@ -140,8 +157,8 @@ impl Source for Layered<'_> {
             let joined = parent.join(spec);
             let base = if on_disk(from) { absolute(&joined) } else { normalized(&joined) };
             base.ok_or_else(|| format!("the import {spec} leaves the content folder"))
-        } else if spec.starts_with(SDK) {
-            Ok(spec.to_owned())
+        } else if let Some(path) = sdk_path(spec) {
+            Ok(path)
         } else {
             Err(format!("the import {spec} is neither the sdk nor a relative path"))
         }
@@ -173,7 +190,7 @@ fn content_path(folder: Option<&Path>, file: &Path) -> Option<String> {
     })
 }
 
-fn entry_of(folder: Option<&Path>, entry: &str) -> Result<String, String> {
+pub(crate) fn entry_of(folder: Option<&Path>, entry: &str) -> Result<String, String> {
     let path = Path::new(entry);
     if !path.is_absolute() {
         return Ok(entry.to_owned());

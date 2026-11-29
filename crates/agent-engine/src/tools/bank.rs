@@ -152,11 +152,20 @@ pub fn load(name: &str, host: &str, has: impl Fn(&str) -> bool) -> Result<Value,
     let format = Format::declared()?;
     let script = named(name)?;
     usable(&script, host, has)?;
-    let code = script::bank::callable(&script.path, &script.source()?, &format.entry)?;
+    let code = callable(&script.path, None, &format.entry)?;
     Ok(json!({ "name": script.name, "code": code, "entry": format.entry }))
 }
 
 const ADAPTED: &str = "scripts/adapted.ts";
+
+fn callable(path: &str, source: Option<&str>, entry: &str) -> Result<String, String> {
+    let folder = content::folder();
+    let (root, modules) = match source {
+        Some(source) => content::modules_with(folder.as_deref(), path, source)?,
+        None => content::modules_at(folder.as_deref(), path)?,
+    };
+    script::bank::bundled(&modules, &root, entry)
+}
 
 pub fn propose(name: &str, source: &str) -> Result<String, String> {
     let format = Format::declared()?;
@@ -164,7 +173,7 @@ pub fn propose(name: &str, source: &str) -> Result<String, String> {
     if !format.inside(&format.proposed, &path) {
         return Err(format!("{name} cannot name a proposed script"));
     }
-    script::bank::callable(&path, source, &format.entry)?;
+    callable(&path, Some(source), &format.entry)?;
     content::editing_root().ok_or("this installation keeps no content folder to write the script in")?;
     content::write(&path, &format!("{}\n", source.trim_end())).map_err(|error| error.to_string())?;
     Ok(path)
@@ -172,7 +181,7 @@ pub fn propose(name: &str, source: &str) -> Result<String, String> {
 
 pub fn compile(source: &str, host: &str, has: impl Fn(&str) -> bool) -> Result<Value, String> {
     let format = Format::declared()?;
-    let code = script::bank::callable(ADAPTED, source, &format.entry)?;
+    let code = callable(ADAPTED, Some(source), &format.entry)?;
     let spec = script::exported(ADAPTED, source, &format.spec).unwrap_or(Value::Null);
     let named = spec["name"].as_str().unwrap_or("adapted").to_owned();
     let spec = content::call(MODULE, "described", &json!({ "path": ADAPTED, "spec": spec })).unwrap_or(spec);
@@ -203,7 +212,7 @@ pub fn adapt(
     let adapted = content::call(MODULE, "adapted", &json!({ "answer": answer }))
         .ok_or_else(|| format!("{MODULE} did not answer adapted"))?;
     let source = text(&adapted["source"]);
-    if let Err(error) = script::bank::callable(ADAPTED, &source, &Format::declared()?.entry) {
+    if let Err(error) = callable(ADAPTED, Some(&source), &Format::declared()?.entry) {
         return Err(format!("the small model's script does not compile ({error}); its answer was:\n{answer}"));
     }
     Ok(json!({ "source": source, "notes": adapted["notes"] }))
@@ -306,5 +315,47 @@ mod tests {
         let result: Value = serde_json::from_str(&done.outcome.expect("ran")).expect("json");
         assert_eq!(result["total"], 6);
         assert_eq!(result["folders"], json!([{ "path": "src", "count": 5 }, { "path": ".", "count": 1 }]));
+    }
+
+    struct Nothing;
+
+    impl script::Host for Nothing {
+        fn call(&self, function: &str, _: Value) -> Result<Value, String> {
+            Err(format!("{function} is not here"))
+        }
+    }
+
+    fn ran(code: &str) -> Value {
+        let source = format!("export default async function () {{ return await ({code}).run({{ n: 2 }}); }}");
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let limit = script::Limit::Busy(std::time::Duration::from_secs(5));
+        let modules = [("zz.js".to_owned(), source)];
+        script::run_modules(&modules, "zz.js", "default", &[], std::sync::Arc::new(Nothing), stop, limit).expect("ran")
+    }
+
+    #[test]
+    fn a_banked_script_imports_the_sdk_its_own_helper_a_retired_path_and_a_moved_name() {
+        let folder = tempfile::tempdir().expect("folder");
+        let placed = |path: &str, text: &str| {
+            let file = folder.path().join(path);
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+            std::fs::write(file, text).expect("write");
+        };
+        placed(
+            content::retired::TABLE,
+            r#"{ "schema_version": 1, "imports": [{ "from": "sdk/old/flow.js", "to": "sdk/flow.js" }],
+  "exports": [{ "from": "sdk/zz/old.js", "to": "sdk/zz/new.js", "names": ["moved"] }] }"#,
+        );
+        placed("sdk/zz/old.js", "export const kept = \"kept\";\n");
+        placed("sdk/zz/new.js", "export const moved = \"moved\";\n");
+        placed("scripts/lib/zz-twice.ts", "export const twice = (n: number): number => n * 2;\n");
+        let source = "import { slugOf } from \"sdk/old/flow\";\nimport { moved, kept } from \"sdk/zz/old.js\";\nimport { twice } from \"./lib/zz-twice\";\nexport const spec = { name: \"zz-imports\", description: \"Imports helpers.\", tools: [] };\nexport async function run(input: { n: number }) { return [slugOf(\"Olá Mundo\"), twice(input.n), moved + kept]; }\n";
+        placed("scripts/zz-imports.ts", source);
+        assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()));
+        let expected = json!(["ola-mundo", 4, "movedkept"]);
+        let loaded = load("zz-imports", AGENT, |_| true).expect("loads");
+        assert_eq!(ran(loaded["code"].as_str().unwrap_or_default()), expected);
+        let compiled = compile(source, AGENT, |_| true).expect("compiles");
+        assert_eq!(ran(compiled["code"].as_str().unwrap_or_default()), expected);
     }
 }

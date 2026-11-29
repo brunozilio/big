@@ -28,7 +28,7 @@ pub fn parse(text: &str) -> Vec<Retired> {
         .collect()
 }
 
-pub(crate) fn layers() -> Vec<String> {
+pub fn layers() -> Vec<String> {
     let shown = |bytes: &[u8]| brand::text(String::from_utf8_lossy(bytes).trim_end_matches('\n'));
     let user = crate::user_text(crate::folder().as_deref(), TABLE);
     let linked = crate::links()

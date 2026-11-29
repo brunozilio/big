@@ -36,7 +36,7 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
 }
 
 pub fn package_name() -> String {
-    format!("@{}/sdk", brand::COMPANY.to_lowercase())
+    content::package()
 }
 
 fn manifest() -> String {
