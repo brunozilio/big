@@ -25,16 +25,10 @@ export type Part = { name: string; value?: string; filename?: string; contentTyp
 export const RECONNECT = "the access could not be renewed; reconnect the account";
 export const LOGIN_REQUIRED = "login required: ";
 
-export type BrowserEval = {
-  text: string;
-  frame?: { origin?: string; urlPrefix?: string };
-  tabId?: number;
-  url?: string;
-  sites: string[];
-};
+export type DeviceCall = { kind?: string; message: Record<string, unknown> };
 
-export function evaluate(ctx, request: BrowserEval): unknown {
-  return ctx.browser.eval(request);
+export function onDevice(ctx, call: DeviceCall): unknown {
+  return ctx.device.call(call);
 }
 export const DEFAULT_RETRY_AFTER_MS = 60_000;
 

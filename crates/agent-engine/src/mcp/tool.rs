@@ -112,8 +112,8 @@ impl Tool for McpTool {
     }
 
     fn effects(&self, input: &Value, _workspace: &Workspace) -> Vec<Effect> {
-        if self.server.name == domain::mcp::browser_server() {
-            return domain::browser_sites::effects(&self.server.name, &self.name, input);
+        if let Some(sites) = self.server.sites(&self.name, input) {
+            return domain::devices::effects(&self.server.name, &sites);
         }
         if let Some(declared) = &self.declared {
             return declared.operation(&self.server.name, input).map(Effect::Operation).into_iter().collect();
@@ -128,9 +128,7 @@ impl Tool for McpTool {
     }
 
     fn summary(&self, input: &Value) -> String {
-        if self.server.name == domain::mcp::browser_server()
-            && let Some(sites) = domain::browser_sites::subject(&self.name, input)
-        {
+        if let Some(sites) = self.server.sites(&self.name, input).and_then(|sites| domain::devices::subject(&sites)) {
             return sites;
         }
         summary_of(input)

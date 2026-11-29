@@ -134,33 +134,27 @@ export interface Suggested {
 
 export type Discovery = { state: 'idle' } | { state: 'running' } | { state: 'failed' } | { state: 'ready'; suggestions: Suggested[] }
 
-export interface ConnectedBrowser {
-  deviceId: string
-  name: string
-  platform: string
-  version: string
-}
-
 export interface PairedDevice {
   device: string
+  kind: string
   name: string
+  platform: string
   created: number
   connected: boolean
 }
 
-export interface BrowserStatus {
-  enabled: boolean
-  server: string
-  browsers: ConnectedBrowser[]
-  extensionFolder: string
-  tools: string[]
-  cloud?: boolean
-  devices?: PairedDevice[]
-  package?: string
-  build?: string | null
+export interface DeviceKind {
+  kind: string
 }
 
-export interface BrowserPairing {
+export interface DeviceStatus {
+  cloud: boolean
+  server: string
+  kinds: DeviceKind[]
+  devices: PairedDevice[]
+}
+
+export interface DevicePairing {
   code: string
   server: string
 }
@@ -308,10 +302,9 @@ export interface SettingsApi {
   permissionDiscovery(): Promise<Discovery>
   discoverPermissions(): Promise<Discovery>
   dismissDiscovery(): Promise<void>
-  browser(): Promise<BrowserStatus>
-  setBrowser(enabled: boolean): Promise<BrowserStatus>
-  pairBrowser(): Promise<BrowserPairing>
-  forgetBrowserDevice(device: string): Promise<void>
+  devices(): Promise<DeviceStatus>
+  pairDevice(): Promise<DevicePairing>
+  forgetDevice(device: string): Promise<void>
   people(): Promise<PersonRow[]>
   addPerson(person: NewPerson): Promise<{ id: string }>
   setPersonPassword(id: string, password: string): Promise<void>
@@ -349,10 +342,9 @@ export const SETTINGS_ROUTES = {
   moveMemory: '/api/memories/move',
   permissions: '/api/permissions',
   discovery: '/api/permissions/discover',
-  browser: '/api/browser',
-  extensionZip: '/api/browser/extension.zip',
-  pairing: '/api/browser/pairing',
-  device: (device: string) => `/api/browser/devices/${encodeURIComponent(device)}`,
+  devices: '/api/relay',
+  pairing: '/api/relay/pairing',
+  device: (device: string) => `/api/relay/devices/${encodeURIComponent(device)}`,
   people: '/api/admin/people',
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,

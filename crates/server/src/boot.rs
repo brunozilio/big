@@ -59,18 +59,18 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let runtime = tokio::runtime::Handle::current();
     let connected = crate::connected_mcp::for_runs(Arc::clone(&store), Arc::clone(&connectors), runtime);
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
-    let hub = browser::Hub::new();
-    connectors::browser::install(Arc::new(crate::connector_browser::Browsers::new(
+    let hub = device_relay::Hub::new();
+    let relayed = crate::relay_service::Relayed::new(
         hub.clone(),
-        Arc::clone(&store),
-        browser::Settings::configured(&launch.data),
-    )));
+        device_relay::Settings::configured(&launch.data),
+        launch.data.join("attachments"),
+    );
+    connectors::device::install(Arc::new(crate::relay_service::ForConnectors::new(relayed.clone(), Arc::clone(&store))));
     let services = services
         .with_applications(crate::memories::applications(Arc::clone(&store)))
         .with_connected_mcp(connected)
         .with_ledger(Arc::new(crate::worklog::StoredWorklog::configured(Arc::clone(&store), Arc::clone(&redactor))))
-        .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, Arc::clone(&store)));
-    crate::browsers::install(&hub, &launch.data, address.port());
+        .with_device_mcp(app::DeviceMcp::new(Arc::new(relayed)));
     if let Err(error) = crate::mcp::token(&launch.data) {
         tracing::warn!(%error, "the token other agents use for the MCP resources could not be written");
     }
@@ -98,7 +98,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         client,
         engine: Some(engine),
         data: launch.data,
-        browser: hub,
+        devices: hub,
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), stop).await;
     drop(handle);

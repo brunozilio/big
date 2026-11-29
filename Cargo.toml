@@ -28,7 +28,7 @@ page = { path = "crates/page" }
 store = { path = "crates/store" }
 orchestrator = { path = "crates/orchestrator" }
 sync = { path = "crates/sync" }
-browser = { path = "crates/browser" }
+device-relay = { path = "crates/device-relay" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

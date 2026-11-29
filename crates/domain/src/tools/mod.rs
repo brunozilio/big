@@ -1,9 +1,9 @@
 pub mod agents;
 pub mod artifact;
 pub mod brief_edits;
-pub mod browser_sites;
 pub mod channel_relay;
 pub mod code_mode;
+pub mod devices;
 pub mod executable;
 pub mod extensions;
 pub mod hooks;

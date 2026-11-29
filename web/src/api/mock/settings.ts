@@ -2,7 +2,7 @@ import { ApiError } from '../http'
 import type { Application } from '../contract'
 import type {
   ApplicationMemory,
-  BrowserStatus,
+  DeviceStatus,
   Discovery,
   Grant,
   Kept,
@@ -56,7 +56,7 @@ function shelfOf(tree: MemoryTree, shelf: Shelf): Kept | undefined {
   return tree.applications.flatMap((application) => application.repositories).find((repository) => repository.directory === shelf.directory)
 }
 
-function missing(key: 'unknownTeam' | 'unknownPerson' | 'unknownMemory'): ApiError {
+function missing(key: 'unknownTeam' | 'unknownPerson' | 'unknownMemory' | 'unknownDevice'): ApiError {
   return new ApiError(404, 'not_found', say(key))
 }
 
@@ -91,14 +91,16 @@ function initialGrants(): Grant[] {
   ]
 }
 
-function initialBrowser(): BrowserStatus {
+function initialDevices(): DeviceStatus {
+  const now = Math.floor(Date.now() / 1000)
   return {
-    enabled: true,
+    cloud: false,
     server: globalThis.location?.origin ?? 'http://localhost:7999',
-    browsers: [{ deviceId: 'd-1', name: 'Chrome', platform: 'macOS', version: '158' }],
-    extensionFolder: '~/.big/browser-extension',
-    tools: ['navigate', 'read_page', 'click', 'type'],
-    devices: [{ device: 'd-1', name: 'Chrome no Mac', created: Math.floor(Date.now() / 1000) - 10 * DAY, connected: true }],
+    kinds: [{ kind: 'browser' }],
+    devices: [
+      { device: 'd-1', kind: 'browser', name: 'Chrome no Mac', platform: 'mac', created: now - 10 * DAY, connected: true },
+      { device: 'd-2', kind: 'browser', name: 'Chrome do notebook', platform: 'win', created: now - 3 * DAY, connected: false },
+    ],
   }
 }
 
@@ -141,10 +143,10 @@ function memoryApi(wait: Wait, applications: () => Application[]): Pick<Settings
   }
 }
 
-function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'browser' | 'setBrowser' | 'pairBrowser' | 'forgetBrowserDevice'> {
+function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'devices' | 'pairDevice' | 'forgetDevice'> {
   let grants = initialGrants()
   let discovery: Discovery = { state: 'idle' }
-  let browser = initialBrowser()
+  let devices = initialDevices()
   return {
     permissions: () => wait(() => ({ grants: structuredClone(grants), problem: null })),
     savePermissions: (next) =>
@@ -168,16 +170,12 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
       wait(() => {
         discovery = { state: 'idle' }
       }),
-    browser: () => wait(() => structuredClone(browser)),
-    setBrowser: (enabled) =>
+    devices: () => wait(() => structuredClone(devices)),
+    pairDevice: () => wait(() => ({ code: 'DEMO-4821', server: devices.server })),
+    forgetDevice: (device) =>
       wait(() => {
-        browser = { ...browser, enabled }
-        return structuredClone(browser)
-      }),
-    pairBrowser: () => wait(() => ({ code: 'DEMO-4821', server: browser.server })),
-    forgetBrowserDevice: (device) =>
-      wait(() => {
-        browser = { ...browser, devices: (browser.devices ?? []).filter((paired) => paired.device !== device) }
+        if (!devices.devices.some((paired) => paired.device === device)) throw missing('unknownDevice')
+        devices = { ...devices, devices: devices.devices.filter((paired) => paired.device !== device) }
       }),
   }
 }

@@ -11,15 +11,6 @@ use tower::ServiceExt;
 
 const ROUTE: &str = "/mcp";
 
-async fn call(
-    world: &World,
-    token: Option<&str>,
-    session: Option<&str>,
-    body: &Value,
-) -> (StatusCode, Option<String>, Value) {
-    asked(world, &[("mcp-resources", "browser")], token, session, body).await
-}
-
 async fn asked(
     world: &World,
     headers: &[(&str, &str)],
@@ -55,30 +46,28 @@ fn token(world: &World) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn another_agent_reaches_the_browser_tools_with_the_token() {
+async fn another_agent_opens_a_session_with_the_token() {
     let world = World::new().await;
     assert_eq!(brand::mcp_server::ROUTE.trim(), ROUTE);
     assert_eq!(brand::mcp_server::RESOURCES_HEADER.trim(), "mcp-resources");
+    let project = world.dir.path().display().to_string();
+    let memory = [("mcp-resources", "memory"), ("mcp-project", project.as_str())];
     let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
-    let (status, _, refused) = call(&world, Some("wrong"), None, &list).await;
+    let (status, _, refused) = asked(&world, &memory, Some("wrong"), None, &list).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
     let token = token(&world);
     assert_eq!(token.len(), 64);
     let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "other", "version": "1" } } });
-    let (status, session, hello) = call(&world, Some(&token), None, &initialize).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(hello["result"]["serverInfo"]["name"], json!(browser::server_name()));
+    let (status, session, hello) = asked(&world, &memory, Some(&token), None, &initialize).await;
+    assert_eq!(status, StatusCode::OK, "{hello}");
     let session = session.expect("a session id");
     let notified = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-    assert_eq!(call(&world, Some(&token), Some(&session), &notified).await.0, StatusCode::ACCEPTED);
-    let (status, kept, tools) = call(&world, Some(&token), Some(&session), &list).await;
+    assert_eq!(asked(&world, &memory, Some(&token), Some(&session), &notified).await.0, StatusCode::ACCEPTED);
+    let (status, kept, tools) = asked(&world, &memory, Some(&token), Some(&session), &list).await;
     assert_eq!((status, kept.as_deref()), (StatusCode::OK, Some(session.as_str())));
-    assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(browser::tools().len()));
-    let tabs = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "tabs_context_mcp", "arguments": {} } });
-    let (_, _, answer) = call(&world, Some(&token), Some(&session), &tabs).await;
-    assert_eq!(answer["result"]["isError"], json!(true), "{answer}");
-    world.send(Method::PUT, "/api/browser", Some(json!({ "enabled": false }))).await;
-    assert_eq!(call(&world, Some(&token), Some(&session), &list).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(4));
+    let device = [("mcp-resources", "probe")];
+    assert_eq!(asked(&world, &device, Some(&token), None, &list).await.0, StatusCode::BAD_REQUEST);
 }
 
 fn text(answer: &Value) -> String {
@@ -108,9 +97,6 @@ async fn another_agent_reads_and_writes_memory_and_gets_only_the_resources_it_na
     let search = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "memory_search", "arguments": { "query": "deploys" } } });
     let (_, _, found) = asked(&world, &memory, Some(&token), None, &search).await;
     assert!(text(&found).contains("Deploys go out on Tuesdays"), "{found}");
-    let both = [("mcp-resources", "memory,browser"), ("mcp-project", project.as_str())];
-    let (_, _, tools) = asked(&world, &both, Some(&token), None, &list).await;
-    assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(4 + browser::tools().len()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -185,6 +171,4 @@ async fn a_resource_gets_what_it_needs_from_the_headers_and_says_what_it_is() {
     let (_, _, hello) = asked(&world, &chosen, Some(&token), None, &initialize).await;
     let instructions = hello["result"]["instructions"].as_str().unwrap_or_default();
     assert!(instructions.starts_with("- connection: "), "{hello}");
-    let (_, status) = world.send(Method::GET, "/api/browser", None).await;
-    assert_eq!(status["mcp"]["headers"]["mcp-resources"], "browser", "{status}");
 }

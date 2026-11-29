@@ -325,6 +325,18 @@ const MIGRATIONS: &[&str] = &[
         data TEXT NOT NULL
     );
 ",
+    "
+    DROP TABLE browser_devices;
+    CREATE TABLE relay_devices (
+        token TEXT PRIMARY KEY,
+        device TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created INTEGER NOT NULL
+    );
+    CREATE INDEX relay_devices_owner ON relay_devices (owner);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

@@ -8,6 +8,7 @@ pub mod extras;
 mod http;
 mod http_listen;
 mod local;
+pub mod devices;
 mod pool;
 mod script_server;
 mod servers;
@@ -27,6 +28,7 @@ pub use self::error::McpError;
 pub use self::http::{HttpTransport, parse};
 pub use self::local::LocalTransport;
 pub use self::pool::McpPool;
+pub use self::script_server::{Extra, ScriptServer};
 pub use self::servers::{ServerSpec, parse_config, servers};
 pub use self::stdio::StdioTransport;
 #[doc(hidden)]
@@ -82,6 +84,9 @@ pub trait Transport: Send + Sync {
     fn close(&self) {}
     fn tools_changed(&self) -> bool {
         false
+    }
+    fn sites(&self, _tool: &str, _input: &Value) -> Option<Vec<Option<String>>> {
+        None
     }
 }
 
@@ -197,6 +202,10 @@ impl McpServer {
         let duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
         tracing::event!(target: "timing", tracing::Level::DEBUG, timing = "mcp.initialize", mcp.server = %self.name, duration_us, "timing");
         Ok(())
+    }
+
+    pub fn sites(&self, tool: &str, input: &Value) -> Option<Vec<Option<String>>> {
+        self.transport.sites(tool, input)
     }
 
     pub fn name(&self) -> &str {

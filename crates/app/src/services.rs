@@ -31,33 +31,18 @@ impl std::fmt::Debug for ConnectedMcp {
     }
 }
 
-pub type BrowserAsk = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
+pub use agent_engine::mcp::devices::ModelAsk;
 
-type BrowserOf = Arc<dyn Fn(&str, Vec<PathBuf>, Option<BrowserAsk>) -> Option<domain::mcp::LocalMcp> + Send + Sync>;
+#[derive(Debug, Clone, Default)]
+pub struct DeviceMcp(Option<Arc<dyn domain::devices::DeviceRelay>>);
 
-#[derive(Clone, Default)]
-pub struct BrowserMcp(Option<BrowserOf>);
-
-impl BrowserMcp {
-    pub fn new(
-        server: impl Fn(&str, Vec<PathBuf>, Option<BrowserAsk>) -> Option<domain::mcp::LocalMcp> + Send + Sync + 'static,
-    ) -> Self {
-        Self(Some(Arc::new(server)))
+impl DeviceMcp {
+    pub fn new(relay: Arc<dyn domain::devices::DeviceRelay>) -> Self {
+        Self(Some(relay))
     }
 
-    pub fn for_run(
-        &self,
-        session: &str,
-        roots: Vec<PathBuf>,
-        ask: Option<BrowserAsk>,
-    ) -> Option<domain::mcp::LocalMcp> {
-        self.0.as_ref().and_then(|server| server(session, roots, ask))
-    }
-}
-
-impl std::fmt::Debug for BrowserMcp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("BrowserMcp").field(&self.0.is_some()).finish()
+    pub fn relay(&self) -> Option<&Arc<dyn domain::devices::DeviceRelay>> {
+        self.0.as_ref()
     }
 }
 
@@ -76,7 +61,7 @@ pub struct LocalServices {
     pub mcp_auth: crate::McpAuth,
     pub secrets: Arc<dyn crate::SecretStore>,
     pub connected_mcp: ConnectedMcp,
-    pub browser_mcp: BrowserMcp,
+    pub device_mcp: DeviceMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
 }
@@ -160,13 +145,13 @@ impl LocalServices {
             mcp_auth: crate::McpAuth::new(Arc::clone(&stores.secrets), http),
             secrets: stores.secrets,
             connected_mcp: ConnectedMcp::default(),
-            browser_mcp: BrowserMcp::default(),
+            device_mcp: DeviceMcp::default(),
             ledger: None,
         }
     }
 
-    pub fn with_browser_mcp(mut self, browser: BrowserMcp) -> Self {
-        self.browser_mcp = browser;
+    pub fn with_device_mcp(mut self, devices: DeviceMcp) -> Self {
+        self.device_mcp = devices;
         self
     }
 

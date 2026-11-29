@@ -19,9 +19,9 @@ const ALLOWED: [(&str, &[&str]); 19] = [
     ("content", &["brand", "script"]),
     (
         "server",
-        &["app", "brand", "domain", "orchestrator", "connectors", "store", "sync", "page", "browser", "platform", "database"],
+        &["app", "brand", "domain", "orchestrator", "connectors", "store", "sync", "page", "device-relay", "platform", "database"],
     ),
-    ("browser", &["brand", "domain"]),
+    ("device-relay", &["brand"]),
     ("page", &[]),
     ("database", &[]),
     ("platform", &[]),

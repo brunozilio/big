@@ -128,14 +128,14 @@ fn segments(path: &str) -> Vec<&str> {
 fn needed(method: &Method, parts: &[&str]) -> Option<Grant> {
     let changes = method != Method::GET && method != Method::HEAD;
     match parts {
-        ["api", "permissions" | "browser" | "memories"] if changes => Some(Grant::Admin),
+        ["api", "permissions" | "memories"] if changes => Some(Grant::Admin),
         ["api", "permissions", "discover"] | ["api", "fs", "dirs"] | ["api", "memories", "move"] => Some(Grant::Admin),
         ["api", "items" | "sessions", _, "open"] | ["api", "agents", _, "kill"] => Some(Grant::Admin),
         ["api", "admin", ..] => Some(Grant::Admin),
         ["api", "library", ..] => Some(Grant::Author),
         [
             "api",
-            "items" | "sessions" | "btw" | "connections" | "applications" | "attachments" | "inbox" | "browser",
+            "items" | "sessions" | "btw" | "connections" | "applications" | "attachments" | "inbox" | "relay",
             ..,
         ] if changes => Some(Grant::Use),
         _ => None,
@@ -368,19 +368,18 @@ mod tests {
         assert!(!allowed(&standing, Method::POST, "/api/items"));
         assert!(allowed(&standing, Method::GET, "/api/inbox"));
         assert!(!allowed(&standing, Method::POST, "/api/inbox/respond"));
-        assert!(!allowed(&standing, Method::POST, "/api/browser/pairing"));
-        assert!(!allowed(&standing, Method::DELETE, "/api/browser/devices/d-1"));
-        assert!(allowed(&standing, Method::GET, "/api/browser/devices"));
+        assert!(!allowed(&standing, Method::POST, "/api/relay/pairing"));
+        assert!(!allowed(&standing, Method::DELETE, "/api/relay/devices/d-1"));
+        assert!(allowed(&standing, Method::GET, "/api/relay"));
         assert!(allowed(&standing, Method::PUT, "/api/branding"));
         assert!(allowed(&standing, Method::PUT, "/api/onboarding"));
     }
 
     #[test]
-    fn the_inbox_and_the_own_browser_need_use_and_the_shared_browser_setting_needs_an_admin() {
+    fn the_inbox_and_the_own_devices_need_use() {
         assert_eq!(needed(&Method::POST, &segments("/api/inbox/respond")), Some(Grant::Use));
-        assert_eq!(needed(&Method::POST, &segments("/api/browser/pairing")), Some(Grant::Use));
-        assert_eq!(needed(&Method::DELETE, &segments("/api/browser/devices/d-1")), Some(Grant::Use));
-        assert_eq!(needed(&Method::PUT, &segments("/api/browser")), Some(Grant::Admin));
-        assert_eq!(needed(&Method::GET, &segments("/api/browser/extension.zip")), None);
+        assert_eq!(needed(&Method::POST, &segments("/api/relay/pairing")), Some(Grant::Use));
+        assert_eq!(needed(&Method::DELETE, &segments("/api/relay/devices/d-1")), Some(Grant::Use));
+        assert_eq!(needed(&Method::GET, &segments("/api/relay")), None);
     }
 }

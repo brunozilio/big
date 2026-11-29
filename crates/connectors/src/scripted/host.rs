@@ -98,16 +98,18 @@ impl Kept {
     }
 }
 
-fn evaluated(connection: Option<&str>, arguments: &Value) -> Result<Value, String> {
+fn on_device(connection: Option<&str>, function: &str, arguments: &Value) -> Result<Value, String> {
+    if function == "device.sites" {
+        return Ok(serde_json::json!(domain::devices::approved_sites()));
+    }
     let Some(connection) = connection else {
-        return Err(
-            "the browser is reached per connection, so it is offered only in calls, polls and accounts".to_owned()
-        );
+        return Err("a device is reached per connection, so it is offered only in calls, polls and accounts".to_owned());
     };
-    let Some(browser) = crate::browser::installed() else {
-        return Err("no browser is connected to this app for connectors".to_owned());
+    let Some(devices) = crate::device::installed() else {
+        return Err("no device relay is offered to connectors here".to_owned());
     };
-    browser.eval(connection, arguments)
+    let kind = arguments["kind"].as_str().unwrap_or_default();
+    devices.call(connection, kind, arguments["message"].clone())
 }
 
 impl Answers for Kept {
@@ -115,8 +117,8 @@ impl Answers for Kept {
         if function.starts_with("memory.") {
             return Some(kept(self.connection.as_deref(), function, arguments));
         }
-        if function == "browser.eval" {
-            return Some(evaluated(self.connection.as_deref(), arguments));
+        if function == "device.call" || function == "device.sites" {
+            return Some(on_device(self.connection.as_deref(), function, arguments));
         }
         self.inner.now(function, arguments)
     }
@@ -174,10 +176,10 @@ impl Answers for Local {
             "clock.now" => Ok(json!(Timestamp::now().as_second())),
             "net.site" => Ok(json!(domain::site::site(field(arguments, "url")))),
             "net.safeEndpoint" => Ok(json!(domain::mcp_oauth::endpoint_ok(field(arguments, "url")))),
-            "browser.eval" => {
-                Err("the browser is reached per connection, so it is offered only in calls, polls and accounts"
-                    .to_owned())
+            "device.call" => {
+                Err("a device is reached per connection, so it is offered only in calls, polls and accounts".to_owned())
             }
+            "device.sites" => Ok(json!(domain::devices::approved_sites())),
             "memory.get" | "memory.set" => {
                 Err("the connector memory is kept per connection, so it is offered only in calls, polls and accounts"
                     .to_owned())

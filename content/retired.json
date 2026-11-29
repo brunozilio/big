@@ -9,6 +9,11 @@
       "reason": "the AI routing screen no longer previews a rule; the resolution is covered by the server tests"
     },
     {
+      "from": "route:/api/browser",
+      "to": null,
+      "reason": "the device relay pairs any device the linked content declares; the browser moved to its own repository"
+    },
+    {
       "from": "route:/mcp/browser",
       "to": null,
       "reason": "the browser is a resource of the generic MCP route, asked for in the mcp-resources header"

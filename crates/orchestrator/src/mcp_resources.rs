@@ -70,13 +70,13 @@ mod tests {
     #[test]
     fn the_built_in_content_declares_what_each_resource_serves() {
         let declared = declared_in(None);
-        assert_eq!(names(&declared), "browser, memory, memory-read, connectors, connection");
-        assert_eq!(declared[1].needs, ["project"]);
-        assert_eq!(declared[4].needs, ["connection"]);
-        assert_eq!(declared[4].serves[0], Serve::Connector { connector: "*".into(), actions: vec![], writes: true });
-        let read = &declared[2].serves[0];
+        assert_eq!(names(&declared), "memory, memory-read, connectors, connection");
+        assert_eq!(declared[0].needs, ["project"]);
+        assert_eq!(declared[3].needs, ["connection"]);
+        assert_eq!(declared[3].serves[0], Serve::Connector { connector: "*".into(), actions: vec![], writes: true });
+        let read = &declared[1].serves[0];
         assert_eq!(read, &Serve::Host { host: "memory".into(), tools: vec!["memory_search".into()] });
-        let connectors = &declared[3].serves[0];
+        let connectors = &declared[2].serves[0];
         assert_eq!(connectors, &Serve::Connector { connector: "*".into(), actions: vec![], writes: false });
     }
 

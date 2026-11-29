@@ -38,6 +38,22 @@ pub fn found(folder: &Path, cwd: &Path, granted: &Granted) -> Vec<ServerSpec> {
     servers
 }
 
+pub type Extra = Arc<dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync>;
+
+struct Extended {
+    extra: Extra,
+    rest: StandaloneHost,
+}
+
+impl script::Host for Extended {
+    fn call(&self, function: &str, arguments: Value) -> Result<Value, String> {
+        match (self.extra)(function, &arguments) {
+            Some(answer) => answer,
+            None => script::Host::call(&self.rest, function, arguments),
+        }
+    }
+}
+
 pub struct ScriptServer {
     name: String,
     path: PathBuf,
@@ -48,7 +64,10 @@ pub struct ScriptServer {
     starter: crate::tools::Starter,
     busy: std::time::Duration,
     tools: Vec<Value>,
+    sited: Vec<String>,
+    instructions: Option<String>,
     capabilities: Capabilities,
+    extra: Option<Extra>,
 }
 
 impl std::fmt::Debug for ScriptServer {
@@ -62,7 +81,7 @@ impl ScriptServer {
         let shown = path.display().to_string();
         let loaded = script_modules::loaded(&shown).map_err(|error| format!("{shown}: {error}"))?;
         let exported = loaded.value("default").map_err(|error| format!("{shown}: {error}"))?;
-        let tools = exported["tools"]
+        let tools: Vec<Value> = exported["tools"]
             .as_object()
             .ok_or_else(|| format!("{shown}: export default {{ tools: {{ … }} }}"))?
             .iter()
@@ -76,10 +95,54 @@ impl ScriptServer {
             .collect();
         let capabilities = Capabilities::listed(exported.get("capabilities"), Declaration::ServerExport)
             .map_err(|error| format!("{shown}: {error}"))?;
+        let sited = sited(&loaded, &tools);
+        let instructions = exported["instructions"].as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned);
         let (name, path, cwd) = (name.to_owned(), path.to_path_buf(), cwd.to_path_buf());
         let starter = crate::tools::Starter::default();
         let busy = script::MOST_BUSY;
-        Ok(Self { name, path, loaded, cwd, access, origin: Origin::Project, starter, busy, tools, capabilities })
+        let origin = Origin::Project;
+        Ok(Self { name, path, loaded, cwd, access, origin, starter, busy, tools, sited, instructions, capabilities, extra: None })
+    }
+
+    #[must_use]
+    pub fn extended(mut self, extra: Extra) -> Self {
+        self.extra = Some(extra);
+        self
+    }
+
+    pub fn tools(&self) -> &[Value] {
+        &self.tools
+    }
+
+    pub fn instructions(&self) -> Option<&str> {
+        self.instructions.as_deref()
+    }
+
+    fn host(&self, stop: &Arc<AtomicBool>) -> Arc<dyn script::Host> {
+        let rest = StandaloneHost {
+            cwd: self.cwd.clone(),
+            access: self.access,
+            origin: self.origin,
+            starter: self.starter.clone(),
+            stop: Arc::clone(stop),
+            cancel: crate::model::CancellationToken::new(),
+            script: format!("the MCP server {}", self.name),
+            capabilities: self.capabilities.clone(),
+        };
+        match &self.extra {
+            Some(extra) => Arc::new(Extended { extra: Arc::clone(extra), rest }),
+            None => Arc::new(rest),
+        }
+    }
+
+    fn run(&self, export: &str, arguments: &Value) -> Result<Value, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let host = self.host(&stop);
+        let data = json!({ "cwd": self.cwd.display().to_string(), "server": self.name });
+        let arguments = std::slice::from_ref(arguments);
+        let limit = script::Limit::Busy(self.busy);
+        let call = script_modules::Call { export, arguments, data: &data, limit };
+        self.loaded.run(call, host, stop)
     }
 
     #[cfg(test)]
@@ -99,34 +162,50 @@ impl ScriptServer {
         if !self.tools.iter().any(|known| known["name"] == tool) {
             return text_result(format!("{} has no tool {tool}", self.name), true);
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        let host: Arc<dyn script::Host> = Arc::new(StandaloneHost {
-            cwd: self.cwd.clone(),
-            access: self.access,
-            origin: self.origin,
-            starter: self.starter.clone(),
-            stop: Arc::clone(&stop),
-            cancel: crate::model::CancellationToken::new(),
-            script: format!("the MCP server {}", self.name),
-            capabilities: self.capabilities.clone(),
-        });
-        let data = json!({ "cwd": self.cwd.display().to_string(), "server": self.name });
-        let export = format!("default.tools.{tool}.run");
-        let arguments = std::slice::from_ref(arguments);
-        let limit = script::Limit::Busy(self.busy);
-        let call = script_modules::Call { export: &export, arguments, data: &data, limit };
-        match self.loaded.run(call, host, stop) {
+        match self.run(&format!("default.tools.{tool}.run"), arguments) {
             Ok(Value::String(text)) => text_result(text, false),
             Ok(Value::Null) => text_result("", false),
+            Ok(value) if value["content"].is_array() => value,
             Ok(value) => text_result(value.to_string(), false),
             Err(error) => text_result(error, true),
         }
     }
 }
 
+fn sited(loaded: &Loaded, tools: &[Value]) -> Vec<String> {
+    tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .filter(|tool| loaded.exports(&format!("default.tools.{tool}.sites")))
+        .map(str::to_owned)
+        .collect()
+}
+
 impl McpEndpoint for ScriptServer {
     fn handle(&self, message: &Value) -> Option<Value> {
-        respond(message, &self.name, || self.tools.clone(), |tool, arguments| Ok(self.call(tool, arguments)))
+        let mut reply =
+            respond(message, &self.name, || self.tools.clone(), |tool, arguments| Ok(self.call(tool, arguments)))?;
+        if message["method"] == "initialize"
+            && let Some(instructions) = &self.instructions
+        {
+            reply["result"]["instructions"] = json!(instructions);
+        }
+        Some(reply)
+    }
+
+    fn sites(&self, tool: &str, input: &Value) -> Option<Vec<Option<String>>> {
+        if !self.sited.iter().any(|known| known == tool) {
+            return None;
+        }
+        let found = match self.run(&format!("default.tools.{tool}.sites"), input) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(%error, server = %self.name, tool, "a tool's sites do not read; the site is unknown");
+                return Some(vec![None]);
+            }
+        };
+        let listed = found.as_array().cloned().unwrap_or_default();
+        Some(listed.iter().map(|site| site.as_str().map(str::to_owned)).collect())
     }
 }
 

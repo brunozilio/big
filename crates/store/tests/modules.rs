@@ -7,7 +7,7 @@ use common::Fresh;
 use domain::factory::{Finding, FindingKind};
 use domain::workflow::ItemId;
 use serde_json::json;
-use store::{BrowserDevice, Store};
+use store::{RelayDevice, Store};
 
 fn finding(id: &str, kind: FindingKind, generation: &str) -> Finding {
     Finding {
@@ -24,8 +24,8 @@ fn finding(id: &str, kind: FindingKind, generation: &str) -> Finding {
     }
 }
 
-fn device(id: &str, owner: &str) -> BrowserDevice {
-    BrowserDevice { device: id.into(), owner: owner.into(), name: format!("Chrome {id}"), created: 1 }
+fn device(id: &str, owner: &str) -> RelayDevice {
+    RelayDevice { device: id.into(), owner: owner.into(), kind: "probe".into(), name: format!("Probe {id}"), created: 1 }
 }
 
 #[test]
@@ -83,18 +83,18 @@ fn a_generation_is_recorded_once_and_loads_back(fresh: Fresh) {
     assert_eq!(kept.files, json!({"agents/a.md": "h"}));
 }
 
-fn a_paired_browser_is_found_by_its_token_and_pairing_again_replaces_the_old_token(fresh: Fresh) {
+fn a_paired_device_is_found_by_its_token_and_pairing_again_replaces_the_old_token(fresh: Fresh) {
     let place = fresh();
     let store = place.open(0);
-    store.add_browser_device("t1", &device("a", "ana")).expect("pair");
-    assert_eq!(store.browser_device("t1").expect("read"), Some(device("a", "ana")));
-    store.add_browser_device("t2", &device("a", "ana")).expect("pair again");
-    assert_eq!(store.browser_device("t1").expect("read"), None);
-    store.add_browser_device("t3", &device("b", "bia")).expect("pair");
-    assert_eq!(store.browser_devices_of("ana").expect("list").len(), 1);
-    assert!(!store.forget_browser_device("bia", "a").expect("forget"));
-    assert!(store.forget_browser_device("ana", "a").expect("forget"));
-    assert_eq!(store.browser_device("t2").expect("read"), None);
+    store.add_relay_device("t1", &device("a", "ana")).expect("pair");
+    assert_eq!(store.relay_device("t1").expect("read"), Some(device("a", "ana")));
+    store.add_relay_device("t2", &device("a", "ana")).expect("pair again");
+    assert_eq!(store.relay_device("t1").expect("read"), None);
+    store.add_relay_device("t3", &device("b", "bia")).expect("pair");
+    assert_eq!(store.relay_devices_of("ana").expect("list").len(), 1);
+    assert!(!store.forget_relay_device("bia", "a").expect("forget"));
+    assert!(store.forget_relay_device("ana", "a").expect("forget"));
+    assert_eq!(store.relay_device("t2").expect("read"), None);
 }
 
 fn people_count_their_open_sessions(fresh: Fresh) {
@@ -128,7 +128,7 @@ scenarios!(
     a_connector_memory_is_kept_per_connection_and_name,
     a_finding_is_recorded_once_and_only_the_new_ones_come_back,
     a_generation_is_recorded_once_and_loads_back,
-    a_paired_browser_is_found_by_its_token_and_pairing_again_replaces_the_old_token,
+    a_paired_device_is_found_by_its_token_and_pairing_again_replaces_the_old_token,
     people_count_their_open_sessions,
     a_git_token_names_its_owner_and_connection,
 );

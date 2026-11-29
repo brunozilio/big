@@ -95,8 +95,7 @@ pub fn only_fetch(effects: &[Effect]) -> bool {
     !effects.is_empty() && effects.iter().all(|effect| matches!(effect, Effect::Fetch { .. }))
 }
 
-pub fn only_browser(effects: &[Effect]) -> bool {
-    let browser = crate::mcp::browser_server();
-    let remote = |effect: &Effect| matches!(effect, Effect::Remote { server } if *server == browser);
+pub fn only_devices(effects: &[Effect]) -> bool {
+    let remote = crate::devices::is_device_effect;
     effects.iter().any(remote) && effects.iter().all(|effect| remote(effect) || matches!(effect, Effect::Fetch { .. }))
 }

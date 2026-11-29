@@ -22,7 +22,7 @@ mod hard_tests;
 
 pub use allowed::{Allowed, Behavior, Grant, Rule};
 pub use context::{Bounds, Call, PolicyContext, Protected};
-pub use effect::{Declared, Effect, Exec, Place, SpawnKind, change_nothing, only_browser, only_fetch};
+pub use effect::{Declared, Effect, Exec, Place, SpawnKind, change_nothing, only_devices, only_fetch};
 pub use engine::PolicyEngine;
 pub use gate::{BLOCKED, Decision, Layer, MemoryAccess, Surface, listed};
 pub use info::{HookInfo, InterceptorInfo, PermissionsInfo};

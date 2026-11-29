@@ -13,8 +13,6 @@ use crate::state::Ctx;
 pub const SESSION_HEADER: &str = "mcp-session-id";
 const EXTERNAL: &str = "external";
 
-pub use resources::BROWSER;
-
 type Refusal = (StatusCode, String);
 
 mod connector;
@@ -124,13 +122,6 @@ fn connection(headers: &HeaderMap) -> Result<&str, Refusal> {
         let told = format!("This resource needs the {} header with a connection's name or id.", connection_header());
         (StatusCode::BAD_REQUEST, told)
     })
-}
-
-pub fn served_by(host: &str) -> Option<String> {
-    resources::declared()
-        .into_iter()
-        .find(|resource| resources::serves_only(resource, host))
-        .map(|resource| resource.name)
 }
 
 fn bundle(ctx: &Ctx, headers: &HeaderMap, id: &str) -> Result<McpBundle, Refusal> {

@@ -44,10 +44,10 @@ describe('primeira vez', () => {
     const providers = [{ key: 'jira' }, { key: 'claude-subscription', ai: true }]
     expect(stageOf('jira', providers)).toBe('connections')
     expect(stageOf('claude-subscription', providers)).toBe('ai')
-    expect(stageOf(null, providers, true)).toBe('browser')
+    expect(stageOf(null, providers, true)).toBe('devices')
     expect(stageOf('jira', providers, true)).toBe('connections')
-    expect(orderOf(true)[0]).toBe('browser')
-    expect(orderOf(false)).not.toContain('browser')
+    expect(orderOf(true)[0]).toBe('devices')
+    expect(orderOf(false)).not.toContain('devices')
   })
 
   test('sem a marca do instalador as etapas são as de sempre', async () => {

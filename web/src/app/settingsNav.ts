@@ -1,16 +1,16 @@
-export type SettingsTab = 'connections' | 'ai' | 'library' | 'browser' | 'permissions' | 'memory' | 'applications' | 'usage' | 'appearance' | 'account' | 'people'
+export type SettingsTab = 'connections' | 'ai' | 'library' | 'devices' | 'permissions' | 'memory' | 'applications' | 'usage' | 'appearance' | 'account' | 'people'
 
 export type SettingsGroup = 'workspace' | 'agent' | 'preferences'
 
 export const SETTINGS_GROUPS: readonly { key: SettingsGroup; tabs: readonly SettingsTab[] }[] = [
   { key: 'workspace', tabs: ['connections', 'ai', 'applications', 'permissions', 'memory'] },
-  { key: 'agent', tabs: ['library', 'browser', 'usage'] },
+  { key: 'agent', tabs: ['library', 'devices', 'usage'] },
   { key: 'preferences', tabs: ['appearance', 'account', 'people'] },
 ]
 
 export const SETTINGS_TABS: readonly SettingsTab[] = SETTINGS_GROUPS.flatMap((g) => g.tabs)
 
-const ADMIN_ONLY: readonly SettingsTab[] = ['ai', 'permissions', 'memory', 'browser', 'library']
+const ADMIN_ONLY: readonly SettingsTab[] = ['ai', 'permissions', 'memory', 'library']
 
 export function tabShown(tab: SettingsTab, shared: boolean, admin: boolean): boolean {
   if (tab === 'people') return shared && admin

@@ -6,7 +6,7 @@ import { mockApi } from '../src/api/mock'
 import { mockRunner } from '../src/api/mock/runner'
 import { AccountPanel } from '../src/screens/login/Account'
 import { Run } from '../src/screens/run/Run'
-import { BrowserView } from '../src/screens/settings/Browser'
+import { DevicesView } from '../src/screens/settings/Devices'
 import { MemoryView } from '../src/screens/settings/Memory'
 import { PeopleView } from '../src/screens/settings/People'
 import { PermissionsView } from '../src/screens/settings/Permissions'
@@ -68,9 +68,9 @@ describe('telas no modo mock', () => {
     expect(reached).toEqual([])
   })
 
-  test('o navegador carrega do mock', async () => {
-    const view = shown(<BrowserView />)
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome/), wait)
+  test('os dispositivos carregam do mock', async () => {
+    const view = shown(<DevicesView />)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome no Mac/), wait)
     expect(reached).toEqual([])
   })
 

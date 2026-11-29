@@ -229,7 +229,7 @@ pub async fn start(
             let returns = !sign_in.0.listens();
             let flow = opened(Waiting::Redirect { sign_in, authorization })?;
             let watched = watcher
-                .is_some_and(|(device, port)| shared.backend.browser.watch_listening(&device, &flow, &url, port));
+                .is_some_and(|(device, port)| shared.backend.devices.push(&device, &json!({ "type": "watch", "flow": flow, "url": url, "listen": port })));
             let mut answer = json!({
                 "flow": flow, "kind": "redirect", "url": url, "paste": relay.is_some(), "returns": returns, "opened": watched,
             });
@@ -269,9 +269,9 @@ pub async fn start(
 
 fn here_only(language: Language) -> String {
     language.pick(
-        "This sign-in hands the account to the app through your Chrome. Connect one Chrome with the extension in Settings, or use the token instead.",
-        "Este inicio de sesión entrega la cuenta a la app a través de tu Chrome. Conecta un Chrome con la extensión en Configuración, o usa el token.",
-        "Esta entrada entrega a conta ao app pelo seu Chrome. Conecte um Chrome com a extensão em Configurações, ou use o token.",
+        "This sign-in hands the account to the app through a paired device that opens sign-ins. Pair one in Settings, Devices, or use the token instead.",
+        "Este inicio de sesión entrega la cuenta a la app a través de un dispositivo vinculado que abre inicios de sesión. Vincula uno en Configuración, Dispositivos, o usa el token.",
+        "Esta entrada entrega a conta ao app por um dispositivo pareado que abre entradas. Pareie um em Configurações, Dispositivos, ou use o token.",
     )
     .to_owned()
 }
@@ -285,7 +285,7 @@ async fn redirected(
 ) -> ApiResult<(Authorization, Watcher)> {
     let http = shared.backend.connectors.http();
     if crate::scope::shared_mode() && sign_in.0.listens() {
-        let device = listening_browser(shared, owner)?;
+        let device = listening_device(shared, owner)?;
         let port = sign_in.0.callback_ports().map_or(shared.port, |(from, _)| from);
         let authorization = sign_in.0.begin_at(http, shared.port, Some(port)).await?;
         return Ok((authorization, Some((device, port))));
@@ -298,10 +298,12 @@ async fn redirected(
     Ok((sign_in.0.begin_at(http, shared.port, callback).await?, None))
 }
 
-fn listening_browser(shared: &Shared, owner: &str) -> ApiResult<String> {
-    match shared.backend.browser.resolve(&crate::browser_devices::of_owner(owner)) {
-        browser::Resolved::Browser(device) => Ok(device),
-        browser::Resolved::NoneConnected | browser::Resolved::Several(_) => {
+const SIGN_IN: device_relay::Kind<'static> = device_relay::Kind::Offering("sign-in");
+
+fn listening_device(shared: &Shared, owner: &str) -> ApiResult<String> {
+    match shared.backend.devices.resolve(&crate::devices::of_owner(owner), SIGN_IN) {
+        device_relay::Resolved::Device(device) => Ok(device),
+        device_relay::Resolved::NoneConnected | device_relay::Resolved::Several(_) => {
             Err(ApiError::bad(here_only(shared.language())))
         }
     }
@@ -360,10 +362,14 @@ fn watched(shared: &Shared, owner: &str, flow: &str, url: &str, capture: &[Strin
     if capture.is_empty() || url.is_empty() {
         return false;
     }
-    let hub = &shared.backend.browser;
-    match hub.resolve(&crate::browser_devices::of_owner(owner)) {
-        browser::Resolved::Browser(device) => hub.watch_renaming(&device, flow, url, capture, rename),
-        browser::Resolved::NoneConnected | browser::Resolved::Several(_) => false,
+    let hub = &shared.backend.devices;
+    let mut message = json!({ "type": "watch", "flow": flow, "url": url, "capture": capture });
+    if !rename.is_empty() {
+        message["rename"] = json!(rename);
+    }
+    match hub.resolve(&crate::devices::of_owner(owner), SIGN_IN) {
+        device_relay::Resolved::Device(device) => hub.push(&device, &message),
+        device_relay::Resolved::NoneConnected | device_relay::Resolved::Several(_) => false,
     }
 }
 
@@ -503,7 +509,7 @@ fn detail(language: domain::Language, settings: &Value) -> String {
 }
 
 fn with_capture(shared: &Shared, flow_id: &str, waiting: Waiting) -> Waiting {
-    match (waiting, shared.backend.browser.take_captured(flow_id)) {
+    match (waiting, shared.backend.devices.take_captured(flow_id)) {
         (Waiting::Steps { sign_in, mut started }, Some(found)) => {
             started.captured = found;
             Waiting::Steps { sign_in, started }

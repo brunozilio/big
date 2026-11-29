@@ -966,16 +966,17 @@ async fn an_application_accepts_a_skill_only_its_repository_declares() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_browser_can_be_turned_off_and_back_on() {
+async fn the_device_status_lists_the_paired_devices_and_a_pairing_names_the_server() {
     let world = World::new().await;
-    assert_eq!(world.get("/api/browser").await["enabled"], json!(true));
-    let (status, off) = world.send(Method::PUT, "/api/browser", Some(json!({ "enabled": false }))).await;
-    assert_eq!((status, &off["enabled"]), (StatusCode::OK, &json!(false)));
-    assert_eq!(world.get("/api/browser").await["enabled"], json!(false));
-    let (status, _) = world.send(Method::PUT, "/api/browser", Some(json!({ "enabled": "no" }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, on) = world.send(Method::PUT, "/api/browser", Some(json!({ "enabled": true }))).await;
-    assert_eq!(on["enabled"], json!(true));
+    let status = world.get("/api/relay").await;
+    assert_eq!((status["cloud"].clone(), status["devices"].clone()), (json!(false), json!([])), "{status}");
+    assert!(status["kinds"].is_array(), "{status}");
+    let (code, pairing) = world.send(Method::POST, "/api/relay/pairing", Some(json!({}))).await;
+    assert_eq!(code, StatusCode::OK, "{pairing}");
+    assert!(pairing["code"].as_str().is_some_and(|code| code.len() > 20), "{pairing}");
+    assert_eq!(pairing["server"], status["server"]);
+    let (code, _) = world.send(Method::DELETE, "/api/relay/devices/nope", None).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]

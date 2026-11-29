@@ -1,5 +1,5 @@
 pub mod audit_sink;
-pub mod browser;
+pub mod device;
 pub mod calls;
 pub mod catalog;
 pub mod clock;

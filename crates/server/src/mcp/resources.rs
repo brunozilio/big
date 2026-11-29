@@ -6,19 +6,31 @@ use super::{EXTERNAL, Refusal};
 use crate::state::Ctx;
 
 const ORIGIN: &str = "MCP";
-pub const BROWSER: &str = "browser";
 pub const MEMORY: &str = "memory";
-const HOSTED: &[&str] = &[BROWSER, MEMORY];
 const PROJECT: &str = "project";
 const CONNECTION: &str = "connection";
 const INPUTS: &[&str] = &[PROJECT, CONNECTION];
 
 pub fn declared() -> Vec<Resource> {
-    orchestrator::mcp_resources::declared()
+    with_devices(orchestrator::mcp_resources::declared(), &app::declared_devices())
 }
 
-pub fn serves_only(resource: &Resource, host: &str) -> bool {
-    matches!(resource.serves.as_slice(), [Serve::Host { host: served, tools }] if served == host && tools.is_empty())
+fn with_devices(mut declared: Vec<Resource>, devices: &[app::DeclaredDevice]) -> Vec<Resource> {
+    for device in devices {
+        if !declared.iter().any(|resource| resource.name == device.kind) {
+            declared.push(Resource {
+                name: device.kind.clone(),
+                description: format!("The tools of the paired {} device.", device.kind),
+                needs: Vec::new(),
+                serves: vec![Serve::Host { host: device.kind.clone(), tools: Vec::new() }],
+            });
+        }
+    }
+    declared
+}
+
+fn hosted() -> Vec<String> {
+    std::iter::once(MEMORY.to_owned()).chain(app::declared_devices().into_iter().map(|device| device.kind)).collect()
 }
 
 fn names(declared: &[Resource]) -> String {
@@ -107,7 +119,6 @@ impl Asked<'_> {
 
     fn host(&self, name: &str) -> Result<LocalMcp, Refusal> {
         match name {
-            BROWSER => self.browser(),
             MEMORY => {
                 let reads = match super::session_reads::find(Some(self.id)) {
                     super::session_reads::Session::Open(reads) => Some(reads),
@@ -117,25 +128,35 @@ impl Asked<'_> {
                 let viewer = crate::scope::viewer_of(self.ctx, owner.as_deref()).unwrap_or_default();
                 Ok(self.ctx.backend.client.memory_mcp(&super::project(self.headers)?, ORIGIN, reads, viewer))
             }
-            _ => {
-                let told = format!(
-                    "The content asks for `{name}`, which the app does not serve; it serves {}.",
-                    HOSTED.join(", ")
-                );
-                Err((StatusCode::INTERNAL_SERVER_ERROR, told))
-            }
+            _ => self.device(name),
         }
     }
 
-    fn browser(&self) -> Result<LocalMcp, Refusal> {
+    fn device(&self, name: &str) -> Result<LocalMcp, Refusal> {
+        let declared = app::declared_devices();
+        let Some(device) = declared.iter().find(|device| device.kind == name) else {
+            let told = format!(
+                "The content asks for `{name}`, which the app does not serve; it serves {}.",
+                hosted().join(", ")
+            );
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, told));
+        };
         let ctx = self.ctx;
-        if !crate::browsers::enabled(&ctx.backend.store) {
-            return Err((StatusCode::SERVICE_UNAVAILABLE, "The browser tools are turned off in the app.".to_owned()));
-        }
-        let settings = browser::Settings::configured(&ctx.backend.data);
-        let roots = vec![ctx.backend.attachments(), settings.files.clone()];
-        let session = format!("{EXTERNAL}:{}", self.id);
-        Ok(browser::Session::new(ctx.backend.browser.clone(), session, settings, roots).local())
+        let relay: std::sync::Arc<dyn domain::devices::DeviceRelay> = std::sync::Arc::new(crate::relay_service::Relayed::new(
+            ctx.backend.devices.clone(),
+            device_relay::Settings::configured(&ctx.backend.data),
+            ctx.backend.attachments(),
+        ));
+        let roots = relay.shared();
+        let reach = app::DeviceReach {
+            session: format!("{EXTERNAL}:{}", self.id),
+            roots,
+            cwd: ctx.backend.data.clone(),
+            ask: None,
+        };
+        app::device_server(&relay, device, &reach).ok_or_else(|| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("The {name} device declaration does not load."))
+        })
     }
 }
 
@@ -144,13 +165,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_resource_that_serves_only_a_whole_host_stands_for_it() {
-        let host = |tools: Vec<String>| Serve::Host { host: BROWSER.into(), tools };
-        let resource = |serves| Resource { name: "b".into(), description: String::new(), needs: vec![], serves };
-        assert!(serves_only(&resource(vec![host(vec![])]), BROWSER));
-        assert!(!serves_only(&resource(vec![host(vec!["navigate".into()])]), BROWSER));
-        assert!(!serves_only(&resource(vec![host(vec![]), host(vec![])]), BROWSER));
-        assert!(!serves_only(&resource(vec![host(vec![])]), MEMORY));
+    fn every_declared_device_is_also_a_resource_unless_the_content_names_one_already() {
+        let device = |kind: &str| app::DeclaredDevice { kind: kind.into(), path: format!("devices/{kind}.ts") };
+        let kept = Resource { name: "probe".into(), description: "Own.".into(), needs: vec![], serves: vec![] };
+        let found = with_devices(vec![kept], &[device("probe"), device("lamp")]);
+        let names: Vec<&str> = found.iter().map(|resource| resource.name.as_str()).collect();
+        assert_eq!(names, ["probe", "lamp"]);
+        assert_eq!(found[0].description, "Own.");
+        assert_eq!(found[1].serves, [Serve::Host { host: "lamp".into(), tools: vec![] }]);
     }
 
     #[test]

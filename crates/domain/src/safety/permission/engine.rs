@@ -39,7 +39,7 @@ fn weighed(call: &Call<'_>, cx: &PolicyContext<'_>) -> Judgement {
         return Judgement { verdict, standing: stood.standing, subject: stood.subject, guarded: stood.guarded };
     }
     let planned = cx.mode() == PermissionMode::Plan && (only_commands(call) || super::only_fetch(call.effects));
-    let browses = cx.mode() == PermissionMode::Plan && super::only_browser(call.effects);
+    let browses = cx.mode() == PermissionMode::Plan && super::only_devices(call.effects);
     let mode = if browses { PermissionMode::Auto } else { cx.mode() };
     let decided = by_mode(mode, stood.standing, call.tool, &stood.subject, cx.remembered);
     let verdict = match if planned { Verdict::Allow } else { decided } {
@@ -108,7 +108,7 @@ fn by_the_list(call: &Call<'_>, cx: &PolicyContext<'_>, standing: Standing) -> O
     if standing != Standing::Acts {
         return None;
     }
-    let plannable = only_commands(call) || super::only_fetch(call.effects) || super::only_browser(call.effects);
+    let plannable = only_commands(call) || super::only_fetch(call.effects) || super::only_devices(call.effects);
     if cx.mode() == PermissionMode::Plan && !plannable {
         return None;
     }

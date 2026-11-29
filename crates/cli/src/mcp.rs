@@ -31,7 +31,7 @@ struct Bridge {
 }
 
 fn wait() -> Duration {
-    let call = brand::browser::CALL_SECONDS.trim().parse().unwrap_or(150);
+    let call = brand::relay::CALL_SECONDS.trim().parse().unwrap_or(150);
     Duration::from_secs(call + MARGIN_SECONDS)
 }
 

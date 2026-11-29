@@ -22,7 +22,7 @@ enum Access {
     Executes,
     Commands,
     Fetches,
-    Browses,
+    OnDevice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,10 +37,10 @@ fn expected(mode: PermissionMode, access: Access) -> Outcome {
         (_, Access::Reads) => Outcome::Allow,
         (_, Access::ReadsOutside) => Outcome::Ask,
         (PermissionMode::Plan, Access::Commands | Access::Fetches) => Outcome::Allow,
-        (PermissionMode::Plan, Access::Browses) => Outcome::Ask,
+        (PermissionMode::Plan, Access::OnDevice) => Outcome::Ask,
         (PermissionMode::Plan, _) => Outcome::Deny,
         (PermissionMode::Auto, Access::Edits) => Outcome::Allow,
-        (_, Access::Commands | Access::Fetches | Access::Browses) => expected(mode, Access::Executes),
+        (_, Access::Commands | Access::Fetches | Access::OnDevice) => expected(mode, Access::Executes),
         _ => Outcome::Ask,
     }
 }
@@ -83,15 +83,15 @@ fn cases() -> Vec<(&'static str, &'static str, Vec<Effect>, Access)> {
         ("ScheduleWakeup", "later", vec![Effect::Spawn(SpawnKind::Schedule)], Access::Executes),
         ("mcp__jira__search", "bug", vec![Effect::Remote { server: "jira".into() }], Access::Executes),
         (
-            "mcp__browser__navigate",
+            "mcp__probe__look",
             "site",
-            vec![Effect::Remote { server: crate::mcp::browser_server() }],
-            Access::Browses,
+            vec![Effect::Remote { server: device_server() }],
+            Access::OnDevice,
         ),
         (
-            "mcp__browser__mixed",
+            "mcp__probe__mixed",
             "site",
-            vec![Effect::Remote { server: crate::mcp::browser_server() }, Effect::exec("sh")],
+            vec![Effect::Remote { server: device_server() }, Effect::exec("sh")],
             Access::Executes,
         ),
         ("Deploy", "prod", vec![Effect::Declared(Declared::Executes)], Access::Executes),
@@ -174,7 +174,7 @@ fn with_the_list_every_mode_asks_for_what_is_not_on_it_and_lets_through_what_is(
         Grant::Site("*.gov.br".into()),
         Grant::Tool("mcp__jira__*".into()),
     ]);
-    let browser = crate::mcp::browser_server();
+    let probe = device_server();
     let judged = |tool: &str, effects: Vec<Effect>, mode| {
         let call = Call { tool, subject: "", effects: &effects };
         let cx = PolicyContext { allowed: Some(&list), ..context(mode, &none, &bounds) };
@@ -189,13 +189,13 @@ fn with_the_list_every_mode_asks_for_what_is_not_on_it_and_lets_through_what_is(
         assert_eq!(judged("Bash", vec![Effect::exec("cargo test; rm -rf /")], mode), Outcome::Ask, "{mode:?}");
         assert_eq!(judged("Bash", vec![Effect::exec("cargo build")], mode), Outcome::Ask, "{mode:?}");
         let page =
-            |host: &str| vec![Effect::Remote { server: browser.clone() }, Effect::Fetch { host: Some(host.into()) }];
-        assert_eq!(judged("mcp__b__read_page", page("www.gov.br"), mode), Outcome::Allow, "{mode:?}");
-        assert_eq!(judged("mcp__b__read_page", page("evil.dev"), mode), Outcome::Ask, "{mode:?}");
-        let unknown = vec![Effect::Remote { server: browser.clone() }, Effect::Fetch { host: None }];
-        assert_eq!(judged("mcp__b__computer", unknown, mode), Outcome::Ask, "{mode:?}");
+            |host: &str| vec![Effect::Remote { server: probe.clone() }, Effect::Fetch { host: Some(host.into()) }];
+        assert_eq!(judged("mcp__p__read", page("www.gov.br"), mode), Outcome::Allow, "{mode:?}");
+        assert_eq!(judged("mcp__p__read", page("evil.dev"), mode), Outcome::Ask, "{mode:?}");
+        let unknown = vec![Effect::Remote { server: probe.clone() }, Effect::Fetch { host: None }];
+        assert_eq!(judged("mcp__p__act", unknown, mode), Outcome::Ask, "{mode:?}");
         assert_eq!(
-            judged("mcp__b__tabs_context_mcp", vec![Effect::Remote { server: browser.clone() }], mode),
+            judged("mcp__p__list", vec![Effect::Remote { server: probe.clone() }], mode),
             Outcome::Allow
         );
     }
@@ -218,9 +218,9 @@ fn always_allowing_learns_the_command_prefix_the_site_or_the_tool() {
         [Grant::Command("cargo test".into()), Grant::Command("git status".into())]
     );
     assert_eq!(learned("Bash", vec![Effect::exec("ls -la src")]), [Grant::Command("ls".into())]);
-    let browser = crate::mcp::browser_server();
-    let page = vec![Effect::Remote { server: browser }, Effect::Fetch { host: Some("www.gov.br".into()) }];
-    assert_eq!(learned("mcp__b__navigate", page), [Grant::Site("www.gov.br".into())]);
+    let probe = device_server();
+    let page = vec![Effect::Remote { server: probe }, Effect::Fetch { host: Some("www.gov.br".into()) }];
+    assert_eq!(learned("mcp__p__open", page), [Grant::Site("www.gov.br".into())]);
     assert_eq!(
         learned("mcp__jira__search", vec![Effect::Remote { server: "jira".into() }]),
         [Grant::Tool("mcp__jira__search".into())]
@@ -288,7 +288,7 @@ fn a_tool_rule_must_name_a_tool_and_a_new_rule_can_go_first() {
     for bad in ["qualquer coisa", "mcp__", "mcp__jira", "mcp____x", "web fetch", "rm -rf"] {
         assert!(!list.add(Grant::Tool(bad.into())), "{bad}");
     }
-    for good in ["WebSearch", "mcp__jira__search", "mcp__atlassian__*", "mcp__big_browser__get_page*"] {
+    for good in ["WebSearch", "mcp__jira__search", "mcp__atlassian__*", "mcp__big_probe__get_page*"] {
         assert!(list.add(Grant::Tool(good.into())), "{good}");
     }
     assert!(list.add_first(Grant::Site("docs.rs".into())));
@@ -419,4 +419,10 @@ fn a_remembered_always_for_an_action_now_strict_is_reported_as_overridden() {
     assert!(matches!(verdict, Verdict::Ask { reason: Reason::Declared { overrode: true, .. }, rememberable: false }));
     let unattended = verdict.without_the_user(|reason| reason.kind().into());
     assert_eq!(unattended, Verdict::Deny("declared".into()));
+}
+
+fn device_server() -> String {
+    let server = crate::devices::server_name("probe");
+    crate::devices::declare(&server);
+    server
 }

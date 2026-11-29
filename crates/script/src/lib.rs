@@ -320,7 +320,15 @@ fn inspected<T>(
         context.with(|ctx| {
             let evaluated = (|| {
                 let module = evaluated_entry(&ctx, modules, entry)?;
-                let value: JsValue = module.get(export)?;
+                let mut path = export.split('.');
+                let mut value: JsValue = module.get(path.next().unwrap_or(export))?;
+                for key in path {
+                    let Some(object) = value.as_object().cloned() else {
+                        value = JsValue::new_undefined(ctx.clone());
+                        break;
+                    };
+                    value = object.get(key)?;
+                }
                 read(&ctx, value)
             })();
             evaluated.map_err(|error| describe(&ctx, error))

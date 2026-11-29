@@ -8,11 +8,6 @@ type Resource = { name: string; description: string; needs?: Need[]; serves: Ser
 
 export const resources: Resource[] = [
   {
-    name: "browser",
-    description: "Drive the person's browser through the app's extension: tabs, pages, clicks, forms and screenshots.",
-    serves: [{ host: "browser" }],
-  },
-  {
     name: "memory",
     description: "Search, keep, revise and forget what the app remembers about the project named in the project header.",
     needs: ["project"],
