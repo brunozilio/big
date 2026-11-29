@@ -18,7 +18,7 @@ export default workflow({
 });
 "#;
 
-const MOVED: &str = r#"{ "schema_version": 1, "exports": [{ "from": "sdk/steps/index.js", "to": "packages/kit/index.js",
+const MOVED: &str = r#"{ "schema_version": 1, "exports": [{ "from": "sdk/steps/index.js", "to": "kit/index.js",
   "names": ["draft"], "becomes": { "draft": "sdk/steps/general.js" }, "alias": "sdk/steps/kit.js" }] }"#;
 
 pub(crate) fn with_table(table: &str) -> tempfile::TempDir {
@@ -110,8 +110,8 @@ async fn a_new_wait_whose_blocks_still_name_pr_shows_the_change_through_the_code
 }
 
 const LINKED_TABLE: &str = r#"{ "schema_version": 1,
-  "imports": [{ "from": "sdk/steps/pack.js", "to": "packages/kit/pack.js" }],
-  "exports": [{ "from": "sdk/steps/index.js", "to": "packages/kit/index.js", "names": ["build", "ship"] }] }"#;
+  "imports": [{ "from": "sdk/steps/pack.js", "to": "kit/pack.js" }],
+  "exports": [{ "from": "sdk/steps/index.js", "to": "kit/index.js", "names": ["build", "ship"] }] }"#;
 
 const KIT_STEP: &str = r#"import { step } from "sdk";
 export default step({ name: "build", async run(ctx) { return ctx.pass(1); } });
@@ -135,11 +135,11 @@ export default workflow({
 #[test]
 fn a_linked_folder_s_redirects_are_honored_together_with_the_shipped_steps() {
     let linked = tempfile::tempdir().expect("linked");
-    std::fs::create_dir_all(linked.path().join("packages/kit")).expect("dir");
+    std::fs::create_dir_all(linked.path().join("kit")).expect("dir");
     std::fs::write(linked.path().join(content::retired::TABLE), LINKED_TABLE).expect("table");
-    std::fs::write(linked.path().join("packages/kit/build.js"), KIT_STEP).expect("step");
-    std::fs::write(linked.path().join("packages/kit/pack.js"), KIT_STEP.replace("build", "pack")).expect("step");
-    std::fs::write(linked.path().join("packages/kit/index.js"), KIT_INDEX).expect("index");
+    std::fs::write(linked.path().join("kit/build.js"), KIT_STEP).expect("step");
+    std::fs::write(linked.path().join("kit/pack.js"), KIT_STEP.replace("build", "pack")).expect("step");
+    std::fs::write(linked.path().join("kit/index.js"), KIT_INDEX).expect("index");
     assert!(content::use_links(vec![linked.path().to_path_buf()]).is_ok(), "one set of links per test process");
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("workflows/ligado.ts");
@@ -155,18 +155,18 @@ fn a_linked_folder_s_redirects_are_honored_together_with_the_shipped_steps() {
     let lines = heard.0.lock().expect("lock").clone();
     assert!(lines.iter().any(|line| line.contains("leave this module soon") && line.contains("build")), "{lines:?}");
     assert!(
-        lines.iter().any(|line| line.contains("was redirected") && line.contains("packages/kit/pack.js")),
+        lines.iter().any(|line| line.contains("was redirected") && line.contains("kit/pack.js")),
         "{lines:?}"
     );
 }
 
 const STAR_TABLE: &str = r#"{ "schema_version": 1, "exports": [
-  { "from": "sdk/steps/index.js", "to": "packages/kit/index.js", "names": ["build"] },
-  { "from": "lib/old.js", "to": "packages/kit/index.js", "names": ["build"] }] }"#;
+  { "from": "sdk/steps/index.js", "to": "kit/index.js", "names": ["build"] },
+  { "from": "lib/old.js", "to": "kit/index.js", "names": ["build"] }] }"#;
 
 const STAR_FILES: [(&str, &str); 6] = [
-    ("packages/kit/build.js", KIT_STEP),
-    ("packages/kit/index.js", "export { default as build } from \"./build.js\";\n"),
+    ("kit/build.js", KIT_STEP),
+    ("kit/index.js", "export { default as build } from \"./build.js\";\n"),
     ("lib/old.js", "export default \"rotulado\";\nexport const kept = 1;\n"),
     ("lib/all.ts", "export * from \"sdk/steps\";\n"),
     ("lib/some.ts", "export { build as made, draft } from \"sdk/steps\";\n"),

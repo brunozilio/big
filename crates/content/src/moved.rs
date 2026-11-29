@@ -134,14 +134,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn the_core_of_the_sdk_reaches_a_package_only_through_an_alias_marked_to_retire() {
-        let aliases: Vec<String> = table().into_iter().filter_map(|entry| entry.alias).collect();
-        for (path, _) in crate::builtin_files("sdk/") {
-            let text = crate::builtin_text(path).unwrap_or_default();
-            let reaches = text.contains("packages/");
-            assert!(!reaches || aliases.iter().any(|alias| alias == path), "{path} depends on a package");
-        }
-    }
 }

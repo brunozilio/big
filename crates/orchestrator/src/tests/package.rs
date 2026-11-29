@@ -11,7 +11,7 @@ export default workflow({ name: "default", branches, steps: [merge({})] });
 
 pub(super) const PACKAGE: &str = r#"import { workflow, on } from "sdk";
 import { arrivals, release } from "sdk/release/index.js";
-import config from "../packages/kit/release.ts";
+import config from "../kit/release.ts";
 
 export default workflow({
   schema_version: 1,
@@ -21,7 +21,7 @@ export default workflow({
 });
 "#;
 
-pub(super) const RELEASE: &str = r#"import { environments } from "../../environments.ts";
+pub(super) const RELEASE: &str = r#"import { environments } from "../environments.ts";
 
 export default {
   schema_version: 1,
@@ -71,7 +71,7 @@ fn world() -> World {
     world.store().save_application(&application).expect("app");
     world.workflow("default", STORY);
     world.workflow("package", PACKAGE);
-    world.write("packages/kit/release.ts", RELEASE);
+    world.write("kit/release.ts", RELEASE);
     world.write("branches.ts", BRANCHES);
     let fake = world.provider;
     fake.always("code.open_pull_request", json!({ "ref": "o/web#5" }));

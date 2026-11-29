@@ -14,11 +14,11 @@ fn repo_with(name: &str, source: &str) -> (tempfile::TempDir, Resources) {
 
 #[test]
 fn a_retired_import_is_redirected_to_the_path_the_table_names() {
-    let table = r#"{ "schema_version": 1, "imports": [{ "from": "packages/config.ts", "to": "packages/kit/release.ts" }] }"#;
+    let table = r#"{ "schema_version": 1, "imports": [{ "from": "config.ts", "to": "kit/release.ts" }] }"#;
     let _folder = super::retired::with_table(table);
-    let source = "import { workflow } from \"sdk\";\nimport config from \"../packages/config.ts\";\nexport default workflow({ schema_version: 1, name: \"legacy\", statuses: [config.labels.title] });\n";
+    let source = "import { workflow } from \"sdk\";\nimport config from \"../config.ts\";\nexport default workflow({ schema_version: 1, name: \"legacy\", statuses: [config.labels.title] });\n";
     let (repo, resources) = repo_with("legacy", source);
-    write(&repo, "packages/kit/release.ts", "export default { labels: { title: \"Pacote\" } };\n");
+    write(&repo, "kit/release.ts", "export default { labels: { title: \"Pacote\" } };\n");
     let script = Script::load(&resources, "legacy").expect("the old import resolves");
     let shape = &script.described["workflows"][0];
     assert_eq!(shape["statuses"][0], "Pacote");
@@ -48,7 +48,7 @@ fn a_workflow_without_a_version_is_migrated_and_a_newer_one_is_refused() {
 #[test]
 fn a_release_package_is_read_as_a_versioned_package() {
     let (repo, resources) = repo_with("package", super::package::PACKAGE);
-    write(&repo, "packages/kit/release.ts", super::package::RELEASE);
+    write(&repo, "kit/release.ts", super::package::RELEASE);
     let script = Script::load(&resources, "package").expect("package workflow");
     let options = &script.described["workflows"][0]["steps"][0]["options"];
     assert_eq!(options["schema_version"], content::schema::Contract::Package.current());
@@ -56,9 +56,9 @@ fn a_release_package_is_read_as_a_versioned_package() {
 
 #[test]
 fn a_workflow_without_output_inherits_what_its_steps_deliver_and_its_own_output_wins() {
-    let inherited = "import { workflow } from \"sdk\";\nimport { open } from \"../packages/kit/steps.js\";\nexport default workflow({ schema_version: 1, name: \"lean\", steps: [open()] });\n";
+    let inherited = "import { workflow } from \"sdk\";\nimport { open } from \"../kit/steps.js\";\nexport default workflow({ schema_version: 1, name: \"lean\", steps: [open()] });\n";
     let (repo, resources) = repo_with("lean", inherited);
-    write(&repo, "packages/kit/steps.js", super::DELIVERING);
+    write(&repo, "kit/steps.js", super::DELIVERING);
     let script = Script::load(&resources, "lean").expect("loads");
     let output = script.output.clone().expect("inherited from the delivering step");
     assert_eq!((output.kind.as_str(), output.via.as_deref()), ("pr", Some("code")));
@@ -66,7 +66,7 @@ fn a_workflow_without_output_inherits_what_its_steps_deliver_and_its_own_output_
     assert_eq!(script.described["workflows"][0]["output"]["kind"], "pr");
     let own = inherited.replace("name: \"lean\",", "name: \"lean\", output: { kind: \"report\", audience: \"me\" },");
     let (repo, resources) = repo_with("lean", &own);
-    write(&repo, "packages/kit/steps.js", super::DELIVERING);
+    write(&repo, "kit/steps.js", super::DELIVERING);
     let script = Script::load(&resources, "lean").expect("loads");
     assert_eq!(script.output.map(|output| output.kind), Some("report".to_owned()));
     let plain = "import { workflow, step } from \"sdk\";\nconst only = step({ name: \"only\", async run(ctx) { return ctx.pass(); } });\nexport default workflow({ schema_version: 1, name: \"bare\", steps: [only()] });\n";
