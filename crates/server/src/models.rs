@@ -97,11 +97,12 @@ mod tests {
 
     #[test]
     fn a_provider_native_auto_is_listed_like_any_other_model() {
-        let native = app::Model::new("kiro-subscription:auto", "Auto")
-            .served_by(domain::ModelProvider::new("kiro-subscription"));
+        agent_engine::providers::install_fixtures();
+        let native =
+            app::Model::new("reseller-sub:auto", "Auto").served_by(domain::ModelProvider::new("reseller-sub"));
         let listed = listing(&[native]);
-        assert_eq!(listed["models"][0]["id"], "kiro-subscription:auto");
-        assert_eq!(listed["models"][0]["provider"], "kiro-subscription");
+        assert_eq!(listed["models"][0]["id"], "reseller-sub:auto");
+        assert_eq!(listed["models"][0]["provider"], "reseller-sub");
         assert!(listed["models"][0]["logo"].as_str().is_some_and(|logo| logo.starts_with("<svg")), "{listed}");
     }
 

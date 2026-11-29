@@ -150,11 +150,12 @@ fn cost_of(event: &EngineEvent) -> Option<f64> {
 
 #[test]
 fn a_call_recorded_without_a_price_is_priced_from_its_tokens() {
-    let mut served = unpriced("openai-subscription:gpt-5.6-terra", "openai-subscription");
+    agent_engine::providers::install_fixtures();
+    let mut served = unpriced("other-sub:ot-big", "other-sub");
     priced(&mut served);
     assert!(cost_of(&served).is_some_and(|cost| cost > 0.0));
     let mut inferred =
-        EngineEvent::AgentEvent { index: 1, event: Box::new(unpriced("openai-subscription:gpt-5.6-terra", "")) };
+        EngineEvent::AgentEvent { index: 1, event: Box::new(unpriced("other-sub:ot-big", "")) };
     priced(&mut inferred);
     assert_eq!(cost_of(&inferred), cost_of(&served));
 }

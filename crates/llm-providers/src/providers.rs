@@ -43,6 +43,15 @@ pub fn install_scripted(root: &std::path::Path, entry: &str) -> Result<(), Strin
 }
 
 #[cfg(any(test, feature = "test-support"))]
+pub fn install_fixtures() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    for name in ["maker", "other", "reseller"] {
+        let entry = format!("{}{name}/{}", crate::scripted::FOLDER, crate::scripted::ENTRY);
+        install_scripted(&root, &entry).unwrap_or_else(|error| panic!("the fixture provider {name}: {error}"));
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
 fn installed() -> Vec<&'static dyn Provider> {
     INSTALLED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
@@ -121,21 +130,37 @@ pub(crate) fn output_limit(model: Option<&domain::ModelOption>, body: &serde_jso
 mod tests {
     use super::*;
 
+    fn write(root: &std::path::Path, path: &str, text: &str) {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap_or(root)).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(file, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+
     #[test]
-    fn the_built_in_providers_are_these_in_this_order() {
-        let ids: Vec<&str> = builtin().iter().map(|provider| provider.id()).collect();
-        let mut expected = vec![
-            "antigravity-subscription",
-            "openai-subscription",
-            "claude-subscription",
-            "copilot-subscription",
-            "grok-subscription",
-            "kiro-subscription",
-        ];
-        if cfg!(feature = "local-models") {
-            expected.push("llamacpp-local");
-        }
-        assert_eq!(ids, expected);
+    fn the_built_in_providers_are_those_of_the_linked_folders_in_rank_order() {
+        let base = std::env::temp_dir().join(format!("linked-providers-{}", uuid::Uuid::new_v4()));
+        let shared = r#"import { usd } from "sdk/providers/index.ts";
+export const RATES = { "tiny-1": usd(1, 2, 0.1, 1.25) };"#;
+        write(&base, "first/providers/shared/rates.ts", shared);
+        let second = r#"import { RATES } from "../shared/rates.ts";
+export function provider() { return { id: "second-sub", name: "Second", rank: 20, slot: "0x2", wire: "messages", prices: RATES }; }"#;
+        write(&base, "first/providers/second/index.ts", second);
+        let first = r#"export function provider() { return { id: "first-sub", name: "First", rank: 10, slot: "0x1", wire: "messages" }; }"#;
+        write(&base, "other/providers/first/index.ts", first);
+        assert_eq!(content::use_links(vec![base.join("first"), base.join("other")]), Ok(()));
+        let ids: Vec<&str> = all().iter().map(|provider| provider.id()).collect();
+        let priced = find(ModelProvider::new("second-sub")).map(|found| found.prices().is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(ids, ["first-sub", "second-sub"]);
+        assert_eq!(priced, Some(false), "a linked provider imports the SDK and its own folder's files");
+    }
+
+    #[test]
+    fn with_nothing_linked_there_is_no_provider_and_the_engine_says_so() {
+        assert!(builtin().is_empty(), "the platform ships no provider of its own");
+        assert!(infos().is_empty());
+        let unset = not_connected(ModelProvider::new(""), "");
+        assert!(unset.starts_with("no provider is set for the chosen model"), "{unset}");
     }
 
     #[test]

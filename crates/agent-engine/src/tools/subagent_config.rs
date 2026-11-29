@@ -330,15 +330,16 @@ mod tests {
 
     #[test]
     fn an_agent_may_name_a_tier_that_resolves_against_the_session_s_models() {
-        let provider = ModelProvider::new("claude-subscription");
+        crate::providers::install_fixtures();
+        let provider = ModelProvider::new("maker-sub");
         let mut models =
-            crate::tools::Models::new(domain::ModelOption::new("claude-opus-5-5", "Opus").served_by(provider));
-        models.small_model = Some("claude-haiku-5-5".into());
+            crate::tools::Models::new(domain::ModelOption::new("mk-large-2", "Large").served_by(provider));
+        models.small_model = Some("mk-small-2".into());
         let named = |model: &str| AgentConfig { model: Some(model.into()), ..AgentConfig::default() };
-        assert_eq!(named("small").model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-haiku-5-5"));
-        assert_eq!(named("main").model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
-        assert_eq!(named("plan").model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
-        assert_eq!(AgentConfig::default().model_in("claude-opus-5-5", &models).as_deref(), Ok("claude-opus-5-5"));
+        assert_eq!(named("small").model_in("mk-large-2", &models).as_deref(), Ok("mk-small-2"));
+        assert_eq!(named("main").model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
+        assert_eq!(named("plan").model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
+        assert_eq!(AgentConfig::default().model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
         let explore = ("agents/explore.ts", content::builtin_text("agents/explore.ts").expect("shipped"));
         let planning = ("agents/architect.ts", "export const spec = { name: \"architect\", model: \"plan\" };\nexport default `Plan.`;".to_owned());
         for (path, source) in [explore, planning] {

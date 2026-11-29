@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use crate::Provider;
-use crate::scripted::{ENTRY, FOLDER, ScriptedProvider, section_of};
+use crate::scripted::{ENTRY, FOLDER, ScriptedProvider};
 
 const FIXTURE: &str = r#"export const config = {
   greeting: { default: "hello", description: "What the name starts with" },
@@ -41,22 +41,12 @@ fn scratch_root() -> std::path::PathBuf {
 }
 
 #[test]
-fn no_shipped_provider_gets_a_platform_section_and_each_declares_its_own() {
-    let names = shipped();
-    assert!(names.len() >= 6, "{names:?}");
-    for name in &names {
-        assert!(brand::section(name).is_empty(), "config.toml still has a [{name}] section");
-        assert!(content::config::built(&section_of(name)).is_empty(), "config.toml overrides [{}]", section_of(name));
-        let provider = ScriptedProvider::load_in(None, &format!("{FOLDER}{name}/{ENTRY}"))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let settings = provider.settings().as_object().cloned().unwrap_or_default();
-        assert!(!settings.is_empty(), "{name} declares no config");
-        if let Some(port) = settings.get("callback_port").and_then(Value::as_str) {
-            assert!(port.parse::<u16>().is_ok(), "{name}: callback_port is not a port: {port}");
-            let path = settings.get("callback_path").and_then(Value::as_str).unwrap_or_default();
-            assert!(path.starts_with('/'), "{name}: callback_path {path}");
-        }
-    }
+fn the_platform_ships_no_provider_and_its_config_names_none() {
+    assert!(shipped().is_empty(), "{:?}", shipped());
+    assert!(crate::providers::builtin().is_empty());
+    let platform = include_str!("../../../../../config.toml");
+    let named: Vec<&str> = platform.lines().filter(|line| line.trim_start().starts_with("[llm.")).collect();
+    assert!(named.is_empty(), "{named:?}");
 }
 
 #[test]

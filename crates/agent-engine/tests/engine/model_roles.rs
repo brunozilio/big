@@ -9,13 +9,14 @@ use domain::{EngineEvent, PermissionMode, PromptRequest};
 
 use crate::{Source, finish, model, start};
 
-const GROK: &str = "grok-subscription:grok-4.6";
+const OTHER: &str = "other-sub:ot-big";
 
 fn engine(model: &Arc<ScriptedModel>) -> Engine {
     Engine::new(Arc::new(Source(Mutex::new(vec![Arc::clone(model)]))), Arc::new(InMemorySessions::default()))
 }
 
 fn request(dir: &tempfile::TempDir, role: &str, chosen: &str) -> PromptRequest {
+    agent_engine::providers::install_fixtures();
     let mut request = PromptRequest::plain(dir.path().into(), "Look around", model());
     request.policy.reviewer = domain::Reviewer::Nobody;
     request.session.roles.set(role, Some(chosen.into()));
@@ -34,18 +35,18 @@ fn agent_call(kind: &str) -> Block {
 fn plan_mode_turns_go_to_the_plan_model_even_on_another_provider() {
     let dir = tempfile::tempdir().expect("dir");
     let scripted = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("A plan.".into())])]));
-    let mut request = request(&dir, PLAN, GROK);
+    let mut request = request(&dir, PLAN, OTHER);
     request.policy.permission = PermissionMode::Plan;
     let events = finish(&start(&engine(&scripted), &request));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
-    assert_eq!(scripted.asked()[0].model, GROK);
+    assert_eq!(scripted.asked()[0].model, OTHER);
 }
 
 #[test]
 fn outside_plan_mode_the_session_model_does_the_work() {
     let dir = tempfile::tempdir().expect("dir");
     let scripted = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Done.".into())])]));
-    finish(&start(&engine(&scripted), &request(&dir, PLAN, GROK)));
+    finish(&start(&engine(&scripted), &request(&dir, PLAN, OTHER)));
     assert_eq!(scripted.asked()[0].model, model().id);
 }
 
@@ -57,9 +58,9 @@ fn the_explore_agent_runs_on_the_explore_model() {
         ScriptedModel::reply(vec![Block::Text("It is main.rs.".into())]),
         ScriptedModel::reply(vec![Block::Text("Found it.".into())]),
     ]));
-    finish(&start(&engine(&scripted), &request(&dir, EXPLORE, GROK)));
+    finish(&start(&engine(&scripted), &request(&dir, EXPLORE, OTHER)));
     let models: Vec<String> = scripted.asked().into_iter().map(|asked| asked.model).collect();
-    assert_eq!(models, [model().id.as_str(), GROK, model().id.as_str()]);
+    assert_eq!(models, [model().id.as_str(), OTHER, model().id.as_str()]);
 }
 
 #[test]
@@ -74,8 +75,8 @@ fn an_agent_on_the_plan_tier_runs_on_the_plan_model() {
         ScriptedModel::reply(vec![Block::Text("Step one.".into())]),
         ScriptedModel::reply(vec![Block::Text("Planned.".into())]),
     ]));
-    finish(&start(&engine(&scripted), &request(&dir, PLAN, GROK)));
-    assert_eq!(scripted.asked()[1].model, GROK);
+    finish(&start(&engine(&scripted), &request(&dir, PLAN, OTHER)));
+    assert_eq!(scripted.asked()[1].model, OTHER);
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn the_session_s_fallbacks_take_over_when_the_model_is_busy() {
     ]));
     let mut request = PromptRequest::plain(dir.path().into(), "go", model());
     request.policy.reviewer = domain::Reviewer::Nobody;
-    request.session.fallbacks = vec![GROK.into()];
+    request.session.fallbacks = vec![OTHER.into()];
     finish(&start(&engine(&scripted), &request));
-    assert_eq!(scripted.asked()[1].model, GROK, "the session's chain wins over the settings file");
+    assert_eq!(scripted.asked()[1].model, OTHER, "the session's chain wins over the settings file");
 }

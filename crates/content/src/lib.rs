@@ -178,7 +178,7 @@ mod tests {
             assert!(listed(&format!("{item}/")).is_empty(), "{item} is still listed");
             assert!(shipped(&inside).is_none(), "{item} is still read");
         }
-        assert!(!disabled("providers/claude/index.ts"));
+        assert!(!disabled("providers/any/index.ts"));
     }
 
     #[test]

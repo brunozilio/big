@@ -223,28 +223,29 @@ async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_by_an_admin() {
+    agent_engine::providers::install_fixtures();
     let world = team_world().await;
     let ana = administrator(&world, "ana");
     let bia = signed(&world, "bia");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let providers = listed["providers"].as_array().cloned().unwrap_or_default();
-    let grok = providers.iter().find(|provider| provider["key"] == "grok-subscription").cloned().unwrap_or_default();
-    assert_eq!((grok["signIn"].as_str(), grok["method"].as_str()), (Some("token"), Some("api_key")), "{grok}");
-    assert_eq!(grok["fields"][0]["name"], "key", "{grok}");
-    assert_eq!(grok["alternatives"], json!([]), "{grok}");
-    assert!(!providers.iter().any(|provider| provider["key"] == "copilot-subscription"), "{listed}");
-    for keyed in ["claude-subscription", "openai-subscription"] {
+    let other = providers.iter().find(|provider| provider["key"] == "other-sub").cloned().unwrap_or_default();
+    assert_eq!((other["signIn"].as_str(), other["method"].as_str()), (Some("token"), Some("api_key")), "{other}");
+    assert_eq!(other["fields"][0]["name"], "key", "{other}");
+    assert_eq!(other["alternatives"], json!([]), "{other}");
+    assert!(!providers.iter().any(|provider| provider["key"] == "reseller-sub"), "{listed}");
+    for keyed in ["maker-sub", "other-sub"] {
         let found = providers.iter().find(|provider| provider["key"] == keyed).cloned().unwrap_or_default();
         let main = (found["signIn"].as_str(), found["method"].as_str());
         assert_eq!(main, (Some("token"), Some("api_key")), "{keyed}: {found}");
         assert_eq!(found["alternatives"], json!([]), "{keyed}: {found}");
     }
-    let start = |method: Option<&str>| json!({ "fields": { "key": "xai-1" }, "method": method });
-    let path = "/api/connections/grok-subscription/start";
+    let start = |method: Option<&str>| json!({ "fields": { "key": "key-1" }, "method": method });
+    let path = "/api/connections/other-sub/start";
     let (status, refused) = send(&world, &ana, Method::POST, path, Some(start(None))).await;
     assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
-    let claude = "/api/connections/claude-subscription/start";
-    let (status, refused) = send(&world, &ana, Method::POST, claude, Some(json!({ "fields": {} }))).await;
+    let maker = "/api/connections/maker-sub/start";
+    let (status, refused) = send(&world, &ana, Method::POST, maker, Some(json!({ "fields": {} }))).await;
     assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
     let (status, _) = send(&world, &bia, Method::POST, path, Some(start(Some("api_key")))).await;
     assert_eq!(status, 403, "only an administrator sets up the organization's AI keys");
@@ -257,19 +258,20 @@ async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_b
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_a_person_s_ai_subscription_already_kept_is_flagged_and_not_used() {
+    agent_engine::providers::install_fixtures();
     let world = team_world().await;
     let ana = administrator(&world, "ana");
-    let claude = domain::ModelProvider::new("claude-subscription");
+    let maker = domain::ModelProvider::new("maker-sub");
     let tokens = json!({ "auth": { "access_token": "a", "refresh_token": "r" } }).to_string();
-    world.client.connect_provider(claude, None, json!({ "key": tokens })).expect("a subscription kept before");
-    let start = json!({ "fields": { "key": "sk-ant-api03-1" }, "method": "api_key" });
-    let path = "/api/connections/claude-subscription/start";
+    world.client.connect_provider(maker, None, json!({ "key": tokens })).expect("a subscription kept before");
+    let start = json!({ "fields": { "key": "key-1" }, "method": "api_key" });
+    let path = "/api/connections/maker-sub/start";
     let (status, started) = send(&world, &ana, Method::POST, path, Some(start)).await;
     assert_eq!(status, 200, "{started}");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let connections = listed["connections"].as_array().cloned().unwrap_or_default();
     let ai: Vec<&Value> =
-        connections.iter().filter(|connection| connection["provider"] == "claude-subscription").collect();
+        connections.iter().filter(|connection| connection["provider"] == "maker-sub").collect();
     let statuses: Vec<&str> = ai.iter().filter_map(|connection| connection["status"].as_str()).collect();
     assert_eq!(statuses, ["blocked", "ok"], "{listed}");
     let reason = ai[0]["reason"].as_str().unwrap_or_default();

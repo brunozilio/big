@@ -70,12 +70,13 @@ fn a_chore_runs_on_the_small_model_and_marks_nothing_to_cache() {
     let titler = says("{\"title\": \"Login page\"}");
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![Arc::clone(&titler)]))), Arc::new(InMemorySessions::default()));
-    let claude = domain::ModelProvider::new("claude-subscription");
-    let mut request = PromptRequest::plain(dir.path().into(), "fix the login", model().served_by(claude));
+    agent_engine::providers::install_fixtures();
+    let maker = domain::ModelProvider::new("maker-sub");
+    let mut request = PromptRequest::plain(dir.path().into(), "fix the login", model().served_by(maker));
     request.session.command = Some(SessionCommand::Title);
     finish(&engine, &request);
     let asked = &titler.asked()[0];
-    assert_eq!(asked.model, "claude-haiku-5-5");
+    assert_eq!(asked.model, "mk-small-2");
     assert_eq!(asked.intent, agent_engine::model::Intent::ONCE);
 }
 

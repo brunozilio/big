@@ -104,6 +104,29 @@ describe('provedores de IA no modo mock', () => {
     expect(reached).toEqual([])
   })
 
+  test('sem provedor de IA ligado a aba diz que não há nenhum e não quebra', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const none = new Proxy(api, {
+      get(target, key) {
+        if (key === 'connections') {
+          return async () => {
+            const listed = await target.connections()
+            const ai = new Set(listed.providers.filter((p) => p.ai).map((p) => p.key))
+            return { ...listed, providers: listed.providers.filter((p) => !ai.has(p.key)), connections: listed.connections.filter((c) => !ai.has(c.provider)) }
+          }
+        }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    setApi(none)
+    await act(() => boot(none))
+    const view = shown(<AiProvidersView onConnect={() => undefined} />)
+    await waitFor(() => expect(view.getByText('Nenhum provedor de IA disponível.')).toBeTruthy(), wait)
+    expect(view.container.querySelector('[data-ai-provider]')).toBeNull()
+    expect(reached).toEqual([])
+  })
+
   test('a aba é só de administrador e o provedor de IA abre nela', () => {
     expect(tabShown('ai', true, false)).toBe(false)
     expect(tabShown('ai', true, true)).toBe(true)

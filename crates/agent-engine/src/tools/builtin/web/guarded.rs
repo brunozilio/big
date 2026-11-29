@@ -101,10 +101,11 @@ mod tests {
 
     #[test]
     fn the_page_goes_to_the_small_model_when_one_is_set() {
-        let provider = domain::ModelProvider::new("claude-subscription");
+        crate::providers::install_fixtures();
+        let provider = domain::ModelProvider::new("maker-sub");
         let parent = template();
         assert_eq!(reader(None, &parent, provider, FILTER).model, "m");
-        assert_eq!(reader(Some("haiku"), &parent, provider, FILTER).model, "claude-haiku-5-5");
+        assert_eq!(reader(Some("small"), &parent, provider, FILTER).model, "mk-small-2");
         let unknown = domain::ModelProvider::new("nobody");
         assert_eq!(
             reader(Some("elsewhere"), &parent, unknown, FILTER).model,

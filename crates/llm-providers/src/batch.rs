@@ -119,7 +119,8 @@ mod tests {
 
     #[test]
     fn a_provider_that_declares_nothing_does_not_batch() {
-        let provider = crate::providers::get(domain::ModelProvider::new("grok-subscription"))
+        crate::providers::install_fixtures();
+        let provider = crate::providers::get(domain::ModelProvider::new("other-sub"))
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(!provider.batches());
         assert!(state(provider, &json!({})).is_err());

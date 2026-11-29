@@ -13,7 +13,7 @@ use crate::model::http::{Http, NetHttp, Response};
 use crate::model::{BlockingTurn, BoxFuture, CancellationToken, ModelError};
 use crate::providers::testing::request;
 
-const GROK: ModelProvider = ModelProvider::new("grok-subscription");
+const OTHER: ModelProvider = ModelProvider::new("other-sub");
 
 #[derive(Debug)]
 struct Silent {
@@ -61,10 +61,11 @@ fn silent_server() -> (String, Receiver<()>) {
 
 #[test]
 fn a_refresh_against_a_silent_server_ends_as_soon_as_the_call_is_cancelled() {
+    crate::providers::install_fixtures();
     let (address, heard) = silent_server();
     let expired = json!({"auth": {"access_token": "access-1", "refresh_token": "refresh-1", "expires_at": "2000-01-01T00:00:00Z"}});
     let client =
-        ProviderClient::new(GROK, Arc::new(Silent { address }), Arc::new(ProviderKey::new(expired.to_string())));
+        ProviderClient::new(OTHER, Arc::new(Silent { address }), Arc::new(ProviderKey::new(expired.to_string())));
     let cancel = CancellationToken::new();
     let canceller = cancel.clone();
     let (marked, cancelled_at) = unbounded();
@@ -75,7 +76,7 @@ fn a_refresh_against_a_silent_server_ends_as_soon_as_the_call_is_cancelled() {
             canceller.cancel();
         }
     });
-    let turned = client.turn_blocking(&request("grok-subscription:grok-4.6"), &mut |_| {}, &cancel);
+    let turned = client.turn_blocking(&request("other-sub:ot-big"), &mut |_| {}, &cancel);
     let ended = Instant::now();
     assert_eq!(turned.map(|_| ()), Err(ModelError::Cancelled));
     let cancelled = cancelled_at.recv_timeout(Duration::from_secs(1)).expect("the refresh reached the server");

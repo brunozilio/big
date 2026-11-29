@@ -197,58 +197,60 @@ mod tests {
         ModelOption::new(id, id).served_by(provider)
     }
 
+    const MAKER: ModelProvider = ModelProvider::new("maker-sub");
+    const OTHER: ModelProvider = ModelProvider::new("other-sub");
+    const RESELLER: ModelProvider = ModelProvider::new("reseller-sub");
+
     #[test]
     fn each_provider_brings_its_own_small_model() {
-        let claude = ModelProvider::new("claude-subscription");
-        assert_eq!(pick(claude, "claude-opus-5-5", None, &[]).model.as_deref(), Some("claude-haiku-5-5"));
-        let chatgpt = ModelProvider::new("openai-subscription");
-        assert_eq!(pick(chatgpt, "gpt-6.1-sol", None, &[]).model.as_deref(), Some("gpt-6-luna"));
+        crate::providers::install_fixtures();
+        assert_eq!(pick(MAKER, "mk-large-2", None, &[]).model.as_deref(), Some("mk-small-2"));
+        assert_eq!(pick(OTHER, "ot-big", None, &[]).model.as_deref(), Some("ot-small"));
     }
 
     #[test]
     fn a_subscription_without_the_declared_model_gets_its_cheapest_priced_one() {
-        let chatgpt = ModelProvider::new("openai-subscription");
-        let catalog = [offered(chatgpt, "gpt-6.1-sol"), offered(chatgpt, "gpt-6.1-terra")];
-        assert_eq!(pick(chatgpt, "gpt-6.1-sol", None, &catalog).model.as_deref(), Some("gpt-6.1-terra"));
+        crate::providers::install_fixtures();
+        let catalog = [offered(OTHER, "ot-big"), offered(OTHER, "ot-mid")];
+        assert_eq!(pick(OTHER, "ot-big", None, &catalog).model.as_deref(), Some("ot-mid"));
     }
 
     #[test]
     fn a_small_model_on_another_connected_provider_is_kept_as_named() {
-        let chatgpt = ModelProvider::new("openai-subscription");
-        let catalog = [offered(chatgpt, "gpt-6.1-sol"), offered(chatgpt, "gpt-6.1-terra")];
-        let grok = "grok-subscription:grok-4.6-fast";
-        let choice = pick(chatgpt, "gpt-6.1-sol", Some(grok), &catalog);
-        assert_eq!((choice.model.as_deref(), choice.ignored), (Some(grok), None));
+        crate::providers::install_fixtures();
+        let catalog = [offered(OTHER, "ot-big"), offered(OTHER, "ot-mid")];
+        let elsewhere = "maker-sub:mk-small-2";
+        let choice = pick(OTHER, "ot-big", Some(elsewhere), &catalog);
+        assert_eq!((choice.model.as_deref(), choice.ignored), (Some(elsewhere), None));
     }
 
     #[test]
-    fn kiro_declares_haiku_under_its_own_name() {
-        let kiro = ModelProvider::new("kiro-subscription");
-        assert_eq!(pick(kiro, "kiro-subscription:auto", None, &[]).model.as_deref(), Some("claude-haiku-4.5"));
+    fn a_reseller_declares_its_small_model_under_its_own_name() {
+        crate::providers::install_fixtures();
+        assert_eq!(pick(RESELLER, "reseller-sub:auto", None, &[]).model.as_deref(), Some("mk-small-r"));
     }
 
     #[test]
-    fn copilot_takes_the_cheapest_model_it_lists_whoever_makes_it() {
-        let copilot = ModelProvider::new("copilot-subscription");
+    fn a_reseller_takes_the_cheapest_model_it_lists_whoever_makes_it() {
+        crate::providers::install_fixtures();
         let catalog = [
-            offered(copilot, "copilot-subscription:claude-sonnet-4.5"),
-            offered(copilot, "copilot-subscription:claude-haiku-4.5"),
-            offered(copilot, "copilot-subscription:gpt-6.1-sol"),
-            offered(copilot, "copilot-subscription:unpriced-model"),
+            offered(RESELLER, "reseller-sub:mk-large-2"),
+            offered(RESELLER, "reseller-sub:mk-small-2"),
+            offered(RESELLER, "reseller-sub:ot-big"),
+            offered(RESELLER, "reseller-sub:unpriced-model"),
         ];
-        let chosen = pick(copilot, "copilot-subscription:claude-sonnet-4.5", None, &catalog);
-        assert_eq!(chosen.model.as_deref(), Some("copilot-subscription:claude-haiku-4.5"));
+        let chosen = pick(RESELLER, "reseller-sub:mk-large-2", None, &catalog);
+        assert_eq!(chosen.model.as_deref(), Some("reseller-sub:mk-small-2"));
     }
 
     #[test]
     fn an_alias_is_resolved_before_it_is_checked() {
-        let claude = ModelProvider::new("claude-subscription");
-        let catalog = [offered(claude, "claude-haiku-5-5"), offered(claude, "claude-opus-5-5")];
-        let chosen = pick(claude, "claude-opus-5-5", Some("haiku"), &catalog);
-        assert_eq!((chosen.model.as_deref(), chosen.ignored), (Some("claude-haiku-5-5"), None));
-        let chatgpt = ModelProvider::new("openai-subscription");
-        let elsewhere = pick(chatgpt, "gpt-6.1-sol", Some("haiku"), &[offered(chatgpt, "gpt-6-luna")]);
+        crate::providers::install_fixtures();
+        let catalog = [offered(MAKER, "mk-small-2"), offered(MAKER, "mk-large-2")];
+        let chosen = pick(MAKER, "mk-large-2", Some("small"), &catalog);
+        assert_eq!((chosen.model.as_deref(), chosen.ignored), (Some("mk-small-2"), None));
+        let elsewhere = pick(OTHER, "ot-big", Some("small"), &[offered(OTHER, "ot-small")]);
         assert!(elsewhere.ignored.is_some());
-        assert_eq!(elsewhere.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(elsewhere.model.as_deref(), Some("ot-small"));
     }
 }

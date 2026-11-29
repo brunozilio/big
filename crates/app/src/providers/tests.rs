@@ -319,3 +319,15 @@ fn a_run_skips_the_accounts_whose_way_is_refused_and_is_refused_when_none_is_lef
     let said = gate::refusal(keyed, domain::Language::Spanish);
     assert!(said.contains("Keyed") && said.contains("credencial de servicio"), "{said}");
 }
+
+#[test]
+fn with_no_ai_provider_linked_the_lists_are_empty_and_nothing_fails() {
+    let secrets = Arc::new(InMemorySecretStore::default());
+    let providers = ModelProviders::new(Arc::new(InMemoryProviderStore::default()), secrets).with_catalog(Arc::new(ByKey));
+    assert!(agent_engine::providers::all().is_empty(), "the platform ships no AI provider");
+    assert!(listed(&providers.list()).is_empty());
+    let (models, told) = discovered(&providers, Vec::new());
+    assert!(models.is_empty() && told.is_empty(), "{models:?} {told:?}");
+    let refused = providers.key(ModelProvider::new("nobody")).err().unwrap_or_default();
+    assert!(!refused.is_empty());
+}

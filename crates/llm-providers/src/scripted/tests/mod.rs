@@ -1,30 +1,26 @@
-mod antigravity;
-mod api_keys;
-mod antigravity_wire;
-mod chatgpt;
-mod chatgpt_client;
-mod claude;
-mod claude_batch;
 mod configured;
-mod copilot;
-mod copilot_client;
-mod grok;
-mod grok_client;
-mod kiro;
-mod kiro_client;
-mod kiro_sign_in;
-#[cfg(feature = "local-models")]
-mod llamacpp;
 mod ownership;
 mod prices;
-mod smoke;
-
-use domain::ModelProvider;
 
 use crate::Provider;
+use crate::scripted::ScriptedProvider;
 
-fn provider(id: &'static str) -> &'static dyn Provider {
-    crate::providers::get(ModelProvider::new(id)).unwrap_or_else(|error| panic!("{error}"))
+fn fixture(name: &str, files: &[(&str, &str)]) -> ScriptedProvider {
+    let root = std::env::temp_dir().join(format!("fixture-{name}-{}", uuid::Uuid::new_v4()));
+    for (path, text) in files {
+        let file = root.join(format!("providers/{name}/{path}"));
+        std::fs::create_dir_all(file.parent().unwrap_or(&root)).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(file, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    let loaded = ScriptedProvider::load_in(Some(&root), &format!("providers/{name}/index.ts"));
+    let _ = std::fs::remove_dir_all(&root);
+    loaded.unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn installed(name: &str, files: &[(&str, &str)]) -> &'static dyn Provider {
+    let leaked: &'static ScriptedProvider = Box::leak(Box::new(fixture(name, files)));
+    crate::providers::install(&[leaked]);
+    leaked
 }
 
 #[test]
@@ -37,7 +33,8 @@ fn a_provider_declares_the_discount_of_its_low_priority_mode_and_none_is_the_def
     let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/cheap/index.ts");
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(loaded.unwrap_or_else(|error| panic!("{error}")).later_discount(), Some(0.5));
-    assert_eq!(provider("grok-subscription").later_discount(), None);
+    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    assert_eq!(plain.later_discount(), None);
 }
 
 #[test]
@@ -61,36 +58,20 @@ export function handling({ name }) { return name.startsWith("eu-") ? { region: "
 }
 
 #[test]
-fn the_shipped_remote_providers_do_not_claim_a_region_or_retention_they_do_not_know() {
-    for id in [
-        "claude-subscription",
-        "openai-subscription",
-        "grok-subscription",
-        "copilot-subscription",
-        "kiro-subscription",
-        "antigravity-subscription",
-    ] {
-        assert_eq!(provider(id).handling("any"), domain::data_policy::Handling::default(), "{id}");
-    }
+fn a_provider_that_declares_no_region_or_retention_claims_none() {
+    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    assert_eq!(plain.handling("any"), domain::data_policy::Handling::default());
 }
 
 #[test]
 fn each_provider_declares_its_own_native_web_search_per_model() {
-    let claude = provider("claude-subscription");
-    let filtering = serde_json::json!({ "type": "web_search_20260209", "name": "web_search" });
-    let basic = serde_json::json!({ "type": "web_search_20250305", "name": "web_search" });
-    for model in ["claude-opus-5-5", "claude-sonnet-4-6", "claude-fable-5-1", "claude-opus-4-6"] {
-        assert_eq!(claude.web_search(model), Some(filtering.clone()), "{model}");
-    }
-    for model in ["claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-5"] {
-        assert_eq!(claude.web_search(model), Some(basic.clone()), "{model}");
-    }
-    for id in ["openai-subscription", "grok-subscription"] {
-        assert_eq!(provider(id).web_search("any"), Some(serde_json::json!({ "type": "web_search" })), "{id}");
-    }
-    for id in ["copilot-subscription", "antigravity-subscription"] {
-        assert_eq!(provider(id).web_search("claude-opus-5-5"), None, "{id}");
-    }
+    let declared = r#"export function provider() { return { id: "searching", name: "Searching" }; }
+export const webSearch = ({ name }) => (name.startsWith("new-") ? { type: "search_new", name: "web_search" } : null);"#;
+    let searching = fixture("searching", &[("index.ts", declared)]);
+    assert_eq!(searching.web_search("new-1"), Some(serde_json::json!({ "type": "search_new", "name": "web_search" })));
+    assert_eq!(searching.web_search("old-1"), None);
+    let plain = fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
+    assert_eq!(plain.web_search("new-1"), None);
 }
 
 #[test]
@@ -115,7 +96,7 @@ export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.k
     assert_eq!(keyed.ways(domain::Language::Portuguese)[0]["label"], "pt-BR");
     let pasted = keyed.pasted("api_key", &serde_json::json!({ "key": "k" }));
     assert_eq!(pasted.map(|config| config.api_key), Ok("api_key:k".to_owned()));
-    let bare = provider("kiro-subscription");
+    let bare = fixture("bare", &[("index.ts", r#"export function provider() { return { id: "bare", name: "Bare", access: "browser" }; }"#)]);
     assert_eq!(bare.holder(), None);
     assert!(!bare.shared());
     assert!(bare.ways(domain::Language::English).is_null());

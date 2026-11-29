@@ -13,11 +13,11 @@ use super::{AccountStore, CONFIG};
 use crate::providers::{InMemoryProviderStore, ProviderStore};
 use crate::secrets::{Secrets, secrets_in};
 
-const CHATGPT: ModelProvider = ModelProvider::new("openai-subscription");
+const OTHER: ModelProvider = ModelProvider::new("other-sub");
 const ANSWER_DELAY: Duration = Duration::from_millis(300);
 
 fn access_token() -> String {
-    let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": "account-1"}});
+    let claims = json!({"sub": "account-1"});
     format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(claims.to_string()))
 }
 
@@ -54,6 +54,7 @@ impl Http for SingleUseRefreshTokens {
 
 #[test]
 fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() {
+    agent_engine::providers::install_fixtures();
     let dir = tempfile::tempdir().expect("dir");
     let slot = SecretId::new();
     let expired = json!({"auth": {"access_token": access_token(), "refresh_token": "refresh-1", "account_id": "account-1", "expires_at": "2000-01-01T00:00:00Z"}});
@@ -74,10 +75,10 @@ fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() 
             std::thread::spawn(move || {
                 let book = Arc::new(InMemoryProviderStore::default());
                 let source =
-                    Arc::new(AccountStore { secrets: vault, slot, provider: CHATGPT, book, account: String::new() });
+                    Arc::new(AccountStore { secrets: vault, slot, provider: OTHER, book, account: String::new() });
                 let key = ProviderKey::new(source.load().expect("load")).with_store(source);
                 start.wait();
-                ProviderClient::new(CHATGPT, endpoint, Arc::new(key)).models().map(|_| ())
+                ProviderClient::new(OTHER, endpoint, Arc::new(key)).models().map(|_| ())
             })
         })
         .collect();
@@ -112,6 +113,7 @@ impl Http for RevokedRefreshToken {
 
 #[test]
 fn a_refused_refresh_marks_the_account_lapsed_and_signing_in_again_clears_it() {
+    agent_engine::providers::install_fixtures();
     let dir = tempfile::tempdir().expect("dir");
     let slot = SecretId::new();
     let expired = json!({"auth": {"access_token": access_token(), "refresh_token": "dead", "account_id": "account-1", "expires_at": "2000-01-01T00:00:00Z"}});
@@ -125,14 +127,14 @@ fn a_refused_refresh_marks_the_account_lapsed_and_signing_in_again_clears_it() {
         lapsed: false,
         way: String::new(),
     };
-    book.update(&mut |kept| kept.connect(CHATGPT, account.clone())).expect("book");
+    book.update(&mut |kept| kept.connect(OTHER, account.clone())).expect("book");
     let source =
-        Arc::new(AccountStore { secrets: vault, slot, provider: CHATGPT, book: book.clone(), account: "id".into() });
+        Arc::new(AccountStore { secrets: vault, slot, provider: OTHER, book: book.clone(), account: "id".into() });
     let key = ProviderKey::new(source.load().expect("load")).with_store(source);
 
-    assert!(ProviderClient::new(CHATGPT, Arc::new(RevokedRefreshToken), Arc::new(key)).models().is_err());
+    assert!(ProviderClient::new(OTHER, Arc::new(RevokedRefreshToken), Arc::new(key)).models().is_err());
 
-    assert!(book.load().accounts(CHATGPT)[0].lapsed, "the account asks to reconnect");
-    book.update(&mut |kept| kept.connect(CHATGPT, account.clone())).expect("signed in again");
-    assert!(!book.load().accounts(CHATGPT)[0].lapsed);
+    assert!(book.load().accounts(OTHER)[0].lapsed, "the account asks to reconnect");
+    book.update(&mut |kept| kept.connect(OTHER, account.clone())).expect("signed in again");
+    assert!(!book.load().accounts(OTHER)[0].lapsed);
 }

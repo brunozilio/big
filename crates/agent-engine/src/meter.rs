@@ -276,6 +276,7 @@ mod tests {
 
     #[test]
     fn every_provider_with_a_price_table_declares_its_date_and_basis() {
+        crate::providers::install_fixtures();
         let priced: Vec<_> =
             crate::providers::all().into_iter().filter(|provider| !provider.prices().is_empty()).collect();
         assert!(!priced.is_empty());
@@ -287,8 +288,9 @@ mod tests {
 
     #[test]
     fn the_low_priority_discount_counts_only_when_the_call_went_through_a_batch() {
+        crate::providers::install_fixtures();
         let request = TurnRequest {
-            model: "claude-sonnet-5-5".into(),
+            model: "mk-large-2".into(),
             system: String::new(),
             messages: Vec::new(),
             tools: Vec::new(),
@@ -297,7 +299,7 @@ mod tests {
             intent: crate::model::Intent::LATER,
         };
         let cost_of = |batched: bool| {
-            let meter = Metered { provider: ModelProvider::named("claude-subscription"), ..metered(None) };
+            let meter = Metered { provider: ModelProvider::named("maker-sub"), ..metered(None) };
             let reply = ScriptedModel::reply(vec![Block::Text("ok".into())]).expect("reply");
             meter.record(&request, &Reply { batched, ..reply }).expect("recorded");
             meter.ledger.cost().expect("priced")

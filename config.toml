@@ -37,7 +37,7 @@ no_proxy = ""
 blocked = ""
 
 [components]
-disabled = "providers/llamacpp"
+disabled = ""
 
 [content]
 install = true
