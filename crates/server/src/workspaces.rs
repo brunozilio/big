@@ -12,6 +12,8 @@ use crate::attachments::random_id;
 use crate::error::{ApiError, ApiResult, said};
 use crate::state::{Ctx, Shared};
 
+const REMOTE: &str = "remote";
+
 pub const CREDENTIALS_PATH: &str = "/api/git/credentials/";
 pub const HELPER_COMMAND: &str = "git-credential";
 
@@ -24,7 +26,7 @@ pub fn root(shared: &Shared, owner: &str) -> PathBuf {
 }
 
 fn wants_clone(repository: &Repository) -> bool {
-    !repository.remote.trim().is_empty()
+    !repository.text(REMOTE).trim().is_empty()
         && (repository.directory.trim().is_empty() || !Path::new(&repository.directory).is_dir())
 }
 
@@ -86,7 +88,7 @@ pub async fn cloned(shared: &Shared, owner: &str, mut application: Application) 
     let mut work = Vec::new();
     let found = application.clone();
     for repository in application.repositories.iter_mut().filter(|repository| wants_clone(repository)) {
-        https_only(repository.remote.trim())?;
+        https_only(repository.text(REMOTE).trim())?;
         if repository.id.trim().is_empty() {
             repository.id = random_id()?;
         }
@@ -95,7 +97,7 @@ pub async fn cloned(shared: &Shared, owner: &str, mut application: Application) 
         let helper = helper(shared, owner, connection.as_deref())?;
         repository.directory = folder.to_string_lossy().into_owned();
         if !folder.join(".git").exists() {
-            work.push((repository.remote.trim().to_owned(), folder, helper));
+            work.push((repository.text(REMOTE).trim().to_owned(), folder, helper));
         }
     }
     for (remote, folder, helper) in work {
@@ -142,9 +144,9 @@ mod tests {
 
     #[test]
     fn a_repository_with_a_remote_and_no_folder_is_cloned() {
-        let mut repository = Repository { remote: "https://x/y".into(), ..Repository::default() };
+        let mut repository = Repository { fields: [(REMOTE.to_owned(), serde_json::json!("https://x/y"))].into(), ..Repository::default() };
         assert!(wants_clone(&repository));
-        repository.remote.clear();
+        repository.fields.remove(REMOTE);
         assert!(!wants_clone(&repository));
     }
 }

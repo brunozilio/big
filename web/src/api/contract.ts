@@ -998,8 +998,8 @@ export interface ApplicationRepository {
   id: string
   directory: string
   kind?: string
-  run: string[]
-  verify: string[]
+  run?: string[]
+  verify?: string[]
   e2e?: string[]
   e2eDirectory?: string
   bindings?: Bindings

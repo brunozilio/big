@@ -66,8 +66,8 @@ export function RepositoryFacts({ repository }: { repository: ApplicationReposit
       {repository.kind && <Fact label={t('settings.app_kind')} value={kindLabel(kinds, repository.kind)} />}
       {repository.readOnly && <Fact label={t('settings.app_access')} value={t('settings.app_readOnly')} />}
       <BoundFacts bindings={repository.bindings} />
-      <CommandChips icon="play" label={t('settings.app_run')} commands={repository.run} />
-      <CommandChips icon="check" label={t('settings.app_verify')} commands={repository.verify} />
+      <CommandChips icon="play" label={t('settings.app_run')} commands={repository.run ?? []} />
+      <CommandChips icon="check" label={t('settings.app_verify')} commands={repository.verify ?? []} />
       <CommandChips icon="sTest" label={t('settings.app_e2e')} commands={e2e} />
     </>
   )

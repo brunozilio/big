@@ -175,8 +175,7 @@ async fn the_application_s_variables_reach_its_commands_and_agents_without_enter
     let repository = store::Repository {
         id: "web".into(),
         directory: world.repo().to_string_lossy().into_owned(),
-        e2e: vec!["npx cypress run".into()],
-        e2e_directory: "e2e".into(),
+        fields: [("e2e".to_owned(), serde_json::json!(["npx cypress run"])), ("e2eDirectory".to_owned(), serde_json::json!("e2e"))].into(),
         ..store::Repository::default()
     };
     let application = store::Application {

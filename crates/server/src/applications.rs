@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use axum::extract::{Path as UrlPath, State};
@@ -13,10 +14,6 @@ use crate::state::{Ctx, Shared};
 
 fn trimmed(text: &str) -> String {
     text.trim().to_owned()
-}
-
-fn lines(found: &[String]) -> Vec<String> {
-    found.iter().map(|line| trimmed(line)).filter(|line| !line.is_empty()).collect()
 }
 
 fn repository(found: Repository) -> ApiResult<Repository> {
@@ -36,19 +33,26 @@ fn repository(found: Repository) -> ApiResult<Repository> {
         )));
     }
     let id = Some(trimmed(&found.id)).filter(|id| !id.is_empty()).map_or_else(random_id, Ok)?;
-    let e2e_directory = inside(&found.e2e_directory)?;
-    Ok(Repository {
-        id,
-        directory,
-        kind: trimmed(&found.kind),
-        run: lines(&found.run),
-        verify: lines(&found.verify),
-        e2e: lines(&found.e2e),
-        e2e_directory,
-        bindings: bound(found.bindings),
-        read_only: found.read_only,
-        remote: trimmed(&found.remote),
-    })
+    let mut fields: BTreeMap<String, Value> = found.fields.into_iter().filter_map(|(name, value)| Some((name, cleaned(value)?))).collect();
+    if let Some(Value::String(folder)) = fields.get(E2E_DIRECTORY) {
+        let checked = inside(folder)?;
+        fields.insert(E2E_DIRECTORY.to_owned(), Value::String(checked));
+    }
+    Ok(Repository { id, directory, kind: trimmed(&found.kind), bindings: bound(found.bindings), read_only: found.read_only, fields })
+}
+
+const E2E_DIRECTORY: &str = "e2eDirectory";
+
+fn cleaned(value: Value) -> Option<Value> {
+    match value {
+        Value::String(text) => Some(trimmed(&text)).filter(|text| !text.is_empty()).map(Value::String),
+        Value::Array(listed) if listed.iter().all(Value::is_string) => {
+            let kept: Vec<String> = listed.iter().filter_map(Value::as_str).map(trimmed).filter(|line| !line.is_empty()).collect();
+            Some(Value::from(kept))
+        }
+        Value::Null => None,
+        other => Some(other),
+    }
 }
 
 fn inside(folder: &str) -> ApiResult<String> {

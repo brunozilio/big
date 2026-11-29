@@ -5,6 +5,9 @@ mod common;
 
 use common::Fresh;
 use database::args;
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
 use store::{Application, Binding, Bindings, Repository};
 
 fn application(id: &str, name: &str) -> Application {
@@ -20,8 +23,10 @@ fn application(id: &str, name: &str) -> Application {
             Repository {
                 id: "r1".into(),
                 directory: "/src/web".into(),
-                run: vec!["bun dev".into()],
-                verify: vec!["bun test".into(), "bun run lint".into()],
+                fields: BTreeMap::from([
+                    ("run".into(), json!(["bun dev"])),
+                    ("verify".into(), json!(["bun test", "bun run lint"])),
+                ]),
                 bindings: Bindings::from([
                     ("code".into(), Binding::new("c-code", "acme/web")),
                     ("security".into(), Binding::new("c-security", "f1e2")),
@@ -73,7 +78,7 @@ fn a_space_with_no_repository_and_a_dev_application_saved_before_both_load(fresh
     let old = store.application("old").expect("read").expect("the old application");
     assert_eq!(old.bound("tracker"), Some(&Binding::new("c-tracker", "APP")));
     assert_eq!(old.repositories[0].bound("code"), Some(&Binding::new("c-code", "acme/web")));
-    assert_eq!(old.repositories[0].run, ["bun dev"]);
+    assert_eq!(old.repositories[0].lines("run"), ["bun dev"]);
     assert!(old.instructions.is_empty() && old.skills.is_empty() && old.workflow.is_empty());
     store.save_application(&old).expect("saved again");
     let names: Vec<String> = store.applications().expect("listed").into_iter().map(|found| found.name).collect();
@@ -89,14 +94,19 @@ fn what_a_space_adds_is_left_out_of_an_application_that_does_not_use_it() {
 }
 
 #[test]
-fn a_repository_saved_with_a_single_run_command_reads_it_as_a_list() {
+fn a_place_keeps_every_field_it_was_given_and_reads_one_line_or_many() {
     let old =
         r#"{ "directory": "/src/web", "run": "bun dev", "verify": ["bun test"], "e2e": ["npx playwright test"] }"#;
     let found: Repository = serde_json::from_str(old).expect("parsed");
-    assert_eq!(found.run, ["bun dev"]);
-    assert_eq!(found.verify, ["bun test"]);
+    assert_eq!(found.lines("run"), ["bun dev"]);
+    assert_eq!(found.lines("verify"), ["bun test"]);
     let blank: Repository = serde_json::from_str(r#"{ "directory": "/src/web", "run": "" }"#).expect("blank");
-    assert!(blank.run.is_empty());
+    assert!(blank.lines("run").is_empty());
+    let again: Value = serde_json::from_str(&serde_json::to_string(&found).expect("written")).expect("read");
+    let before: Value = serde_json::from_str(old).expect("old");
+    for field in ["run", "verify", "e2e", "directory"] {
+        assert_eq!(again[field], before[field], "{field} is written back as it came");
+    }
 }
 
 #[test]

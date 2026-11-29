@@ -80,40 +80,30 @@ pub struct Repository {
     pub directory: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
-    #[serde(default, deserialize_with = "one_or_many")]
-    pub run: Vec<String>,
-    #[serde(default)]
-    pub verify: Vec<String>,
-    #[serde(default)]
-    pub e2e: Vec<String>,
-    #[serde(rename = "e2eDirectory", default)]
-    pub e2e_directory: String,
     #[serde(default)]
     pub bindings: Bindings,
     #[serde(rename = "readOnly", default, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub remote: String,
+    #[serde(flatten)]
+    pub fields: BTreeMap<String, Value>,
 }
 
 impl Repository {
     pub fn bound(&self, capability: &str) -> Option<&Binding> {
         self.bindings.get(capability).filter(|binding| binding.is_set())
     }
-}
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Commands {
-    One(String),
-    Many(Vec<String>),
-}
+    pub fn text(&self, field: &str) -> &str {
+        self.fields.get(field).and_then(Value::as_str).unwrap_or_default()
+    }
 
-fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<String>, D::Error> {
-    Ok(match Commands::deserialize(deserializer)? {
-        Commands::One(line) => Some(line).filter(|line| !line.trim().is_empty()).into_iter().collect(),
-        Commands::Many(lines) => lines,
-    })
+    pub fn lines(&self, field: &str) -> Vec<String> {
+        match self.fields.get(field) {
+            Some(Value::String(line)) => Some(line.trim()).filter(|line| !line.is_empty()).map(str::to_owned).into_iter().collect(),
+            Some(Value::Array(listed)) => listed.iter().filter_map(Value::as_str).map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,7 +248,7 @@ mod tests {
         assert_eq!(found.repositories[0].bound("code"), Some(&Binding::new("c-gh", "acme/web")));
         assert_eq!(found.repositories[0].bound("security"), Some(&Binding::new("c-sec", "guid")));
         assert!(found.repositories[1].bindings.is_empty());
-        assert_eq!(found.repositories[1].run, ["bun dev"]);
+        assert_eq!(found.repositories[1].lines("run"), ["bun dev"]);
     }
 
     #[test]

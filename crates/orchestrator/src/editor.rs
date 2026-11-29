@@ -55,11 +55,8 @@ mod tests {
             name: name.into(),
             directory: directory.map(Path::to_path_buf),
             kind: String::new(),
-            run: Vec::new(),
-            verify: Vec::new(),
-            e2e: Vec::new(),
+            fields: serde_json::Value::Null,
             read_only: false,
-            e2e_directory: String::new(),
         }
     }
 

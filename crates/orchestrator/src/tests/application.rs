@@ -15,8 +15,7 @@ fn stored(web: &str) -> Arc<Store> {
         repositories: vec![Repository {
             id: "r1".into(),
             directory: web.into(),
-            run: vec!["bun dev".into()],
-            verify: vec!["bun test".into()],
+            fields: [("run".to_owned(), json!(["bun dev"])), ("verify".to_owned(), json!(["bun test"]))].into(),
             bindings: Bindings::from([("code".to_owned(), Binding::new("c-code", "acme/web"))]),
             ..Repository::default()
         }],
@@ -56,8 +55,8 @@ fn an_agent_adds_a_new_repository_to_its_application_with_the_application_s_code
     assert_eq!(added.directory, api.to_string_lossy());
     assert_eq!(added.bound("code"), Some(&Binding::new("c-code", "acme/api")));
     assert_eq!(
-        (added.run.as_slice(), added.verify.as_slice()),
-        (["cargo run".to_owned()].as_slice(), ["cargo test".to_owned()].as_slice())
+        (added.lines("run"), added.lines("verify")),
+        (vec!["cargo run".to_owned()], vec!["cargo test".to_owned()])
     );
     assert!(!added.id.is_empty() && added.id != "r1");
 }
@@ -71,8 +70,8 @@ fn a_known_directory_is_updated_in_place_and_keeps_what_was_left_out() {
     assert!(outcome.content.contains("Updated"), "{}", outcome.content);
     let application = store.application("app").expect("read").expect("there");
     let [only] = application.repositories.as_slice() else { panic!("one repository") };
-    assert_eq!((only.id.as_str(), only.run.as_slice()), ("r1", ["bun dev".to_owned()].as_slice()));
-    assert_eq!(only.verify, ["bun test", "bun run lint"]);
+    assert_eq!((only.id.as_str(), only.lines("run").as_slice()), ("r1", ["bun dev".to_owned()].as_slice()));
+    assert_eq!(only.lines("verify"), ["bun test", "bun run lint"]);
 }
 
 #[test]

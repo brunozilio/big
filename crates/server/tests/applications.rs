@@ -53,7 +53,7 @@ async fn applications_are_created_changed_checked_and_removed() {
     assert_eq!(made["name"], "Loja");
     assert_eq!(made["repositories"][0]["verify"], json!(["bun test"]));
     assert_eq!(made["repositories"][0]["run"], json!(["bun api", "bun web"]));
-    assert_eq!(made["repositories"][1]["run"], json!([]));
+    assert_eq!(made["repositories"][1]["run"], Value::Null, "a blank field is left out");
     assert_eq!(made["repositories"][0]["e2e"], json!(["npx cypress run"]));
     assert_eq!(made["repositories"][0]["e2eDirectory"], "e2e");
     assert_eq!(made["env"], json!({ "CYPRESS_BASE_URL": "http://localhost:3000" }));

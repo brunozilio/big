@@ -36,10 +36,7 @@
       {
         "bindings": {},
         "directory": "/projetos/api",
-        "e2e": [],
-        "e2eDirectory": "",
         "id": "repo-0-1",
-        "run": [],
         "verify": []
       }
     ]

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -90,43 +91,42 @@ struct Wanted {
     directory: String,
     repo: Option<String>,
     kind: Option<String>,
-    run: Option<Vec<String>>,
-    verify: Option<Vec<String>>,
-    e2e: Option<Vec<String>>,
-    e2e_directory: Option<String>,
     read_only: Option<bool>,
+    fields: BTreeMap<String, Value>,
 }
+
+const OWN: [&str; 4] = ["directory", "repo", "kind", "readOnly"];
+const E2E_DIRECTORY: &str = "e2eDirectory";
 
 fn text(input: &Value, name: &str) -> Option<String> {
     input[name].as_str().map(str::trim).map(str::to_owned)
 }
 
-fn lines_of(found: &[String]) -> Vec<String> {
-    found.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).map(str::to_owned).collect()
-}
-
-fn lines(input: &Value, name: &str) -> Option<Vec<String>> {
-    input[name].as_array().map(|lines| {
-        lines
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect()
-    })
-}
-
-fn inside(input: &Value) -> Result<Option<String>, String> {
-    let Some(folder) = text(input, "e2eDirectory").map(|folder| folder.trim_matches('/').to_owned()) else {
-        return Ok(None);
-    };
-    let normal = std::path::Path::new(&folder).components().all(|part| matches!(part, std::path::Component::Normal(_)));
-    if normal {
-        Ok(Some(folder))
-    } else {
-        Err(format!("`e2eDirectory` {folder} must be a folder inside the repository."))
+fn cleaned(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(text.trim().to_owned()),
+        Value::Array(listed) if listed.iter().all(Value::is_string) => {
+            let kept: Vec<&str> = listed.iter().filter_map(Value::as_str).map(str::trim).filter(|line| !line.is_empty()).collect();
+            Value::from(kept)
+        }
+        other => other.clone(),
     }
+}
+
+fn inside(folder: &str) -> Result<String, String> {
+    let folder = folder.trim_matches('/').to_owned();
+    let normal = std::path::Path::new(&folder).components().all(|part| matches!(part, std::path::Component::Normal(_)));
+    if normal { Ok(folder) } else { Err(format!("`{E2E_DIRECTORY}` {folder} must be a folder inside the repository.")) }
+}
+
+fn fields(input: &Value) -> Result<BTreeMap<String, Value>, String> {
+    let listed = input.as_object().into_iter().flatten().filter(|(name, _)| !OWN.contains(&name.as_str()));
+    let mut found: BTreeMap<String, Value> = listed.map(|(name, value)| (name.clone(), cleaned(value))).collect();
+    if let Some(Value::String(folder)) = found.get(E2E_DIRECTORY) {
+        let checked = inside(folder)?;
+        found.insert(E2E_DIRECTORY.to_owned(), Value::String(checked));
+    }
+    Ok(found)
 }
 
 fn wanted(input: &Value, workspace: &Workspace) -> Result<Wanted, String> {
@@ -139,11 +139,8 @@ fn wanted(input: &Value, workspace: &Workspace) -> Result<Wanted, String> {
         directory: directory.to_string_lossy().into_owned(),
         repo: text(input, "repo").filter(|repo| !repo.is_empty()),
         kind: text(input, "kind").filter(|kind| !kind.is_empty()),
-        run: text(input, "run").map(|line| lines_of(&[line])).or_else(|| lines(input, "run")),
-        verify: lines(input, "verify"),
-        e2e: lines(input, "e2e"),
-        e2e_directory: inside(input)?,
         read_only: input["readOnly"].as_bool(),
+        fields: fields(input)?,
     })
 }
 
@@ -183,17 +180,12 @@ fn apply(application: &mut Application, mut wanted: Wanted) -> bool {
     if let Some(kind) = wanted.kind {
         repository.kind = kind;
     }
-    if let Some(run) = wanted.run {
-        repository.run = run;
-    }
-    if let Some(verify) = wanted.verify {
-        repository.verify = verify;
-    }
-    if let Some(e2e) = wanted.e2e {
-        repository.e2e = e2e;
-    }
-    if let Some(folder) = wanted.e2e_directory {
-        repository.e2e_directory = folder;
+    for (name, value) in wanted.fields {
+        if value.is_null() {
+            repository.fields.remove(&name);
+        } else {
+            repository.fields.insert(name, value);
+        }
     }
     if wanted.read_only == Some(true) {
         repository.read_only = true;
@@ -215,14 +207,15 @@ fn described(application: &Application, directory: &str, added: bool) -> String 
     let mut text = format!("{verb} {directory} in the application {}.", application.name);
     let found = application.repositories.iter().find(|repository| repository.directory == directory);
     if let Some(repository) = found {
-        if !repository.run.is_empty() {
-            let _ = write!(text, "\nTo run: {}", repository.run.join(", "));
-        }
-        if !repository.verify.is_empty() {
-            let _ = write!(text, "\nTo verify: {}", repository.verify.join(", "));
-        }
-        if !repository.e2e.is_empty() {
-            let _ = write!(text, "\nE2E: {}{}", repository.e2e.join(", "), folder_note(&repository.e2e_directory));
+        for (name, value) in &repository.fields {
+            let shown = match value {
+                Value::Array(listed) => listed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+                Value::String(line) => line.clone(),
+                other => other.to_string(),
+            };
+            if !shown.is_empty() {
+                let _ = write!(text, "\n{name}: {shown}");
+            }
         }
         if repository.read_only {
             text.push_str("\nRead only: later steps consult it and never edit, branch, commit or push in it.");
@@ -232,10 +225,6 @@ fn described(application: &Application, directory: &str, added: bool) -> String 
         "\nThe next steps of this task already get a worktree of it; in this step, work in the folder itself.",
     );
     text
-}
-
-fn folder_note(folder: &str) -> String {
-    if folder.is_empty() { String::new() } else { format!(" (in {folder})") }
 }
 
 fn save(
@@ -276,7 +265,7 @@ mod tests {
         let wanted = Wanted {
             directory: worktree.into(),
             kind: Some("tests".into()),
-            run: Some(vec!["npm start".into()]),
+            fields: BTreeMap::from([("run".into(), serde_json::json!(["npm start"]))]),
             ..Wanted::default()
         };
 
@@ -285,7 +274,7 @@ mod tests {
         assert!(!added);
         assert_eq!(application.repositories.len(), 1);
         assert_eq!(application.repositories[0].directory, "/code/demo");
-        assert_eq!(application.repositories[0].run, ["npm start"]);
+        assert_eq!(application.repositories[0].lines("run"), ["npm start"]);
         assert_eq!(application.repositories[0].kind, "tests");
     }
 
@@ -302,7 +291,7 @@ mod tests {
         assert!(described(&application, "/code/cfg", false).contains("Read only"));
         let unlocking = Wanted { directory: "/code/cfg".into(), read_only: Some(false), ..Wanted::default() };
         assert!(unlocks(&application, &unlocking, "/code/cfg").is_some_and(|why| why.contains("only the person")));
-        let other = Wanted { directory: "/code/cfg".into(), run: Some(vec!["make".into()]), ..Wanted::default() };
+        let other = Wanted { directory: "/code/cfg".into(), fields: BTreeMap::from([("run".into(), serde_json::json!(["make"]))]), ..Wanted::default() };
         assert!(unlocks(&application, &other, "/code/cfg").is_none());
         apply(&mut application, other);
         assert!(application.repositories[0].read_only);

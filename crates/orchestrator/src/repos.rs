@@ -11,10 +11,7 @@ pub struct Checkout {
     pub name: String,
     pub directory: Option<PathBuf>,
     pub kind: String,
-    pub run: Vec<String>,
-    pub verify: Vec<String>,
-    pub e2e: Vec<String>,
-    pub e2e_directory: String,
+    pub fields: Value,
     pub read_only: bool,
 }
 
@@ -25,10 +22,7 @@ impl Checkout {
             name: String::new(),
             directory: Some(directory.to_path_buf()),
             kind: String::new(),
-            run: Vec::new(),
-            verify: Vec::new(),
-            e2e: Vec::new(),
-            e2e_directory: String::new(),
+            fields: Value::Null,
             read_only: false,
         }
     }
@@ -57,6 +51,23 @@ fn quoted(commands: &[String]) -> String {
     commands.iter().map(|command| format!("`{command}`")).collect::<Vec<_>>().join(", ")
 }
 
+const OWN: [&str; 5] = ["id", "directory", "kind", "bindings", "readOnly"];
+
+fn own_fields(repository: &Value) -> Value {
+    let listed = repository.as_object().into_iter().flatten().filter(|(name, _)| !OWN.contains(&name.as_str()));
+    Value::Object(listed.map(|(name, value)| (name.clone(), value.clone())).collect())
+}
+
+impl Checkout {
+    pub fn lines(&self, field: &str) -> Vec<String> {
+        commands(&self.fields, field)
+    }
+
+    pub fn text(&self, field: &str) -> String {
+        text(&self.fields, field)
+    }
+}
+
 fn checkout(repository: &Value) -> Checkout {
     let directory = Some(text(repository, "directory")).filter(|dir| !dir.is_empty()).map(PathBuf::from);
     let named = text(&repository["bindings"][connectors::contracts::CODE], "value");
@@ -67,10 +78,7 @@ fn checkout(repository: &Value) -> Checkout {
         name,
         directory,
         kind: text(repository, "kind"),
-        run: commands(repository, "run"),
-        verify: commands(repository, "verify"),
-        e2e: commands(repository, "e2e"),
-        e2e_directory: text(repository, "e2eDirectory"),
+        fields: own_fields(repository),
         read_only: repository["readOnly"].as_bool() == Some(true),
     }
 }
@@ -86,10 +94,7 @@ pub fn of_input(input: &Value, fallback: Option<&Path>) -> Vec<Checkout> {
         name: String::new(),
         directory: fallback.map(Path::to_path_buf),
         kind: String::new(),
-        run: Vec::new(),
-        verify: Vec::new(),
-        e2e: Vec::new(),
-        e2e_directory: String::new(),
+        fields: Value::Null,
         read_only: false,
     }]
 }
@@ -121,19 +126,19 @@ pub fn described(worktrees: &[Worktree]) -> Option<String> {
         if checkout.read_only {
             text.push_str(READ_ONLY_NOTE);
         }
-        if !checkout.run.is_empty() {
-            let _ = write!(text, "\n  - To run: {}", quoted(&checkout.run));
+        let run = checkout.lines("run");
+        if !run.is_empty() {
+            let _ = write!(text, "\n  - To run: {}", quoted(&run));
         }
-        if !checkout.verify.is_empty() {
-            let _ = write!(text, "\n  - To verify: {}", quoted(&checkout.verify));
+        let verify = checkout.lines("verify");
+        if !verify.is_empty() {
+            let _ = write!(text, "\n  - To verify: {}", quoted(&verify));
         }
-        if !checkout.e2e.is_empty() {
-            let place = if checkout.e2e_directory.is_empty() {
-                String::new()
-            } else {
-                format!(" in `{}`", checkout.e2e_directory)
-            };
-            let _ = write!(text, "\n  - End-to-end suite{place}: {}", quoted(&checkout.e2e));
+        let e2e = checkout.lines("e2e");
+        if !e2e.is_empty() {
+            let folder = checkout.text("e2eDirectory");
+            let place = if folder.is_empty() { String::new() } else { format!(" in `{folder}`") };
+            let _ = write!(text, "\n  - End-to-end suite{place}: {}", quoted(&e2e));
         }
     }
     let _ = write!(
@@ -187,10 +192,10 @@ mod tests {
         ] } });
         let found = of_input(&input, Some(Path::new("/padrao")));
         assert_eq!(found.iter().map(|found| found.name.as_str()).collect::<Vec<_>>(), ["acme/web", "app", "api"]);
-        assert_eq!(found[0].verify, ["bun test"]);
-        assert_eq!(found[0].run, ["bun dev"]);
-        assert_eq!(found[1].run, ["bun api", "bun web"]);
-        assert!(found[2].run.is_empty());
+        assert_eq!(found[0].lines("verify"), ["bun test"]);
+        assert_eq!(found[0].lines("run"), ["bun dev"]);
+        assert_eq!(found[1].lines("run"), ["bun api", "bun web"]);
+        assert!(found[2].lines("run").is_empty());
         assert_eq!(home(&input, None), Some(PathBuf::from("/src/web")));
         assert_eq!(folder("cmd/i1", "web"), "cmd_i1--web");
         assert_eq!(folder("cmd/i1", ""), "cmd_i1");
