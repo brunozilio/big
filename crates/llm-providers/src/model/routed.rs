@@ -10,12 +10,15 @@ use super::client::ProviderClient;
 use super::http::Http;
 use super::{BoxFuture, CancellationToken, ModelApi, ModelError, OnDelta, Reply, TurnRequest};
 
+pub type Pinned = (String, Result<Arc<dyn ModelApi>, String>);
+
 pub struct Routed {
     main: Arc<dyn ModelApi>,
     provider: ModelProvider,
     http: Arc<dyn Http>,
     others: Vec<(ModelProvider, ProviderKey)>,
     built: Mutex<HashMap<(ModelProvider, String), Arc<dyn ModelApi>>>,
+    pinned: Vec<Pinned>,
 }
 
 impl std::fmt::Debug for Routed {
@@ -32,7 +35,12 @@ impl Routed {
         http: Arc<dyn Http>,
         others: Vec<(ModelProvider, ProviderKey)>,
     ) -> Self {
-        Self { main, provider, http, others, built: Mutex::default() }
+        Self { main, provider, http, others, built: Mutex::default(), pinned: Vec::new() }
+    }
+
+    pub fn with_pinned(mut self, pinned: Vec<Pinned>) -> Self {
+        self.pinned = pinned;
+        self
     }
 
     fn other(&self, provider: ModelProvider, model: &str) -> Result<Arc<dyn ModelApi>, ModelError> {
@@ -59,6 +67,10 @@ impl ModelApi for Routed {
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<Reply, ModelError>> {
         Box::pin(async move {
+            if let Some((_, pinned)) = self.pinned.iter().find(|(model, _)| *model == request.model) {
+                let api = pinned.as_ref().map_err(|refused| ModelError::Unauthorized(refused.clone()))?;
+                return api.turn(request, on, cancel).await;
+            }
             let known: Vec<&str> = crate::providers::all().iter().map(|provider| provider.id()).collect();
             let route = domain::routing::route(&request.model, &known);
             match route.provider.map(ModelProvider::named) {

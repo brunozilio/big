@@ -1,4 +1,5 @@
 mod activation;
+pub mod ai_routing;
 mod agent;
 mod api;
 mod application;

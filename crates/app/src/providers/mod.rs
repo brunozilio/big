@@ -5,6 +5,7 @@ pub mod gate;
 mod limits;
 mod port;
 pub(crate) mod redirect;
+pub mod routing;
 mod signing;
 mod store;
 
@@ -51,6 +52,8 @@ pub struct ModelProviders {
     lock: Arc<Mutex<()>>,
     in_flight: Arc<Mutex<HashMap<ModelProvider, Arc<signing::InFlight>>>>,
     clock: Clock,
+    used: routing::Used,
+    rotations: routing::Turns,
 }
 
 impl std::fmt::Debug for ModelProviders {
@@ -75,6 +78,8 @@ impl ModelProviders {
             lock: Arc::default(),
             in_flight: Arc::default(),
             clock: Arc::new(system_clock),
+            used: Arc::default(),
+            rotations: Arc::default(),
         }
     }
 

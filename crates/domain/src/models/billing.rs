@@ -126,6 +126,8 @@ pub struct ModelUsage {
     pub provider: String,
     #[serde(default)]
     pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     #[serde(default, flatten)]
     pub attribution: crate::origin::Attribution,
 }
@@ -192,6 +194,7 @@ mod tests {
     use super::*;
     fn call(model: &str, input: u64, cache_read: u64, cost: Option<f64>) -> ModelUsage {
         ModelUsage {
+            rule: None,
             model: model.into(),
             input,
             output: 10,

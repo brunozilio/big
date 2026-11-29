@@ -30,7 +30,9 @@ impl ModelProviders {
             .map(llm_providers::id)
             .flat_map(|provider| self.accounts_of(provider).into_iter().map(move |(label, key)| (provider, label, key)))
             .collect();
-        gather(accounts, &move |provider, key| ask(provider, key, language))
+        let limits = gather(accounts, &move |provider, key| ask(provider, key, language));
+        self.remember_limits(&limits);
+        limits
     }
 }
 

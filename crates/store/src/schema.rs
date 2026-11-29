@@ -307,6 +307,13 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX owner_grants_by_grantee ON owner_grants (grantee);
 ",
+    "
+    CREATE TABLE ai_rules (
+        position INTEGER PRIMARY KEY,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

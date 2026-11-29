@@ -80,6 +80,7 @@ fn a_session_s_compaction_is_metered_as_a_summary_of_its_item_and_step() {
         calls: None,
         budgets: Vec::new(),
         account: String::new(),
+        rule: None,
         attribution: Attribution::of_step("i1", "develop", Origin::Step),
         owner: String::new(),
         agent: String::new(),

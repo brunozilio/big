@@ -32,6 +32,7 @@ pub struct Metered {
     pub calls: Option<Calls>,
     pub budgets: Vec<domain::budget::Budget>,
     pub account: String,
+    pub rule: Option<String>,
     pub attribution: Attribution,
     pub owner: String,
     pub agent: String,
@@ -96,6 +97,7 @@ impl Metered {
                 estimated_cost_usd: cost,
                 basis: basis.label().into(),
                 price_date: provider.map_or("", |provider| provider.price_date()).into(),
+                rule: self.rule_of(request),
                 provider: served.0,
                 account: served.1,
                 attribution,
@@ -106,6 +108,15 @@ impl Metered {
 
     fn attribution(&self, request: &TurnRequest) -> Attribution {
         request.intent.origin.map_or_else(|| self.attribution.clone(), |origin| self.attribution.as_origin(origin))
+    }
+
+    fn rule_of(&self, request: &TurnRequest) -> Option<String> {
+        let known: Vec<&str> = crate::providers::all().iter().map(|provider| provider.id()).collect();
+        let main = self.provider.id();
+        match domain::routing::route(&request.model, &known).provider {
+            Some(other) if other != main => None,
+            _ => self.rule.clone(),
+        }
     }
 
     fn served_by(&self, request: &TurnRequest, reply: &Reply) -> (String, String) {
@@ -180,6 +191,7 @@ mod tests {
             calls: None,
             budgets,
             account: "a@x.io".into(),
+            rule: None,
             attribution: Attribution::default(),
             owner: String::new(),
             agent: String::new(),

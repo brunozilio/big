@@ -44,12 +44,9 @@ impl Ending {
     }
 }
 
-pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request: &PromptRequest) -> Prepared {
-    agent_engine::tools::peers::register(client, &request.session.cwd);
-    let providers = &services.providers;
+fn as_before(providers: &crate::providers::ModelProviders, request: &mut PromptRequest) {
     let (model_accounts, mut keys): (Vec<String>, Vec<_>) =
         crate::engine::keys_for(providers, &request.session.model).into_iter().unzip();
-    let mut request = request.clone();
     let credentials = &mut request.host.credentials;
     credentials.model = (!keys.is_empty()).then(|| keys.remove(0));
     credentials.model_pool = keys;
@@ -58,7 +55,20 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
     let refused = credentials.model.is_none() && providers.refused(provider);
     credentials.model_refusal =
         refused.then(|| crate::providers::gate::refusal(provider, request.session.language.unwrap_or_default()));
-    credentials.other_models = crate::engine::other_keys(providers, &request.session.model);
+}
+
+pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request: &PromptRequest) -> Prepared {
+    agent_engine::tools::peers::register(client, &request.session.cwd);
+    let providers = &services.providers;
+    let mut request = request.clone();
+    let applied = crate::routing::apply(providers, &mut request);
+    if applied != crate::routing::Applied::All {
+        as_before(providers, &mut request);
+    }
+    if applied == crate::routing::Applied::Nothing {
+        request.host.credentials.other_models = crate::engine::other_keys(providers, &request.session.model);
+    }
+    let credentials = &mut request.host.credentials;
     credentials.client = client;
     credentials.mcp_tokens = Some(services.mcp_auth.for_run());
     credentials.remote_mcp = services.connected_mcp.servers(request.host.owner.as_deref());

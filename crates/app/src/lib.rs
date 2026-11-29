@@ -14,6 +14,7 @@ mod keyed;
 mod mcp_auth;
 mod prepare;
 mod providers;
+mod routing;
 mod secrets;
 mod services;
 mod sessions;
@@ -42,6 +43,7 @@ pub(crate) use homes::{Homes, OwnerHome};
 pub use keyed::KeyedEngine;
 pub use llm_providers::{efforts, logo, maker};
 pub(crate) use mcp_auth::McpAuth;
+pub use providers::routing::{AiRouting, RoutingAccount, install as install_ai_routing};
 pub use providers::{InMemoryProviderStore, ModelProviders};
 pub use secrets::{InMemorySecretStore, SecretStore};
 

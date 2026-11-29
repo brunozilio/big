@@ -37,6 +37,25 @@ pub struct TierSpec {
     pub fallback: Option<String>,
     #[serde(default)]
     pub session: bool,
+    #[serde(default)]
+    pub label: Option<TierLabel>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TierLabel {
+    #[serde(default)]
+    pub en: String,
+    #[serde(default)]
+    pub es: String,
+    #[serde(default)]
+    pub pt: String,
+}
+
+impl TierSpec {
+    pub fn label_in(&self, language: crate::Language) -> String {
+        let said = self.label.as_ref().map(|label| language.pick(&label.en, &label.es, &label.pt).trim().to_owned());
+        said.filter(|text| !text.is_empty()).unwrap_or_else(|| self.name.clone())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -1,5 +1,4 @@
-mod execution_numbers;
-mod grants;
+mod ai_rules;
 mod applications;
 mod archive;
 mod audit;
@@ -13,7 +12,9 @@ mod connections;
 mod connector_calls;
 mod connector_memory;
 mod error;
+mod execution_numbers;
 mod factory;
+mod grants;
 mod identity;
 mod ledger;
 mod legacy;
@@ -26,8 +27,8 @@ mod roles;
 mod schema;
 mod service_accounts;
 mod spend;
-mod tenancy;
 mod sync;
+mod tenancy;
 
 use std::path::Path;
 use std::time::{Duration, Instant};

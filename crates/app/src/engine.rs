@@ -25,6 +25,27 @@ impl ProviderApis {
     }
 }
 
+impl ProviderApis {
+    fn pinned(&self, pinned: &domain::credentials::PinnedModel) -> Result<Arc<dyn ModelApi>, String> {
+        let option = ModelOption::new(&pinned.model, &pinned.model).served_by(pinned.provider);
+        let accounts: Vec<(String, Arc<dyn ModelApi>)> = pinned
+            .accounts
+            .iter()
+            .map(|(label, key)| {
+                let api: Arc<dyn ModelApi> =
+                    Arc::new(ProviderClient::for_model(option.clone(), Arc::clone(&self.http), Arc::new(key.clone())));
+                (label.clone(), api)
+            })
+            .collect();
+        if accounts.is_empty() {
+            return Err(pinned.refusal.clone().unwrap_or_else(|| {
+                agent_engine::providers::not_connected(pinned.provider, &pinned.model)
+            }));
+        }
+        Ok(Arc::new(agent_engine::model::pooled::Pooled::new(accounts)))
+    }
+}
+
 impl ApiSource for ProviderApis {
     fn api(&self, request: &PromptRequest) -> Result<Arc<dyn ModelApi>, ModelError> {
         let provider = request.session.model.provider;
@@ -49,12 +70,16 @@ impl ApiSource for ProviderApis {
                 .collect();
             Arc::new(agent_engine::model::pooled::Pooled::new(accounts))
         };
-        Ok(Arc::new(agent_engine::model::routed::Routed::new(
-            main,
-            provider,
-            Arc::clone(&self.http),
-            request.host.credentials.other_models.clone(),
-        )))
+        let pinned = request.host.credentials.pinned.iter().map(|pinned| (pinned.model.clone(), self.pinned(pinned))).collect();
+        Ok(Arc::new(
+            agent_engine::model::routed::Routed::new(
+                main,
+                provider,
+                Arc::clone(&self.http),
+                request.host.credentials.other_models.clone(),
+            )
+            .with_pinned(pinned),
+        ))
     }
 
     fn catalog(&self, request: &PromptRequest) -> Vec<ModelOption> {
