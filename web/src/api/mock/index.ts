@@ -2,7 +2,7 @@ import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
-import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, initialApplications, listDirs, workflowsOf } from './applications'
+import { CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { pickRows } from './picks'
@@ -200,8 +200,6 @@ export function mockApi(options: MockOptions = {}): Api {
           return changeData(a.change) as CallResult<A>
         case 'ci.run':
           return pipelineRun(a.run) as CallResult<A>
-        case 'cloud.accounts_and_roles':
-          return CLOUD_ACCOUNTS as CallResult<A>
         case 'mcp.tools':
           return MCP_TOOLS as CallResult<A>
       }

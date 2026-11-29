@@ -543,7 +543,6 @@ export type ConnectionCall =
   | { action: 'tracker.create_issue'; args: { title: string; description?: string; project?: string }; result: LinkRef }
   | { action: 'code.change'; args: { change: string }; result: ChangeData }
   | { action: 'ci.run'; args: { run: string }; result: PipelineRun }
-  | { action: 'cloud.accounts_and_roles'; args: Record<string, never>; result: CloudAccount[] }
   | { action: 'mcp.tools'; args: Record<string, never>; result: McpTool[] }
   | { action: 'security.findings'; args: { project: string; open?: boolean; limit?: number }; result: Record<string, unknown>[] }
   | { action: 'security.status'; args: { project: string; since?: string }; result: { status: string; scannedAt: string | null; running?: boolean } }
@@ -940,13 +939,6 @@ export interface BrandingPatch {
   theme?: Theme
   language?: Language
   output_style?: string | null
-}
-
-export interface CloudAccount {
-  id: string
-  name: string
-  email: string
-  roles: string[]
 }
 
 export interface BindingChoice {

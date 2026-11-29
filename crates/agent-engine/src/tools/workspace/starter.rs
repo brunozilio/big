@@ -49,26 +49,26 @@ mod tests {
         command.output().map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned()).unwrap_or_default()
     }
 
-    fn with_cloud() -> Workspace {
+    fn with_lease() -> Workspace {
         let mut workspace = Workspace::new(std::env::temp_dir());
-        workspace.environment = vec![("CLOUD_PROFILE_PROBE".into(), "run-1".into())];
+        workspace.environment = vec![("LEASE_PROBE".into(), "run-1".into())];
         workspace
     }
 
     #[test]
     fn a_shell_the_workspace_starts_sees_the_variables_of_the_request() {
-        let workspace = with_cloud();
-        let shell = workspace.launched(platform::shell("printf %s \"$CLOUD_PROFILE_PROBE\"")).expect("launched");
+        let workspace = with_lease();
+        let shell = workspace.launched(platform::shell("printf %s \"$LEASE_PROBE\"")).expect("launched");
         assert_eq!(printed(shell), "run-1");
     }
 
     #[test]
     fn scripts_and_forked_workspaces_carry_the_same_variables() {
-        let workspace = with_cloud();
-        let script = workspace.starter().launched(platform::shell("printf %s \"$CLOUD_PROFILE_PROBE\"")).expect("launched");
+        let workspace = with_lease();
+        let script = workspace.starter().launched(platform::shell("printf %s \"$LEASE_PROBE\"")).expect("launched");
         assert_eq!(printed(script), "run-1");
         let child = workspace.fork(Arc::default());
-        assert_eq!(printed(child.launched(platform::shell("printf %s \"$CLOUD_PROFILE_PROBE\"")).expect("launched")), "run-1");
+        assert_eq!(printed(child.launched(platform::shell("printf %s \"$LEASE_PROBE\"")).expect("launched")), "run-1");
     }
 
     #[test]
@@ -84,9 +84,9 @@ mod tests {
                 capabilities: None,
             },
         );
-        request.host.environment = vec![("AWS_PROFILE".into(), "agent".into())];
+        request.host.environment = vec![("VAULT_PROFILE".into(), "agent".into())];
         let workspace = Workspace::for_request(&request);
-        assert_eq!(workspace.environment, vec![("AWS_PROFILE".to_owned(), "agent".to_owned())]);
-        assert!(!serde_json::to_string(&request).expect("json").contains("AWS_PROFILE"));
+        assert_eq!(workspace.environment, vec![("VAULT_PROFILE".to_owned(), "agent".to_owned())]);
+        assert!(!serde_json::to_string(&request).expect("json").contains("VAULT_PROFILE"));
     }
 }

@@ -3,6 +3,7 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use super::*;
+use crate::contracts::{LEASE, LEASE_CALLBACK};
 use crate::http::{FakeHttp, HttpResponse, Method};
 
 mod configured;
@@ -112,7 +113,8 @@ fn every_shipped_action_says_what_it_does_and_credentials_are_kept_secret() {
         let descriptor = provider.descriptor();
         for action in &descriptor.actions {
             assert!(!action.description.trim().is_empty(), "{}: {} has no description", descriptor.key, action.name);
-            let host_only = matches!(action.name.as_str(), "code.git_credentials" | "cloud.identity" | "audit.deliver");
+            let host_only = matches!(action.name.as_str(), "code.git_credentials" | "audit.deliver")
+                || action.name.rsplit_once('.').is_some_and(|(_, name)| name == LEASE || name == LEASE_CALLBACK);
             assert_eq!(action.secret, host_only, "{}: {}", descriptor.key, action.name);
         }
     }

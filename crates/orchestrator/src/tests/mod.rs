@@ -1,7 +1,6 @@
 mod application;
 mod budget;
 mod catalog;
-mod cloud;
 mod control;
 mod deadlines;
 mod defaults;
@@ -12,6 +11,7 @@ mod generic;
 mod kill;
 mod layered_modules;
 mod labels;
+mod lease;
 mod links;
 mod overrun;
 mod package;
@@ -67,7 +67,7 @@ pub struct FakeProvider {
     pub calls: Mutex<Vec<(String, Value, String)>>,
 }
 
-const ACTIONS: [&str; 19] = [
+const ACTIONS: [&str; 20] = [
     "tracker.issue",
     "tracker.schema",
     "tracker.projects",
@@ -84,7 +84,8 @@ const ACTIONS: [&str; 19] = [
     "tracker.set_impediment",
     "pipelines.run",
     "code.merge",
-    "cloud.identity",
+    "vault.lease",
+    "vault.lease_callback",
     "design.frame",
     "code.comment",
 ];
@@ -137,7 +138,7 @@ impl Provider for FakeProvider {
                 Capability::from("tracker"),
                 Capability::from("pipelines"),
                 Capability::from("code"),
-                Capability::from("cloud"),
+                Capability::from("vault"),
                 Capability::from("changes"),
                 Capability::from("design"),
             ],
@@ -398,7 +399,7 @@ pub struct World {
     pub git: bool,
     pub parallel: usize,
     pub sync: bool,
-    pub cloud: bool,
+    pub vault: bool,
     pub builtins: Vec<(&'static str, &'static str)>,
 }
 
@@ -457,7 +458,7 @@ impl World {
             git: false,
             parallel: 4,
             sync: false,
-            cloud: false,
+            vault: false,
             builtins: Vec::new(),
         };
         world.write("agents/worker.md", WORKER);
@@ -509,12 +510,12 @@ impl World {
             settings: json!({}),
         };
         store.save_connection(&record).expect("connection");
-        if self.cloud {
-            let cloud = ConnectionRecord { id: "cloud1".into(), capabilities: vec!["cloud".into()], ..record };
-            store.save_connection(&cloud).expect("cloud connection");
+        if self.vault {
+            let vault = ConnectionRecord { id: "vault1".into(), capabilities: vec!["vault".into()], ..record };
+            store.save_connection(&vault).expect("vault connection");
         }
         let tokens = Arc::new(MemoryTokenStore::new());
-        for id in ["c1", "cloud1"] {
+        for id in ["c1", "vault1"] {
             tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.expect("grant");
         }
         let keeper = TokenKeeper::new(tokens, Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));

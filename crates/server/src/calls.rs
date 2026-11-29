@@ -1,4 +1,4 @@
-use connectors::contracts::{cloud, code, mcp, pipelines, tests as suite, tracker};
+use connectors::contracts::{code, mcp, pipelines, tests as suite, tracker};
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
 use serde_json::{Value, json};
 use store::ConnectionRecord;
@@ -93,7 +93,6 @@ pub async fn run(shared: &Shared, record: &ConnectionRecord, action: &str, args:
         "pick" => pick(&caller, args).await,
         "code.change" => change(&caller, arg(args, "change")?).await,
         "ci.run" => pipeline(&caller, arg(args, "run")?).await,
-        "cloud.accounts_and_roles" => Ok(accounts(&caller.call(cloud::ACCOUNTS_AND_ROLES, json!({})).await?)),
         "mcp.tools" => caller.call(mcp::TOOLS, json!({})).await,
         action if is_options(action) => options(&caller, action, args).await,
         action if REPORTS.contains(&action) => caller.call(action, args.clone()).await,
@@ -141,18 +140,6 @@ async fn created(caller: &Caller<'_>, args: &Value) -> ApiResult<Value> {
     }
     let made = caller.call(tracker::CREATE_ISSUE, wanted).await?;
     Ok(json!({ "key": text(&made["ref"]), "url": made["url"].as_str() }))
-}
-
-pub fn accounts(raw: &Value) -> Value {
-    let listed: Vec<Value> = list(raw, "accounts")
-        .iter()
-        .map(|account| {
-            let roles: Vec<String> = items(&account["roles"]).iter().map(text).filter(|role| !role.is_empty()).collect();
-            json!({ "id": text(&account["id"]), "name": text(&account["name"]), "email": text(&account["email"]), "roles": roles })
-        })
-        .filter(|account| !text(&account["id"]).is_empty())
-        .collect();
-    json!(listed)
 }
 
 async fn search(caller: &Caller<'_>, args: &Value) -> ApiResult<Value> {

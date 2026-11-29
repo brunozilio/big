@@ -125,10 +125,10 @@ pub struct FakeProvider {
     pub calls: Mutex<Vec<(String, Value)>>,
 }
 
-const ACTIONS: [&str; 13] = [
+const ACTIONS: [&str; 12] = [
     "quality.report",
     "security.findings",
-    "cloud.identity",
+    "vault.lease",
     "code.repos",
     "tracker.issue",
     "tracker.search",
@@ -138,7 +138,6 @@ const ACTIONS: [&str; 13] = [
     "code.pull_request",
     "code.files_diff",
     "code.review_comments",
-    "cloud.accounts_and_roles",
 ];
 
 #[async_trait]
@@ -215,10 +214,7 @@ impl Provider for FakeProvider {
                 json!({ "status": "done", "gate": "passed", "conditions": [], "issues": [], "total": 0 })
             }
             "security.findings" => json!([{ "id": "11", "title": "SQL injection", "severity": 5, "file": "a.rs" }]),
-            "cloud.identity" => json!({ "access_key_id": "AK", "secret_access_key": "SK" }),
-            "cloud.accounts_and_roles" => json!({ "accounts": [
-                { "id": "111122223333", "name": "prod", "email": "ops@acme.test", "roles": ["Admin", "Deploy"] },
-            ] }),
+            "vault.lease" => json!({ "env": { "VAULT_TOKEN": "secret" } }),
             _ => json!({}),
         })
     }

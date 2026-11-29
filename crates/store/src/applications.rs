@@ -160,14 +160,8 @@ const LEGACY: [(&str, &str); 4] =
 
 fn legacy_binding(chosen: &Value, capability: &str) -> Option<Value> {
     let connection = chosen["connection"].as_str().filter(|connection| !connection.is_empty())?;
-    let value = if capability == "cloud" {
-        let account = chosen["account"].as_str().filter(|account| !account.is_empty())?;
-        let role = chosen["role"].as_str().unwrap_or_default();
-        if role.is_empty() { account.to_owned() } else { format!("{account}/{role}") }
-    } else {
-        let field = LEGACY.iter().find(|(name, _)| *name == capability).map_or("project", |(_, field)| *field);
-        chosen[field].as_str().filter(|value| !value.is_empty())?.to_owned()
-    };
+    let field = LEGACY.iter().find(|(name, _)| *name == capability).map_or("project", |(_, field)| *field);
+    let value = chosen[field].as_str().filter(|value| !value.is_empty())?;
     Some(json!({ "connection": connection, "value": value }))
 }
 
@@ -192,7 +186,7 @@ fn bind(holder: &mut Value, capability: String, binding: Value) {
 }
 
 fn migrated(mut value: Value) -> Value {
-    for (capability, binding) in lift(&mut value, &["tracker", "tests", "cloud"]) {
+    for (capability, binding) in lift(&mut value, &["tracker", "tests"]) {
         bind(&mut value, capability, binding);
     }
     let shared = lift(&mut value, &["security"]);
@@ -255,13 +249,11 @@ mod tests {
     fn the_choices_saved_before_the_bindings_become_bindings_by_capability() {
         let old = r#"{"id":"a","name":"Web","skipDependabot":false,
             "tracker":{"connection":"c-jira","project":"APP"},
-            "cloud":{"connection":"c-aws","account":"111","role":"Deploy"},
             "security":{"connection":"c-sec","project":"guid"},
             "repositories":[{"id":"r1","directory":"/web","code":{"connection":"c-gh","repo":"acme/web"}},
                             {"id":"r2","directory":"/api","run":"bun dev"}]}"#;
         let found = read(old).expect("parsed");
         assert_eq!(found.bound("tracker"), Some(&Binding::new("c-jira", "APP")));
-        assert_eq!(found.bound("cloud"), Some(&Binding::new("c-aws", "111/Deploy")));
         assert_eq!(found.bound("security"), None);
         assert_eq!(found.repositories[0].bound("code"), Some(&Binding::new("c-gh", "acme/web")));
         assert_eq!(found.repositories[0].bound("security"), Some(&Binding::new("c-sec", "guid")));
@@ -273,7 +265,7 @@ mod tests {
     fn the_connections_of_a_space_are_each_bound_one_listed_once() {
         let found = read(
             r#"{"name":"Web","bindings":{"tracker":{"connection":"c-jira","value":"APP"},"tests":{"connection":"c-jira","value":"QA"},
-            "cloud":{"connection":"","value":"x"}},
+            "vault":{"connection":"","value":"x"}},
             "repositories":[{"directory":"/web","bindings":{"code":{"connection":"c-gh","value":"acme/web"}}}]}"#,
         )
         .expect("parsed");

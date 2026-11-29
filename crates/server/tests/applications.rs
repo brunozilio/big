@@ -164,47 +164,38 @@ async fn the_page_lists_the_repositories_of_a_code_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_application_keeps_the_cloud_account_and_role_its_agents_use() {
+async fn an_application_keeps_the_binding_its_agents_lease_with() {
     let world = World::new().await;
     let mut record = world.store.connections().expect("connections").into_iter().next().expect("c1");
-    record.capabilities.push("cloud".into());
-    world.store.save_connection(&record).expect("cloud");
-    let call = json!({ "action": "cloud.accounts_and_roles", "args": {} });
-    let (status, listed) = world.send(Method::POST, "/api/connections/c1/call", Some(call)).await;
-    assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(
-        listed,
-        json!([{ "id": "111122223333", "name": "prod", "email": "ops@acme.test", "roles": ["Admin", "Deploy"] }])
-    );
-    fixture("call-cloud-accounts", &listed);
-
+    record.capabilities.push("vault".into());
+    world.store.save_connection(&record).expect("vault");
     let web = folder(&world, "web");
     let body = json!({
-        "name": "Loja", "bindings": { "cloud": { "connection": " c1 ", "value": " 111122223333/Deploy " } },
+        "name": "Loja", "bindings": { "vault": { "connection": " c1 ", "value": " team/reader " } },
         "repositories": [{ "directory": web }],
     });
     let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{made}");
-    assert_eq!(made["bindings"]["cloud"], json!({ "connection": "c1", "value": "111122223333/Deploy" }));
+    assert_eq!(made["bindings"]["vault"], json!({ "connection": "c1", "value": "team/reader" }));
     let id = made["id"].as_str().expect("id").to_owned();
     let kept = world.store.application(&id).expect("read").expect("there");
-    assert_eq!(kept.bound("cloud").map(|chosen| chosen.value.as_str()), Some("111122223333/Deploy"));
+    assert_eq!(kept.bound("vault").map(|chosen| chosen.value.as_str()), Some("team/reader"));
 
     let mut cleared = made.clone();
-    cleared["bindings"]["cloud"] = json!({ "connection": "c1", "value": " " });
+    cleared["bindings"]["vault"] = json!({ "connection": "c1", "value": " " });
     let (status, saved) = world.send(Method::PUT, &format!("/api/applications/{id}"), Some(cleared)).await;
     assert_eq!(
-        (status, saved["bindings"]["cloud"].clone()),
+        (status, saved["bindings"]["vault"].clone()),
         (StatusCode::OK, Value::Null),
-        "no account is the connection's default"
+        "no choice is the connection's default"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_page_reads_the_quality_and_security_reports_but_never_the_cloud_credentials() {
+async fn the_page_reads_the_quality_and_security_reports_but_never_a_lease() {
     let world = World::new().await;
     let mut record = world.store.connections().expect("connections").into_iter().next().expect("c1");
-    record.capabilities.extend(["quality".into(), "security".into(), "cloud".into()]);
+    record.capabilities.extend(["quality".into(), "security".into(), "vault".into()]);
     world.store.save_connection(&record).expect("capabilities");
     let ask = |action: &str, args: Value| json!({ "action": action, "args": args });
     let quality = ask("quality.report", json!({ "project": "acme_web", "branch": "main" }));
@@ -213,7 +204,7 @@ async fn the_page_reads_the_quality_and_security_reports_but_never_the_cloud_cre
     let security = ask("security.findings", json!({ "project": "guid", "open": true }));
     let (status, findings) = world.send(Method::POST, "/api/connections/c1/call", Some(security)).await;
     assert_eq!((status, &findings[0]["id"]), (StatusCode::OK, &json!("11")), "{findings}");
-    let secret = ask("cloud.identity", json!({}));
+    let secret = ask("vault.lease", json!({}));
     assert_eq!(world.send(Method::POST, "/api/connections/c1/call", Some(secret)).await.0, StatusCode::BAD_REQUEST);
 }
 

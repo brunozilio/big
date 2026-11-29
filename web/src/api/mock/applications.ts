@@ -1,4 +1,4 @@
-import type { Application, ApplicationDraft, BindingOption, Bindings, CloudAccount, CodeBranch, CodeRepo, DirListing, Grouping, OpenPull } from '../contract'
+import type { Application, ApplicationDraft, BindingOption, Bindings, CodeBranch, CodeRepo, DirListing, Grouping, OpenPull } from '../contract'
 import { say } from './say'
 
 export const MOCK_HOME = '/Users/voce'
@@ -104,9 +104,9 @@ export function initialApplications(): Application[] {
 
 let counter = 0
 
-export const CLOUD_ACCOUNTS: CloudAccount[] = [
-  { id: '111122223333', name: 'acme-prod', email: 'ops@acme.com.br', roles: ['AdministratorAccess', 'Deploy'] },
-  { id: '444455556666', name: 'acme-dev', email: 'dev@acme.com.br', roles: ['Developer'] },
+const CLOUD_ACCOUNTS: { id: string; name: string; roles: string[] }[] = [
+  { id: '111122223333', name: 'acme-prod', roles: ['AdministratorAccess', 'Deploy'] },
+  { id: '444455556666', name: 'acme-dev', roles: ['Developer'] },
 ]
 
 function checkedBindings(given: Bindings | undefined): Bindings {

@@ -33,7 +33,7 @@ export function agentOptions(opts, extra) {
     askTimeout: opts.askTimeout,
     timeout: opts.timeout,
     retry: opts.retry,
-    cloud: opts.cloud,
+    lease: opts.lease,
     budgetUsd: opts.budgetUsd,
     onBudget: opts.onBudget,
     ...extra,

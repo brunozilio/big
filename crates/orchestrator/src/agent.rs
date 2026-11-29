@@ -300,7 +300,7 @@ impl AgentEffect<'_> {
         let first = trees.first().ok_or_else(|| Failure::permanent("the item has no repository"))?;
         let cwd = first.path.clone();
         let bases = heads(&trees).await?;
-        let cloud = crate::cloud::lease(self.shared, self.command, &state.input).await?;
+        let lease = crate::lease::lease(self.shared, self.command, &state.input).await?;
         let mut request = request(self.shared, &profile, self.command, &cwd, self.resume.as_deref());
         request.session.language = Some(language_of(self.shared, &state.input));
         request.prompt.shown = Some(domain::request::Shown {
@@ -320,7 +320,7 @@ impl AgentEffect<'_> {
         request.session.requires =
             crate::data_policy::requires(&self.shared.store, hub, &state.input, &self.command.args);
         let mut environment = crate::application::environment(&self.shared.store, &state.input);
-        environment.extend(cloud.as_ref().map(|lease| lease.environment.clone()).unwrap_or_default());
+        environment.extend(lease.as_ref().map(|lease| lease.environment.clone()).unwrap_or_default());
         request.host.environment = environment;
         let item_owner = crate::owners::of(&self.shared.store, &state);
         let identity = crate::owners::agent_identity(&self.shared.store, &item_owner, &name)

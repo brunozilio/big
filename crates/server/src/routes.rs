@@ -11,7 +11,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use crate::error::{ApiError, said};
 use crate::state::Ctx;
-use crate::{applications, attachments, branding, cloud, connections, folders, items, models, sessions, usage};
+use crate::{applications, attachments, branding, connections, folders, items, lease, models, sessions, usage};
 
 const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 
@@ -73,7 +73,7 @@ fn api() -> Router<Ctx> {
         .route("/api/onboarding", get(crate::onboarding::get).put(crate::onboarding::put))
         .route("/api/applications", get(applications::list).post(applications::create))
         .route("/api/applications/{id}", put(applications::update).delete(applications::remove))
-        .route(&cloud::route(), get(cloud::credentials))
+        .route(&lease::route(), get(lease::callback))
         .route(&crate::workspaces::route(), get(crate::workspaces::credentials))
         .route("/api/fs/dirs", get(folders::dirs))
         .route("/api/attachments", post(attachments::upload))

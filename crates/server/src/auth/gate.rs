@@ -10,7 +10,7 @@ use crate::state::Ctx;
 fn open(method: &Method, path: &str) -> bool {
     let reads = method == Method::GET || method == Method::HEAD;
     path.starts_with("/api/auth/")
-        || path.starts_with(orchestrator::CLOUD_CREDENTIALS_PATH)
+        || path.starts_with(orchestrator::LEASE_CALLBACK_PATH)
         || path.starts_with(crate::workspaces::CREDENTIALS_PATH)
         || path == crate::mcp::route()
         || crate::devices::open_path(path)

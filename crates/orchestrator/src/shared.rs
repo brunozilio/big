@@ -15,7 +15,7 @@ use tokio::task::AbortHandle;
 
 use crate::activation::Script;
 use crate::asks::Asks;
-use crate::cloud::Leases;
+use crate::lease::Leases;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
@@ -43,7 +43,7 @@ pub struct Shared {
     pub permits: Arc<Semaphore>,
     pub token: CancellationToken,
     pub sync: OnceLock<Arc<sync::Synchronizer>>,
-    pub clouds: Leases,
+    pub leases: Leases,
     runners: Mutex<HashMap<ItemId, (u64, mpsc::UnboundedSender<Wake>)>>,
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
@@ -92,7 +92,7 @@ impl Shared {
             waits: Mutex::default(),
             token: CancellationToken::new(),
             sync: OnceLock::new(),
-            clouds: Leases::default(),
+            leases: Leases::default(),
             runners: Mutex::default(),
             generation: AtomicU64::new(0),
             scripts: Mutex::default(),

@@ -97,8 +97,6 @@ const PROFILES: Record<string, Profile> = {
   "pipelines.job_log": looks(true),
   "pipelines.pending_deployments": looks(),
   "pipelines.review_deployment": alters("medium", "compensate", { freeText: ["comment"] }),
-  "cloud.identity": { ...looks(false, true), visibility: "host" },
-  "cloud.accounts_and_roles": looks(),
   "cloud.last_deployment": looks(),
   "changes.create": alters("medium", "compensate", { freeText: ["title", "description"] }),
   "changes.update": alters("medium", true, { freeText: ["title", "description"] }),
@@ -191,8 +189,6 @@ const DESCRIPTIONS: Record<string, string> = {
   "pipelines.job_log": "Read the log of one job of a run.",
   "pipelines.pending_deployments": "List the deployments of a run waiting for approval.",
   "pipelines.review_deployment": "Approve or reject a run's pending deployments.",
-  "cloud.identity": "Give cloud credentials for an account and role.",
-  "cloud.accounts_and_roles": "List the cloud accounts and the roles the person can take in each.",
   "cloud.last_deployment": "Tell which version of a service is deployed in an environment, and when.",
   "changes.create": "Open a change request for a deploy window.",
   "changes.update": "Change a change request's fields.",
@@ -394,13 +390,7 @@ export function pipelines(): Action[] {
 }
 
 export function cloud(): Action[] {
-  const credentials = object(
-    [["account", "string"], ["access_key_id", "string"], ["secret_access_key", "string"]],
-    [["role", "string"], ["arn", "string"], ["session_token", "string"], ["expires_at", "string"], ["region", "string"]],
-  );
   return [
-    read("cloud.identity", object([], [["account", "string"], ["role", "string"], ["binding", "string"], ["profiles", "array"], ["environment", "string"]]), credentials),
-    read("cloud.accounts_and_roles", { type: "object", properties: {} }, object([["accounts", "array"]])),
     read(
       "cloud.last_deployment",
       object([["service", "string"], ["environment", "string"]], [["account", "string"]]),
@@ -638,6 +628,28 @@ export function options(capability: string): Action {
   const option = object([["value", "string"], ["label", "string"]], [["detail", "string"]]);
   const action = read(`${capability}.options`, object([], [["query", "string"], ["field", "string"], ["chosen", "object"], ["names", "array"], ["page", "integer"]]), listOf(option), looks());
   return { ...action, description: `List the choices for a ${capability} field, optionally matching a query.` };
+}
+
+export type LeaseCallback = { url: string; command: string };
+
+export type LeaseAsked = { binding?: string; profiles?: Record<string, { value: string; label?: string }>[]; environment?: string; callback: LeaseCallback };
+
+export type Lease = { env?: Record<string, string>; files?: Record<string, string>; callback?: boolean };
+
+export type LeaseAnswer = { body: string; type?: string };
+
+export function lease(capability: string): Action[] {
+  const bound: Fields = [["binding", "string"], ["profiles", "array"], ["environment", "string"]];
+  const asked = object([["callback", "object"]], bound);
+  const declared = object([], [["env", "object"], ["files", "object"], ["callback", "boolean"]]);
+  const answer = object([["body", "string"]], [["type", "string"]]);
+  const host: Profile = { ...looks(false, true), visibility: "host" };
+  const open = read(`${capability}.lease`, asked, declared, host);
+  const answering = read(`${capability}.lease_callback`, object([], [...bound, ["callback", "object"]]), answer, host);
+  return [
+    { ...open, description: `Declare the variables and private files an agent step gets from this ${capability} connection; {file:<name>} in a variable is the path of that file, and callback.command prints what the callback answers.` },
+    { ...answering, description: `Answer the ${capability} lease's callback while the agent runs.` },
+  ];
 }
 
 export type Option = { value: string; label: string };

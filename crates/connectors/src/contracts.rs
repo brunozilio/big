@@ -9,7 +9,6 @@ use crate::descriptor::ActionSpec;
 pub const TRACKER: &str = "tracker";
 pub const CODE: &str = "code";
 pub const PIPELINES: &str = "pipelines";
-pub const CLOUD: &str = "cloud";
 pub const TESTS: &str = "tests";
 pub const MCP: &str = "mcp";
 pub const SECURITY: &str = "security";
@@ -59,10 +58,15 @@ pub fn options_of(capability: &str) -> String {
     format!("{capability}.{OPTIONS}")
 }
 
-pub mod cloud {
-    pub const IDENTITY: &str = "cloud.identity";
-    pub const ACCOUNTS_AND_ROLES: &str = "cloud.accounts_and_roles";
-    pub const LAST_DEPLOYMENT: &str = "cloud.last_deployment";
+pub const LEASE: &str = "lease";
+pub const LEASE_CALLBACK: &str = "lease_callback";
+
+pub fn lease_of(capability: &str) -> String {
+    format!("{capability}.{LEASE}")
+}
+
+pub fn callback_of(capability: &str) -> String {
+    format!("{capability}.{LEASE_CALLBACK}")
 }
 
 pub mod changes {
@@ -138,10 +142,6 @@ pub fn pipelines() -> Vec<ActionSpec> {
     catalog(PIPELINES)
 }
 
-pub fn cloud() -> Vec<ActionSpec> {
-    catalog(CLOUD)
-}
-
 pub fn changes() -> Vec<ActionSpec> {
     catalog(CHANGES)
 }
@@ -173,7 +173,6 @@ mod checks {
             (TRACKER, tracker()),
             (CODE, code()),
             (PIPELINES, pipelines()),
-            (CLOUD, cloud()),
             (TESTS, tests()),
             (SECURITY, security()),
             (QUALITY, quality()),
@@ -192,7 +191,7 @@ mod checks {
     #[test]
     fn writes_declare_how_they_stay_idempotent() {
         let all: Vec<ActionSpec> =
-            [tracker(), code(), pipelines(), cloud(), tests(), security(), mcp(), changes()].concat();
+            [tracker(), code(), pipelines(), tests(), security(), mcp(), changes()].concat();
         let lookups: Vec<&str> =
             all.iter().filter(|a| a.idempotent == Idempotency::Lookup).map(|a| a.name.as_str()).collect();
         assert!(lookups.contains(&tracker::CREATE_ISSUE));

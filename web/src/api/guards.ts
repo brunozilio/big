@@ -1,4 +1,4 @@
-import { BOARD_GROUPS, STEP_STATES, type Application, type BindingChoice, type Block, type BlockType, type CloudAccount, type Item, type LiveEvent, type McpTool, type Session, type SessionEvent, type StepView } from './contract'
+import { BOARD_GROUPS, STEP_STATES, type Application, type BindingChoice, type Block, type BlockType, type Item, type LiveEvent, type McpTool, type Session, type SessionEvent, type StepView } from './contract'
 
 type Shape = Record<string, unknown>
 
@@ -146,10 +146,6 @@ function isRepository(v: unknown): v is Application['repositories'][number] {
 
 export function isApplication(v: unknown): v is Application {
   return obj(v) && str(v.id) && str(v.name) && bindings(v.bindings) && arr(v.repositories, isRepository) && variables(v.env)
-}
-
-export function isCloudAccount(v: unknown): v is CloudAccount {
-  return obj(v) && str(v.id) && str(v.name) && str(v.email) && arr(v.roles, str)
 }
 
 export function isMcpTool(v: unknown): v is McpTool {

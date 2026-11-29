@@ -14,12 +14,12 @@ pub enum Error {
     UnknownStep(String),
     #[error("the item {0} has ended")]
     Ended(String),
-    #[error("no agent holds this cloud token")]
-    UnknownCloudToken,
+    #[error("no agent holds this lease token")]
+    UnknownLeaseToken,
     #[error("{0}")]
     Branch(String),
-    #[error("the cloud credentials could not be had: {0}")]
-    Cloud(String),
+    #[error("the lease could not answer: {0}")]
+    Lease(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

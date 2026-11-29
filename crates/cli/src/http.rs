@@ -91,8 +91,8 @@ mod tests {
 
     #[test]
     fn only_a_local_http_address_is_asked() {
-        let found = place("http://127.0.0.1:4100/api/cloud/credentials/abc").expect("place");
-        assert_eq!(found, Place { host: "127.0.0.1:4100".into(), path: "/api/cloud/credentials/abc".into() });
+        let found = place("http://127.0.0.1:4100/api/leases/abc").expect("place");
+        assert_eq!(found, Place { host: "127.0.0.1:4100".into(), path: "/api/leases/abc".into() });
         assert!(place("https://127.0.0.1:4100/x").is_err());
         assert!(place("http://example.com:80/x").is_err());
     }

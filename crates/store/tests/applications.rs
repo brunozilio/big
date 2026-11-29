@@ -14,7 +14,7 @@ fn application(id: &str, name: &str) -> Application {
         bindings: Bindings::from([
             ("tracker".into(), Binding::new("c-tracker", "APP")),
             ("tests".into(), Binding::new("c-tests", "APP")),
-            ("cloud".into(), Binding::new("c-cloud", "111/Deploy")),
+            ("vault".into(), Binding::new("c-vault", "team/reader")),
         ]),
         repositories: vec![
             Repository {
@@ -102,7 +102,7 @@ fn a_repository_saved_with_a_single_run_command_reads_it_as_a_list() {
 #[test]
 fn an_application_saved_with_the_old_dependabot_flag_still_reads() {
     let old: Application = serde_json::from_str(r#"{"id":"a","name":"Loja","repositories":[]}"#).expect("old data");
-    assert_eq!(old.bound("cloud"), None, "agents keep the connection's own account and role");
+    assert_eq!(old.bound("vault"), None, "agents keep the connection's own choice");
     let off: Application = serde_json::from_str(r#"{"name":"Loja","skipDependabot":false}"#).expect("turned off");
     assert_eq!(off.name, "Loja");
 }

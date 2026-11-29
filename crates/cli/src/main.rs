@@ -1,8 +1,8 @@
-mod cloud;
 mod discovered;
 mod git_credential;
 mod http;
 mod instance;
+mod lease;
 mod link;
 mod logging;
 mod mcp;
@@ -34,8 +34,8 @@ struct Cli {
 enum Internal {
     #[command(hide = true, about = "Run as a teammate of a lead's team (started by the lead)")]
     Teammate(teammate::Args),
-    #[command(name = server::CLOUD_CREDENTIALS_COMMAND, hide = true, about = "Print an agent's cloud credentials")]
-    CloudCredentials(cloud::Args),
+    #[command(name = server::LEASE_FETCH_COMMAND, hide = true, about = "Print what a connection's lease answers to an agent")]
+    Lease(lease::Args),
     #[command(name = server::GIT_CREDENTIAL_COMMAND, hide = true, about = "Answer git with an agent's repository credentials")]
     GitCredential(git_credential::Args),
     #[command(
@@ -75,7 +75,7 @@ fn main() -> ExitCode {
 fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
     match cli.command {
         Some(Internal::Teammate(args)) => teammate::run(args),
-        Some(Internal::CloudCredentials(args)) => cloud::run(args),
+        Some(Internal::Lease(args)) => lease::run(args),
         Some(Internal::GitCredential(args)) => git_credential::run(args),
         Some(Internal::Mcp(args)) => data_dir().and_then(|data| mcp::run(args, data)),
         Some(Internal::Sdk(args)) => sdk::run(args),
@@ -208,9 +208,9 @@ mod tests {
     }
 
     #[test]
-    fn the_cloud_credentials_command_takes_the_address_it_asks() {
-        let cli = Cli::parse_from([brand::COMMAND, server::CLOUD_CREDENTIALS_COMMAND, "http://127.0.0.1:1/x"]);
-        assert!(matches!(cli.command, Some(Internal::CloudCredentials(_))));
+    fn the_lease_command_takes_the_address_it_asks() {
+        let cli = Cli::parse_from([brand::COMMAND, server::LEASE_FETCH_COMMAND, "http://127.0.0.1:1/x"]);
+        assert!(matches!(cli.command, Some(Internal::Lease(_))));
     }
 
     #[test]

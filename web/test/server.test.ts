@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isApplication, isBlock, isCloudAccount, isItem, isLiveEvent, isMcpTool, isSession, isStepView } from '../src/api/guards'
+import { isApplication, isBlock, isItem, isLiveEvent, isMcpTool, isSession, isStepView } from '../src/api/guards'
 import type { Application, Branding, CallResult, Connections, Models } from '../src/api/contract'
 
 const load = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'server', `${name}.json`), 'utf8'))
@@ -64,10 +64,6 @@ describe('respostas reais do servidor', () => {
     expect(change.files.every((f) => typeof f.diff === 'string' && typeof f.firstLine === 'number')).toBe(true)
     const projects = load('call-projects') as CallResult<'tracker.projects'>
     expect(projects.every((p) => typeof p.key === 'string' && typeof p.name === 'string' && (p.avatar === null || typeof p.avatar === 'string'))).toBe(true)
-    const accounts = load('call-cloud-accounts') as unknown[]
-    expect(accounts.length).toBeGreaterThan(0)
-    expect(accounts.every(isCloudAccount)).toBe(true)
-    expect(isCloudAccount({ id: '1', name: 'x', email: '', roles: [3] })).toBe(false)
     const tools = load('call-mcp-tools') as unknown[]
     expect(tools.length).toBeGreaterThan(0)
     expect(tools.every(isMcpTool)).toBe(true)

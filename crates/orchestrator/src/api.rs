@@ -121,8 +121,8 @@ impl Orchestrator {
         self.shared.config.repo.clone()
     }
 
-    pub async fn cloud_credentials(&self, token: &str) -> Result<Value> {
-        crate::cloud::credentials(&self.shared, token).await
+    pub async fn lease_callback(&self, token: &str) -> Result<crate::LeaseAnswer> {
+        crate::lease::callback(&self.shared, token).await
     }
 
     pub fn workflows(&self) -> Vec<String> {

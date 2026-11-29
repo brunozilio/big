@@ -100,12 +100,12 @@ async fn a_call_without_a_connection_becomes_an_impediment() {
     let world = World::new();
     world.workflow(
         "nothing",
-        "import { workflow } from \"sdk\";\nexport default workflow({ name: \"nothing\", async run(ctx) { return await ctx.call(\"cloud\", \"identity\", {}); } });",
+        "import { workflow } from \"sdk\";\nexport default workflow({ name: \"nothing\", async run(ctx) { return await ctx.call(\"vault\", \"lease\", {}); } });",
     );
     let kernel = world.start().await;
     let id = kernel.create_item("nothing", json!({})).expect("item");
     let item = until(&kernel, &id, |item| item.impediment.is_some()).await;
-    assert_eq!(item.impediment.and_then(|found| found.reason).as_deref(), Some("connect an account for cloud"));
+    assert_eq!(item.impediment.and_then(|found| found.reason).as_deref(), Some("connect an account for vault"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -113,7 +113,7 @@ async fn an_optional_call_without_a_connection_resolves_to_null() {
     let world = World::new();
     world.workflow(
         "maybe",
-        "import { workflow } from \"sdk\";\nexport default workflow({ name: \"maybe\", async run(ctx) { const r = await ctx.call(\"cloud\", \"identity\", {}, { optional: true }); return { got: r }; } });",
+        "import { workflow } from \"sdk\";\nexport default workflow({ name: \"maybe\", async run(ctx) { const r = await ctx.call(\"vault\", \"lease\", {}, { optional: true }); return { got: r }; } });",
     );
     let kernel = world.start().await;
     let id = kernel.create_item("maybe", json!({})).expect("item");
