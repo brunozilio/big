@@ -90,8 +90,7 @@ pub async fn run(shared: &Shared, record: &ConnectionRecord, action: &str, args:
         }
         "tracker.create_issue" => created(&caller, args).await,
         "code.repos" => repos(&caller, args).await,
-        "code.pulls" => Ok(pulls(&caller.call(code::PULL_REQUESTS, json!({ "repo": arg(args, "repo")? })).await?)),
-        "code.branches" => Ok(branches(&caller.call(code::BRANCHES, json!({ "repo": arg(args, "repo")? })).await?)),
+        "pick" => pick(&caller, args).await,
         "code.change" => change(&caller, arg(args, "change")?).await,
         "ci.run" => pipeline(&caller, arg(args, "run")?).await,
         "cloud.accounts_and_roles" => Ok(accounts(&caller.call(cloud::ACCOUNTS_AND_ROLES, json!({})).await?)),
@@ -109,6 +108,30 @@ pub async fn run(shared: &Shared, record: &ConnectionRecord, action: &str, args:
     }
 }
 
+async fn pick(caller: &Caller<'_>, args: &Value) -> ApiResult<Value> {
+    let key = arg(args, "pick")?;
+    let connectors = &caller.shared.backend.connectors;
+    let provider = ProviderKey::from(caller.record.provider.as_str());
+    let look = connectors.presentation(&provider, caller.shared.language())?;
+    let missing = || {
+        ApiError::bad(said(
+            format!("The option {key} does not exist for this connection."),
+            format!("La opción {key} no existe para esta conexión."),
+            format!("A opção {key} não existe para esta conexão."),
+        ))
+    };
+    let spec = connectors::picks::find(&look, &caller.record.capabilities, key).ok_or_else(missing)?;
+    let descriptor = connectors.descriptor(&provider)?;
+    let reads = descriptor.actions.iter().any(|action| action.name == spec.action && !action.writes && !action.secret);
+    if !reads {
+        return Err(missing());
+    }
+    let query = args["query"].as_str().unwrap_or_default();
+    let bound = args["bound"].as_str().unwrap_or_default();
+    let found = caller.call(&spec.action, spec.args(query, bound)).await?;
+    Ok(json!(spec.rows(&found, query)))
+}
+
 async fn created(caller: &Caller<'_>, args: &Value) -> ApiResult<Value> {
     let mut wanted = json!({ "title": arg(args, "title")? });
     for name in ["description", "project"] {
@@ -118,30 +141,6 @@ async fn created(caller: &Caller<'_>, args: &Value) -> ApiResult<Value> {
     }
     let made = caller.call(tracker::CREATE_ISSUE, wanted).await?;
     Ok(json!({ "key": text(&made["ref"]), "url": made["url"].as_str() }))
-}
-
-pub fn pulls(raw: &Value) -> Value {
-    let listed: Vec<Value> = items(raw)
-        .iter()
-        .map(|pull| {
-            json!({
-                "key": text(&pull["ref"]), "number": pull["number"].as_u64().unwrap_or(0), "title": text(&pull["title"]),
-                "head": text(&pull["head"]), "base": text(&pull["base"]), "author": text(&pull["author"]),
-                "url": pull["url"].as_str(), "draft": pull["draft"].as_bool().unwrap_or(false),
-            })
-        })
-        .filter(|pull| !text(&pull["key"]).is_empty())
-        .collect();
-    json!(listed)
-}
-
-pub fn branches(raw: &Value) -> Value {
-    let listed: Vec<Value> = items(raw)
-        .iter()
-        .map(|branch| json!({ "name": text(&branch["name"]), "default": branch["default"].as_bool().unwrap_or(false) }))
-        .filter(|branch| !text(&branch["name"]).is_empty())
-        .collect();
-    json!(listed)
 }
 
 pub fn accounts(raw: &Value) -> Value {

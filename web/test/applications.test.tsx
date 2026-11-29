@@ -605,7 +605,7 @@ describe('aplicações no composer', () => {
     const spy = {
       ...base,
       createItem: (input: NewItemInput) => (created.push(input), base.createItem(input)),
-      call: ((connection, action, args) => (action === 'tracker.search' && searched.push(args), base.call(connection, action, args))) as typeof base.call,
+      call: ((connection, action, args) => (action === 'pick' && searched.push(args), base.call(connection, action, args))) as typeof base.call,
     }
     await started(spy)
     await act(async () => {
@@ -621,7 +621,7 @@ describe('aplicações no composer', () => {
     await openIssues()
     await view.findByRole('dialog', { name: /Importar issue do/ })
     await waitFor(() => expect(searched.length).toBeGreaterThan(0))
-    expect(searched.every((args) => (args as { project?: string }).project === 'APP')).toBe(true)
+    expect(searched.every((args) => (args as { bound?: string }).bound === 'APP')).toBe(true)
     expect(view.queryByRole('button', { name: /Projeto:/ })).toBeNull()
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar issue do/), { key: 'Escape' })
 
@@ -635,7 +635,7 @@ describe('aplicações no composer', () => {
     searched.length = 0
     await openIssues()
     await waitFor(() => expect(searched.length).toBeGreaterThan(0))
-    expect(searched.every((args) => (args as { project?: string }).project === 'OPS')).toBe(true)
+    expect(searched.every((args) => (args as { bound?: string }).bound === 'OPS')).toBe(true)
     fireEvent.click(view.getByRole('button', { name: 'Fechar' }))
     const box = view.getByLabelText('Mensagem')
     fireEvent.change(box, { target: { value: 'Subir a fila' } })

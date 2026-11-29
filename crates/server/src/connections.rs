@@ -101,6 +101,15 @@ fn way_json(shared: &Shared, descriptor: &ProviderDescriptor, look: &Presentatio
     })
 }
 
+fn picks_of(shared: &Shared, descriptor: &ProviderDescriptor, look: &Presentation) -> Vec<Value> {
+    let capabilities: Vec<String> = descriptor.capabilities.iter().map(|capability| capability.as_str().to_owned()).collect();
+    let defaults = connectors::picks::defaults();
+    connectors::picks::declared(look, &capabilities, &defaults)
+        .iter()
+        .map(|spec| spec.shown(shared.language(), &descriptor.name))
+        .collect()
+}
+
 fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Value> {
     let connectors = &shared.backend.connectors;
     let look = connectors.presentation(&descriptor.key, shared.language()).unwrap_or_default();
@@ -121,6 +130,7 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
         "alternatives": alternatives, "offers": offers_of(shared, descriptor, &look, &first),
         "bindings": look.bindings,
         "custom": look.custom,
+        "picks": picks_of(shared, descriptor, &look),
     });
     if let Some(method) = first.method {
         provider["method"] = json!(method);

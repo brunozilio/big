@@ -2,9 +2,10 @@ import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
-import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, codeBranches, openPulls, initialApplications, listDirs, workflowsOf } from './applications'
+import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
+import { pickRows } from './picks'
 import { say } from './say'
 import { mockSettings } from './settings'
 import { mockUsage } from './usage'
@@ -179,10 +180,8 @@ export function mockApi(options: MockOptions = {}): Api {
           return trackerProjects(a.query ?? '') as CallResult<A>
         case 'code.repos':
           return CODE_REPOS.filter((r) => r.ref.includes((a.query ?? '').toLowerCase())) as CallResult<A>
-        case 'code.pulls':
-          return openPulls(a.repo) as CallResult<A>
-        case 'code.branches':
-          return codeBranches() as CallResult<A>
+        case 'pick':
+          return pickRows(a.pick, a.query ?? '', a.bound ?? '') as CallResult<A>
         case 'tracker.issue':
           return issueData(a.key) as CallResult<A>
         case 'tracker.comment':

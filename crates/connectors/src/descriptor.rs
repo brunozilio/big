@@ -288,6 +288,8 @@ pub struct Presentation {
     pub custom: bool,
     pub bindings: Vec<BindingSpec>,
     pub capability_labels: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<serde_json::Value>,
 }
 
 impl Presentation {

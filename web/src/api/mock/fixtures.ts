@@ -1,4 +1,5 @@
 import type { Agent, Model, Person, Provider, RepositoryKind, Usage, UsageDays, UsageLimits } from '../contract'
+import { codePicks, trackerPicks } from './picks'
 import { say } from './say'
 import { SONAR_LOGO, VERACODE_LOGO } from './security'
 import type { ConnectionState, Need } from './sim'
@@ -18,13 +19,13 @@ export const repositoryKinds = (): RepositoryKind[] => [
 ]
 
 export const providers = (): MockProvider[] => [
-  { key: 'github', name: 'GitHub', group: 'code', description: say('yourAccount', { name: 'GitHub' }), logo: 'github', button: say('signInWith', { name: 'GitHub' }), site: say('siteGithub'), signIn: 'device', fields: [], multiple: true, bindings: [{ capability: 'code', scope: 'repository', label: say('bindRepository'), section: say('sectionCode'), order: 30 }], capabilities: ['code'],
+  { key: 'github', name: 'GitHub', group: 'code', description: say('yourAccount', { name: 'GitHub' }), logo: 'github', button: say('signInWith', { name: 'GitHub' }), site: say('siteGithub'), signIn: 'device', fields: [], multiple: true, bindings: [{ capability: 'code', scope: 'repository', label: say('bindRepository'), section: say('sectionCode'), order: 30 }], capabilities: ['code'], picks: codePicks(),
     offers: { capabilities: [say('offerCode'), say('offerPipelines')], actions: 24 },
     alternatives: [{
       key: 'api_token', label: say('usePat'), button: say('connect'), site: say('siteGithub'), signIn: 'token', offers: { capabilities: [say('offerCode')], actions: 1 },
       fields: [{ name: 'token', label: say('ghTokenLabel'), kind: 'text', mono: true, secret: true, help: say('ghTokenHelp') }],
     }], accounts: [say('ghAccount')], choose: { title: say('organization'), options: [{ id: 'acme', label: 'acme', detail: 'acme/checkout, acme/web, acme/infra' }] } },
-  { key: 'jira', name: 'Jira', group: 'tracker', description: say('yourAccount', { name: 'Atlassian' }), logo: 'jira', button: say('continueAt', { name: 'Atlassian' }), site: say('siteAtlassian'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'],
+  { key: 'jira', name: 'Jira', group: 'tracker', description: say('yourAccount', { name: 'Atlassian' }), logo: 'jira', button: say('continueAt', { name: 'Atlassian' }), site: say('siteAtlassian'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'], picks: trackerPicks('Jira'),
     alternatives: [{
       key: 'api_token', label: say('useApiToken'), button: say('connect'), site: say('siteAtlassian'), signIn: 'token',
       fields: [

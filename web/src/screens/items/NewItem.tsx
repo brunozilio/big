@@ -1,42 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
-import type { Application, CodeBranch, Connection, IssueSummary, Item, NewGit, NewSource, OpenPull, Provider } from '@/api/contract'
+import type { Application, Item, NewGit } from '@/api/contract'
 import { errorText, setItems, useStore } from '@/api/store'
-import { toast } from '@/ui/toast'
 import { Composer, type ComposerImport } from '@/chat/Composer'
 import { useRememberedModel, useRememberedTuning } from '@/chat/remembered'
 import { currentLanguage, translate, useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
-import { StatusIcon, ProviderLogo } from '@/ui/domain'
-import { Input, SearchInput } from '@/ui/form'
 import { CHIP, ChipPicker } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { tween } from '@/ui/motion'
-import { configuredSpaces, rememberApplication, rememberedApplication, searchTargets, type Space } from './projects'
-
-interface Source {
-  connection: Connection
-  provider: Provider
-}
-
-interface Picked extends IssueSummary {
-  source: Source
-}
-
-export function useTrackers(): Source[] {
-  const connections = useStore((s) => s.connections)
-  return useMemo(
-    () =>
-      (connections?.connections ?? []).flatMap((c) => {
-        const provider = connections?.providers.find((p) => p.key === c.provider)
-        return c.capabilities.includes('tracker') && provider ? [{ connection: c, provider }] : []
-      }),
-    [connections],
-  )
-}
+import { offersOf, PickIcon, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
+import { rememberApplication, rememberedApplication } from './projects'
 
 function ApplicationMenu({ applications, chosen, onChoose, onAdd }: { applications: Application[]; chosen: Application | null; onChoose: (application: Application) => void; onAdd: () => void }) {
   const t = useT()
@@ -59,181 +36,10 @@ function ApplicationMenu({ applications, chosen, onChoose, onAdd }: { applicatio
     />
   )
 }
-function PickerCard({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <motion.div role="dialog" aria-label={label} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={tween} className="rounded-card bg-surface p-1.5 shadow-pop">
-      {children}
-    </motion.div>
-  )
-}
-
-function PickerSearch({ value, onChange, placeholder, onClose }: { value: string; onChange: (q: string) => void; placeholder: string; onClose: () => void }) {
-  const t = useT()
-  return (
-    <div className="flex items-center gap-1 p-1">
-      <div className="min-w-0 flex-1">
-        <SearchInput autoFocus value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onClose()} placeholder={placeholder} />
-      </div>
-      <IconButton tooltip={t('items.close')} size="sm" onClick={onClose}><Icon name="close" size={15} /></IconButton>
-    </div>
-  )
-}
-
-function IssuePanel({ sources, spaces, onPick, onClose }: { sources: Source[]; spaces: Space[]; onPick: (issue: Picked) => void; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const [found, setFound] = useState<Picked[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const tr = useT()
-  useEffect(() => {
-    let alive = true
-    const t = setTimeout(() => {
-      const targets = searchTargets(sources.map((s) => s.connection.id), spaces, q)
-      Promise.all(
-        targets.map((target) => {
-          const source = sources.find((s) => s.connection.id === target.connection)
-          return api().call(target.connection, 'tracker.search', target.args).then((list) => (source ? list.map((i) => ({ ...i, source })) : []))
-        }),
-      )
-        .then((lists) => alive && (setFound(lists.flat()), setError(null)))
-        .catch((e: unknown) => alive && setError(errorText(e)))
-    }, 150)
-    return () => {
-      alive = false
-      clearTimeout(t)
-    }
-  }, [q, sources, spaces])
-  const first = sources[0]
-  if (!first) return null
-  return (
-    <PickerCard label={tr('items.importIssue', { provider: first.provider.name })}>
-      <PickerSearch value={q} onChange={setQ} onClose={onClose} placeholder={tr('items.searchIssue', { provider: first.provider.name })} />
-      <ul className="mt-1 max-h-[280px] overflow-y-auto">
-        {found.map((i) => (
-          <li key={`${i.source.connection.id}:${i.key}`}>
-            <button onClick={() => onPick(i)} className="flex h-10 w-full items-center gap-3 rounded-control px-2.5 text-left transition-colors hover:bg-hover">
-              <StatusIcon status="todo" size={15} />
-              <span className="min-w-[72px] shrink-0 whitespace-nowrap text-base tabular-nums text-fg2">{i.key}</span>
-              <span className="min-w-0 flex-1 truncate text-base text-fg">{i.title}</span>
-              {i.type && <span className="shrink-0 whitespace-nowrap text-sm text-faint">{i.type}</span>}
-              {i.sprint && <span className="shrink-0 whitespace-nowrap rounded-full bg-hover px-2 py-0.5 text-xs text-fg2">{tr('items.inSprint')}</span>}
-            </button>
-          </li>
-        ))}
-        {found.length === 0 && <li className="px-2.5 py-3 text-base text-faint">{error ?? tr('items.noIssues')}</li>}
-      </ul>
-    </PickerCard>
-  )
-}
-
-export interface PickedPull {
-  subject: string
-  connection: string | null
-  title?: string
-}
-
-const PULL_URL = /^https?:\/\/[^/]+\/(.+?)\/(?:pull|pulls|pull-requests|merge_requests)\/(\d+)/
-
-export function pullSubject(text: string, application: Application | null): string | null {
-  const trimmed = text.trim().replace(/^#/, '')
-  if (!trimmed) return null
-  const url = PULL_URL.exec(trimmed)
-  if (url) return `${url[1].replace(/\/-$/, '')}#${url[2]}`
-  if (/^\d+$/.test(trimmed)) {
-    const repos = linkedRepos(application).map((r) => r.repo)
-    return repos.length === 1 ? `${repos[0]}#${trimmed}` : trimmed
-  }
-  return trimmed
-}
-
-export function useCodeConnections(): Connection[] {
-  const connections = useStore((s) => s.connections)
-  return useMemo(() => (connections?.connections ?? []).filter((c) => c.capabilities.includes('code')), [connections])
-}
-
-export interface Linked {
-  place: string
-  connection: string
-  repo: string
-}
-
-export function linkedRepos(application: Application | null): Linked[] {
-  return (application?.repositories ?? []).flatMap((r) => {
-    const code = r.bindings?.code
-    return code ? [{ place: r.id, connection: code.connection, repo: code.value }] : []
-  })
-}
-
-interface Listed {
-  pull: OpenPull
-  connection: string
-}
-
-export function matchesPull(pull: OpenPull, q: string): boolean {
-  const wanted = q.trim().toLowerCase()
-  return !wanted || [pull.key, pull.title, pull.head, pull.author].some((field) => field.toLowerCase().includes(wanted))
-}
-
-function useOpenPulls(linked: Linked[]): { listed: Listed[]; error: string | null; loading: boolean } {
-  const [state, setState] = useState<{ listed: Listed[]; error: string | null; loading: boolean }>({ listed: [], error: null, loading: true })
-  useEffect(() => {
-    let alive = true
-    setState({ listed: [], error: null, loading: true })
-    Promise.all(linked.map((l) => api().call(l.connection, 'code.pulls', { repo: l.repo }).then((pulls) => pulls.map((pull) => ({ pull, connection: l.connection })))))
-      .then((lists) => alive && setState({ listed: lists.flat(), error: null, loading: false }))
-      .catch((e: unknown) => alive && setState({ listed: [], error: errorText(e), loading: false }))
-    return () => {
-      alive = false
-    }
-  }, [linked])
-  return state
-}
-
-function PullPanel({ application, onPick, onClose }: { application: Application | null; onPick: (pull: PickedPull) => void; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const t = useT()
-  const code = useCodeConnections()
-  const linked = useMemo(() => linkedRepos(application), [application])
-  const { listed, error, loading } = useOpenPulls(linked)
-  const shown = listed.filter((l) => matchesPull(l.pull, q))
-  const typed = pullSubject(q, application)
-  const manual = typed && typed.includes('#') && !shown.some((l) => l.pull.key === typed) ? typed : null
-  const empty = error ?? (loading ? t('items.loadingPulls') : linked.length === 0 ? t('items.noLinkedRepository') : t('items.noPulls'))
-  return (
-    <PickerCard label={t('items.importPull')}>
-      <PickerSearch value={q} onChange={setQ} onClose={onClose} placeholder={t('items.searchPull')} />
-      <ul className="mt-1 max-h-[280px] overflow-y-auto">
-        {shown.map((l) => (
-          <li key={l.pull.key}>
-            <button onClick={() => onPick({ subject: l.pull.key, connection: l.connection, title: l.pull.title })} className="flex h-10 w-full items-center gap-3 rounded-control px-2.5 text-left transition-colors hover:bg-hover">
-              <Icon name="hGitPullRequest" size={15} className={l.pull.draft ? 'text-faint' : 'text-success'} />
-              <span className="shrink-0 text-base tabular-nums text-fg2">#{l.pull.number}</span>
-              <span className="min-w-0 flex-1 truncate text-base text-fg">{l.pull.title}</span>
-              <span className="hidden max-w-[140px] shrink-0 truncate text-sm text-muted sm:block">{l.pull.head}</span>
-            </button>
-          </li>
-        ))}
-        {manual && (
-          <li>
-            <button onClick={() => onPick({ subject: manual, connection: linked[0]?.connection ?? (code.length === 1 ? code[0].id : null) })} className="flex h-10 w-full items-center gap-3 rounded-control px-2.5 text-left transition-colors hover:bg-hover">
-              <Icon name="link" size={15} className="text-muted" />
-              <span className="min-w-0 flex-1 truncate text-base text-fg">{t('items.useSubject', { subject: manual })}</span>
-            </button>
-          </li>
-        )}
-        {shown.length === 0 && !manual && <li className="px-2.5 py-3 text-base text-faint">{empty}</li>}
-      </ul>
-    </PickerCard>
-  )
-}
-
-interface Place {
-  id: string
-  name: string
-}
 
 export function placesOf(application: Application | null): Place[] {
   if (!application) return [{ id: '', name: translate(currentLanguage(), 'items.repository') }]
-  return application.repositories.map((r) => ({ id: r.id, name: r.bindings?.code?.value ?? r.directory.split('/').filter(Boolean).pop() ?? r.directory }))
+  return application.repositories.map((r) => ({ id: r.id, name: Object.values(r.bindings ?? {})[0]?.value ?? r.directory.split('/').filter(Boolean).pop() ?? r.directory }))
 }
 
 export function gitOf(bases: Record<string, string>, places: Place[]): NewGit | undefined {
@@ -244,81 +50,12 @@ export function gitOf(bases: Record<string, string>, places: Place[]): NewGit | 
   return entries.length ? Object.fromEntries(entries) : undefined
 }
 
-export function defaultBranch(list: CodeBranch[] | undefined): string | null {
-  if (!list?.length) return null
-  return list.find((b) => b.default)?.name ?? list[0].name
-}
-
-export function basesOf(chosen: Record<string, string>, branches: Record<string, CodeBranch[]>, places: Place[]): Record<string, string> {
-  return Object.fromEntries(places.map((p) => [p.id, chosen[p.id]?.trim() || defaultBranch(branches[p.id]) || '']))
-}
-
-function useBranches(linked: Linked[]): Record<string, CodeBranch[]> {
-  const [branches, setBranches] = useState<Record<string, CodeBranch[]>>({})
-  useEffect(() => {
-    let alive = true
-    setBranches({})
-    for (const l of linked) {
-      api()
-        .call(l.connection, 'code.branches', { repo: l.repo })
-        .then((list) => alive && setBranches((had) => ({ ...had, [l.place]: list })))
-        .catch((e: unknown) => alive && toast.error(errorText(e)))
-    }
-    return () => {
-      alive = false
-    }
-  }, [linked])
-  return branches
-}
-
-function BranchList({ place, list, q, value, onChoose }: { place: Place; list: CodeBranch[]; q: string; value: string; onChoose: (name: string) => void }) {
-  const t = useT()
-  const shown = list.filter((b) => b.name.toLowerCase().includes(q.trim().toLowerCase()))
-  return (
-    <ul className="max-h-[240px] overflow-y-auto" aria-label={t('items.branchesOf', { name: place.name })}>
-      {shown.map((b) => (
-        <li key={b.name}>
-          <button onClick={() => onChoose(b.name)} className="flex h-9 w-full items-center gap-2.5 rounded-control-sm px-2.5 text-left text-base text-fg2 transition-colors hover:bg-hover hover:text-fg">
-            <Icon name="branch" size={14} className="shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate">{b.name}</span>
-            {b.name === value && <Icon name="check" size={15} className="shrink-0 text-fg" />}
-          </button>
-        </li>
-      ))}
-      {shown.length === 0 && <li className="px-2.5 py-2 text-sm text-faint">{t('items.noBranches')}</li>}
-    </ul>
-  )
-}
-
-function BranchPanel({ places, branches, bases, effective, onChange, onClose }: { places: Place[]; branches: Record<string, CodeBranch[]>; bases: Record<string, string>; effective: Record<string, string>; onChange: (next: Record<string, string>) => void; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const t = useT()
-  const listed = places.some((p) => branches[p.id])
-  const choose = (place: string, name: string) => {
-    onChange({ ...bases, [place]: name })
-    if (places.length === 1) onClose()
-  }
-  return (
-    <PickerCard label={t('items.chooseBranch')}>
-      {listed ? <PickerSearch value={q} onChange={setQ} onClose={onClose} placeholder={t('items.searchBranch')} /> : <div className="flex justify-end p-1"><IconButton tooltip={t('items.close')} size="sm" onClick={onClose}><Icon name="close" size={15} /></IconButton></div>}
-      <div className="mt-1 space-y-1">
-        {places.map((p) => (
-          <div key={p.id} className="space-y-1">
-            {places.length > 1 && <p className="truncate px-2.5 pt-1.5 text-xs text-muted">{p.name}</p>}
-            {branches[p.id] ? (
-              <BranchList place={p} list={branches[p.id]} q={q} value={effective[p.id] ?? ''} onChoose={(name) => choose(p.id, name)} />
-            ) : (
-              <div className="p-1"><Input aria-label={t('items.baseBranchOf', { name: p.name })} value={bases[p.id] ?? ''} onChange={(e) => onChange({ ...bases, [p.id]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onClose()} placeholder={t('items.repositoryDefault')} /></div>
-            )}
-          </div>
-        ))}
-      </div>
-    </PickerCard>
-  )
-}
-
 export function chosenBranches(bases: Record<string, string>, places: Place[]): string[] {
   return [...new Set(places.map((p) => bases[p.id]?.trim()).filter((name): name is string => !!name))]
+}
+
+export function excludedBy(chosen: Chosen[]): Set<string> {
+  return new Set(chosen.flatMap((c) => c.offer.spec.excludes))
 }
 
 function BranchChip({ names, onOpen, onClear }: { names: string[]; onOpen: () => void; onClear: () => void }) {
@@ -335,65 +72,30 @@ function BranchChip({ names, onOpen, onClear }: { names: string[]; onOpen: () =>
   )
 }
 
-export function sourcesOf(issue: { connection: string; key: string } | null, pull: PickedPull | null): NewSource[] {
-  const sources: NewSource[] = []
-  if (pull) sources.push({ kind: 'pull_request', connection: pull.connection, subject: pull.subject })
-  if (issue) sources.push({ kind: 'issue', connection: issue.connection, subject: issue.key })
-  return sources
-}
-
-function PickedCards({ issue, pull, busy, onStart, onIssue, onPull }: { issue: Picked | null; pull: PickedPull | null; busy: boolean; onStart: () => void; onIssue: () => void; onPull: () => void }) {
+function ChosenCards({ chosen, busy, onStart, onRemove }: { chosen: Chosen[]; busy: boolean; onStart: () => void; onRemove: (c: Chosen) => void }) {
   const t = useT()
   return (
     <AnimatePresence initial={false}>
-      {issue && (
-        <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={tween} className="flex items-center gap-2.5 rounded-card bg-surface px-3 py-2 shadow-card">
-          <ProviderLogo logo={issue.source.provider.logo} name={issue.source.provider.name} size={15} />
-          <span className="shrink-0 whitespace-nowrap text-base text-fg2">{issue.key}</span>
-          <span className="min-w-0 flex-1 truncate text-base text-fg">{issue.title}</span>
-          <Button size="sm" variant="primary" loading={busy} icon={<Icon name="sPlan" size={15} />} onClick={onStart}>{t('items.plan')}</Button>
-          <IconButton tooltip={t('items.removeIssue')} size="sm" onClick={onIssue}><Icon name="close" size={15} /></IconButton>
+      {chosen.map((c) => (
+        <motion.div key={c.offer.id} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={tween} className="flex items-center gap-2.5 rounded-card bg-surface px-3 py-2 shadow-card">
+          <PickIcon offer={c.offer} className="shrink-0 text-fg2" />
+          <span className="shrink-0 whitespace-nowrap text-base text-fg2">{c.row.key}</span>
+          <span className="min-w-0 flex-1 truncate text-base text-fg">{c.row.title}</span>
+          <Button size="sm" variant="primary" loading={busy} onClick={onStart}>{c.offer.spec.start ?? t('items.start')}</Button>
+          <IconButton tooltip={t('items.removePick', { subject: c.row.key })} size="sm" onClick={() => onRemove(c)}><Icon name="close" size={15} /></IconButton>
         </motion.div>
-      )}
-      {pull && (
-        <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={tween} className="flex items-center gap-2.5 rounded-card bg-surface px-3 py-2 shadow-card">
-          <Icon name="hGitPullRequest" size={15} className="text-fg2" />
-          <span className="shrink-0 text-base text-fg2">{pull.subject}</span>
-          {pull.title && <span className="min-w-0 flex-1 truncate text-base text-fg">{pull.title}</span>}
-          {!pull.title && <span className="flex-1" />}
-          <Button size="sm" variant="primary" loading={busy} icon={<Icon name="sCode" size={15} />} onClick={onStart}>{t('items.start')}</Button>
-          <IconButton tooltip={t('items.removePull')} size="sm" onClick={onPull}><Icon name="close" size={15} /></IconButton>
-        </motion.div>
-      )}
+      ))}
     </AnimatePresence>
   )
 }
 
-type Picking = 'issue' | 'pull' | 'branch'
-
-function useImports(sources: Source[], hasPull: boolean, onPick: (what: Picking) => void): ComposerImport[] {
-  const code = useCodeConnections()
-  const t = useT()
-  const first = sources[0]
-  const found: ComposerImport[] = []
-  if (first) found.push({ key: 'issue', label: t('items.importIssue', { provider: first.provider.name }), icon: <ProviderLogo logo={first.provider.logo} name={first.provider.name} size={16} />, onSelect: () => onPick('issue') })
-  if (code.length > 0) found.push({ key: 'pull', label: t('items.importPull'), icon: <Icon name="hGitPullRequest" size={16} />, onSelect: () => onPick('pull') })
-  if (code.length > 0 && !hasPull) found.push({ key: 'branch', label: t('items.chooseBranch'), icon: <Icon name="branch" size={16} />, onSelect: () => onPick('branch') })
-  return found
+function importsOf(offers: Offer[], hidden: Set<string>, onPick: (offer: Offer) => void): ComposerImport[] {
+  return offers
+    .filter((o) => !hidden.has(o.spec.key))
+    .map((o) => ({ key: o.id, label: o.spec.label, icon: <PickIcon offer={o} size={16} />, onSelect: () => onPick(o) }))
 }
 
-export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void; onAsked?: (it: Item) => void }) {
-  const [busy, setBusy] = useState(false)
-  const [issue, setIssue] = useState<Picked | null>(null)
-  const [pull, setPull] = useState<PickedPull | null>(null)
-  const [picking, setPicking] = useState<Picking | null>(null)
-  const navigate = useNavigate()
-  const [bases, setBases] = useState<Record<string, string>>({})
-  const [error, setError] = useState<string | null>(null)
-  const t = useT()
-  const [remembered, setModel] = useRememberedModel()
-  const sources = useTrackers()
-  const imports = useImports(sources, !!pull, setPicking)
+function useApplication(): [Application | null, Application[], (next: Application) => void] {
   const applications = useStore((s) => s.applications)
   const [chosenId, setChosenId] = useState<string | null>(() => rememberedApplication())
   const chosen = useMemo(() => {
@@ -402,37 +104,53 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   }, [applications, chosenId])
   const choose = (next: Application) => {
     setChosenId(next.id)
-    setBases({})
-    setPull(null)
     rememberApplication(next.id)
   }
-  const places = useMemo(() => placesOf(chosen), [chosen])
-  const linked = useMemo(() => linkedRepos(chosen), [chosen])
-  const branches = useBranches(linked)
-  const effective = basesOf(bases, branches, places)
-  const picked = chosenBranches(bases, places)
-  const spaces = useMemo(() => configuredSpaces(chosen ? [chosen] : [], sources.map((s) => s.connection.id)), [chosen, sources])
+  return [chosen, applications ?? [], choose]
+}
+
+function useComposerModel() {
+  const [remembered, setModel] = useRememberedModel()
   const models = useStore((s) => s.models)
   const defaultModel = models?.default ?? null
   const model = remembered && models?.models.some((m) => m.id === remembered) ? remembered : null
   const [tuning, setTuning] = useRememberedTuning({ effort: 'medium', fast: false })
+  return { model, setModel, defaultModel, tuning, setTuning }
+}
+
+export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void; onAsked?: (it: Item) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [chosen, setChosen] = useState<Chosen[]>([])
+  const [picking, setPicking] = useState<Offer | null>(null)
+  const [bases, setBases] = useState<Record<string, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const t = useT()
+  const { model, setModel, defaultModel, tuning, setTuning } = useComposerModel()
+  const connections = useStore((s) => s.connections)
+  const offers = useMemo(() => offersOf(connections), [connections])
+  const [application, applications, chooseApplication] = useApplication()
+  const places = useMemo(() => placesOf(application), [application])
+  const hidden = excludedBy(chosen)
+  const baseOffer = offers.find((o) => o.spec.becomes === 'base' && !hidden.has(o.spec.key))
+  const branchNames = baseOffer ? chosenBranches(bases, places) : []
+  const imports = importsOf(offers, hidden, setPicking)
+  const reset = () => (setChosen([]), setBases({}))
+  const pick = (next: Chosen) => {
+    setChosen((had) => [...had.filter((c) => c.offer.spec.key !== next.offer.spec.key), next])
+    if (next.offer.spec.excludes.length > 0) setBases({})
+    setPicking(null)
+  }
+  const done = (it: Item) => setItems((items) => (items.some((x) => x.id === it.id) ? items : [it, ...items]))
   const start = (text: string, attachments: string[]) => {
-    if (!issue && !pull && !text) return
     const chosenModel = model ?? defaultModel
-    if (!chosenModel) return
+    if ((chosen.length === 0 && !text) || !chosenModel) return
     setBusy(true)
     setError(null)
-    const picked = issue ? { connection: issue.source.connection.id, key: issue.key } : null
-    const git = pull ? undefined : gitOf(bases, places)
+    const git = baseOffer ? gitOf(bases, places) : undefined
     api()
-      .createItem({ application: chosen?.id ?? null, text, issue: picked, sources: sourcesOf(picked, pull), git, model: chosenModel, ...tuning, attachments })
-      .then((it) => {
-        setItems((items) => (items.some((x) => x.id === it.id) ? items : [it, ...items]))
-        setIssue(null)
-        setPull(null)
-        setBases({})
-        onCreated(it)
-      })
+      .createItem({ application: application?.id ?? null, text, issue: null, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
+      .then((it) => (done(it), reset(), onCreated(it)))
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))
   }
@@ -440,28 +158,23 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
     setBusy(true)
     setError(null)
     api()
-      .btw({ text, application: chosen?.id ?? null, model: model ?? defaultModel })
-      .then((it) => {
-        setItems((items) => (items.some((x) => x.id === it.id) ? items : [it, ...items]))
-        onCreated(it)
-        onAsked?.(it)
-      })
+      .btw({ text, application: application?.id ?? null, model: model ?? defaultModel })
+      .then((it) => (done(it), onCreated(it), onAsked?.(it)))
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))
   }
+  const last = chosen[chosen.length - 1]
   return (
     <div className="mb-8 space-y-2">
-      <PickedCards issue={issue} pull={pull} busy={busy} onStart={() => start('', [])} onIssue={() => setIssue(null)} onPull={() => setPull(null)} />
+      <ChosenCards chosen={chosen} busy={busy} onStart={() => start('', [])} onRemove={(c) => setChosen((had) => had.filter((x) => x !== c))} />
       <AnimatePresence initial={false}>
-        {picking === 'issue' && <IssuePanel key="issue" sources={sources} spaces={spaces} onPick={(i) => (setIssue(i), setPicking(null))} onClose={() => setPicking(null)} />}
-        {picking === 'pull' && <PullPanel key="pull" application={chosen} onPick={(p) => (setPull(p), setBases({}), setPicking(null))} onClose={() => setPicking(null)} />}
-        {picking === 'branch' && <BranchPanel key="branch" places={places} branches={branches} bases={bases} effective={effective} onChange={setBases} onClose={() => setPicking(null)} />}
+        {picking && <PickPanel key={picking.id} offer={picking} application={application} places={places} bases={bases} onPick={pick} onBases={setBases} onClose={() => setPicking(null)} />}
       </AnimatePresence>
       <Composer
         autoFocus
-        placeholder={issue ? t('items.instructionsIssue', { key: issue.key }) : pull ? t('items.instructionsPull', { subject: pull.subject }) : t('items.whatToDo')}
+        placeholder={last ? t('items.instructionsFor', { subject: last.row.key }) : t('items.whatToDo')}
         disabled={busy}
-        allowEmpty={!!issue || !!pull}
+        allowEmpty={chosen.length > 0}
         model={model}
         onModel={setModel}
         tuning={tuning}
@@ -469,8 +182,8 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
         imports={imports}
         leading={
           <>
-            <ApplicationMenu applications={applications ?? []} chosen={chosen} onChoose={choose} onAdd={() => navigate('/settings/applications?edit=new')} />
-            {!pull && picked.length > 0 && <BranchChip names={picked} onOpen={() => setPicking('branch')} onClear={() => setBases({})} />}
+            <ApplicationMenu applications={applications} chosen={application} onChoose={(next) => (chooseApplication(next), setBases({}), setChosen((had) => had.filter((c) => c.offer.spec.scope !== 'repository')))} onAdd={() => navigate('/settings/applications?edit=new')} />
+            {baseOffer && branchNames.length > 0 && <BranchChip names={branchNames} onOpen={() => setPicking(baseOffer)} onClear={() => setBases({})} />}
           </>
         }
         onSubmit={(input) => start(input.text, input.attachments)}

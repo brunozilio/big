@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod memory;
 pub mod oauth;
 pub mod ownership;
+pub mod picks;
 pub mod provider;
 pub mod providers;
 mod published;

@@ -1009,3 +1009,25 @@ async fn an_ai_provider_offers_its_subscription_and_the_api_key_way_it_declares(
     assert_eq!(done["state"], "done", "{done}");
     assert!(done["connection"]["id"].as_str().is_some_and(|id| id.starts_with("ai:grok-subscription:")), "{done}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_composer_options_come_from_the_connector_and_run_its_read_action() {
+    let world = World::new().await;
+    let listed = world.get("/api/connections").await;
+    let fake = listed["providers"].as_array().expect("providers").iter().find(|p| p["key"] == "fake").cloned();
+    let picks = fake.map(|provider| provider["picks"].clone()).unwrap_or_default();
+    let keys: Vec<&str> = picks.as_array().expect("picks").iter().filter_map(|pick| pick["key"].as_str()).collect();
+    assert_eq!(keys, ["issue", "pull", "branch"]);
+    assert_eq!(picks[0]["label"], "Importar issue do Fake");
+    assert_eq!(picks[0]["searches"], true);
+    let call = |args: Value| json!({ "action": "pick", "args": args });
+    let found = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "issue", "query": "corr", "bound": "OPS" })))).await;
+    assert_eq!(found.0, StatusCode::OK, "{}", found.1);
+    assert_eq!(found.1, json!([{ "key": "K-1", "title": "Corrigir", "detail": "", "badge": false, "default": false, "muted": false }]));
+    let sent = world.provider.calls.lock().expect("calls").clone();
+    assert!(sent.iter().any(|(action, args)| action == "tracker.search" && args["project"] == "OPS" && args["query"] == "corr"));
+    let undeclared = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "branch", "query": "" })))).await;
+    assert_eq!(undeclared.0, StatusCode::BAD_REQUEST);
+    let unknown = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "nada" })))).await;
+    assert_eq!(unknown.0, StatusCode::BAD_REQUEST);
+}

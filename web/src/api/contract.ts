@@ -125,7 +125,7 @@ export interface ItemGit {
 }
 
 export interface NewSource {
-  kind: SourceKind
+  kind: SourceKind | (string & {})
   connection: string | null
   subject: string
   repository?: string
@@ -537,8 +537,7 @@ export type ConnectionCall =
   | { action: 'tests.projects'; args: { query?: string }; result: TrackerProject[] }
   | { action: 'security.projects'; args: { query?: string }; result: TrackerProject[] }
   | { action: 'code.repos'; args: { query?: string }; result: CodeRepo[] }
-  | { action: 'code.pulls'; args: { repo: string }; result: OpenPull[] }
-  | { action: 'code.branches'; args: { repo: string }; result: CodeBranch[] }
+  | { action: 'pick'; args: { pick: string; query: string; bound?: string }; result: PickRow[] }
   | { action: 'tracker.issue'; args: { key: string }; result: IssueData }
   | { action: 'tracker.comment'; args: { key: string; body: string }; result: Comment }
   | { action: 'tracker.create_issue'; args: { title: string; description?: string; project?: string }; result: LinkRef }
@@ -706,6 +705,37 @@ export interface Provider {
   ai?: boolean
   custom?: boolean
   bindings?: BindingSpec[]
+  picks?: PickSpec[]
+}
+
+export interface PickTyped {
+  pattern: string
+  subject: string
+}
+
+export interface PickSpec {
+  key: string
+  capability: string
+  label: string
+  placeholder: string | null
+  empty: string | null
+  start: string | null
+  icon: string | null
+  scope: 'application' | 'repository'
+  badge: string | null
+  becomes: { source: string } | 'base'
+  typed: PickTyped[]
+  excludes: string[]
+  searches: boolean
+}
+
+export interface PickRow {
+  key: string
+  title: string
+  detail: string
+  badge: boolean
+  default: boolean
+  muted: boolean
 }
 
 export interface Connection {
