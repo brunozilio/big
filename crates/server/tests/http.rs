@@ -969,7 +969,7 @@ async fn an_application_accepts_a_skill_only_its_repository_declares() {
 async fn the_device_status_lists_the_paired_devices_and_a_pairing_names_the_server() {
     let world = World::new().await;
     let status = world.get("/api/relay").await;
-    assert_eq!((status["cloud"].clone(), status["devices"].clone()), (json!(false), json!([])), "{status}");
+    assert_eq!(status["devices"], json!([]), "{status}");
     assert!(status["kinds"].is_array(), "{status}");
     let (code, pairing) = world.send(Method::POST, "/api/relay/pairing", Some(json!({}))).await;
     assert_eq!(code, StatusCode::OK, "{pairing}");

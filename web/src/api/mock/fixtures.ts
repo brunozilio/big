@@ -42,21 +42,9 @@ export const providers = (): MockProvider[] => [
       ],
     }], accounts: ['acme.atlassian.net'], choose: { title: say('jiraSite'), options: [{ id: 'acme', label: 'acme.atlassian.net', detail: say('projectsAppOps') }, { id: 'labs', label: 'acme-labs.atlassian.net', detail: say('projectLab') }] } },
   {
-    key: 'aws', name: 'AWS', group: 'cloud', description: say('yourAccount', { name: 'AWS' }), logo: 'aws', button: say('signInWith', { name: 'AWS' }), site: say('siteAws'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'cloud', scope: 'application', label: say('bindCloud'), each: { key: 'environment', label: say('changesEnvironment'), fields: [{ key: 'account', label: say('bindCloudAccount'), required: true }, { key: 'role', label: say('bindCloudRole'), required: true, skippable: true }] }, summary: { parts: ['{account}'], separator: ' · ' }, section: say('sectionCloud'), order: 70 }], capabilities: ['cloud'], accounts: [say('awsAccount')],
-    alternatives: [{
-      key: 'sso', label: say('useCompanySso'), button: say('continue'), site: say('siteIdentityCenter'), signIn: 'sso',
-      fields: [
-        { name: 'start_url', label: say('startUrl'), kind: 'text', value: 'https://acme.awsapps.com/start', mono: true },
-        { name: 'region', label: say('region'), kind: 'text', value: 'us-east-1', mono: true },
-      ],
-    }, {
-      key: 'access_keys', label: say('useAccessKey'), button: say('connect'), site: say('siteAws'), signIn: 'token',
-      fields: [
-        { name: 'accessKeyId', label: 'Access key ID', kind: 'text', mono: true },
-        { name: 'secretAccessKey', label: 'Secret access key', kind: 'text', mono: true, secret: true, help: say('accessKeyHelp') },
-      ],
-    }],
-    choose: { title: say('accountAndRole'), options: [{ id: 'prod', label: 'acme-prod · 1234-5678-9012', detail: 'DeployRole' }, { id: 'stg', label: 'acme-staging · 2109-8765-4321', detail: 'DeployRole' }] },
+    key: 'deployment', name: 'Deployment', group: 'cloud', description: say('yourAccount', { name: 'Deployment' }), logo: MCP_LOGO, button: say('connect'), site: say('sectionCloud'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'cloud', scope: 'application', label: say('bindCloud'), each: { key: 'environment', label: say('changesEnvironment'), fields: [{ key: 'account', label: say('bindCloudAccount'), required: true }, { key: 'role', label: say('bindCloudRole'), required: true, skippable: true }] }, summary: { parts: ['{account}'], separator: ' · ' }, section: say('sectionCloud'), order: 70 }], capabilities: ['cloud'], accounts: ['Deployment'],
+    alternatives: [{ key: 'sso', label: say('continue'), button: say('connect'), site: say('sectionCloud'), signIn: 'sso', fields: [] }],
+    choose: { title: say('sectionCloud'), options: [{ id: 'prod', label: 'Production', detail: 'Deploy' }, { id: 'stg', label: 'Staging', detail: 'Deploy' }] },
   },
   {
     key: 'zephyr', name: 'Zephyr', group: 'tests', description: say('yourAccount', { name: 'Zephyr Scale' }), logo: 'jira', button: say('continueAt', { name: 'SmartBear' }), site: say('siteSmartBear'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tests', scope: 'application', label: say('bindTests'), section: say('sectionQuality'), order: 60 }], capabilities: ['tests'], accounts: ['Zephyr Scale'],
@@ -129,7 +117,7 @@ export const initialConnections = (): ConnectionState[] => [
   { id: 'c-kiro', provider: 'kiro', label: 'Kiro', account: 'Kiro Pro · bruno@acme.com.br', capabilities: ['ai'], status: 'blocked', reason: say('personalNotUsed', { name: 'Kiro' }) },
 ]
 
-export const NEED_PROVIDER: Record<Need, string> = { ai: 'claude', tracker: 'jira', code: 'github', cloud: 'aws', security: 'veracode', quality: 'sonar' }
+export const NEED_PROVIDER: Record<Need, string> = { ai: 'claude', tracker: 'jira', code: 'github', cloud: 'deployment', security: 'veracode', quality: 'sonar' }
 
 export const AGENTS: Agent[] = [
   { id: 'planner', name: 'Planner', avatar: { kind: 'agent', shape: 'triangle', color: '#e94b9b' } },

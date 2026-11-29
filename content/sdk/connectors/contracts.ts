@@ -97,7 +97,6 @@ const PROFILES: Record<string, Profile> = {
   "pipelines.job_log": looks(true),
   "pipelines.pending_deployments": looks(),
   "pipelines.review_deployment": alters("medium", "compensate", { freeText: ["comment"] }),
-  "cloud.last_deployment": looks(),
   "changes.create": alters("medium", "compensate", { freeText: ["title", "description"] }),
   "changes.update": alters("medium", true, { freeText: ["title", "description"] }),
   "changes.get": looks(),
@@ -189,7 +188,6 @@ const DESCRIPTIONS: Record<string, string> = {
   "pipelines.job_log": "Read the log of one job of a run.",
   "pipelines.pending_deployments": "List the deployments of a run waiting for approval.",
   "pipelines.review_deployment": "Approve or reject a run's pending deployments.",
-  "cloud.last_deployment": "Tell which version of a service is deployed in an environment, and when.",
   "changes.create": "Open a change request for a deploy window.",
   "changes.update": "Change a change request's fields.",
   "changes.get": "Read a change request and its status.",
@@ -386,16 +384,6 @@ export function pipelines(): Action[] {
     read("pipelines.job_log", object([["run", "string"], ["job", "string"]], [["tail", "integer"]]), object([["text", "string"]], [["truncated", "boolean"]])),
     read("pipelines.pending_deployments", runRef, list()),
     write("pipelines.review_deployment", review, object([["decision", "string"], ["deployments", "array"]], [["already", "boolean"]]), "lookup"),
-  ];
-}
-
-export function cloud(): Action[] {
-  return [
-    read(
-      "cloud.last_deployment",
-      object([["service", "string"], ["environment", "string"]], [["account", "string"]]),
-      object([["version", "string"]], [["at", "string"], ["source", "string"]]),
-    ),
   ];
 }
 

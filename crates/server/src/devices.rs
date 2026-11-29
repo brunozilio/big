@@ -183,7 +183,6 @@ fn devices_of(ctx: &Ctx, owner: &str) -> ApiResult<Value> {
 pub async fn status(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Json<Value>> {
     let kinds: Vec<Value> = app::declared_devices().iter().map(|device| json!({ "kind": device.kind })).collect();
     Ok(Json(json!({
-        "cloud": crate::scope::shared_mode(),
         "server": settings::public_base(ctx.port),
         "kinds": kinds,
         "devices": devices_of(&ctx, person.owner())?,

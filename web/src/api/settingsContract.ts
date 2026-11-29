@@ -148,7 +148,6 @@ export interface DeviceKind {
 }
 
 export interface DeviceStatus {
-  cloud: boolean
   server: string
   kinds: DeviceKind[]
   devices: PairedDevice[]

@@ -104,9 +104,9 @@ export function initialApplications(): Application[] {
 
 let counter = 0
 
-const CLOUD_ACCOUNTS: { id: string; name: string; roles: string[] }[] = [
-  { id: '111122223333', name: 'acme-prod', roles: ['AdministratorAccess', 'Deploy'] },
-  { id: '444455556666', name: 'acme-dev', roles: ['Developer'] },
+const EXAMPLE_TARGETS = [
+  { value: 'production', label: 'Production', profiles: ['Deployment', 'Read only'] },
+  { value: 'development', label: 'Development', profiles: ['Developer'] },
 ]
 
 function checkedBindings(given: Bindings | undefined): Bindings {
@@ -121,14 +121,10 @@ function checkedBindings(given: Bindings | undefined): Bindings {
   return kept
 }
 
-export function cloudFieldOptions(field: string, chosen: Record<string, string>): BindingOption[] | null {
-  if (field === 'account') return CLOUD_ACCOUNTS.map((a) => ({ value: a.id, label: a.name }))
-  if (field === 'role') return (CLOUD_ACCOUNTS.find((a) => a.id === chosen.account)?.roles ?? []).map((role) => ({ value: role, label: role }))
+export function fieldOptions(field: string, chosen: Record<string, string>): BindingOption[] | null {
+  if (field === 'account') return EXAMPLE_TARGETS.map(({ value, label }) => ({ value, label }))
+  if (field === 'role') return (EXAMPLE_TARGETS.find((target) => target.value === chosen.account)?.profiles ?? []).map((role) => ({ value: role, label: role }))
   return null
-}
-
-export function cloudOptions(): BindingOption[] {
-  return CLOUD_ACCOUNTS.flatMap((a) => a.roles.map((role) => ({ value: `${a.id}/${role}`, label: `${a.name} · ${role}` })))
 }
 
 export function checkedApplication(draft: ApplicationDraft, id: string): Application {

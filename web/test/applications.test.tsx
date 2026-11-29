@@ -186,10 +186,10 @@ describe('aba Aplicações', () => {
 describe('conta e papel na nuvem', () => {
   const withCloud = (): Api => {
     const base = fresh()
-    const aws = { id: 'c-aws', provider: 'aws', label: 'AWS', account: 'acme', capabilities: ['cloud'], status: 'ok' as const }
+    const deployment = { id: 'c-deployment', provider: 'deployment', label: 'Deployment', account: 'Example', capabilities: ['cloud'], status: 'ok' as const }
     return { ...base, connections: async () => {
       const found = await base.connections()
-      return { ...found, connections: [...found.connections, aws] }
+      return { ...found, connections: [...found.connections, deployment] }
     } }
   }
 
@@ -217,7 +217,7 @@ describe('conta e papel na nuvem', () => {
     await view.findByLabelText('Nome')
     openSection(view, /^Nuvem/)
     const cloud = await view.findByTestId('binding-cloud')
-    expect(within(cloud).getByText('AWS')).toBeTruthy()
+    expect(within(cloud).getByText('Deployment')).toBeTruthy()
     fireEvent.click(within(cloud).getByRole('button', { name: 'Adicionar Ambiente' }))
     const pick = async (name: string, typed: string, option: string) => {
       fireEvent.keyDown(await within(cloud).findByRole('combobox', { name }), { key: 'Enter' })
@@ -226,16 +226,16 @@ describe('conta e papel na nuvem', () => {
     }
     await pick('Ambiente', 'prod', 'Produção')
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
-    expect(asked).toContain('c-aws cloud.options environment')
-    await pick('Conta', 'prod', 'acme-prod')
-    expect(asked).toContain('c-aws cloud.options account')
-    await pick('Papel', 'dep', 'Deploy')
-    expect(chosenFor.role).toEqual({ account: '111122223333' })
+    expect(asked).toContain('c-deployment cloud.options environment')
+    await pick('Alvo', 'prod', 'Production')
+    expect(asked).toContain('c-deployment cloud.options account')
+    await pick('Perfil', 'dep', 'Deployment')
+    expect(chosenFor.role).toEqual({ account: 'production' })
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(getState().applications?.[0]?.bindings?.cloud).toEqual({
-      connection: 'c-aws',
+      connection: 'c-deployment',
       value: '',
-      profiles: [{ environment: { value: 'prod', label: 'Produção' }, account: { value: '111122223333', label: 'acme-prod' }, role: { value: 'Deploy', label: 'Deploy' } }],
+      profiles: [{ environment: { value: 'prod', label: 'Produção' }, account: { value: 'production', label: 'Production' }, role: { value: 'Deployment', label: 'Deployment' } }],
     }))
   })
 
@@ -252,11 +252,11 @@ describe('conta e papel na nuvem', () => {
     fireEvent.keyDown(await view.findByRole('option', { name: 'Homologação externa' }), { key: 'Enter' })
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
     await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Ambiente' }).textContent).toContain('Homologação externa'))
-    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Conta' }), { key: 'Enter' })
-    fireEvent.keyDown(await view.findByRole('option', { name: 'acme-dev' }), { key: 'Enter' })
-    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Papel' }).textContent).toContain('Developer'))
+    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Alvo' }), { key: 'Enter' })
+    fireEvent.keyDown(await view.findByRole('option', { name: 'Development' }), { key: 'Enter' })
+    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Perfil' }).textContent).toContain('Developer'))
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
-    const dev = { account: { value: '444455556666', label: 'acme-dev' }, role: { value: 'Developer', label: 'Developer' } }
+    const dev = { account: { value: 'development', label: 'Development' }, role: { value: 'Developer', label: 'Developer' } }
     await waitFor(() => expect(getState().applications?.[0]?.bindings?.cloud?.profiles).toEqual([
       { ...dev, environment: { value: 'prod', label: 'Produção' } },
       { ...dev, environment: { value: 'hext', label: 'Homologação externa' } },
@@ -281,8 +281,8 @@ describe('conta e papel na nuvem', () => {
     fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Ambiente' }), { key: 'Enter' })
     fireEvent.keyDown(await view.findByRole('option', { name: 'Produção' }), { key: 'Enter' })
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
-    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Conta' }).textContent).toContain('eu'))
-    await waitFor(() => expect(within(cloud).queryAllByRole('combobox', { name: 'Papel' })).toHaveLength(0))
+    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Alvo' }).textContent).toContain('eu'))
+    await waitFor(() => expect(within(cloud).queryAllByRole('combobox', { name: 'Perfil' })).toHaveLength(0))
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(getState().applications?.[0]?.bindings?.cloud?.profiles).toEqual([
       { account: { value: '999900001111', label: 'eu' }, environment: { value: 'prod', label: 'Produção' } },
@@ -303,9 +303,9 @@ describe('conta e papel na nuvem', () => {
     fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Ambiente' }), { key: 'Enter' })
     fireEvent.keyDown(await view.findByRole('option', { name: 'Produção' }), { key: 'Enter' })
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
-    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Conta' })).toBeTruthy())
+    await waitFor(() => expect(within(cloud).getByRole('combobox', { name: 'Alvo' })).toBeTruthy())
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
-    expect((await view.findByRole('alert')).textContent).toContain('Conta (Produção)')
+    expect((await view.findByRole('alert')).textContent).toContain('Alvo (Produção)')
     expect(saved).toBe(0)
   })
 
@@ -326,7 +326,7 @@ describe('conta e papel na nuvem', () => {
 
   test('ambiente e conta listam ao abrir, sem digitar, e a falha do conector aparece', async () => {
     const base = withCloud()
-    const failing = { ...base, call: ((connection, action, args) => ((args as { field?: string }).field === 'account' ? Promise.reject(new Error('Sessão da AWS expirou')) : base.call(connection, action, args))) as typeof base.call }
+    const failing = { ...base, call: ((connection, action, args) => ((args as { field?: string }).field === 'account' ? Promise.reject(new Error('A conexão expirou')) : base.call(connection, action, args))) as typeof base.call }
     await started(failing)
     const view = listed()
     fireEvent.click(view.getByRole('button', { name: 'Editar Checkout' }))
@@ -337,8 +337,8 @@ describe('conta e papel na nuvem', () => {
     fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Ambiente' }), { key: 'Enter' })
     expect(await view.findByRole('option', { name: 'Produção' })).toBeTruthy()
     fireEvent.keyDown(view.getByRole('option', { name: 'Produção' }), { key: 'Escape' })
-    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Conta' }), { key: 'Enter' })
-    expect(await view.findByText('Sessão da AWS expirou')).toBeTruthy()
+    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Alvo' }), { key: 'Enter' })
+    expect(await view.findByText('A conexão expirou')).toBeTruthy()
   })
 
   test('a ligação com uma conexão que não existe mais usa a conexão atual', async () => {
@@ -356,15 +356,15 @@ describe('conta e papel na nuvem', () => {
     await view.findByLabelText('Nome')
     openSection(view, /^Nuvem/)
     const cloud = await view.findByTestId('binding-cloud')
-    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Conta' }), { key: 'Enter' })
-    expect(await view.findByRole('option', { name: 'acme-prod' })).toBeTruthy()
+    fireEvent.keyDown(await within(cloud).findByRole('combobox', { name: 'Alvo' }), { key: 'Enter' })
+    expect(await view.findByRole('option', { name: 'Production' })).toBeTruthy()
     expect(asked).not.toContain('c-antiga')
   })
 })
 
 describe('edição no lugar', () => {
   const ASK = 'Descartar as alterações não salvas?'
-  const cloudy = () => withConnections((found) => ({ ...found, connections: [...found.connections, { id: 'c-aws', provider: 'aws', label: 'AWS', account: 'acme', capabilities: ['cloud'], status: 'ok' as const }] }))
+  const cloudy = () => withConnections((found) => ({ ...found, connections: [...found.connections, { id: 'c-deployment', provider: 'deployment', label: 'Deployment', account: 'Example', capabilities: ['cloud'], status: 'ok' as const }] }))
   const nameOf = (view: ReturnType<typeof listed>) => (view.getByLabelText('Nome') as HTMLInputElement).value
 
   test('o link ?edit= reabre o editor sem diálogo, e fechar tira só esse parâmetro', async () => {
@@ -441,8 +441,8 @@ describe('edição no lugar', () => {
     expect(view.getByRole('button', { name: /^Nuvem/ }).getAttribute('aria-expanded')).toBe('true')
     const flagged = await view.findByTestId('binding-cloud')
     expect(flagged.getAttribute('data-invalid')).toBe('true')
-    expect(within(flagged).getByTestId('binding-error').textContent).toContain('Conta (Produção)')
-    expect(view.getByRole('alert').textContent).toContain('Conta (Produção)')
+    expect(within(flagged).getByTestId('binding-error').textContent).toContain('Alvo (Produção)')
+    expect(view.getByRole('alert').textContent).toContain('Alvo (Produção)')
     expect(saved).toBe(0)
     expect(getState().applications?.[0]?.bindings?.cloud).toBeUndefined()
   })

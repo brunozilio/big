@@ -303,7 +303,6 @@ async fn a_device_pairs_with_a_one_time_code_and_belongs_to_whoever_paired_it() 
     assert!(String::from_utf8_lossy(&first).starts_with("data: "));
 
     let (_, mine) = send(&world, Some(&ana), Method::GET, "/api/relay", None).await;
-    assert_eq!(mine["cloud"], true);
     assert_eq!(mine["devices"][0]["device"], "probe-1");
     assert_eq!(mine["devices"][0]["kind"], "probe");
     assert_eq!(mine["devices"][0]["name"], "Ana's probe");

@@ -94,7 +94,6 @@ function initialGrants(): Grant[] {
 function initialDevices(): DeviceStatus {
   const now = Math.floor(Date.now() / 1000)
   return {
-    cloud: false,
     server: globalThis.location?.origin ?? 'http://localhost:7999',
     kinds: [{ kind: 'browser' }],
     devices: [

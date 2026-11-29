@@ -81,7 +81,7 @@ describe('respostas reais do servidor', () => {
     const applications = load('applications') as Application[]
     expect(applications.length).toBeGreaterThan(0)
     expect(applications.every(isApplication)).toBe(true)
-    const chosen = { ...applications[0], bindings: { cloud: { connection: 'c1', value: '111122223333/Deploy' } } }
+    const chosen = { ...applications[0], bindings: { cloud: { connection: 'c1', value: 'production/Deployment' } } }
     expect(isApplication(chosen)).toBe(true)
     expect(isApplication({ ...applications[0], bindings: { cloud: { connection: 'c1' } } })).toBe(false)
     for (const a of applications) {

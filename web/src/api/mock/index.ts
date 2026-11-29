@@ -2,7 +2,7 @@ import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
-import { CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, initialApplications, listDirs, workflowsOf } from './applications'
+import { CODE_REPOS, checkedApplication, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { pickRows } from './picks'
@@ -70,7 +70,8 @@ function optionsOf(capability: string, query: string, field = '', chosen: Record
   const found = (() => {
     if (capability === 'changes') return (CHANGE_OPTIONS[field] ?? []).map((value) => ({ value, label: value }))
     if (capability === 'code') return CODE_REPOS.map((r) => ({ value: r.ref, label: r.ref }))
-    if (capability === 'cloud') return field === 'environment' ? ENVIRONMENTS : (cloudFieldOptions(field, chosen) ?? cloudOptions())
+    if (field === 'environment') return ENVIRONMENTS
+    if (field) return fieldOptions(field, chosen) ?? []
     if (capability === 'security') return SCANNED
     if (capability === 'quality') return [{ value: 'acme_checkout', label: 'acme_checkout' }, { value: 'acme_infra', label: 'acme_infra' }]
     return trackerProjects('').map((p) => ({ value: p.key, label: p.name && p.name !== p.key ? `${p.name} · ${p.key}` : p.key }))
@@ -220,8 +221,9 @@ export function mockApi(options: MockOptions = {}): Api {
         return { flow, kind: 'token' }
       }
       if (p.signIn === 'device' || p.signIn === 'sso' || method === 'sso') {
-        const url = provider === 'aws' ? 'https://device.sso.us-east-1.amazonaws.com/' : provider === 'grok' ? 'https://accounts.x.ai/device' : 'https://github.com/login/device'
-        return { flow, kind: 'device', url, code: provider === 'aws' ? 'KQTX-WMPB' : 'WDJB-MJHT', expiresIn: 900, interval: 1 }
+        const url = provider === 'github' ? 'https://github.com/login/device' : provider === 'grok' ? 'https://accounts.x.ai/device' : 'https://devices.example/activate'
+        const code = provider === 'github' ? 'WDJB-MJHT' : 'ABCD-EFGH'
+        return { flow, kind: 'device', url, code, expiresIn: 900, interval: 1 }
       }
       return { flow, kind: 'redirect', url: provider === 'jira' ? 'https://auth.atlassian.com/authorize' : `https://${provider}.example/oauth/authorize`, paste: !!p.paste }
     }, 500)

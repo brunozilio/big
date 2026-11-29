@@ -115,9 +115,9 @@ describe('adaptador mock', () => {
     const events: LiveEvent[] = []
     api.live((e) => events.push(e), () => undefined)
     const id = byKey('APP-231')
-    expect((await api.items()).find((i) => i.id === id)?.impediment?.connect?.provider).toBe('aws')
-    expect((await api.startSignIn('aws', {})).kind).toBe('redirect')
-    const start = await api.startSignIn('aws', { start_url: 'https://x', region: 'us-east-1' }, 'sso')
+    expect((await api.items()).find((i) => i.id === id)?.impediment?.connect?.provider).toBe('deployment')
+    expect((await api.startSignIn('deployment', {})).kind).toBe('redirect')
+    const start = await api.startSignIn('deployment', {}, 'sso')
     expect(start.kind).toBe('device')
     let poll = await api.pollSignIn({ flow: start.flow })
     while (poll.state === 'pending') poll = await api.pollSignIn({ flow: start.flow })
