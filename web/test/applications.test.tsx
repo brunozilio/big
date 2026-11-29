@@ -592,8 +592,9 @@ describe('aplicações no composer', () => {
       return <output data-testid="where">{location.pathname + location.search}</output>
     }
     const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /><Where /></TooltipProvider></MemoryRouter>)
-    fireEvent.keyDown(await view.findByRole('combobox', { name: 'Aplicação: Checkout' }), { key: 'Enter' })
-    fireEvent.click(await view.findByRole('option', { name: 'Adicionar aplicação' }))
+    fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
+    fireEvent.click(await view.findByRole('menuitem', { name: 'Aplicação: Checkout' }))
+    fireEvent.click(await within(await view.findByRole('dialog', { name: 'Aplicação' })).findByRole('button', { name: 'Adicionar aplicação' }))
     await waitFor(() => expect(view.getByTestId('where').textContent).toBe('/settings/applications?edit=new'))
     expect(view.queryByLabelText('Nome')).toBeNull()
   })
@@ -617,7 +618,12 @@ describe('aplicações no composer', () => {
       fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
       fireEvent.click(await view.findByRole('menuitem', { name: /Importar issue do/ }))
     }
-    const menu = await view.findByRole('combobox', { name: 'Aplicação: Checkout' })
+    const openApplications = async (name: string) => {
+      fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
+      fireEvent.click(await view.findByRole('menuitem', { name }))
+      return view.findByRole('dialog', { name: 'Aplicação' })
+    }
+    await view.findByRole('button', { name: 'Adicionar' })
     await openIssues()
     await view.findByRole('dialog', { name: /Importar issue do/ })
     await waitFor(() => expect(searched.length).toBeGreaterThan(0))
@@ -625,11 +631,13 @@ describe('aplicações no composer', () => {
     expect(view.queryByRole('button', { name: /Projeto:/ })).toBeNull()
     fireEvent.keyDown(view.getByPlaceholderText(/Buscar issue do/), { key: 'Escape' })
 
-    fireEvent.keyDown(menu, { key: 'Enter' })
-    expect(view.queryByRole('option', { name: /Todas/ })).toBeNull()
-    expect(await view.findByRole('option', { name: 'Adicionar aplicação' })).toBeTruthy()
-    fireEvent.click(await view.findByRole('option', { name: 'Infra' }))
-    await waitFor(() => expect(view.getByRole('combobox', { name: 'Aplicação: Infra' })).toBeTruthy())
+    const list = await openApplications('Aplicação: Checkout')
+    expect(within(list).queryByRole('button', { name: /Todas/ })).toBeNull()
+    expect(within(list).getByRole('button', { name: 'Adicionar aplicação' })).toBeTruthy()
+    fireEvent.click(within(list).getByRole('button', { name: 'Infra' }))
+    fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
+    expect(await view.findByRole('menuitem', { name: 'Aplicação: Infra' })).toBeTruthy()
+    fireEvent.keyDown(await view.findByRole('menuitem', { name: 'Aplicação: Infra' }), { key: 'Escape' })
     const infra = getState().applications?.find((a) => a.name === 'Infra')
     expect(localStorage.getItem('composer.application')).toBe(infra?.id ?? '')
     searched.length = 0

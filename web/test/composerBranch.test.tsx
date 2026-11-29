@@ -31,7 +31,7 @@ describe('branch no composer', () => {
       await boot(spy)
     })
     const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /></TooltipProvider></MemoryRouter>)
-    await view.findByRole('combobox', { name: /Aplicação/ })
+    await view.findByRole('button', { name: 'Adicionar' })
     expect(view.queryByRole('button', { name: /Branch base/ })).toBeNull()
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
     fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar branch' }))

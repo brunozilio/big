@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo, useState } from 'react'
+import { forwardRef, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
 import type { Application, Item, NewGit } from '@/api/contract'
@@ -8,34 +8,56 @@ import { Composer, type ComposerImport } from '@/chat/Composer'
 import { useRememberedModel, useRememberedTuning } from '@/chat/remembered'
 import { currentLanguage, translate, useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
-import { CHIP, ChipPicker } from '@/ui/chipPicker'
+import { CHIP } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { tween } from '@/ui/motion'
+import { Popover } from '@/ui/overlay'
 import { offersOf, PickIcon, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
 import { rememberApplication, rememberedApplication } from './projects'
 
-function ApplicationMenu({ applications, chosen, onChoose, onAdd }: { applications: Application[]; chosen: Application | null; onChoose: (application: Application) => void; onAdd: () => void }) {
+function ApplicationList({ applications, chosen, onChoose, onAdd }: { applications: Application[]; chosen: Application | null; onChoose: (application: Application) => void; onAdd: () => void }) {
   const t = useT()
-  const options = applications.map((a) => ({ value: a.id, label: a.name, icon: <Icon name="apps" size={14} className="text-muted" /> }))
-  const add = { key: 'add', label: t('items.addApplication'), icon: <Icon name="plus" size={15} />, shortcut: 'N', onSelect: onAdd }
+  const row = 'flex h-9 w-full items-center gap-2.5 rounded-control-sm px-2.5 text-left text-base text-fg2 transition-colors hover:bg-hover hover:text-fg'
   return (
-    <ChipPicker
-      label={chosen ? t('items.applicationNamed', { name: chosen.name }) : t('items.application')}
-      placeholder={`${t('items.application')}…`}
-      empty={t('items.application')}
-      leading={<Icon name="apps" size={14} className="text-muted" />}
-      className="max-w-[200px]"
-      value={chosen?.id ?? ''}
-      options={options}
-      actions={[add]}
-      onChange={(id) => {
-        const picked = applications.find((a) => a.id === id)
-        if (picked) onChoose(picked)
-      }}
-    />
+    <div role="dialog" aria-label={t('items.application')}>
+      <ul>
+        {applications.map((a) => (
+          <li key={a.id}>
+            <button onClick={() => onChoose(a)} className={row}>
+              <Icon name="apps" size={14} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate">{a.name}</span>
+              {a.id === chosen?.id && <Icon name="check" size={15} className="shrink-0 text-fg" />}
+            </button>
+          </li>
+        ))}
+        <li>
+          <button onClick={onAdd} className={row}>
+            <Icon name="plus" size={15} className="shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate">{t('items.addApplication')}</span>
+          </button>
+        </li>
+      </ul>
+    </div>
   )
 }
+
+function InlinePick({ open, onOpenChange, trigger, children }: { open: boolean; onOpenChange: (open: boolean) => void; trigger: ReactNode; children: ReactNode }) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange} side="top" align="start" className="w-[360px] max-w-[calc(100vw-24px)]" trigger={trigger}>
+      {children}
+    </Popover>
+  )
+}
+
+const ChipButton = forwardRef<HTMLButtonElement, { icon: ReactNode; label: string } & ButtonHTMLAttributes<HTMLButtonElement>>(function ChipButton({ icon, label, ...rest }, ref) {
+  return (
+    <button ref={ref} {...rest} className={cn(CHIP, 'max-w-[220px]')}>
+      {icon}
+      <span className="truncate">{label}</span>
+    </button>
+  )
+})
 
 export function placesOf(application: Application | null): Place[] {
   if (!application) return [{ id: '', name: translate(currentLanguage(), 'items.repository') }]
@@ -58,16 +80,19 @@ export function excludedBy(chosen: Chosen[]): Set<string> {
   return new Set(chosen.flatMap((c) => c.offer.spec.excludes))
 }
 
-function BranchChip({ names, onOpen, onClear }: { names: string[]; onOpen: () => void; onClear: () => void }) {
+function BranchChip({ offer, names, open, onOpenChange, onClear, children }: { offer: Offer; names: string[]; open: boolean; onOpenChange: (open: boolean) => void; onClear: () => void; children: ReactNode }) {
   const t = useT()
-  const label = names.length > 1 ? t('items.source_branch') : names[0]
+  const label = names.length > 1 ? t('items.source_branch') : names[0] ?? offer.spec.label
+  const trigger = (
+    <button aria-label={names.length ? t('items.baseBranch', { name: names.join(', ') }) : offer.spec.label} className="flex min-w-0 items-center gap-1.5 outline-none">
+      <PickIcon offer={offer} size={14} className="shrink-0 text-muted" />
+      <span className="truncate">{label}</span>
+    </button>
+  )
   return (
-    <span className={cn(CHIP, 'max-w-[220px] gap-1 pr-1')}>
-      <button onClick={onOpen} aria-label={t('items.baseBranch', { name: names.join(', ') })} className="flex min-w-0 items-center gap-1.5 outline-none">
-        <Icon name="branch" size={14} className="shrink-0 text-muted" />
-        <span className="truncate">{label}</span>
-      </button>
-      <IconButton tooltip={t('items.removeBranch')} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>
+    <span className={cn(CHIP, 'max-w-[220px] gap-1', names.length > 0 && 'pr-1')}>
+      <InlinePick open={open} onOpenChange={onOpenChange} trigger={trigger}>{children}</InlinePick>
+      {names.length > 0 && <IconButton tooltip={t('items.removeBranch')} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>}
     </span>
   )
 }
@@ -95,6 +120,8 @@ function importsOf(offers: Offer[], hidden: Set<string>, onPick: (offer: Offer) 
     .map((o) => ({ key: o.id, label: o.spec.label, icon: <PickIcon offer={o} size={16} />, onSelect: () => onPick(o) }))
 }
 
+type Picking = Offer | 'application' | null
+
 function useApplication(): [Application | null, Application[], (next: Application) => void] {
   const applications = useStore((s) => s.applications)
   const [chosenId, setChosenId] = useState<string | null>(() => rememberedApplication())
@@ -118,10 +145,55 @@ function useComposerModel() {
   return { model, setModel, defaultModel, tuning, setTuning }
 }
 
+interface LeadingProps {
+  picking: Picking
+  onPicking: (next: Picking) => void
+  panel: (offer: Offer) => ReactNode
+  baseOffer: Offer | undefined
+  branchNames: string[]
+  onClearBases: () => void
+  application: Application | null
+  applications: Application[]
+  onApplication: (next: Application) => void
+  onAddApplication: () => void
+}
+
+const SETTLE_MS = 300
+
+function Leading({ picking, onPicking, panel, baseOffer, branchNames, onClearBases, application, applications, onApplication, onAddApplication }: LeadingProps) {
+  const t = useT()
+  const opened = useRef(0)
+  useEffect(() => {
+    if (picking) opened.current = Date.now()
+  }, [picking])
+  const closing = (open: boolean) => !open && Date.now() - opened.current > SETTLE_MS && onPicking(null)
+  const offer = picking && picking !== 'application' ? picking : null
+  const onBase = !!offer && offer === baseOffer
+  return (
+    <>
+      {picking === 'application' && (
+        <InlinePick open onOpenChange={closing} trigger={<ChipButton icon={<Icon name="apps" size={14} className="shrink-0 text-muted" />} label={application?.name ?? t('items.application')} />}>
+          <ApplicationList applications={applications} chosen={application} onChoose={(next) => (onApplication(next), onPicking(null))} onAdd={onAddApplication} />
+        </InlinePick>
+      )}
+      {offer && !onBase && (
+        <InlinePick open onOpenChange={closing} trigger={<ChipButton icon={<PickIcon offer={offer} size={14} className="shrink-0 text-muted" />} label={offer.spec.label} />}>
+          {panel(offer)}
+        </InlinePick>
+      )}
+      {baseOffer && (branchNames.length > 0 || onBase) && (
+        <BranchChip offer={baseOffer} names={branchNames} open={onBase} onOpenChange={(open) => (open ? onPicking(baseOffer) : closing(false))} onClear={onClearBases}>
+          {panel(baseOffer)}
+        </BranchChip>
+      )}
+    </>
+  )
+}
+
 export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void; onAsked?: (it: Item) => void }) {
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<Chosen[]>([])
-  const [picking, setPicking] = useState<Offer | null>(null)
+  const [picking, setPicking] = useState<Picking>(null)
   const [bases, setBases] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const navigate = useNavigate()
@@ -134,12 +206,18 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
   const hidden = excludedBy(chosen)
   const baseOffer = offers.find((o) => o.spec.becomes === 'base' && !hidden.has(o.spec.key))
   const branchNames = baseOffer ? chosenBranches(bases, places) : []
-  const imports = importsOf(offers, hidden, setPicking)
+  const applicationItem: ComposerImport = { key: 'application', label: application ? t('items.applicationNamed', { name: application.name }) : t('items.application'), icon: <Icon name="apps" size={16} />, onSelect: () => setPicking('application') }
+  const imports = [applicationItem, ...importsOf(offers, hidden, setPicking)]
   const reset = () => (setChosen([]), setBases({}))
   const pick = (next: Chosen) => {
     setChosen((had) => [...had.filter((c) => c.offer.spec.key !== next.offer.spec.key), next])
     if (next.offer.spec.excludes.length > 0) setBases({})
     setPicking(null)
+  }
+  const switchTo = (next: Application) => {
+    chooseApplication(next)
+    setBases({})
+    setChosen((had) => had.filter((c) => c.offer.spec.scope !== 'repository'))
   }
   const done = (it: Item) => setItems((items) => (items.some((x) => x.id === it.id) ? items : [it, ...items]))
   const start = (text: string, attachments: string[]) => {
@@ -163,13 +241,11 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))
   }
+  const panel = (offer: Offer) => <PickPanel key={offer.id} offer={offer} application={application} places={places} bases={bases} onPick={pick} onBases={setBases} onClose={() => setPicking(null)} />
   const last = chosen[chosen.length - 1]
   return (
     <div className="mb-8 space-y-2">
       <ChosenCards chosen={chosen} busy={busy} onStart={() => start('', [])} onRemove={(c) => setChosen((had) => had.filter((x) => x !== c))} />
-      <AnimatePresence initial={false}>
-        {picking && <PickPanel key={picking.id} offer={picking} application={application} places={places} bases={bases} onPick={pick} onBases={setBases} onClose={() => setPicking(null)} />}
-      </AnimatePresence>
       <Composer
         autoFocus
         placeholder={last ? t('items.instructionsFor', { subject: last.row.key }) : t('items.whatToDo')}
@@ -180,12 +256,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
         tuning={tuning}
         onTuning={setTuning}
         imports={imports}
-        leading={
-          <>
-            <ApplicationMenu applications={applications} chosen={application} onChoose={(next) => (chooseApplication(next), setBases({}), setChosen((had) => had.filter((c) => c.offer.spec.scope !== 'repository')))} onAdd={() => navigate('/settings/applications?edit=new')} />
-            {baseOffer && branchNames.length > 0 && <BranchChip names={branchNames} onOpen={() => setPicking(baseOffer)} onClear={() => setBases({})} />}
-          </>
-        }
+        leading={<Leading picking={picking} onPicking={setPicking} panel={panel} baseOffer={baseOffer} branchNames={branchNames} onClearBases={() => setBases({})} application={application} applications={applications} onApplication={switchTo} onAddApplication={() => navigate('/settings/applications?edit=new')} />}
         onSubmit={(input) => start(input.text, input.attachments)}
         onBtw={ask}
       />

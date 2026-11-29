@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import type { Application, Connection, Connections, NewSource, PickRow, PickSpec, PickTyped, Provider } from '@/api/contract'
@@ -9,7 +8,6 @@ import { ProviderLogo } from '@/ui/domain'
 import { Input, SearchInput } from '@/ui/form'
 import { cn } from '@/ui/cn'
 import { Icon, isIconName } from '@/ui/icon'
-import { tween } from '@/ui/motion'
 
 export interface Offer {
   id: string
@@ -104,9 +102,9 @@ export function PickIcon({ offer, size = 15, className }: { offer: Offer; size?:
 
 export function PickerCard({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <motion.div role="dialog" aria-label={label} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={tween} className="rounded-card bg-surface p-1.5 shadow-pop">
+    <div role="dialog" aria-label={label}>
       {children}
-    </motion.div>
+    </div>
   )
 }
 
