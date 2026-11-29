@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
 import { setApi } from '../src/api'
-import type { Api, NewItem } from '../src/api/contract'
+import type { Api, HumanInput, Item, NewItem } from '../src/api/contract'
 import { mockApi } from '../src/api/mock'
 import { boot, stop } from '../src/api/store'
 import { ItemsView } from '../src/screens/items/ItemsView'
-import { grouping, movable } from '../src/screens/items/packages/board'
+import { grouping, movable, usePackageBoard } from '../src/screens/items/packages/board'
 import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
@@ -44,7 +44,7 @@ describe('pacotes declarados pelo workflow', () => {
   })
 
   test('sem workflow que agrupa, montar pacote some e a lista abre normalmente', async () => {
-    const api: Api = { ...mockApi({ tickMs: 0, delayMs: 0 }), groupingWorkflow: async () => ({ workflow: null }) }
+    const api: Api = { ...mockApi({ tickMs: 0, delayMs: 0 }), groupingWorkflow: async () => ({ workflow: null, commands: null }) }
     const view = await opened(api)
     await waitFor(() => expect(view.getByRole('button', { name: /Arquivadas/ })).toBeTruthy())
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
@@ -59,11 +59,31 @@ describe('pacotes declarados pelo workflow', () => {
     const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
     const bundle = await api.createItem({ ...base, workflow: workflow ?? undefined })
     const plain = await api.createItem(base)
-    expect(bundle.groups).toBe(true)
+    expect(bundle.groups).toEqual({ link: 'link', unlink: 'unlink' })
     expect(grouping(bundle)).toBe(true)
     expect(grouping(plain)).toBe(false)
-    expect(grouping({ ...plain, workflow: workflow ?? '', groups: false })).toBe(false)
+    expect(grouping({ ...plain, workflow: workflow ?? '', groups: null })).toBe(false)
     expect(movable({ ...plain, group: 'delivered' }, true)).toBe(true)
     expect(movable({ ...bundle, group: 'delivered' }, true)).toBe(false)
+  })
+
+  test('mover um item entre pacotes usa os comandos que cada workflow declara', async () => {
+    const sent: [string, HumanInput][] = []
+    const base = mockApi({ tickMs: 0, delayMs: 0 })
+    const api: Api = {
+      ...base,
+      groupingWorkflow: async () => ({ workflow: 'gathers', commands: { link: 'join', unlink: 'leave' } }),
+      input: async (item, _step, input) => void sent.push([item, input]),
+    }
+    setApi(api)
+    const pack = (id: string, link: string, unlink: string) => ({ id, workflow: 'gathers', current: 'release', groups: { link, unlink }, links: [] }) as unknown as Item
+    const from = pack('p1', 'join', 'leave')
+    const to = pack('p2', 'attach', 'detach')
+    const { result } = renderHook(() => usePackageBoard([from, to]))
+    await waitFor(() => expect(result.current.bundles).toBe(true))
+    act(() => result.current.move(to, 'm1', 'p1'))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent).toEqual([['p1', { action: 'leave', payload: { item: 'm1' } }], ['p2', { action: 'attach', payload: { item: 'm1' } }]])
+    expect(reached).toEqual([])
   })
 })

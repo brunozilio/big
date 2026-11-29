@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BlockType } from '../src/api/contract'
+import { BlockContext } from '../src/blocks/context'
 import { BlockView, registry } from '../src/blocks/registry'
+import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(cleanup)
 
@@ -43,6 +45,24 @@ describe('registro de blocos', () => {
     expect(view.getByText('create_case · Lista vazia')).toBeTruthy()
     expect(view.getByText('create_case · Cria produto')).toBeTruthy()
     expect(view.getAllByText('tests')).toHaveLength(2)
+  })
+
+  test('tirar um membro manda o comando que o bloco declara', async () => {
+    const sent: [string, unknown][] = []
+    const send = (action: string, payload: unknown) => {
+      sent.push([action, payload])
+      return Promise.resolve()
+    }
+    const block = { type: 'members' as const, items: [{ id: 'm1', title: 'Tela de pedidos', issue: null }], removable: true, remove: 'leave' }
+    const view = render(
+      <TooltipProvider>
+        <BlockContext.Provider value={{ item: 'p1', step: 'release', version: '', send }}>
+          <BlockView block={block} />
+        </BlockContext.Provider>
+      </TooltipProvider>,
+    )
+    await act(async () => void fireEvent.click(view.getByRole('button')))
+    expect(sent).toEqual([['leave', { item: 'm1' }]])
   })
 
   test('blocos não citam provedor pelo nome', () => {

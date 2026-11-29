@@ -7,6 +7,7 @@
     },
     "application": null,
     "archivedAt": null,
+    "aside": false,
     "attention": {
       "action": {
         "label": "Abrir",
@@ -34,7 +35,7 @@
     "doneAt": null,
     "git": [],
     "group": "you",
-    "groups": false,
+    "groups": null,
     "id": "item-1",
     "impediment": null,
     "issue": null,

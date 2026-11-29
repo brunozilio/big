@@ -30,7 +30,7 @@ struct Context {
     stale: Vec<String>,
     descriptors: Vec<ProviderDescriptor>,
     described: HashMap<String, Value>,
-    groups: HashMap<String, bool>,
+    roles: HashMap<String, Value>,
     archived: HashMap<String, i64>,
 }
 
@@ -47,7 +47,7 @@ impl Context {
             connections,
             descriptors: shared.backend.connectors.descriptors().into_iter().cloned().collect(),
             described: HashMap::new(),
-            groups: HashMap::new(),
+            roles: HashMap::new(),
             archived: shared.backend.store.archived_items()?,
         })
     }
@@ -57,8 +57,9 @@ impl Context {
         found.or_insert_with(|| shared.backend.orchestrator.describe(workflow)).clone()
     }
 
-    fn groups(&mut self, shared: &Shared, workflow: &str) -> bool {
-        *self.groups.entry(workflow.to_owned()).or_insert_with(|| shared.backend.orchestrator.groups(workflow))
+    fn roles(&mut self, shared: &Shared, workflow: &str) -> Value {
+        let found = self.roles.entry(workflow.to_owned());
+        found.or_insert_with(|| roles(shared, workflow)).clone()
     }
 
     fn item(&mut self, shared: &Shared, summary: &ItemSummary) -> ApiResult<Value> {
@@ -74,12 +75,22 @@ impl Context {
             language: shared.language(),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
-        value["groups"] = json!(self.groups(shared, &summary.workflow));
+        with_roles(&mut value, self.roles(shared, &summary.workflow));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
         let (value, _) = shared.stamps.stamp(value);
         Ok(value)
     }
+}
+
+fn roles(shared: &Shared, workflow: &str) -> Value {
+    let orchestrator = &shared.backend.orchestrator;
+    json!({ "groups": orchestrator.groups(workflow), "aside": orchestrator.aside(workflow) })
+}
+
+fn with_roles(value: &mut Value, roles: Value) {
+    value["groups"] = roles["groups"].clone();
+    value["aside"] = roles["aside"].clone();
 }
 
 fn creator_of(item: Option<&domain::workflow::WorkItem>) -> String {
@@ -354,7 +365,7 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         language: shared.language(),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
-    value["groups"] = json!(context.groups(shared, &summary.workflow));
+    with_roles(&mut value, context.roles(shared, &summary.workflow));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));
     let (value, moved) = shared.stamps.stamp(value);
@@ -521,7 +532,10 @@ fn known(shared: &Shared, id: &ItemId) -> ApiResult<()> {
 }
 
 pub async fn grouping(State(ctx): State<Ctx>) -> ApiResult<Response> {
-    Ok(reply(json!({ "workflow": ctx.backend.orchestrator.grouping_workflow() })))
+    let orchestrator = &ctx.backend.orchestrator;
+    let workflow = orchestrator.grouping_workflow();
+    let commands = workflow.as_deref().and_then(|workflow| orchestrator.groups(workflow));
+    Ok(reply(json!({ "workflow": workflow, "commands": commands })))
 }
 
 pub async fn rerun(State(ctx): State<Ctx>, Path(id): Path<String>, body: Option<Json<Value>>) -> ApiResult<Response> {

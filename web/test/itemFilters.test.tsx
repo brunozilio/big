@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { setApi } from '../src/api'
-import { BTW_WORKFLOW, type Item } from '../src/api/contract'
+import type { Item } from '../src/api/contract'
 import { mockApi } from '../src/api/mock'
 import { boot, stop } from '../src/api/store'
 import { filterItems, ItemsView } from '../src/screens/items/ItemsView'
@@ -13,10 +13,10 @@ afterEach(() => {
   setApi(null)
 })
 
-const it = (id: string, workflow: string, archivedAt: string | null) => ({ id, workflow, archivedAt }) as Item
+const it = (id: string, aside: boolean, archivedAt: string | null) => ({ id, workflow: 'any', aside, archivedAt }) as Item
 
 describe('filtros da lista', () => {
-  const items = [it('a', 'default', null), it('b', BTW_WORKFLOW, null), it('c', BTW_WORKFLOW, '2026-01-01T00:00:00Z'), it('d', 'default', '2026-01-01T00:00:00Z')]
+  const items = [it('a', false, null), it('b', true, null), it('c', true, '2026-01-01T00:00:00Z'), it('d', false, '2026-01-01T00:00:00Z')]
   const ids = (list: Item[]) => list.map((x) => x.id)
 
   test('arquivadas ficam de fora até pedir por elas', () => {

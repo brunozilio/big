@@ -1,5 +1,5 @@
 import { stages, members, tasks } from "sdk";
-import { canCreateChange, canDecideChange, canPromote, canRollback, changeEnvs, current, tasksLocked, visible, accepting } from "./rules.js";
+import { canCreateChange, canDecideChange, canPromote, canRollback, changeEnvs, current, tasksLocked, visible, accepting, grouping } from "./rules.js";
 import { shifted } from "./tasks.js";
 import { fill } from "./gates.js";
 
@@ -62,7 +62,7 @@ export function render(config, state) {
   });
   return [
     stages(envs.map((env) => stageOf(config, state, env))),
-    members(state.members.map((member) => ({ id: member.id, title: member.title, issue: member.issue || null })), { removable: accepting(envs, state) }),
+    members(state.members.map((member) => ({ id: member.id, title: member.title, issue: member.issue || null })), { removable: accepting(envs, state), remove: grouping(config).unlink }),
     tasks(list, { kinds: taskKinds(config), locked: tasksLocked(envs, state), environment: here ? here.short || here.label : null, owners: state.owners || [] }),
   ];
 }

@@ -156,7 +156,8 @@ export interface Item {
   doneAt: Iso | null
   archivedAt: Iso | null
   links?: string[]
-  groups?: boolean
+  groups?: Grouping | null
+  aside?: boolean
   trail?: StageView[] | null
   accepting?: boolean
   joinable?: boolean
@@ -344,7 +345,7 @@ export type Block =
   | { type: 'findings'; connection: string; project: string; scannedAt: Iso | null; url: string | null; triage: string | null; findings: Finding[] }
   | { type: 'quality'; connection: string; project: string; branch: string; analyzedAt: Iso | null; url: string | null; report: QualityReport }
   | { type: 'stages'; stages: StageView[]; live: boolean }
-  | { type: 'members'; items: MemberView[]; removable: boolean }
+  | { type: 'members'; items: MemberView[]; removable: boolean; remove: string }
   | { type: 'tasks'; tasks: ChangeTaskView[]; kinds: TaskKindView[]; locked: boolean; environment: string | null; owners?: TaskOwner[] }
 
 export type BlockType = Block['type']
@@ -1181,13 +1182,18 @@ export interface Api extends SettingsApi {
   live(onEvent: (event: LiveEvent) => void, onState: (connected: boolean) => void): () => void
 }
 
+export interface Grouping {
+  link: string
+  unlink: string
+}
+
 export interface GroupingWorkflow {
   workflow: string | null
+  commands: Grouping | null
 }
 
 export type FileRef = { path: string; line: number | null; column: number | null }
 
-export const BTW_WORKFLOW = 'btw'
 
 export const ROUTES = {
   items: '/api/items',

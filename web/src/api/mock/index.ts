@@ -1,5 +1,4 @@
 import { setClock } from '../clock'
-import { BTW_WORKFLOW } from '../contract'
 import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
@@ -14,7 +13,7 @@ import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
   type Note, type SimItem, triageFindings } from './sim'
 import { qualityReportOf, scanStatusOf, scannedFindings, type Triage } from './security'
-import { EPOCH, GROUPING_WORKFLOW, TICK_MS, originOf, stepView, toItem } from './view'
+import { ASIDE_WORKFLOW, EPOCH, GROUPING, GROUPING_WORKFLOW, TICK_MS, originOf, stepView, toItem } from './view'
 
 export interface MockOptions {
   tickMs?: number
@@ -300,7 +299,7 @@ export function mockApi(options: MockOptions = {}): Api {
     }, 80),
     input,
     itemUsage: (id) => wait(() => mockUsage(findItem(id)), 120),
-    groupingWorkflow: () => wait(() => ({ workflow: GROUPING_WORKFLOW })),
+    groupingWorkflow: () => wait(() => ({ workflow: GROUPING_WORKFLOW, commands: GROUPING })),
     call,
     session: (id) => wait(() => {
       const s = sessionById(id)
@@ -322,7 +321,7 @@ export function mockApi(options: MockOptions = {}): Api {
     btw: (question) => wait(() => {
       if (!question.text.trim()) throw new Error(say('writeQuestion'))
       if (!question.application) throw new Error(say('chooseApp'))
-      return item(createItem(question.text.trim(), null, question.model ?? 'auto', null, BTW_WORKFLOW))
+      return item(createItem(question.text.trim(), null, question.model ?? 'auto', null, ASIDE_WORKFLOW))
     }, 200),
     respond: (id, event, response) => wait(() => {
       const found = itemOfSession(id)

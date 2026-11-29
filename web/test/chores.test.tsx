@@ -2,7 +2,6 @@ import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
-import { BTW_WORKFLOW } from '../src/api/contract'
 import { isItem, isLiveEvent, isSession, isStepView } from '../src/api/guards'
 import { mockApi } from '../src/api/mock'
 import { applyLive, boot, getState, stop, useSession } from '../src/api/store'
@@ -162,7 +161,7 @@ describe('pergunta à parte', () => {
     const api = await started()
     const before = (await api.items()).length
     const made = await api.btw({ text: 'o swagger está atualizado?', application: 'a1' })
-    expect(made.workflow).toBe(BTW_WORKFLOW)
+    expect(made.aside).toBe(true)
     expect(made.archivedAt).toBeNull()
     expect(await api.items()).toHaveLength(before + 1)
     await expect(api.archive(made.id)).rejects.toThrow('já foi entregue')

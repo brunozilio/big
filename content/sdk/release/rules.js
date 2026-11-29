@@ -3,6 +3,11 @@ export const RUNNING = "running";
 export const WAITING = "waiting_human";
 export const PENDING = "pending";
 
+export function grouping(config) {
+  const named = (config && config.commands) || {};
+  return { link: named.link || "link", unlink: named.unlink || "unlink" };
+}
+
 export function environments(config) {
   const list = (config && config.environments) || [];
   if (list.length === 0) throw new Error("the promotion needs at least one environment");

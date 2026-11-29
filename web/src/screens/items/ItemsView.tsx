@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
-import { BOARD_GROUPS, BTW_WORKFLOW, type BoardGroup, type Item, type ItemApplication } from '@/api/contract'
+import { BOARD_GROUPS, type BoardGroup, type Item, type ItemApplication } from '@/api/contract'
 import { useStore } from '@/api/store'
 import { settings } from '@/app/settings'
 import { useT, type T } from '@/i18n'
@@ -34,7 +34,7 @@ export function groupItems(items: Item[], group: BoardGroup): Item[] {
 
 export type Filter = { kind: Kind; archived: boolean; query?: string; application?: string }
 
-export const isBtw = (it: Item) => it.workflow === BTW_WORKFLOW
+export const isBtw = (it: Item) => !!it.aside
 
 function haystack(it: Item): string {
   const sources = (it.sources ?? []).flatMap((s) => [s.key, s.repository])

@@ -14,10 +14,11 @@ fn keys(value: &Value) -> Vec<String> {
     keys
 }
 
-const ITEM_KEYS: [&str; 32] = [
+const ITEM_KEYS: [&str; 33] = [
     "accepting",
     "activity",
     "application",
+    "aside",
     "archivedAt",
     "attention",
     "change",
@@ -801,27 +802,29 @@ async fn a_new_item_without_a_workflow_goes_to_the_one_that_declares_itself_the_
 const GATHERS: &str = r#"
 import { workflow, step } from "sdk";
 const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
-export default workflow({ name: "gathers", groups: true, accepts: ["text"], steps: [look()] });
+export default workflow({ name: "gathers", groups: { link: "join" }, accepts: ["text"], steps: [look()] });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_workflow_that_declares_it_groups_items_is_exposed_and_its_items_say_they_group() {
     let world = World::with(&[("workflows/gathers.ts", GATHERS), ("workflows/declared.ts", DECLARED)], Vec::new()).await;
-    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": "gathers" }));
+    let commands = json!({ "link": "join", "unlink": "unlink" });
+    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": "gathers", "commands": commands }));
     let bundle = json!({ "text": "Entrega", "workflow": "gathers", "attachments": [] });
     let (status, item) = world.send(Method::POST, "/api/items", Some(bundle)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
-    assert_eq!(item["groups"], true);
+    assert_eq!(item["groups"], commands);
+    assert_eq!(item["aside"], false);
     let plain = json!({ "text": "Exportar", "workflow": "declared", "attachments": [] });
     let (status, item) = world.send(Method::POST, "/api/items", Some(plain)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
-    assert_eq!(item["groups"], false);
+    assert_eq!(item["groups"], Value::Null);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_workflow_that_groups_items_there_is_no_grouping_workflow() {
     let world = World::with(&[("workflows/declared.ts", DECLARED)], Vec::new()).await;
-    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": null }));
+    assert_eq!(world.get("/api/workflows/grouping").await, json!({ "workflow": null, "commands": null }));
 }
 
 async fn requested(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -> domain::PromptRequest {
@@ -842,6 +845,7 @@ async fn btw_becomes_an_item_that_talks_in_the_application_folder_until_it_is_cl
     let (status, item) = world.send(Method::POST, "/api/btw", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["workflow"], "btw");
+    assert_eq!(item["aside"], true);
     assert_eq!(item["title"], "o swagger está atualizado?");
     let id = item["id"].as_str().expect("id").to_owned();
     let asked =
@@ -870,6 +874,27 @@ async fn btw_becomes_an_item_that_talks_in_the_application_folder_until_it_is_cl
     assert_eq!(world.send(Method::POST, "/api/btw", Some(empty)).await.0, StatusCode::BAD_REQUEST);
     let nowhere = json!({ "text": "oi?" });
     assert_eq!(world.send(Method::POST, "/api/btw", Some(nowhere)).await.0, StatusCode::BAD_REQUEST);
+}
+
+const ANSWERS: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+export default workflow({ name: "answers", aside: true, accepts: [], steps: [look()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_side_question_goes_to_the_workflow_that_declares_it_answers_them() {
+    let world = World::with(&[("workflows/answers.ts", ANSWERS)], Vec::new()).await;
+    let repo = world.dir.path().join("repo").to_string_lossy().into_owned();
+    let body = json!({ "name": "Loja", "repositories": [{ "directory": repo }] });
+    let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let app = made["id"].as_str().expect("id").to_owned();
+    let body = json!({ "text": "qual porta?", "application": app, "model": "auto" });
+    let (status, item) = world.send(Method::POST, "/api/btw", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    assert_eq!(item["workflow"], "answers");
+    assert_eq!(item["aside"], true);
 }
 
 #[tokio::test(flavor = "multi_thread")]

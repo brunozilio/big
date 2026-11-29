@@ -67,6 +67,7 @@ pub use cards::AgentCard;
 pub use cloud::{CREDENTIALS_COMMAND as CLOUD_CREDENTIALS_COMMAND, CREDENTIALS_PATH as CLOUD_CREDENTIALS_PATH};
 pub use config::{Config, Limits, Timeouts, Watch};
 pub use context::ItemSession;
+pub use defaults::Grouping;
 pub use editor::ItemFolders;
 pub use effects::{NEEDS_CONNECTION, NEEDS_RECONNECT};
 pub use kill::Killed;

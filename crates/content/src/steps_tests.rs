@@ -99,6 +99,7 @@ fn btw_workflow() -> String {
 fn a_side_question_talks_in_the_application_folder_until_the_person_closes_it() {
     let described = call(&btw_workflow(), "host.describe", &[]);
     assert_eq!(described["workflows"][0]["accepts"], json!([]), "only the side question route picks it");
+    assert_eq!(described["workflows"][0]["aside"], true, "it declares it answers side questions");
     assert_eq!(described["workflows"][0]["statuses"], json!(["Conversando", "Feito"]));
     let item = json!({ "id": "i9", "workflow": "pergunta", "title": "swagger", "labels": [], "branch": null,
         "description": "o swagger está atualizado?", "input": null });

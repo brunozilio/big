@@ -70,7 +70,11 @@ export const form = (fields, options) => {
 };
 export const stages = (list) => block("stages", { stages: Array.isArray(list) ? list : [] });
 export const members = (list, options) =>
-  block("members", { items: Array.isArray(list) ? list : [], removable: Boolean(options && options.removable) });
+  block("members", {
+    items: Array.isArray(list) ? list : [],
+    removable: Boolean(options && options.removable),
+    remove: options && typeof options.remove === "string" && options.remove ? options.remove : "unlink",
+  });
 export const tasks = (list, options) => {
   const chosen = options || {};
   return block("tasks", {
@@ -1149,6 +1153,12 @@ async function rooted(ctx, steps) {
   return result;
 }
 
+function groupingOf(declared) {
+  if (declared !== true && (!declared || typeof declared !== "object")) return null;
+  const named = (key) => (typeof declared[key] === "string" && declared[key] ? declared[key] : key);
+  return { link: named("link"), unlink: named("unlink") };
+}
+
 export function workflow(definition) {
   if (!definition || typeof definition.name !== "string") throw new TypeError("workflow({ name }) needs name");
   const steps = (definition.steps || []).map(callOf);
@@ -1159,7 +1169,8 @@ export function workflow(definition) {
     schema_version: definition.schema_version,
     name: definition.name,
     default: definition.default === true,
-    groups: definition.groups === true,
+    groups: groupingOf(definition.groups),
+    aside: definition.aside === true,
     statuses: definition.statuses || [],
     triggers: definition.triggers || [],
     reconcile: definition.reconcile || {},
@@ -1318,6 +1329,7 @@ function describe() {
     name: found.name,
     default: found.default,
     groups: found.groups,
+    aside: found.aside,
     statuses: found.statuses,
     triggers: found.triggers,
     reconcile: found.reconcile,

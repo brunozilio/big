@@ -8,8 +8,6 @@ use serde_json::{Value, json};
 use crate::error::{ApiError, ApiResult, said};
 use crate::state::{Ctx, Shared};
 
-pub const WORKFLOW: &str = "btw";
-
 fn folder(shared: &Shared, body: &Value) -> ApiResult<PathBuf> {
     let id = body["application"].as_str().filter(|id| !id.is_empty());
     let id = id.ok_or_else(|| {
@@ -47,8 +45,15 @@ pub async fn ask(
         .ok_or_else(|| ApiError::bad(said("Write the question.", "Escribe la pregunta.", "Escreva a pergunta.")))?
         .to_owned();
     folder(&ctx, &body)?;
+    let workflow = ctx.backend.orchestrator.aside_workflow().ok_or_else(|| {
+        ApiError::bad(said(
+            "No workflow answers side questions.",
+            "Ningún workflow responde preguntas al margen.",
+            "Nenhum workflow responde perguntas à parte.",
+        ))
+    })?;
     let item = json!({
-        "text": text, "application": body["application"], "model": body["model"], "workflow": WORKFLOW,
+        "text": text, "application": body["application"], "model": body["model"], "workflow": workflow,
         "sources": [], "attachments": [],
     });
     crate::items::create(State(ctx), person, Json(item)).await

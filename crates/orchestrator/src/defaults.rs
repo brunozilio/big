@@ -1,4 +1,27 @@
+use serde::Serialize;
+use serde_json::Value;
+
 use crate::resources::Origin;
+
+pub(crate) const LINK: &str = "link";
+pub(crate) const UNLINK: &str = "unlink";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Grouping {
+    pub link: String,
+    pub unlink: String,
+}
+
+pub(crate) fn grouping(declared: &Value) -> Option<Grouping> {
+    let named = |key: &str, fallback: &str| {
+        let given = declared[key].as_str().filter(|name| !name.is_empty());
+        given.unwrap_or(fallback).to_owned()
+    };
+    match declared {
+        Value::Bool(true) | Value::Object(_) => Some(Grouping { link: named(LINK, LINK), unlink: named(UNLINK, UNLINK) }),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Candidate {
@@ -32,7 +55,9 @@ pub(crate) fn pick(candidates: &[Candidate], configured: &str) -> Option<String>
 
 #[cfg(test)]
 mod tests {
-    use super::{Candidate, declared, pick, rank};
+    use serde_json::json;
+
+    use super::{Candidate, Grouping, declared, grouping, pick, rank};
     use crate::resources::Origin;
 
     fn candidate(name: &str, declared: bool, origin: Origin, linked: bool) -> Candidate {
@@ -79,5 +104,17 @@ mod tests {
         assert_eq!(declared(&listed).as_deref(), Some("mine"));
         assert_eq!(declared(&listed[..1]), None);
         assert_eq!(declared(&[]), None);
+    }
+
+    #[test]
+    fn grouping_takes_the_declared_commands_and_true_keeps_the_usual_ones() {
+        let usual = Grouping { link: "link".into(), unlink: "unlink".into() };
+        assert_eq!(grouping(&json!(true)), Some(usual.clone()));
+        assert_eq!(grouping(&json!({})), Some(usual));
+        let named = grouping(&json!({ "link": "join", "unlink": "leave" }));
+        assert_eq!(named, Some(Grouping { link: "join".into(), unlink: "leave".into() }));
+        assert_eq!(grouping(&json!({ "link": "join" })).map(|found| found.unlink).as_deref(), Some("unlink"));
+        assert_eq!(grouping(&json!(false)), None);
+        assert_eq!(grouping(&json!(null)), None);
     }
 }

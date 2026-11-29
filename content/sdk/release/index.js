@@ -1,12 +1,12 @@
 import { step } from "sdk";
-import { environments, initialStages, accepting, changeEnvs, canCreateChange, canDecideChange, canPromote, canRollback, tasksLocked, delivered, current, WAITING } from "./rules.js";
+import { grouping, environments, initialStages, accepting, changeEnvs, canCreateChange, canDecideChange, canPromote, canRollback, tasksLocked, delivered, current, WAITING } from "./rules.js";
 import { defaultTasks, addTask, refreshServices, schedule, sanitize, unshifted } from "./tasks.js";
 import { services, promote, rollback, createChange, settleChange } from "./gates.js";
 import { publish, changeArgs, connectionOf } from "./publish.js";
 import { render } from "./view.js";
 import { changeConnection, ownersOf, zoneOf } from "./change.js";
 
-export { environments, render };
+export { environments, grouping, render };
 
 function fresh(config, item) {
   return {
@@ -65,10 +65,11 @@ async function act(ctx, state, config, item, said) {
   const values = said.values || {};
   const env = envOf(config, values.env);
   const envs = config.environments;
+  const commands = grouping(config);
   switch (said.action) {
-    case "link":
+    case commands.link:
       return accepting(envs, state) ? gather(ctx, state, config, item, (values.items || [values.item]).filter((id) => id && !state.members.some((member) => member.id === id))) : false;
-    case "unlink":
+    case commands.unlink:
       return drop(ctx, state, config, item, values.item);
     case "window":
       if (!env || env.gate.kind !== "change" || state.changes[env.id]) return false;
