@@ -196,6 +196,15 @@ pub fn modules_with(folder: Option<&Path>, entry: &str, text: &str) -> Result<(S
     Ok((entry, modules))
 }
 
+pub fn exported_with(folder: Option<&Path>, path: &str, text: &str, export: &str) -> Result<serde_json::Value, String> {
+    let (entry, modules) = modules_with(folder, path, text)?;
+    script::exported_in(&modules, &entry, export)
+}
+
+pub fn exports_with(folder: Option<&Path>, path: &str, text: &str, export: &str) -> bool {
+    modules_with(folder, path, text).is_ok_and(|(entry, modules)| script::exports_in(&modules, &entry, export))
+}
+
 pub fn modules(entry: &str) -> Result<Vec<(String, String)>, String> {
     modules_in(super::folder().as_deref(), entry)
 }

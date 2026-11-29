@@ -100,10 +100,21 @@ pub mod mcp {
 pub const CATALOG: &str = "sdk/connectors/contracts.ts";
 
 pub(crate) fn sdk(root: Option<&Path>, export: &str, arguments: &[Value]) -> Result<Value, String> {
-    let mine = content::user_text(root, CATALOG).filter(|source| script::exports(CATALOG, source, export));
-    let source = mine.or_else(|| content::builtin_text(CATALOG)).ok_or_else(|| format!("{CATALOG} is missing"))?;
+    let mine = content::user_text(root, CATALOG)
+        .and_then(|source| content::modules_with(root, CATALOG, &source).ok())
+        .filter(|(entry, modules)| script::exports_in(modules, entry, export));
+    let builtin = || -> Result<(String, Vec<(String, String)>), String> {
+        let source = content::builtin_text(CATALOG).ok_or_else(|| format!("{CATALOG} is missing"))?;
+        content::modules_with(None, CATALOG, &source)
+    };
+    let (entry, modules) = match mine {
+        Some(found) => found,
+        None => builtin()?,
+    };
     let host: Arc<dyn script::Host> = Arc::new(crate::scripted::Local);
-    script::run_within(CATALOG, &source, export, arguments, &Value::Null, host, Arc::new(AtomicBool::new(false)), None)
+    let stop = Arc::new(AtomicBool::new(false));
+    let limit = script::Limit::Busy(script::MOST_BUSY);
+    script::run_modules_in(&modules, &entry, export, arguments, &Value::Null, host, stop, limit)
 }
 
 fn catalog(capability: &str) -> Vec<ActionSpec> {

@@ -11,7 +11,17 @@ pub struct Bundle {
     pub modules: Vec<(String, String)>,
 }
 
-struct Layers<'a>(&'a Resources);
+pub(crate) struct Layers<'a>(pub(crate) &'a Resources);
+
+impl Layers<'_> {
+    pub(crate) fn scope(&self) -> Vec<String> {
+        self.0.layer_dirs().map(|(_, dir)| dir.display().to_string()).collect()
+    }
+
+    pub(crate) fn modules(&self, entries: &[&str]) -> Result<Vec<(String, String)>, String> {
+        content::modules_from(self, &self.scope(), entries)
+    }
+}
 
 impl content::Source for Layers<'_> {
     fn text(&self, path: &str) -> Option<String> {
@@ -37,11 +47,8 @@ impl content::Source for Layers<'_> {
 
 pub fn bundle(resources: &Resources, root: &str) -> Result<Bundle, String> {
     let layers = Layers(resources);
-    let mut walk = content::Walk::new(&layers);
-    let sdk = walk.resolve(SDK, SDK, &[])?;
-    walk.visit(&sdk)?;
-    walk.visit(root)?;
-    let mut modules = walk.modules();
+    let sdk = content::Walk::new(&layers).resolve(SDK, SDK, &[])?;
+    let mut modules = layers.modules(&[&sdk, root])?;
     let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
     modules.push((ENTRY.to_owned(), format!("import {};\nexport {{ host }} from {};\n", quoted(root), quoted(&sdk))));
     Ok(Bundle { modules })

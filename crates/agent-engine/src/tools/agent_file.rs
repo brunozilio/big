@@ -16,6 +16,23 @@ pub fn markdown(path: &str, text: &str, runs_from: &str) -> Result<String, Strin
         return Ok(text.to_owned());
     }
     let loaded = super::script_modules::given(path, text).map_err(|error| format!("{path}: {error}"))?;
+    written(path, &loaded, runs_from)
+}
+
+pub fn markdown_from(
+    path: &str,
+    text: &str,
+    modules: impl FnOnce() -> Result<Vec<(String, String)>, String>,
+    runs_from: &str,
+) -> Result<String, String> {
+    if !scripted(path) {
+        return Ok(text.to_owned());
+    }
+    let modules = modules().map_err(|error| format!("{path}: {error}"))?;
+    written(path, &super::script_modules::Loaded { entry: path.to_owned(), modules }, runs_from)
+}
+
+fn written(path: &str, loaded: &super::script_modules::Loaded, runs_from: &str) -> Result<String, String> {
     let mut spec = loaded.value("spec")?;
     let body = loaded.value("default")?;
     let body = body.as_str().ok_or_else(|| format!("{path}: the default export must be the agent's text"))?;

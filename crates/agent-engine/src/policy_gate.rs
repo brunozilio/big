@@ -31,7 +31,9 @@ impl<'a> Asked<'a> {
     }
 }
 
-static MEMORY_POLICY: Mutex<Option<(String, MemoryPolicy)>> = Mutex::new(None);
+type Graph = Result<(String, Vec<(String, String)>), String>;
+
+static MEMORY_POLICY: Mutex<Option<(Graph, MemoryPolicy)>> = Mutex::new(None);
 
 pub fn decide(asked: Asked<'_>, call: &Call<'_>) -> Verdict {
     decide_under(&crate::tools::hard_floor::floor(None), asked, call)
@@ -81,17 +83,23 @@ pub fn memory_policy() -> MemoryPolicy {
     let folder = content::folder();
     let source = content::user_text(folder.as_deref(), MEMORY_FILE).or_else(|| content::builtin_text(MEMORY_FILE));
     let Some(source) = source else { return MemoryPolicy::default() };
+    let graph = content::modules_with(folder.as_deref(), MEMORY_FILE, &source);
     let mut kept = MEMORY_POLICY.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, policy)) = kept.as_ref().filter(|(known, _)| *known == source) {
+    if let Some((_, policy)) = kept.as_ref().filter(|(known, _)| *known == graph) {
         return policy.clone();
     }
-    let policy = policy_of(&source);
-    *kept = Some((source, policy.clone()));
+    let policy = policy_in(&graph);
+    *kept = Some((graph, policy.clone()));
     policy
 }
 
 pub fn policy_of(source: &str) -> MemoryPolicy {
-    match script::exported(MEMORY_FILE, source, MEMORY_EXPORT) {
+    policy_in(&content::modules_with(content::folder().as_deref(), MEMORY_FILE, source))
+}
+
+fn policy_in(graph: &Graph) -> MemoryPolicy {
+    let read = graph.clone().and_then(|(entry, modules)| script::exported_in(&modules, &entry, MEMORY_EXPORT));
+    match read {
         Ok(Value::Null) => MemoryPolicy::default(),
         Ok(value) => MemoryPolicy::of(Some(value)),
         Err(error) => {

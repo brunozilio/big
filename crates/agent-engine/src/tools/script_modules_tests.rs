@@ -139,3 +139,79 @@ fn a_hook_script_importing_a_retired_path_and_a_moved_name_runs_through_both() {
     placed(dir.path(), "hooks/guard.js", &source);
     assert_eq!(blocked(dir.path()).as_deref(), Some("rm-tudomovedkept"));
 }
+
+fn skill(import: &str, said: &str) -> String {
+    format!("{import}\nexport const description = {said};\nexport default (args) => {said} + \":\" + args;\n")
+}
+
+fn skill_said(file: &str) -> (String, String) {
+    let path = Path::new(file);
+    let described = super::super::skill_script::describe(path).expect("described").description;
+    let granted = super::super::skill_script::Granted {
+        access: crate::tools::script_tool::ScriptAccess::default(),
+        origin: crate::tools::script_tool::Origin::Owner,
+        starter: crate::tools::Starter::default(),
+    };
+    let dir = path.parent().expect("dir");
+    let rendered = super::super::skill_script::render(path, "x", dir, &granted).expect("rendered");
+    (described, rendered)
+}
+
+#[test]
+fn a_skill_script_imports_a_helper_of_the_sdk_and_one_of_its_own() {
+    let dir = tempfile::tempdir().expect("dir");
+    placed(dir.path(), "skills/zz/lib.js", "export const loud = (text) => text.toUpperCase();\n");
+    let source = skill(
+        "import { slugOf } from \"sdk/flow.js\";\nimport { loud } from \"./lib.js\";",
+        "loud(slugOf(\"Olá Mundo\"))",
+    );
+    let file = placed(dir.path(), "skills/zz/run.js", &source);
+    assert_eq!(skill_said(&file), ("OLA-MUNDO".to_owned(), "OLA-MUNDO:x".to_owned()));
+}
+
+#[test]
+fn a_skill_script_importing_a_retired_path_and_a_moved_name_runs_through_both() {
+    let _folder = content_folder();
+    let dir = tempfile::tempdir().expect("dir");
+    let source = skill(
+        "import { slugOf } from \"sdk/old/flow\";\nimport { moved, kept } from \"sdk/zz/old.js\";",
+        "slugOf(\"A B\") + moved + kept",
+    );
+    let file = placed(dir.path(), "run.js", &source);
+    assert_eq!(skill_said(&file), ("a-bmovedkept".to_owned(), "a-bmovedkept:x".to_owned()));
+}
+
+fn classified(path: &str, source: &str) -> Option<String> {
+    let levels = crate::labels::levels_of(
+        "export const labels = { mode: \"enforce\", levels: [\"public\", \"internal\", \"confidential\"] };",
+    );
+    let classifier = crate::labels::Classifier { path: path.to_owned(), source: source.to_owned() };
+    let read = domain::label::Read::new("Notes", domain::label::Trust::System, Some("public".into()));
+    crate::labels::classified_by(&[classifier], &levels, read, &json!({ "body": "x" })).label
+}
+
+fn classifier(import: &str, label: &str) -> String {
+    format!("{import}\nexport const mode = \"enforce\";\nexport function classify(read) {{ return {{ label: {label} }}; }}\n")
+}
+
+#[test]
+fn a_classifier_imports_a_helper_of_the_sdk_and_one_of_its_own() {
+    let folder = tempfile::tempdir().expect("folder");
+    placed(folder.path(), "safety/classifiers/lib/level.ts", "export const level = (): string => \"Confidential\";\n");
+    assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
+    let source = classifier(
+        "import { slugOf } from \"sdk/flow.js\";\nimport { level } from \"./lib/level\";",
+        "slugOf(level())",
+    );
+    assert_eq!(classified("safety/classifiers/zz.ts", &source).as_deref(), Some("confidential"));
+}
+
+#[test]
+fn a_classifier_importing_a_retired_path_and_a_moved_name_runs_through_both() {
+    let _folder = content_folder();
+    let source = classifier(
+        "import { slugOf } from \"sdk/old/flow\";\nimport { moved, kept } from \"sdk/zz/old.js\";",
+        "moved === \"moved\" && kept === \"kept\" ? slugOf(\"Confidential\") : \"public\"",
+    );
+    assert_eq!(classified("safety/classifiers/zz.ts", &source).as_deref(), Some("confidential"));
+}

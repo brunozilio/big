@@ -171,7 +171,8 @@ impl Resources {
         let paths: Vec<String> = agent_file::EXTENSIONS.iter().map(|ext| format!("agents/{name}.{ext}")).collect();
         let candidates: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), path.as_str())).collect();
         let found = self.first(&candidates)?;
-        match agent_file::markdown(&found.path, &found.text, &self.runs_from(&found)) {
+        let modules = || crate::bundle::Layers(self).modules(&[&found.path]);
+        match agent_file::markdown_from(&found.path, &found.text, modules, &self.runs_from(&found)) {
             Ok(text) => Some(Resource { text, ..found }),
             Err(error) => {
                 tracing::error!(%error, path = found.path, "the agent does not load");

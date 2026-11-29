@@ -66,10 +66,12 @@ fn holds(source: &dyn Source, probes: &[Probe]) -> bool {
     })
 }
 
-fn compiled(source: &dyn Source, entry: &str, tables: u64) -> Result<Graph, String> {
+fn compiled(source: &dyn Source, entries: &[&str], tables: u64) -> Result<Graph, String> {
     let traced = Traced { source, probes: RefCell::default() };
     let mut walk = Walk::new(&traced);
-    walk.visit(entry)?;
+    for entry in entries {
+        walk.visit(entry)?;
+    }
     let modules = walk.modules();
     Ok(Graph { tables, probes: traced.probes.into_inner(), modules })
 }
@@ -80,7 +82,18 @@ pub(crate) fn kept(
     entry: &str,
     given: Option<&str>,
 ) -> Result<Vec<(String, String)>, String> {
-    let key = hashed(&(folder, entry, given));
+    keyed(source, hashed(&(folder, entry, given)), &[entry])
+}
+
+pub fn modules_from(
+    source: &dyn Source,
+    scope: &impl Hash,
+    entries: &[&str],
+) -> Result<Vec<(String, String)>, String> {
+    keyed(source, hashed(&("from", hashed(scope), entries)), entries)
+}
+
+fn keyed(source: &dyn Source, key: u64, entries: &[&str]) -> Result<Vec<(String, String)>, String> {
     let tables = hashed(&super::retired::layers());
     let known = graphs().lock().ok().and_then(|graphs| graphs.get(&key).cloned());
     if let Some(graph) = known.filter(|graph| graph.tables == tables)
@@ -88,7 +101,7 @@ pub(crate) fn kept(
     {
         return Ok(graph.modules);
     }
-    let graph = compiled(source, entry, tables)?;
+    let graph = compiled(source, entries, tables)?;
     if let Ok(mut graphs) = graphs().lock() {
         if graphs.len() >= MOST_KEPT {
             graphs.clear();

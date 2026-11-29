@@ -73,7 +73,7 @@ pub(crate) fn sources() -> Vec<(String, String)> {
 }
 
 fn declared(name: &str, source: &str) -> Declared {
-    let value = script::exported(name, source, EXPORT)
+    let value = content::exported_with(content::folder().as_deref(), name, source, EXPORT)
         .inspect_err(|error| tracing::warn!(file = name, %error, "a safety floor file does not load"))
         .unwrap_or(Value::Null);
     let Value::Object(categories) = value else { return Declared::new() };

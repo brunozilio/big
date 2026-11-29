@@ -10,6 +10,7 @@ mod factory;
 mod flow;
 mod generic;
 mod kill;
+mod layered_modules;
 mod labels;
 mod links;
 mod overrun;

@@ -5,7 +5,9 @@ use domain::label::{Levels, Mode};
 pub const FILE: &str = "safety/labels.ts";
 const EXPORT: &str = "labels";
 
-static LEVELS: Mutex<Option<(String, Levels)>> = Mutex::new(None);
+type Graph = Result<(String, Vec<(String, String)>), String>;
+
+static LEVELS: Mutex<Option<(Graph, Levels)>> = Mutex::new(None);
 
 pub fn levels() -> Levels {
     let folder = content::folder();
@@ -14,17 +16,21 @@ pub fn levels() -> Levels {
 }
 
 pub fn levels_of(source: &str) -> Levels {
+    let graph = content::modules_with(content::folder().as_deref(), FILE, source);
     let mut kept = LEVELS.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, levels)) = kept.as_ref().filter(|(known, _)| known == source) {
+    if let Some((_, levels)) = kept.as_ref().filter(|(known, _)| *known == graph) {
         return levels.clone();
     }
-    let read = script::exported(FILE, source, EXPORT).and_then(|value| Levels::of(&value));
+    let read = graph
+        .clone()
+        .and_then(|(entry, modules)| script::exported_in(&modules, &entry, EXPORT))
+        .and_then(|value| Levels::of(&value));
     let levels = read
         .inspect_err(
             |error| tracing::warn!(%error, file = FILE, "the sensitivity levels did not load, so they stay in shadow"),
         )
         .unwrap_or_default();
-    *kept = Some((source.to_owned(), levels.clone()));
+    *kept = Some((graph, levels.clone()));
     levels
 }
 

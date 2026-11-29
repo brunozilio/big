@@ -162,12 +162,10 @@ impl Agent<'_> {
         let Some(deferred) = &self.workspace.services.deferred else { return Ok(Vec::new()) };
         let listed: Vec<Value> =
             deferred.specs().iter().map(|spec| json!({ "name": spec.name, "description": spec.description })).collect();
-        let path = crate::tools::script_tool::shipped(TOOL_SEARCH)
-            .map(|tool| tool.path.display().to_string())
-            .ok_or_else(|| format!("{TOOL_SEARCH} is not shipped"))?;
-        let source = content::source(&path).ok_or_else(|| format!("{TOOL_SEARCH} is not shipped"))?;
+        let tool =
+            crate::tools::script_tool::shipped(TOOL_SEARCH).ok_or_else(|| format!("{TOOL_SEARCH} is not shipped"))?;
         let arguments = [Value::Array(listed), json!(query)];
-        let found = crate::tools::contract::quick(&path, &source, "search", &arguments, &Value::Null)?;
+        let found = tool.quick("search", &arguments, &Value::Null)?;
         let names = found.as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str());
         Ok(names
             .filter(|name| deferred.load(name))

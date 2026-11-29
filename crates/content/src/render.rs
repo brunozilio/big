@@ -42,26 +42,28 @@ fn values() -> &'static Mutex<HashMap<u64, Option<Value>>> {
     CACHE.get_or_init(Default::default)
 }
 
-fn key(parts: &[&str]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    parts.hash(&mut hasher);
-    hasher.finish()
-}
-
 fn shown(value: Value) -> String {
     value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
 }
 
-fn run(path: &str, source: &str, export: &str, data: &Value) -> Result<Value, String> {
+fn key_of(modules: &[(String, String)], parts: &[&str]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (modules, parts).hash(&mut hasher);
+    hasher.finish()
+}
+
+fn run(folder: Option<&Path>, path: &str, source: &str, export: &str, data: &Value) -> Result<Value, String> {
+    let (entry, modules) = super::modules_with(folder, path, source)?;
     let data_text = data.to_string();
-    let cached = key(&[path, source, export, &data_text]);
+    let cached = key_of(&modules, &[&entry, export, &data_text]);
     if let Some(value) = rendered().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
         return Ok(value);
     }
     let host = Arc::new(ContentHost::default());
     let stop = Arc::new(AtomicBool::new(false));
     let shared: Arc<dyn script::Host> = host.clone();
-    let value = script::run_within(path, source, export, &[], data, shared, stop, Some(LIMIT))?;
+    let limit = script::Limit::Wall(LIMIT);
+    let value = script::run_modules_in(&modules, &entry, export, &[], data, shared, stop, limit)?;
     if host.calls.load(Ordering::Relaxed) == 0
         && let Ok(mut cache) = rendered().lock()
     {
@@ -92,13 +94,13 @@ pub fn call(path: &str, export: &str, data: &Value) -> Option<Value> {
 
 pub fn call_in(folder: Option<&Path>, path: &str, export: &str, data: &Value) -> Option<Value> {
     if let Some(mine) = super::user_text(folder, path) {
-        match run(path, &mine, export, data) {
+        match run(folder, path, &mine, export, data) {
             Ok(value) => return Some(value),
             Err(error) => tracing::warn!(%error, path, "the user's file failed; the built-in one is used"),
         }
     }
     let builtin = super::builtin_text(path)?;
-    run(path, &builtin, export, data)
+    run(None, path, &builtin, export, data)
         .inspect_err(|error| tracing::error!(%error, path, export, "the built-in file failed"))
         .ok()
 }
@@ -107,34 +109,46 @@ pub fn value(path: &str, export: &str) -> Option<Value> {
     value_in(super::folder().as_deref(), path, export)
 }
 
+fn evaluated(folder: Option<&Path>, path: &str, source: &str, export: &str) -> Option<Value> {
+    let (entry, modules) = super::modules_with(folder, path, source)
+        .inspect_err(|error| tracing::warn!(%error, path, "the file does not load"))
+        .ok()?;
+    let cached = key_of(&modules, &[&entry, export]);
+    if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
+        return found;
+    }
+    let found = script::exported_in(&modules, &entry, export).ok().filter(|value| !value.is_null());
+    if let Ok(mut cache) = values().lock() {
+        cache.insert(cached, found.clone());
+    }
+    found
+}
+
 pub fn value_in(folder: Option<&Path>, path: &str, export: &str) -> Option<Value> {
-    let read = |source: String| -> Option<Value> {
-        let cached = key(&[path, &source, export]);
-        if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
-            return found;
-        }
-        let found = script::exported(path, &source, export).ok().filter(|value| !value.is_null());
-        if let Ok(mut cache) = values().lock() {
-            cache.insert(cached, found.clone());
-        }
-        found
-    };
-    super::user_text(folder, path).and_then(read).or_else(|| super::builtin_text(path).and_then(read))
+    let mine = super::user_text(folder, path).and_then(|source| evaluated(folder, path, &source, export));
+    mine.or_else(|| super::builtin_text(path).and_then(|source| evaluated(None, path, &source, export)))
 }
 
 pub fn exports(path: &str, export: &str) -> bool {
-    let source = super::user_text(super::folder().as_deref(), path).or_else(|| super::builtin_text(path));
-    source.is_some_and(|source| {
-        let cached = key(&[path, &source, export, "exports"]);
-        if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
-            return found.is_some();
-        }
-        let found = script::exports(path, &source, export).then_some(Value::Bool(true));
-        if let Ok(mut cache) = values().lock() {
-            cache.insert(cached, found.clone());
-        }
-        found.is_some()
-    })
+    let folder = super::folder();
+    let folder = folder.as_deref();
+    let (folder, source) = match super::user_text(folder, path) {
+        Some(source) => (folder, source),
+        None => match super::builtin_text(path) {
+            Some(source) => (None, source),
+            None => return false,
+        },
+    };
+    let Ok((entry, modules)) = super::modules_with(folder, path, &source) else { return false };
+    let cached = key_of(&modules, &[&entry, export, "exports"]);
+    if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
+        return found.is_some();
+    }
+    let found = script::exports_in(&modules, &entry, export).then_some(Value::Bool(true));
+    if let Ok(mut cache) = values().lock() {
+        cache.insert(cached, found.clone());
+    }
+    found.is_some()
 }
 
 #[cfg(test)]

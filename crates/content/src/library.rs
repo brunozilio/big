@@ -103,8 +103,11 @@ fn exports(section: &Section, path: &str, source: &str) -> Value {
     if !scripted(path) || section.exports.is_empty() {
         return json!({});
     }
+    let Ok((entry, modules)) = super::modules_with(super::folder().as_deref(), path, source) else {
+        return json!({});
+    };
     let mut hasher = DefaultHasher::new();
-    (path, source, &section.exports).hash(&mut hasher);
+    (&modules, &entry, &section.exports).hash(&mut hasher);
     let key = hasher.finish();
     if let Some(found) = evaluated().lock().ok().and_then(|cache| cache.get(&key).cloned()) {
         return found;
@@ -112,7 +115,7 @@ fn exports(section: &Section, path: &str, source: &str) -> Value {
     let found: serde_json::Map<String, Value> = section
         .exports
         .iter()
-        .map(|name| (name.clone(), script::exported(path, source, name).unwrap_or(Value::Null)))
+        .map(|name| (name.clone(), script::exported_in(&modules, &entry, name).unwrap_or(Value::Null)))
         .collect();
     let found = Value::Object(found);
     if let Ok(mut cache) = evaluated().lock() {
@@ -190,12 +193,12 @@ fn checked(section: &Section, main: bool, path: &str, source: &str) -> Result<()
     if !scripted(path) {
         return Ok(());
     }
-    script::typescript::plain(path, source).map_err(Failure::Invalid)?;
+    let (entry, modules) = super::modules_with(super::folder().as_deref(), path, source).map_err(Failure::Invalid)?;
     if !main {
         return Ok(());
     }
     for name in &section.exports {
-        match script::exported(path, source, name) {
+        match script::exported_in(&modules, &entry, name) {
             Ok(Value::Null) => return Err(Failure::Invalid(format!("{path} must export {name}"))),
             Ok(_) => {}
             Err(error) => return Err(Failure::Invalid(error)),

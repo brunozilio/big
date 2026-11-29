@@ -17,8 +17,7 @@ impl script::Host for Quiet {
 }
 
 pub fn quick(path: &str, source: &str, export: &str, arguments: &[Value], data: &Value) -> Result<Value, String> {
-    let stop = Arc::new(AtomicBool::new(false));
-    script::run_within(path, source, export, arguments, data, Arc::new(Quiet), stop, Some(QUICK))
+    quick_in(&super::script_modules::given(path, source)?, export, arguments, data)
 }
 
 pub(crate) fn quick_in(

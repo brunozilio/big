@@ -21,6 +21,8 @@ mod modules;
 pub mod moved;
 mod place;
 mod render;
+#[cfg(test)]
+mod render_graph_tests;
 pub mod retired;
 pub mod schema;
 #[cfg(test)]
@@ -31,8 +33,10 @@ pub mod workflow_run;
 
 pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
+pub use graphs::modules_from;
 pub use modules::{
-    Source, Walk, bytes_in, listed, listed_in, modules, modules_at, modules_in, modules_with, normalized,
+    Source, Walk, bytes_in, exported_with, exports_with, listed, listed_in, modules, modules_at, modules_in,
+    modules_with, normalized,
 };
 pub use place::{
     Mode, folder, home, installs, is_linked, linked_files, linked_roots, links, live_root, mode, shipped, skills, use_folder, use_links,
