@@ -1,6 +1,7 @@
 mod account;
 mod accounts;
 mod catalog;
+pub mod gate;
 mod limits;
 mod port;
 pub(crate) mod redirect;
@@ -113,9 +114,14 @@ impl ModelProviders {
     }
 
     pub fn list(&self) -> Reply {
-        Reply::Providers(ProviderEvent::Listed {
-            providers: self.store.load().summaries(agent_engine::providers::infos()),
-        })
+        let mut providers = self.store.load().summaries(agent_engine::providers::infos());
+        for summary in &mut providers {
+            let provider = summary.provider;
+            for account in summary.accounts.iter_mut().chain(summary.account.as_mut()) {
+                account.way = self.way_of(provider, account);
+            }
+        }
+        Reply::Providers(ProviderEvent::Listed { providers })
     }
 
     pub fn connect(&self, provider: ModelProvider, raw: &str) -> Reply {
@@ -132,7 +138,12 @@ impl ModelProviders {
         };
         let kept = self.secrets.unkept().map_or(Ok(()), |reason| Err(crate::secrets::refusal(&reason)));
         let result = kept.and_then(|()| self.pasted(provider, method, fields)).and_then(|config| {
-            self.keep(provider, agent_engine::providers::name(provider), &config)
+            let label = if config.api_key.is_empty() {
+                agent_engine::providers::name(provider)
+            } else {
+                key_hint(&config.api_key)
+            };
+            self.keep(provider, label, &config)
         });
         self.answer(provider, result)
     }
@@ -185,7 +196,7 @@ impl ModelProviders {
             .unwrap_or_else(|| accounts::unnamed(config, label, self.store.load().accounts(provider).len()));
         let id = self.store.load().slot_for(provider, &label, || uuid::Uuid::new_v4().to_string());
         self.secrets.set(slot(provider, &id), &account::secrets(config)?)?;
-        let account = ProviderAccount { label, since_unix: self.now(), id, lapsed: false };
+        let account = ProviderAccount { label, since_unix: self.now(), id, lapsed: false, way: config.method.clone() };
         self.store
             .update(&mut |book| {
                 book.connect(provider, account.clone());

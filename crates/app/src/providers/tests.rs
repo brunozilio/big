@@ -285,3 +285,37 @@ fn a_way_without_a_method_takes_the_key_field_and_an_undeclared_way_keeps_nothin
     assert!(refused.contains("no way to sign in called api_key"), "{refused}");
     assert!(rig.secrets.get(secret_id(other)).is_none());
 }
+
+#[test]
+fn a_run_skips_the_accounts_whose_way_is_refused_and_is_refused_when_none_is_left() {
+    let rig = rig();
+    let keyed = ModelProvider::new("keyed");
+    let kept = |key: &str, method: &str| {
+        let config = Config { api_key: key.into(), method: method.into(), ..Config::default() };
+        rig.providers.keep(keyed, key_hint(key), &config).expect("kept");
+    };
+    kept("sk-proj-bbbbbbbbbbbb2222", "");
+    kept("sk-proj-aaaaaaaaaaaa1111", "seat");
+    let summaries = listed(&rig.providers.list());
+    let ways: Vec<String> = summaries
+        .iter()
+        .filter(|s| s.provider == keyed)
+        .flat_map(|s| s.accounts.iter().map(|a| a.way.clone()))
+        .collect();
+    assert_eq!(ways, ["", "seat"]);
+    let no_seat = |_: ModelProvider, way: &str| way != "seat";
+    let open = |_: ModelProvider, _: &str| true;
+    let labels = |allows: &accounts::Allows| -> Vec<String> {
+        rig.providers.keys_under(keyed, allows).expect("keys").into_iter().map(|(label, _)| label).collect()
+    };
+    assert_eq!(labels(&no_seat), ["…2222"], "the active account is refused, so another one is used");
+    assert_eq!(labels(&open), ["…1111"]);
+    assert!(!rig.providers.refused_under(keyed, &no_seat));
+    let nothing = |_: ModelProvider, _: &str| false;
+    assert!(rig.providers.refused_under(keyed, &nothing));
+    let refused = rig.providers.keys_under(keyed, &nothing).expect_err("refused");
+    assert!(refused.contains("does not use"), "{refused}");
+    assert!(!rig.providers.refused(keyed), "no gate is installed, so every way is used");
+    let said = gate::refusal(keyed, domain::Language::Spanish);
+    assert!(said.contains("Keyed") && said.contains("credencial de servicio"), "{said}");
+}

@@ -108,13 +108,16 @@ export function ConnectedAccounts({ accounts, onDisconnect }: { accounts: Connec
       <p className="text-sm font-medium text-fg2">{t('settings.signIn_accounts')}</p>
       <ul className="overflow-hidden rounded-card bg-surface shadow-card">
         {accounts.map((c) => (
-          <li key={c.id} className="flex h-11 items-center gap-3 px-3.5 [&+&]:border-t">
-            <span className={cn('flex size-[18px] items-center justify-center rounded-full text-white', c.status === 'error' ? 'bg-danger' : 'bg-success')}>
-              <Icon name={c.status === 'error' ? 'alert' : 'check'} size={11} strokeWidth={2.6} />
+          <li key={c.id} className="flex min-h-11 items-center gap-3 px-3.5 py-2 [&+&]:border-t">
+            <span className={cn('flex size-[18px] shrink-0 items-center justify-center rounded-full text-white', c.status === 'error' ? 'bg-danger' : c.status === 'blocked' ? 'bg-warning' : 'bg-success')}>
+              <Icon name={c.status === 'ok' ? 'check' : 'alert'} size={11} strokeWidth={2.6} />
             </span>
-            <span className="min-w-0 flex-1 truncate text-base text-fg">
-              {c.account || c.label}
-              {c.capabilities.includes('mcp') && <McpTools connection={c.id} />}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-base text-fg">
+                {c.account || c.label}
+                {c.capabilities.includes('mcp') && <McpTools connection={c.id} />}
+              </span>
+              {c.status === 'blocked' && c.reason && <span className="block text-sm text-muted">{c.reason}</span>}
             </span>
             <Button size="sm" variant="ghost" onClick={() => onDisconnect(c.id)}>{t('settings.signIn_disconnect')}</Button>
           </li>

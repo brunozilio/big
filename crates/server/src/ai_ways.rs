@@ -83,6 +83,18 @@ fn allows(summary: &ProviderSummary, way: &AiWay) -> bool {
     crate::scope::ai_sign_in_policy().allows(summary.provider.id(), way.holder)
 }
 
+pub fn account_allowed(summary: &ProviderSummary, way: &str) -> bool {
+    let holder = Credential::parse(app::way_holder(summary.provider, way)).unwrap_or(Credential::Service);
+    crate::scope::ai_sign_in_policy().allows(summary.provider.id(), holder)
+}
+
+pub fn install_gate() {
+    app::install_ai_gate(std::sync::Arc::new(|provider: &str, holder: &str| {
+        let holder = Credential::parse(holder).unwrap_or(Credential::Service);
+        crate::scope::ai_sign_in_policy().allows(provider, holder)
+    }));
+}
+
 pub fn allowed(summary: &ProviderSummary, language: Language) -> Vec<AiWay> {
     all(summary, language).into_iter().filter(|way| allows(summary, way)).collect()
 }

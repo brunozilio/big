@@ -31,6 +31,7 @@ pub fn bind(port: u16) -> std::io::Result<TcpListener> {
 }
 
 pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Router, Live) {
+    crate::ai_ways::install_gate();
     let (nudge, nudges) = mpsc::unbounded_channel();
     let ctx: Ctx = Arc::new(Shared {
         backend,

@@ -118,8 +118,13 @@ fn a_refused_refresh_marks_the_account_lapsed_and_signing_in_again_clears_it() {
     let vault = secrets_in(Some(dir.path()));
     vault.set(slot, &Secrets::from([(CONFIG.to_owned(), expired.to_string())])).expect("signed in");
     let book = Arc::new(InMemoryProviderStore::default());
-    let account =
-        domain::provider::ProviderAccount { label: "a@x.io".into(), since_unix: 1, id: "id".into(), lapsed: false };
+    let account = domain::provider::ProviderAccount {
+        label: "a@x.io".into(),
+        since_unix: 1,
+        id: "id".into(),
+        lapsed: false,
+        way: String::new(),
+    };
     book.update(&mut |kept| kept.connect(CHATGPT, account.clone())).expect("book");
     let source =
         Arc::new(AccountStore { secrets: vault, slot, provider: CHATGPT, book: book.clone(), account: "id".into() });

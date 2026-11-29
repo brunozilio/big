@@ -54,6 +54,10 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
     credentials.model = (!keys.is_empty()).then(|| keys.remove(0));
     credentials.model_pool = keys;
     credentials.model_accounts = model_accounts;
+    let provider = request.session.model.provider;
+    let refused = credentials.model.is_none() && providers.refused(provider);
+    credentials.model_refusal =
+        refused.then(|| crate::providers::gate::refusal(provider, request.session.language.unwrap_or_default()));
     credentials.other_models = crate::engine::other_keys(providers, &request.session.model);
     credentials.client = client;
     credentials.mcp_tokens = Some(services.mcp_auth.for_run());

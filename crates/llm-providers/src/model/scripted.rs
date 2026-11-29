@@ -25,6 +25,7 @@ impl ScriptedModel {
             served: None,
             account: None,
             batched: false,
+            basis: None,
         })
     }
 

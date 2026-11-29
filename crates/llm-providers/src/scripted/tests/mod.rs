@@ -1,4 +1,5 @@
 mod antigravity;
+mod api_keys;
 mod antigravity_wire;
 mod chatgpt;
 mod chatgpt_client;
@@ -109,8 +110,40 @@ export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.k
     assert_eq!(keyed.ways(domain::Language::Portuguese)[0]["label"], "pt-BR");
     let pasted = keyed.pasted("api_key", &serde_json::json!({ "key": "k" }));
     assert_eq!(pasted.map(|config| config.api_key), Ok("api_key:k".to_owned()));
-    let bare = provider("claude-subscription");
+    let bare = provider("kiro-subscription");
     assert_eq!(bare.holder(), None);
     assert!(bare.ways(domain::Language::English).is_null());
     assert!(bare.pasted("api_key", &serde_json::Value::Null).is_err());
+}
+
+#[test]
+fn a_kept_credential_says_its_way_and_the_way_s_holder_and_basis_follow_from_it() {
+    let root = std::env::temp_dir().join(format!("ways-{}", uuid::Uuid::new_v4()));
+    let folder = root.join("providers/plan");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+    let declared = r#"
+export function provider() { return { id: "plan", name: "Plan", access: "browser" }; }
+export const ways = () => [
+  { key: "seat", holder: "person" }, { key: "key" }, { key: "billed", holder: "person", basis: "api" },
+];
+export const connect = ({ fields }) => ({ api_key: fields.key, auth: { access_token: fields.key } });
+"#;
+    std::fs::write(folder.join("index.ts"), declared).unwrap_or_else(|error| panic!("{error}"));
+    let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/plan/index.ts");
+    let _ = std::fs::remove_dir_all(&root);
+    let plan = loaded.unwrap_or_else(|error| panic!("{error}"));
+    use crate::ways::{PERSON, SERVICE, basis, holder, method_of};
+    use domain::billing::Basis;
+    let kept = |method: &str| {
+        plan.pasted(method, &serde_json::json!({ "key": "k" })).unwrap_or_else(|error| panic!("{error}"))
+    };
+    assert_eq!(kept(" key ").method, "key");
+    let holders = ["", "seat", "key", "nope"].map(|method| holder(&plan, method));
+    assert_eq!(holders, [PERSON, PERSON, SERVICE, SERVICE]);
+    assert_eq!(basis(&plan, &kept("seat")), Basis::Subscription);
+    assert_eq!(basis(&plan, &kept("key")), Basis::Api);
+    assert_eq!(basis(&plan, &kept("billed")), Basis::Api);
+    assert_eq!(basis(&plan, &crate::Config::default()), Basis::Subscription);
+    let unmarked = crate::Config { method: String::new(), ..kept("key") };
+    assert_eq!(method_of(&plan, &unmarked), "", "with several ways an unmarked key is not guessed");
 }

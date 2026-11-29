@@ -359,7 +359,9 @@ impl Provider for ScriptedProvider {
         if !self.offers("connect") {
             return Err(ProviderError::Invalid(format!("{} has no way to sign in called {method}", self.name)));
         }
-        self.read("connect", json!({ "method": method, "fields": fields }))
+        let mut config: Config = self.read("connect", json!({ "method": method, "fields": fields }))?;
+        method.trim().clone_into(&mut config.method);
+        Ok(config)
     }
     fn bind(&self, config: &Config, body: &mut Value) {
         if self.offers("bind") {

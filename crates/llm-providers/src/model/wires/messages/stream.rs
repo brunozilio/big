@@ -153,6 +153,7 @@ impl Folder {
             served: None,
             account: None,
             batched: false,
+            basis: None,
         })
     }
 }

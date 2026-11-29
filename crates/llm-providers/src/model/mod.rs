@@ -73,6 +73,8 @@ pub struct Reply {
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub batched: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<domain::billing::Basis>,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

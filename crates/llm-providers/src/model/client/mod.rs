@@ -102,13 +102,15 @@ impl ModelApi for ProviderClient {
                 return Err(ModelError::Cancelled);
             }
             let ready = self.ready()?;
-            {
+            let config = {
                 let Some(_turn) = ready.transport.turns.take_unless(cancel).await else {
                     return Err(ModelError::Cancelled);
                 };
-                ready.transport.config_under(false, cancel).await?;
-            }
-            batch::marking(ready.api.turn(request, on, cancel)).await
+                ready.transport.config_under(false, cancel).await?
+            };
+            let mut reply = batch::marking(ready.api.turn(request, on, cancel)).await?;
+            reply.basis = Some(llm_providers::ways::basis(ready.transport.provider, &config));
+            Ok(reply)
         })
     }
 }

@@ -26,7 +26,7 @@ function wireConnections(): Connections {
 }
 
 export function wireModels(): Models {
-  const connected = new Set(store.connections.map((c) => c.provider))
+  const connected = new Set(store.connections.filter((c) => c.status !== 'blocked').map((c) => c.provider))
   const served = MODELS.filter((m) => connected.has(m.provider))
   if (!served.length) return { models: [], default: null }
   return { models: served, default: served[0]?.id ?? null }

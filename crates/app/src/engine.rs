@@ -29,7 +29,10 @@ impl ApiSource for ProviderApis {
     fn api(&self, request: &PromptRequest) -> Result<Arc<dyn ModelApi>, ModelError> {
         let provider = request.session.model.provider;
         let key = request.host.credentials.model.clone().ok_or_else(|| {
-            ModelError::Unauthorized(agent_engine::providers::not_connected(provider, &request.session.model.id))
+            let refused = request.host.credentials.model_refusal.clone();
+            ModelError::Unauthorized(
+                refused.unwrap_or_else(|| agent_engine::providers::not_connected(provider, &request.session.model.id)),
+            )
         })?;
         let client = |key: ProviderKey| -> Arc<dyn ModelApi> {
             Arc::new(ProviderClient::for_model(request.session.model.clone(), Arc::clone(&self.http), Arc::new(key)))
@@ -85,7 +88,7 @@ pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<(Model
         .into_iter()
         .map(|provider| ModelProvider::named(provider.id()))
         .filter(|provider| *provider != model.provider)
-        .filter_map(|provider| providers.key(provider).ok().map(|key| (provider, key)))
+        .filter_map(|provider| providers.usable_key(provider).ok().map(|key| (provider, key)))
         .collect()
 }
 
@@ -148,6 +151,17 @@ mod tests {
         let second = calls(&apis, &http, &request(KEYED_TOO, Some("sk-two")));
         assert_eq!(first, "https://keyed.test/chat");
         assert_eq!(second, "https://keyed-too.test/chat");
+    }
+
+    #[test]
+    fn a_run_without_a_usable_account_says_why_it_was_refused() {
+        let apis = ProviderApis::new(Arc::new(ScriptedHttp::new([])));
+        let plain = apis.api(&request(KEYED, None)).err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(plain.contains("not connected"), "{plain}");
+        let mut refused = request(KEYED, None);
+        refused.host.credentials.model_refusal = Some("use a service credential".into());
+        let said = apis.api(&refused).err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(said.ends_with("use a service credential"), "{said}");
     }
 
     #[test]

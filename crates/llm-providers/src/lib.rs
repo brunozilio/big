@@ -17,6 +17,7 @@ pub mod sign_in;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod transcript;
+pub mod ways;
 pub mod web_search;
 
 pub use owners::{EFFORTS, efforts, later_discount, logo, maker, owner, owns, priced, serves};

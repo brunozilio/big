@@ -11,6 +11,8 @@ pub struct ProviderAccount {
     pub id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lapsed: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub way: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

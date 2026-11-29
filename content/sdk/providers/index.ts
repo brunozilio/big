@@ -7,7 +7,7 @@ export type Tokens = {
   email?: string | null;
   subject?: string | null;
 };
-export type Config = { api_key?: string; base_url?: string; auth?: Tokens | null };
+export type Config = { api_key?: string; base_url?: string; auth?: Tokens | null; method?: string };
 export type Headers = [string, string][];
 export type Call = { url: string; headers: Headers; body?: string | null };
 export type TokenRequest = { url: string; contentType: string; body: string };
@@ -79,6 +79,35 @@ export const text = (value: unknown): string | undefined => (typeof value === "s
 export const accessToken = (config: Config) => config.auth?.access_token ?? "";
 
 export const account = (config: Config) => config.auth?.account_id ?? "";
+
+export type Spoken = [string, string, string];
+
+export const API_KEY = "api_key";
+
+export const keyed = (config: Config, method = API_KEY) =>
+  config.method === method || (!config.method && Boolean(config.api_key) && accessToken(config) === config.api_key);
+
+export function apiKeyWay(
+  language: string,
+  way: { site: string; label: Spoken; field: Spoken; placeholder: string; help: Spoken; key?: string; basis?: Basis },
+) {
+  const said = (spoken: Spoken) => pick(language, ...spoken);
+  return {
+    key: way.key ?? API_KEY,
+    holder: "service",
+    basis: way.basis ?? "api",
+    label: said(way.label),
+    button: pick(language, "Connect", "Conectar", "Conectar"),
+    site: way.site,
+    fields: [{ name: "key", label: said(way.field), kind: "text", mono: true, secret: true, placeholder: way.placeholder, help: said(way.help) }],
+  };
+}
+
+export function apiKeyConfig(fields: Record<string, unknown> | undefined, name: string): Config {
+  const key = typeof fields?.key === "string" ? fields.key.trim() : "";
+  if (key === "" || /\s/.test(key)) unauthorized(`the ${name} API key is empty or contains whitespace`);
+  return { api_key: key, auth: { access_token: key } };
+}
 
 export function refreshable(config: Config): Tokens {
   const tokens = config.auth;

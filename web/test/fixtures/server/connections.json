@@ -221,7 +221,26 @@
     },
     {
       "ai": true,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "button": "Conectar",
+          "fields": [
+            {
+              "help": "No platform.claude.com, abra o workspace da organização → API Keys e crie uma chave para este servidor. Ela é cobrada da organização por uso, não da assinatura de uma pessoa.",
+              "kind": "text",
+              "label": "API key da Anthropic",
+              "mono": true,
+              "name": "key",
+              "placeholder": "sk-ant-api…",
+              "secret": true
+            }
+          ],
+          "key": "api_key",
+          "label": "Usar uma API key da Anthropic",
+          "signIn": "token",
+          "site": "Claude Console"
+        }
+      ],
       "button": "Entrar com Claude",
       "description": "Sua conta Claude",
       "fields": [],
@@ -235,7 +254,26 @@
     },
     {
       "ai": true,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "button": "Conectar",
+          "fields": [
+            {
+              "help": "No platform.openai.com, abra o projeto da organização → API keys e crie uma chave para este servidor. Ela é cobrada da organização por uso, não do plano do ChatGPT de uma pessoa.",
+              "kind": "text",
+              "label": "API key da OpenAI",
+              "mono": true,
+              "name": "key",
+              "placeholder": "sk-proj-…",
+              "secret": true
+            }
+          ],
+          "key": "api_key",
+          "label": "Usar uma API key da OpenAI",
+          "signIn": "token",
+          "site": "OpenAI Platform"
+        }
+      ],
       "button": "Entrar com ChatGPT",
       "description": "Sua conta ChatGPT",
       "fields": [],

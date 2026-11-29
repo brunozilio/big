@@ -10,6 +10,8 @@ pub struct Config {
     pub base_url: String,
     #[serde(default)]
     pub auth: Option<Tokens>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub method: String,
 }
 
 impl std::fmt::Debug for Config {
@@ -112,7 +114,7 @@ mod tests {
     #[test]
     fn endpoints_with_credentials_or_queries_are_refused() {
         for url in ["ftp://x", "https://u:p@x", "https://x/?q", "https://x/#f", "nope"] {
-            let config = Config { api_key: "k".into(), base_url: url.into(), auth: None };
+            let config = Config { api_key: "k".into(), base_url: url.into(), ..Config::default() };
             assert!(config.validate(&KEYED).is_err(), "{url}");
         }
     }
@@ -126,7 +128,7 @@ mod tests {
     #[test]
     fn the_debug_form_hides_secrets() {
         let tokens = Tokens { account_id: "acct".into(), ..Tokens::bearer("a") };
-        let config = Config { api_key: "secret".into(), base_url: String::new(), auth: Some(tokens) };
+        let config = Config { api_key: "secret".into(), auth: Some(tokens), ..Config::default() };
         let shown = format!("{config:?}");
         assert!(!shown.contains("secret") && !shown.contains("acct"));
     }

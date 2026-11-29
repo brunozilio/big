@@ -64,7 +64,15 @@ pub fn offered(summary: &ProviderSummary, language: Language) -> Option<Value> {
     (!ways.is_empty()).then(|| described(summary, language, ways))
 }
 
-pub fn connections_of(summary: &ProviderSummary) -> Vec<Value> {
+fn not_used(name: &str, language: Language) -> String {
+    language.pick(
+        format!("{name} here connects with a service credential: this person's own subscription is not used by runs."),
+        format!("Aquí {name} se conecta con una credencial de servicio: las ejecuciones no usan esta suscripción personal."),
+        format!("Aqui o {name} se conecta com uma credencial de serviço: as execuções não usam esta assinatura pessoal."),
+    )
+}
+
+pub fn connections_of(summary: &ProviderSummary, language: Language) -> Vec<Value> {
     let provider = summary.provider.id();
     let mut accounts = summary.accounts.clone();
     if accounts.is_empty() {
@@ -74,12 +82,17 @@ pub fn connections_of(summary: &ProviderSummary) -> Vec<Value> {
         .iter()
         .map(|account| {
             let key = if account.id.is_empty() { &account.label } else { &account.id };
-            json!({
-                "id": format!("{PREFIX}{provider}:{key}"), "provider": provider,
-                "label": if summary.label.is_empty() { &summary.name } else { &summary.label },
-                "account": account.label, "capabilities": ["ai"],
-                "status": if account.lapsed { "error" } else { "ok" },
-            })
+            let label = if summary.label.is_empty() { &summary.name } else { &summary.label };
+            let used = crate::ai_ways::account_allowed(summary, &account.way);
+            let status = if !used { "blocked" } else if account.lapsed { "error" } else { "ok" };
+            let mut connection = json!({
+                "id": format!("{PREFIX}{provider}:{key}"), "provider": provider, "label": label,
+                "account": account.label, "capabilities": ["ai"], "status": status,
+            });
+            if !used {
+                connection["reason"] = json!(not_used(label, language));
+            }
+            connection
         })
         .collect()
 }
@@ -102,7 +115,7 @@ fn connected(provider: &str, listed: &[ProviderSummary], language: Language) -> 
             .to_owned()
     };
     let summary = listed.iter().find(|summary| summary.provider.id() == provider).ok_or_else(lost)?;
-    connections_of(summary).into_iter().last().ok_or_else(lost)
+    connections_of(summary, language).into_iter().last().ok_or_else(lost)
 }
 
 struct Asked {

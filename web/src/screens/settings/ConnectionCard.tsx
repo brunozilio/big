@@ -12,6 +12,14 @@ function CardStatus({ accounts, onConnect }: { accounts: Connection[]; onConnect
     e.stopPropagation()
     onConnect()
   }
+  const blocked = accounts.filter((c) => c.status === 'blocked')
+  if (accounts.length > 0 && blocked.length === accounts.length) {
+    return (
+      <Tooltip content={blocked[0]?.reason ?? t('settings.notUsedHere')}>
+        <Button size="sm" variant="secondary" icon={<Icon name="alert" size={14} className="text-warning-fg" />} onClick={press}>{t('settings.notUsedHere')}</Button>
+      </Tooltip>
+    )
+  }
   if (accounts.some((c) => c.status === 'error')) return <Button size="sm" variant="secondary" icon={<Icon name="alert" size={14} className="text-danger-fg" />} onClick={press}>{t('settings.reconnect')}</Button>
   if (accounts.length === 0) return <Button size="sm" variant="secondary" onClick={press}>{t('settings.connect')}</Button>
   const label = accounts.length === 1 ? t('settings.connected') : t('settings.connectedCount', { n: accounts.length })

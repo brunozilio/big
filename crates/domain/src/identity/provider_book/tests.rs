@@ -5,7 +5,7 @@ use crate::provider::ProviderInfo;
 const ACME: ModelProvider = ModelProvider::new("acme");
 
 fn account(label: &str, id: &str) -> ProviderAccount {
-    ProviderAccount { label: label.into(), since_unix: 10, id: id.into(), lapsed: false }
+    ProviderAccount { label: label.into(), since_unix: 10, id: id.into(), lapsed: false, way: String::new() }
 }
 
 fn labels(book: &ProviderBook, provider: ModelProvider) -> Vec<&str> {

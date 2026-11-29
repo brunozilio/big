@@ -4,6 +4,7 @@ export default namespace(
   'mock',
   {
     yourAccount: 'Sua conta {name}',
+    personalNotUsed: 'Aqui o {name} se conecta com uma credencial de serviço: as execuções não usam esta assinatura pessoal.',
     passkeysNeedServer: 'No modo de demonstração não dá para usar passkey; ela precisa do servidor.',
     unknownTeam: 'Não existe esse time.',
     unknownPerson: 'Essa pessoa não existe.',
@@ -254,6 +255,7 @@ export default namespace(
   },
   {
     yourAccount: 'Your {name} account',
+    personalNotUsed: "{name} here connects with a service credential: this person's own subscription is not used by runs.",
     passkeysNeedServer: 'Passkeys do not work in demo mode; they need the server.',
     unknownTeam: 'There is no such team.',
     unknownPerson: 'There is no such person.',
@@ -504,6 +506,7 @@ export default namespace(
   },
   {
     yourAccount: 'Tu cuenta de {name}',
+    personalNotUsed: 'Aquí {name} se conecta con una credencial de servicio: las ejecuciones no usan esta suscripción personal.',
     passkeysNeedServer: 'En el modo de demostración no se puede usar passkey; necesita el servidor.',
     unknownTeam: 'No existe ese equipo.',
     unknownPerson: 'No existe esa persona.',

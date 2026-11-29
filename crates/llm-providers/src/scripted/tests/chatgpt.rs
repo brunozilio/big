@@ -122,7 +122,7 @@ fn the_tokens_and_the_account_go_in_the_headers() {
     let config = Config { auth: Some(tokens), ..Config::default() };
     let headers = config.headers(chatgpt());
     assert!(headers.contains(&("chatgpt-account-id".into(), "acct".into())));
-    assert_eq!(config.base(chatgpt()), "https://chatgpt.com/backend-api");
+    assert_eq!(config.base(chatgpt()), "https://chatgpt.com/backend-api/codex");
 }
 
 #[test]

@@ -58,6 +58,7 @@ mod tests {
                 served: None,
                 account: None,
                 batched: false,
+                basis: None,
             })
         }
     }

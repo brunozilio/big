@@ -471,6 +471,7 @@ pub struct World {
     pub handle: Handle,
     pub router: Router,
     pub ctx_live: server::Live,
+    pub client: app::Client,
 }
 
 fn script() -> Vec<EngineEvent> {
@@ -599,13 +600,13 @@ impl World {
             orchestrator: (*handle).clone(),
             store: Arc::clone(&store),
             connectors: Arc::clone(&connectors),
-            client,
+            client: client.clone(),
             engine: Some(keyed),
             data,
             browser: browser::Hub::new(),
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);
-        World { store, connectors, dir, provider, engine, handle, router, ctx_live }
+        World { store, connectors, dir, provider, engine, handle, router, ctx_live, client }
     }
 
     pub async fn send(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {

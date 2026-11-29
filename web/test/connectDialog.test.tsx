@@ -4,6 +4,7 @@ import { setApi } from '../src/api'
 import { mockApi } from '../src/api/mock'
 import { boot, stop } from '../src/api/store'
 import { ConnectDialog } from '../src/screens/settings/ConnectDialog'
+import { ConnectionCard } from '../src/screens/settings/ConnectionCard'
 import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(() => {
@@ -178,5 +179,30 @@ describe('diálogo de conexão', () => {
     expect(dialog.getByText(/Concluindo a conexão/)).toBeTruthy()
     for (let i = 0; i < 60 && !closed; i++) await act(() => new Promise((r) => setTimeout(r, 100)))
     expect(closed).toBe(true)
+  }, 10000)
+})
+
+describe('assinatura pessoal no modo compartilhado', () => {
+  test('a conta que as execuções não usam aparece marcada com o motivo', async () => {
+    const dialog = await opened('kiro')
+    expect(dialog.getByText('Kiro Pro · bruno@acme.com.br')).toBeTruthy()
+    expect(dialog.getByText(/as execuções não usam esta assinatura pessoal/)).toBeTruthy()
+  }, 10000)
+
+  test('o cartão do provedor só com contas não usadas avisa em vez de dizer conectado', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    setApi(api)
+    await act(() => boot(api))
+    const listed = await api.connections()
+    const kiro = listed.providers.find((p) => p.key === 'kiro')
+    if (!kiro) throw new Error('kiro')
+    const accounts = listed.connections.filter((c) => c.provider === 'kiro')
+    const view = render(
+      <TooltipProvider>
+        <ConnectionCard provider={kiro} accounts={accounts} onConnect={() => undefined} />
+      </TooltipProvider>,
+    )
+    expect(view.getByText('Não usada aqui').closest('button')).toBeTruthy()
+    expect(view.queryByLabelText('Conectado')).toBeNull()
   }, 10000)
 })

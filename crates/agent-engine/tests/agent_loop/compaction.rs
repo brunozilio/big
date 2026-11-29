@@ -19,6 +19,7 @@ fn measured(blocks: Vec<Block>, prompt: u64) -> Result<Reply, ModelError> {
         served: None,
         account: None,
         batched: false,
+        basis: None,
     })
 }
 

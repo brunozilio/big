@@ -1,12 +1,14 @@
 use crate::api::Reply;
 use domain::account_pool;
-use domain::provider::{ModelProvider, ProviderBook, ProviderKey};
+use domain::provider::{ModelProvider, ProviderAccount, ProviderBook, ProviderKey};
 use llm_providers::Config;
 use platform::sync::Locked;
 
 use super::{ModelProviders, slot};
 
 const SUBJECT_SHOWN: usize = 8;
+
+pub(crate) type Allows = dyn Fn(ModelProvider, &str) -> bool;
 
 pub(super) fn identity(config: &Config, name: &str) -> Option<String> {
     let tokens = config.auth.as_ref()?;
@@ -35,8 +37,58 @@ impl ModelProviders {
     }
 
     pub fn keys(&self, provider: ModelProvider) -> Result<Vec<(String, ProviderKey)>, String> {
-        let first = (agent_engine::providers::name(provider), self.key(provider)?);
+        self.keys_under(provider, &super::gate::allows)
+    }
+
+    pub(crate) fn way_of(&self, provider: ModelProvider, account: &ProviderAccount) -> String {
+        if !account.way.is_empty() {
+            return account.way.clone();
+        }
+        let Some(found) = agent_engine::providers::find(provider) else { return String::new() };
+        let Ok(key) = self.account_key(provider, &account.id) else { return String::new() };
+        Config::parse(found, key.secret())
+            .map(|config| llm_providers::ways::method_of(found, &config))
+            .unwrap_or_default()
+    }
+
+    fn uses(&self, provider: ModelProvider, account: &ProviderAccount, allows: &Allows) -> bool {
+        allows(provider, &self.way_of(provider, account))
+    }
+
+    pub fn usable_key(&self, provider: ModelProvider) -> Result<ProviderKey, String> {
         let book = self.store.load();
+        let allows: &Allows = &super::gate::allows;
+        if book.get(provider).is_none_or(|account| self.uses(provider, account, allows)) {
+            return self.key(provider);
+        }
+        let allowed = book.accounts(provider).iter().find(|account| self.uses(provider, account, allows));
+        let name = agent_engine::providers::name(provider);
+        let account = allowed.ok_or_else(|| format!("{name} has no account this server uses"))?;
+        self.account_key(provider, &account.id)
+    }
+
+    pub fn refused(&self, provider: ModelProvider) -> bool {
+        self.refused_under(provider, &super::gate::allows)
+    }
+
+    pub(crate) fn refused_under(&self, provider: ModelProvider, allows: &Allows) -> bool {
+        let book = self.store.load();
+        let accounts = book.accounts(provider);
+        !accounts.is_empty() && accounts.iter().all(|account| !self.uses(provider, account, allows))
+    }
+
+    pub(crate) fn keys_under(
+        &self,
+        provider: ModelProvider,
+        allows: &Allows,
+    ) -> Result<Vec<(String, ProviderKey)>, String> {
+        let book = self.store.load();
+        let active = book.get(provider).is_none_or(|account| self.uses(provider, account, allows));
+        if !active && self.refused_under(provider, allows) {
+            let name = agent_engine::providers::name(provider);
+            return Err(format!("{name} is connected only with a way this server does not use"));
+        }
+        let first = (agent_engine::providers::name(provider), self.key(provider)?);
         let accounts = book.accounts(provider);
         let run = {
             let mut runs = self.runs.locked();
@@ -44,15 +96,19 @@ impl ModelProviders {
             *counter += 1;
             *counter - 1
         };
-        let order = account_pool::order(book.balance(provider), accounts.len(), book.active_index(provider), run);
+        let mut order = account_pool::order(book.balance(provider), accounts.len(), book.active_index(provider), run);
+        if !active {
+            order = account_pool::order(account_pool::Balance::Failover, accounts.len(), book.active_index(provider), run);
+        }
         let keys: Vec<(String, ProviderKey)> = order
             .into_iter()
+            .filter(|at| self.uses(provider, &accounts[*at], allows))
             .filter_map(|at| {
                 let key = self.account_key(provider, &accounts[at].id).ok()?;
                 Some((accounts[at].label.clone(), key))
             })
             .collect();
-        Ok(if keys.is_empty() { vec![first] } else { keys })
+        Ok(if keys.is_empty() && active { vec![first] } else { keys })
     }
 
     pub fn disconnect(&self, provider: ModelProvider) -> Reply {

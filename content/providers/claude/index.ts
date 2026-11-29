@@ -1,5 +1,9 @@
 import {
   type Config,
+  API_KEY,
+  apiKeyConfig,
+  apiKeyWay,
+  keyed,
   type Model,
   type Tokens,
   bearer,
@@ -92,17 +96,43 @@ function thinking(body, model: Model | null, effort: string) {
 }
 
 export function check({ config }: { config: Config }) {
+  if (keyed(config)) return;
   refreshable(config);
+}
+
+export function ways({ language }: { language: string }) {
+  return [
+    apiKeyWay(language, {
+      site: "Claude Console",
+      label: ["Use an Anthropic API key", "Usar una API key de Anthropic", "Usar uma API key da Anthropic"],
+      field: ["Anthropic API key", "API key de Anthropic", "API key da Anthropic"],
+      placeholder: "sk-ant-api…",
+      help: [
+        "In platform.claude.com, open the organization's workspace → API Keys and create a key for this server. It is billed to the organization per use, not to a person's subscription.",
+        "En platform.claude.com, abre el workspace de la organización → API Keys y crea una clave para este servidor. Se factura a la organización por uso, no a la suscripción de una persona.",
+        "No platform.claude.com, abra o workspace da organização → API Keys e crie uma chave para este servidor. Ela é cobrada da organização por uso, não da assinatura de uma pessoa.",
+      ],
+    }),
+  ];
+}
+
+export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
+  if (method !== API_KEY) invalid(`Claude has no way to sign in called ${method}`);
+  return apiKeyConfig(fields, "Anthropic");
 }
 
 export const base = (_: unknown, ctx) => ctx.config.api;
 
+const VERSION: [string, string] = ["anthropic-version", "2023-06-01"];
+
 export function headers({ config }: { config: Config }, ctx) {
   const sent: [string, string][] = [["accept", "text/event-stream"]];
-  if (config.auth) {
+  if (keyed(config)) {
+    sent.push(["x-api-key", config.api_key ?? ""], VERSION);
+  } else if (config.auth) {
     sent.push(
       bearer(config.auth.access_token),
-      ["anthropic-version", "2023-06-01"],
+      VERSION,
       ["anthropic-beta", ctx.config.anthropic_beta],
       ["anthropic-dangerous-direct-browser-access", "true"],
       ["anthropic-client-platform", ctx.config.client_platform],
@@ -114,14 +144,24 @@ export function headers({ config }: { config: Config }, ctx) {
   return sent;
 }
 
+const IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
+
 export function shape({ model, body, effort, intent }, ctx) {
   const existing = Array.isArray(body.system) ? body.system : [];
-  body.system = [{ type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." }, ...existing];
+  body.system = [{ type: "text", text: IDENTITY }, ...existing];
   const ttl = lifetime(intent, { long: ctx.config.cache_long, short: ctx.config.cache_short });
   cacheMarks(body, ttl ? { type: "ephemeral", ttl } : null);
   body.max_tokens = ctx.models.outputLimit({ model, body });
   remove(body, ["thinking", "output_config"]);
   return thinking(body, model, effort);
+}
+
+export function bind({ config, body }: { config: Config; body: Record<string, unknown> }) {
+  if (!keyed(config) || !Array.isArray(body.system)) return body;
+  const kept = body.system.filter((block) => block?.text !== IDENTITY);
+  if (kept.length > 0) body.system = kept;
+  else delete body.system;
+  return body;
 }
 
 function batchCall(config: Config, ctx, path: string, body: unknown) {
@@ -193,6 +233,7 @@ export function finish({ models }: { models: Model[] }, ctx) {
 }
 
 export function limits({ config }: { config: Config }, ctx) {
+  if (keyed(config)) return null;
   return { url: ctx.config.usage_url, headers: jsonHeaders(headers({ config }, ctx)), body: null };
 }
 
@@ -215,6 +256,7 @@ function request(ctx, pairs: [string, string][]) {
 }
 
 export function refresh({ previous }: { previous: Tokens }, ctx) {
+  if (!previous.refresh_token) return null;
   return request(ctx, [
     ["grant_type", "refresh_token"],
     ["refresh_token", previous.refresh_token ?? ""],

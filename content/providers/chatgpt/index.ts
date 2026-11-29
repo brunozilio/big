@@ -1,5 +1,11 @@
 import {
   type Config,
+  API_KEY,
+  apiKeyConfig,
+  apiKeyWay,
+  capabilities,
+  keyed,
+  option,
   type Tokens,
   after,
   bearer,
@@ -51,7 +57,7 @@ export function provider() {
     slot: "0x7072_6f76_6964_6572_0000_0000_0000_0004",
     window: 400_000,
     wire: "responses",
-    path: "/codex/responses",
+    path: "/responses",
     prices: OPENAI,
     priceDate: PRICE_DATE,
     searchPrice: 0.01,
@@ -68,14 +74,38 @@ export const webSearch = () => ({ type: "web_search" });
 export const toolsInConversation = ({ name }: { name: string }, ctx) => ctx.models.toolsInConversation({ name });
 
 export function check({ config }: { config: Config }) {
+  if (keyed(config)) return;
   if (!refreshable(config).account_id) unauthorized("ChatGPT account_id is missing");
 }
 
-export const base = (_: unknown, ctx) => ctx.config.api;
+export function ways({ language }: { language: string }) {
+  return [
+    apiKeyWay(language, {
+      site: "OpenAI Platform",
+      label: ["Use an OpenAI API key", "Usar una API key de OpenAI", "Usar uma API key da OpenAI"],
+      field: ["OpenAI API key", "API key de OpenAI", "API key da OpenAI"],
+      placeholder: "sk-proj-…",
+      help: [
+        "In platform.openai.com, open the organization's project → API keys and create a key for this server. It is billed to the organization per use, not to a person's ChatGPT plan.",
+        "En platform.openai.com, abre el proyecto de la organización → API keys y crea una clave para este servidor. Se factura a la organización por uso, no al plan de ChatGPT de una persona.",
+        "No platform.openai.com, abra o projeto da organização → API keys e crie uma chave para este servidor. Ela é cobrada da organização por uso, não do plano do ChatGPT de uma pessoa.",
+      ],
+    }),
+  ];
+}
+
+export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
+  if (method !== API_KEY) invalid(`ChatGPT has no way to sign in called ${method}`);
+  return apiKeyConfig(fields, "OpenAI");
+}
+
+export const base = ({ config }: { config: Config }, ctx) => (keyed(config) ? ctx.config.platform_api : `${ctx.config.api}/codex`);
 
 export function headers({ config }: { config: Config }, ctx) {
   const sent: [string, string][] = [["accept", "text/event-stream"]];
-  if (config.auth) {
+  if (keyed(config)) {
+    sent.push(bearer(config.api_key ?? ""));
+  } else if (config.auth) {
     sent.push(
       bearer(config.auth.access_token),
       ["chatgpt-account-id", config.auth.account_id ?? ""],
@@ -112,9 +142,30 @@ export function shape({ model, body, effort, intent }, ctx) {
   return body;
 }
 
-export const catalog = ({ config }: { config: Config }, ctx) => get(config, ctx.config.api, headers({ config }, ctx), `/codex/models?client_version=${ctx.config.version}`);
+export function bind({ config, body }: { config: Config; body: Record<string, unknown> }, ctx) {
+  if (!keyed(config) || typeof body.instructions !== "string") return body;
+  const opening = `${ctx.config.instructions}\n\n`;
+  if (body.instructions.startsWith(opening)) body.instructions = body.instructions.slice(opening.length);
+  return body;
+}
+
+export function catalog({ config }: { config: Config }, ctx) {
+  if (keyed(config)) return get(config, ctx.config.platform_api, jsonHeaders(headers({ config }, ctx)), "/models");
+  return get(config, ctx.config.api, headers({ config }, ctx), `/codex/models?client_version=${ctx.config.version}`);
+}
+
+const NOT_CHAT = ["audio", "realtime", "tts", "transcribe", "image", "search", "embedding", "moderation", "instruct", "dall-e", "whisper"];
+
+function listed(ctx, item) {
+  const id = typeof item?.id === "string" ? item.id : "";
+  if (!owned(id) || NOT_CHAT.some((part) => id.includes(part))) return [];
+  const found = option(ctx, id, id);
+  found.capabilities = capabilities({ reasoning: reasons(id), reasoning_levels: reasons(id) ? LEVELS : [] });
+  return [found];
+}
 
 export function page({ value }, ctx) {
+  if (Array.isArray(value?.data)) return { models: value.data.flatMap((item) => listed(ctx, item)), next: null };
   const models = items(value, "models").flatMap((item) => {
     if (item?.visibility === "hide") return [];
     const found = model(ctx, item, { id: "slug", window: "context_window" });
@@ -126,6 +177,7 @@ export function page({ value }, ctx) {
 }
 
 export function limits({ config }: { config: Config }, ctx) {
+  if (keyed(config)) return null;
   const call = get(config, ctx.config.api, headers({ config }, ctx), USAGE);
   return { ...call, headers: jsonHeaders(call.headers) };
 }
@@ -151,6 +203,7 @@ function request(ctx, pairs: [string, string][]) {
 }
 
 export function refresh({ previous }: { previous: Tokens }, ctx) {
+  if (!previous.refresh_token) return null;
   return request(ctx, [
     ["grant_type", "refresh_token"],
     ["refresh_token", previous.refresh_token ?? ""],

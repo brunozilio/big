@@ -150,6 +150,7 @@ impl Folder {
             served: self.served,
             account: None,
             batched: false,
+            basis: None,
         })
     }
 }

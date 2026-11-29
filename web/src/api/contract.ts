@@ -714,7 +714,8 @@ export interface Connection {
   label: string
   account: string
   capabilities: string[]
-  status: 'ok' | 'error'
+  status: 'ok' | 'error' | 'blocked'
+  reason?: string
 }
 
 export interface Connections {

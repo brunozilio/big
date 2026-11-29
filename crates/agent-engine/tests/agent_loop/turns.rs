@@ -180,6 +180,7 @@ fn cut(blocks: Vec<Block>) -> Result<agent_engine::model::Reply, ModelError> {
         served: None,
         account: None,
         batched: false,
+        basis: None,
     })
 }
 
@@ -215,6 +216,7 @@ fn output_token_limit_continues_without_reporting_a_truncated_success() {
             served: None,
             account: None,
             batched: false,
+            basis: None,
         }),
         ScriptedModel::reply(vec![Block::Text("Completed part.".into())]),
     ]);

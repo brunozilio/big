@@ -82,7 +82,7 @@ impl Metered {
         self.ledger.costs.lock().map_err(|_| ModelError::Provider("usage ledger unavailable".into()))?.push(cost);
         let served = self.served_by(request, reply);
         let attribution = self.attribution(request);
-        let basis = provider.map_or(Basis::Unknown, |provider| provider.basis());
+        let basis = reply.basis.or_else(|| provider.map(|provider| provider.basis())).unwrap_or(Basis::Unknown);
         crate::spend_sink::charge(&self.owner, &self.agent, &attribution, Cost::priced(cost, basis));
         self.gate.emit(spent_by(
             crate::agent::current::agent(),

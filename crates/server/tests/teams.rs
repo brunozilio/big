@@ -232,8 +232,12 @@ async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_b
     assert_eq!((grok["signIn"].as_str(), grok["method"].as_str()), (Some("token"), Some("api_key")), "{grok}");
     assert_eq!(grok["fields"][0]["name"], "key", "{grok}");
     assert_eq!(grok["alternatives"], json!([]), "{grok}");
-    for person in ["claude-subscription", "copilot-subscription", "openai-subscription"] {
-        assert!(!providers.iter().any(|provider| provider["key"] == person), "{person}: {listed}");
+    assert!(!providers.iter().any(|provider| provider["key"] == "copilot-subscription"), "{listed}");
+    for keyed in ["claude-subscription", "openai-subscription"] {
+        let found = providers.iter().find(|provider| provider["key"] == keyed).cloned().unwrap_or_default();
+        let main = (found["signIn"].as_str(), found["method"].as_str());
+        assert_eq!(main, (Some("token"), Some("api_key")), "{keyed}: {found}");
+        assert_eq!(found["alternatives"], json!([]), "{keyed}: {found}");
     }
     let start = |method: Option<&str>| json!({ "fields": { "key": "xai-1" }, "method": method });
     let path = "/api/connections/grok-subscription/start";
@@ -249,4 +253,26 @@ async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_b
     let polled = json!({ "flow": started["flow"] });
     let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(polled)).await;
     assert_eq!(done["state"], "done", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_a_person_s_ai_subscription_already_kept_is_flagged_and_not_used() {
+    let world = team_world().await;
+    let ana = administrator(&world, "ana");
+    let claude = domain::ModelProvider::new("claude-subscription");
+    let tokens = json!({ "auth": { "access_token": "a", "refresh_token": "r" } }).to_string();
+    world.client.connect_provider(claude, None, json!({ "key": tokens })).expect("a subscription kept before");
+    let start = json!({ "fields": { "key": "sk-ant-api03-1" }, "method": "api_key" });
+    let path = "/api/connections/claude-subscription/start";
+    let (status, started) = send(&world, &ana, Method::POST, path, Some(start)).await;
+    assert_eq!(status, 200, "{started}");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let connections = listed["connections"].as_array().cloned().unwrap_or_default();
+    let ai: Vec<&Value> =
+        connections.iter().filter(|connection| connection["provider"] == "claude-subscription").collect();
+    let statuses: Vec<&str> = ai.iter().filter_map(|connection| connection["status"].as_str()).collect();
+    assert_eq!(statuses, ["blocked", "ok"], "{listed}");
+    let reason = ai[0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("service credential") || reason.contains("credencial de serviço"), "{reason}");
+    assert!(ai[1].get("reason").is_none(), "{listed}");
 }

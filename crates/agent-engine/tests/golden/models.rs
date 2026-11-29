@@ -38,6 +38,7 @@ pub fn stopping(blocks: Vec<Block>, stop: StopReason) -> Scripted {
         served: None,
         account: None,
         batched: false,
+        basis: None,
     })
 }
 
