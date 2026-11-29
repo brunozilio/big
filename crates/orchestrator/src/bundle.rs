@@ -9,8 +9,6 @@ pub const ENTRY: &str = "@entry";
 
 const SDK: &str = "sdk";
 
-const MOVED: &str = "@moved/";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bundle {
     pub modules: Vec<(String, String)>,
@@ -36,8 +34,12 @@ fn visit(
     if !seen.insert(id.to_owned()) {
         return Ok(());
     }
-    if let Some((found, names)) = id.strip_prefix(MOVED).and_then(|rest| rest.split_once('?')) {
-        return shim(resources, id, found, names, seen, modules);
+    if let Some(bridge) = content::moved::bridge(&content::moved::table(), id) {
+        let bridge = bridge?;
+        visit(resources, &bridge.from, seen, modules)?;
+        visit(resources, &bridge.to, seen, modules)?;
+        modules.push((id.to_owned(), bridge.code));
+        return Ok(());
     }
     let found = resources.find(id).ok_or_else(|| format!("the module {id} was not found"))?;
     let (code, imports) = compile_named(id, &found.text, |spec, names| resolve(resources, Some(id), spec, names))?;
@@ -66,41 +68,9 @@ fn resolve(resources: &Resources, from: Option<&str>, spec: &str, names: &[Strin
         importer,
     )
     .ok_or_else(|| format!("the import {spec} was not found"))?;
-    let table = content::moved::table();
-    let mut taken = content::moved::warned(&table, &found, names, importer);
-    let moved = content::moved::entry(&table, &found).filter(|entry| resources.find(&entry.to).is_some());
-    match moved {
-        Some(_) if !taken.is_empty() => {
-            if names.iter().any(|name| name == "default") {
-                taken.push("default".to_owned());
-            }
-            Ok(format!("{MOVED}{found}?{}", taken.join(",")))
-        }
-        _ => Ok(found),
-    }
-}
-
-fn shim(
-    resources: &Resources,
-    id: &str,
-    found: &str,
-    names: &str,
-    seen: &mut BTreeSet<String>,
-    modules: &mut Vec<(String, String)>,
-) -> Result<(), String> {
-    let table = content::moved::table();
-    let entry = content::moved::entry(&table, found).ok_or_else(|| format!("the module {id} was not found"))?;
-    visit(resources, found, seen, modules)?;
-    visit(resources, &entry.to, seen, modules)?;
-    let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
-    let (kept, moved): (Vec<&str>, Vec<&str>) = names.split(',').partition(|name| *name == "default");
-    let mut code =
-        format!("export * from {};\nexport {{ {} }} from {};\n", quoted(found), moved.join(", "), quoted(&entry.to));
-    if !kept.is_empty() {
-        code.push_str(&format!("export {{ default }} from {};\n", quoted(found)));
-    }
-    modules.push((id.to_owned(), code));
-    Ok(())
+    Ok(content::moved::bridged(&content::moved::table(), &found, names, importer, &|path| {
+        resources.find(path).is_some()
+    }))
 }
 
 fn normalized(path: &Path) -> Option<String> {

@@ -5,6 +5,8 @@ mod embedded {
 }
 
 #[cfg(test)]
+mod bridge_tests;
+#[cfg(test)]
 mod bundle;
 mod edit;
 #[cfg(test)]

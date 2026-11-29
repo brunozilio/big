@@ -53,6 +53,46 @@ pub fn warned(table: &[Moved], found: &str, names: &[String], importer: &str) ->
     taken
 }
 
+pub const BRIDGE: &str = "@moved/";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bridge {
+    pub from: String,
+    pub to: String,
+    pub code: String,
+}
+
+pub fn bridged(
+    table: &[Moved],
+    found: &str,
+    names: &[String],
+    importer: &str,
+    exists: &dyn Fn(&str) -> bool,
+) -> String {
+    let mut taken = warned(table, found, names, importer);
+    let ready = entry(table, found).is_some_and(|entry| exists(&entry.to));
+    if !ready || taken.is_empty() {
+        return found.to_owned();
+    }
+    if names.iter().any(|name| name == "default") {
+        taken.push("default".to_owned());
+    }
+    format!("{BRIDGE}{found}?{}", taken.join(","))
+}
+
+pub fn bridge(table: &[Moved], id: &str) -> Option<Result<Bridge, String>> {
+    let (found, names) = id.strip_prefix(BRIDGE)?.split_once('?')?;
+    let Some(entry) = entry(table, found) else { return Some(Err(format!("the module {id} was not found"))) };
+    let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+    let (kept, moved): (Vec<&str>, Vec<&str>) = names.split(',').partition(|name| *name == "default");
+    let mut code =
+        format!("export * from {};\nexport {{ {} }} from {};\n", quoted(found), moved.join(", "), quoted(&entry.to));
+    if !kept.is_empty() {
+        code.push_str(&format!("export {{ default }} from {};\n", quoted(found)));
+    }
+    Some(Ok(Bridge { from: found.to_owned(), to: entry.to.clone(), code }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

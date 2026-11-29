@@ -45,8 +45,7 @@ fn resolve(folder: Option<&Path>, from: &str, spec: &str, names: &[String]) -> R
     let found =
         super::retired::resolve(&super::retired::table(), &candidates, &|candidate| exists(folder, candidate), from)
             .ok_or_else(|| format!("the import {spec} of {from} was not found"))?;
-    super::moved::warned(&super::moved::table(), &found, names, from);
-    Ok(found)
+    Ok(super::moved::bridged(&super::moved::table(), &found, names, from, &|path| exists(folder, path)))
 }
 
 fn source_in(folder: Option<&Path>, path: &str) -> Option<String> {
@@ -60,6 +59,13 @@ fn visit(
     modules: &mut Vec<(String, String)>,
 ) -> Result<(), String> {
     if !seen.insert(path.to_owned()) {
+        return Ok(());
+    }
+    if let Some(bridge) = super::moved::bridge(&super::moved::table(), path) {
+        let bridge = bridge?;
+        visit(folder, &bridge.from, seen, modules)?;
+        visit(folder, &bridge.to, seen, modules)?;
+        modules.push((path.to_owned(), bridge.code));
         return Ok(());
     }
     let text = source_in(folder, path).ok_or_else(|| format!("the module {path} was not found"))?;
