@@ -15,7 +15,7 @@ use tower::ServiceExt;
 async fn sent(world: &World, headers: &[(&str, &str)], token: &str, body: &Value) -> Value {
     let mut request = Request::builder()
         .method(Method::POST)
-        .uri(brand::mcp::ROUTE.trim())
+        .uri(brand::mcp_server::ROUTE.trim())
         .header("host", "127.0.0.1:7999")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {token}"));
@@ -29,7 +29,7 @@ async fn sent(world: &World, headers: &[(&str, &str)], token: &str, body: &Value
 }
 
 async fn asked(world: &World, headers: &[(&str, &str)], body: &Value) -> Value {
-    let file = world.dir.path().join("data").join(brand::mcp::TOKEN_FILE.trim());
+    let file = world.dir.path().join("data").join(brand::mcp_server::TOKEN_FILE.trim());
     if !file.exists() {
         sent(world, &[], "none", &json!({})).await;
     }

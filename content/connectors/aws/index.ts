@@ -1,4 +1,4 @@
-import { type Creds, type Language, decode, regional, fetchJson, form, missing, optionalText, pick, setting, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, decode, regional, fetchJson, form, missing, optionalText, pick, setting, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { binding, bindingField, cloud, options, summaryOf } from "sdk/connectors/contracts.ts";
 import { chosenIn, environmentOptions } from "sdk/connectors/environments.ts";
 import { caller, keysOf, type Keys } from "./sts.ts";
@@ -9,6 +9,20 @@ export { sso } from "./sso.ts";
 export { secret, secretEnvironment } from "./secret.ts";
 
 const PAGES = 20;
+
+export const config: ConfigSchema = {
+  login_client_id: { required: true, default: "arn:aws:signin:::devtools/same-device", description: "The client the console sign-in uses" },
+  login_redirect: { required: true, default: "http://127.0.0.1:{port}/oauth/callback", description: "Where the console sign-in returns, with {port}" },
+  region: { required: true, default: "us-east-1", description: "The region used when none is entered" },
+  signin_url: { required: true, default: "https://{region}.signin.aws.amazon.com", description: "The console sign-in, with {region}" },
+  oidc_url: { required: true, default: "https://oidc.{region}.amazonaws.com", description: "The IAM Identity Center OIDC service, with {region}" },
+  portal_url: { required: true, default: "https://portal.sso.{region}.amazonaws.com", description: "The IAM Identity Center portal, with {region}" },
+  sts_url: { required: true, default: "https://sts.{region}.amazonaws.com/", description: "The STS service, with {region}" },
+  sso_scopes: { required: true, default: "sso:account:access", description: "The IAM Identity Center scopes, separated by spaces" },
+  client_name: { required: true, default: "botocore-client-default", description: "The name the IAM Identity Center client registers with" },
+  task_credentials_url: { required: true, default: "http://169.254.170.2{path}", description: "The container credentials endpoint, with {path}" },
+  secrets_url: { required: true, default: "https://secretsmanager.{region}.amazonaws.com/", description: "The Secrets Manager service, with {region}" },
+};
 
 const regionOf = (ctx, creds: Creds) => setting(creds, "region") ?? ctx.config.region;
 

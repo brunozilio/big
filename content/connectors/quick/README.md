@@ -6,7 +6,7 @@ and knowledge, and returns `{ answer, sources, thread }`. Passing `thread`
 back continues the same conversation; `mode` picks `fast`, `smart` or
 `advanced`.
 
-## Sign-in (loopback in two hops, port `[quick].loopback_port`)
+## Sign-in (loopback in two hops, port `loopback_port` of the `config` export)
 
 1. `begin` opens Quick's discovery page (`social_url`, or `enterprise_url`
    when `discovery = "enterprise"`) with

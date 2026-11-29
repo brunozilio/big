@@ -1,4 +1,4 @@
-import { type Creds, type Language, connect, fail, optionalText, pick, text, tokenField, unknownAction } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, connect, fail, optionalText, pick, text, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { binding, bindingField, changes } from "sdk/connectors/contracts.ts";
 import { TEXT, event } from "sdk/connectors/events.ts";
 
@@ -9,6 +9,11 @@ export const EXECUTING = "executing";
 export const DONE = "done";
 export const CANCELLED = "cancelled";
 const KEY_BASE = 4830;
+
+export const config: ConfigSchema = {
+  approval_seconds: { default: "30", description: "How long a change waits for approval, in seconds" },
+  execution_seconds: { default: "30", description: "How long a change takes to run, in seconds" },
+};
 const UPDATABLE = ["title", "start", "end", "settings", "tasks", "notes", "attachments", "versions", "description"];
 const SHOWN = ["title", "environment", "start", "end", "settings", "requester"];
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;

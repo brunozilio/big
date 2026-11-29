@@ -39,7 +39,7 @@ enum Internal {
     #[command(name = server::GIT_CREDENTIAL_COMMAND, hide = true, about = "Answer git with an agent's repository credentials")]
     GitCredential(git_credential::Args),
     #[command(
-        name = brand::mcp::COMMAND,
+        name = brand::mcp_server::COMMAND,
         about = "Serve the MCP resources the content declares (browser, memory, connectors…) on stdin/stdout, for another agent to use"
     )]
     Mcp(mcp::Args),
@@ -232,9 +232,9 @@ mod tests {
 
     #[test]
     fn the_mcp_command_takes_the_resources_to_serve() {
-        let cli = Cli::parse_from([brand::COMMAND, brand::mcp::COMMAND, "memory", "browser", "--project", "/repo"]);
+        let cli = Cli::parse_from([brand::COMMAND, brand::mcp_server::COMMAND, "memory", "browser", "--project", "/repo"]);
         assert!(matches!(cli.command, Some(Internal::Mcp(_))));
-        assert!(Cli::try_parse_from([brand::COMMAND, brand::mcp::COMMAND]).is_err());
+        assert!(Cli::try_parse_from([brand::COMMAND, brand::mcp_server::COMMAND]).is_err());
     }
 
     #[test]

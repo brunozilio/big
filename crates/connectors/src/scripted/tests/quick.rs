@@ -14,6 +14,8 @@ use crate::provider::Provider;
 
 const DISCOVERED: &str = "https://identitycenter.amazonaws.com/ssoins-1";
 const TENANT: &str = "https://qbs-cell1.dp.appintegrations.us-east-1.prod.plato.ai.aws.dev";
+const OIDC_USER_AGENT: &str = "Boto3/1.43.121 md/Botocore#1.43.121 md/awscrt#0.32.2 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.12.15 md/pyimpl#CPython m/Z,D,b cfg/retry-mode#legacy Botocore/1.43.121";
+const CHAT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) AWSQuick/1.2.4759 Chrome/150.0.7871.250 Electron/43.8.7 Safari/537.36";
 
 fn sign_in() -> Loopback {
     let AuthSpec::Loopback(sign_in) = loaded("quick").descriptor().auth else { panic!("not loopback") };
@@ -54,8 +56,8 @@ async fn the_sign_in_discovers_the_account_then_registers_and_authorizes_at_its_
     assert!(begun.url.ends_with("%3A18093%3A1.2.4759"), "{}", begun.url);
     let registered = body(&http.sent()[0].body_text());
     assert_eq!(registered["issuerUrl"], DISCOVERED);
-    assert_eq!(registered["clientName"], brand::quick::CLIENT_NAME);
-    assert_eq!(http.sent()[0].header_value("user-agent"), Some(brand::quick::OIDC_USER_AGENT));
+    assert_eq!(registered["clientName"], "AmazonQuick-Desktop");
+    assert_eq!(http.sent()[0].header_value("user-agent"), Some(OIDC_USER_AGENT));
     assert_eq!(registered["redirectUris"], json!(["http://127.0.0.1:18093"]));
     assert!(next.url.starts_with("https://oidc.us-east-1.amazonaws.com/authorize?"), "{}", next.url);
     assert!(next.url.contains("client_id=cid") && next.url.contains("code_challenge_method=S256"), "{}", next.url);
@@ -174,8 +176,8 @@ async fn a_question_is_answered_with_its_sources_on_the_thread_asked() {
     assert!(
         path.starts_with(&format!(
             "{} {} /streaming/quickwork-chat-bidirectional-stream?surfaceType=QUICK_WORK_DESKTOP_MAC&token=at&",
-            brand::quick::CHAT_USER_AGENT,
-            brand::quick::CHAT_ORIGIN
+            CHAT_USER_AGENT,
+            "file://"
         )) && path.ends_with("&channel=prod"),
         "{path}"
     );

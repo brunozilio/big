@@ -58,13 +58,13 @@ async fn the_authorize_url_is_the_one_the_command_line_opens() {
     let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     let get = |key: &str| query.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
     assert!(started.url.starts_with("https://us-east-1.signin.aws.amazon.com/v1/authorize?"), "{}", started.url);
-    assert_eq!(get("client_id").as_deref(), Some(brand::aws::LOGIN_CLIENT_ID));
+    assert_eq!(get("client_id").as_deref(), Some(super::LOGIN_CLIENT_ID));
     assert_eq!(get("code_challenge_method").as_deref(), Some("SHA-256"));
     assert_eq!(get("scope").as_deref(), Some("openid"));
     assert_eq!(get("redirect_uri").as_deref(), Some("http://127.0.0.1:7420/oauth/callback"));
     assert_eq!(get("code_challenge"), Some(challenge(&started.verifier)));
     assert_eq!(get("state").as_deref(), Some(started.state.as_str()));
-    assert_eq!(login().0.name(), brand::aws::LOGIN_CLIENT_ID);
+    assert_eq!(login().0.name(), super::LOGIN_CLIENT_ID);
 }
 
 #[tokio::test]
@@ -108,7 +108,7 @@ async fn a_refresh_reuses_the_proof_key_and_keeps_the_account() {
     let body = http.sent()[1].body_json();
     assert_eq!(
         body,
-        json!({ "clientId": brand::aws::LOGIN_CLIENT_ID, "grantType": "refresh_token", "refreshToken": "rt1" })
+        json!({ "clientId": super::LOGIN_CLIENT_ID, "grantType": "refresh_token", "refreshToken": "rt1" })
     );
     assert!(verified(http.sent()[1].header_value("dpop").unwrap_or_default(), &http.sent()[1].url));
     let refused = flow.0.refresh(&http, &fresh, now()).await;

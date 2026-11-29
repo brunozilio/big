@@ -19,37 +19,6 @@ shared_sign_in_any = "figma"
 shared_sign_in = "service"
 shared_sign_in_any = ""
 
-[zephyr]
-mcp_url = "https://zephyr.mcp.smartbear.com/mcp"
-oauth_redirect = "http://127.0.0.1:33418/oauth/callback"
-scopes = "api"
-
-[microsoft]
-client_id = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
-tenant = "common"
-authorize_url = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize"
-token_url = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-graph = "https://graph.microsoft.com/v1.0"
-scopes = "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite.All Sites.Read.All Chat.ReadWrite"
-
-[aws]
-login_client_id = "arn:aws:signin:::devtools/same-device"
-login_redirect = "http://127.0.0.1:{port}/oauth/callback"
-region = "us-east-1"
-signin_url = "https://{region}.signin.aws.amazon.com"
-oidc_url = "https://oidc.{region}.amazonaws.com"
-portal_url = "https://portal.sso.{region}.amazonaws.com"
-sts_url = "https://sts.{region}.amazonaws.com/"
-sso_scopes = "sso:account:access"
-client_name = "botocore-client-default"
-task_credentials_url = "http://169.254.170.2{path}"
-secrets_url = "https://secretsmanager.{region}.amazonaws.com/"
-
-[datadog]
-mcp_url = "https://mcp.{site}/v1/mcp"
-site = "datadoghq.com"
-sites = "datadoghq.com=US1 us3.datadoghq.com=US3 us5.datadoghq.com=US5 datadoghq.eu=EU1 ap1.datadoghq.com=AP1 ap2.datadoghq.com=AP2 uk1.datadoghq.com=UK1"
-
 [claude]
 client_id = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 anthropic_beta = "claude-code-20250219,oauth-2025-04-20"
@@ -133,29 +102,6 @@ region = "us-east-1"
 profile_regions = "us-east-1 eu-central-1"
 client_name = "Kiro CLI"
 origin = "KIRO_CLI"
-
-[quick]
-client_name = "AmazonQuick-Desktop"
-oidc_user_agent = "Boto3/1.43.121 md/Botocore#1.43.121 md/awscrt#0.32.2 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.12.15 md/pyimpl#CPython m/Z,D,b cfg/retry-mode#legacy Botocore/1.43.121"
-social_url = "https://quick.aws.com/sn?qwSurface={surface}"
-enterprise_url = "https://quicksight.aws.amazon.com/sn/start/app-integrations/quickwork-enterprise-login?qwSurface={surface}"
-discovery = "social"
-surface = "desktop:{nonce}:{port}:{version}"
-app_version = "1.2.4759"
-surface_type = "QUICK_WORK_DESKTOP_MAC"
-oidc_url = "https://oidc.{region}.amazonaws.com"
-scopes = "quicksight:read_write"
-loopback_port = "18093"
-redirect = "http://127.0.0.1:{port}"
-chat_path = "/streaming/quickwork-chat-bidirectional-stream"
-chat_user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) AWSQuick/1.2.4759 Chrome/150.0.7871.250 Electron/43.8.7 Safari/537.36"
-chat_origin = "file://"
-channel = "prod"
-modes = "fast smart advanced"
-default_mode = "smart"
-timezone = "America/Sao_Paulo"
-locale = "pt-BR"
-answer_seconds = "240"
 
 [llamacpp]
 hub = "https://huggingface.co"
@@ -256,7 +202,7 @@ logic_signature_file = ""
 logic_key_file = ""
 files_folder = "browser-files"
 
-[mcp]
+[mcp_server]
 route = "/mcp"
 token_file = "mcp.token"
 command = "mcp"
@@ -280,10 +226,6 @@ call_ms = 120000
 window_ms = 2000
 poll_ms = 10000
 wait_ms = 90000
-
-[mock_changes]
-approval_seconds = "30"
-execution_seconds = "30"
 
 [workflow]
 default = "default"
@@ -343,10 +285,6 @@ offer = "500"
 idle_ms = "1000"
 first_wait_ms = "1000"
 most_wait_ms = "60000"
-
-[webhook_jsonl]
-url = ""
-batch = "100"
 
 [traces]
 otlp_endpoint = ""
@@ -412,6 +350,3 @@ person_usd = ""
 region = ""
 training = ""
 retention_days = ""
-
-[figma]
-host = "figma.com"

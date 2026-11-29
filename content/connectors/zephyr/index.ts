@@ -12,14 +12,14 @@ export const API_TOKEN = "api_token";
 type Ctx = { config: { mcp_url: string; oauth_redirect: string; scopes: string; region: string; regions: string } } & Record<string, any>;
 
 export const config: ConfigSchema = {
-  mcp_url: { required: true, description: "The Zephyr MCP server" },
+  mcp_url: { required: true, default: "https://zephyr.mcp.smartbear.com/mcp", description: "The Zephyr MCP server" },
   region: { default: "us", description: "The REST API region used when none is entered" },
   regions: {
     default: "us=https://api.zephyrscale.smartbear.com/v2 eu=https://eu.api.zephyrscale.smartbear.com/v2",
     description: "The REST API of each region as region=base URL, separated by spaces",
   },
-  oauth_redirect: { required: true, description: "Where the sign-in returns, on this computer" },
-  scopes: { required: true, description: "The OAuth scopes, separated by spaces" },
+  oauth_redirect: { required: true, default: "http://127.0.0.1:33418/oauth/callback", description: "Where the sign-in returns, on this computer" },
+  scopes: { required: true, default: "api", description: "The OAuth scopes, separated by spaces" },
 };
 
 export function provider() {

@@ -1,10 +1,12 @@
-import { type Creds, type Language, classOf, connect, fail, missing, pick, setting, tokenField, unknownAction } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, classOf, connect, fail, missing, pick, setting, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { mcp } from "sdk/connectors/contracts.ts";
 
 export const URL_FIELD = "url";
 export const LABEL = "label";
 
 type State = { server?: string };
+
+export const config: ConfigSchema = {};
 
 export function enteredUrl(ctx, fields: Record<string, unknown>, language: Language): string {
   const url = typeof fields?.[URL_FIELD] === "string" ? (fields[URL_FIELD] as string).trim() : "";

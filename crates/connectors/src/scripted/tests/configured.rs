@@ -81,3 +81,24 @@ fn every_shipped_connector_s_section_meets_the_schema_it_declares() {
             .unwrap_or_else(|error| panic!("{entry}: {error}"));
     }
 }
+
+#[test]
+fn no_shipped_connector_takes_a_section_of_the_platform_config() {
+    let built = Configuration::built();
+    for entry in super::super::entries() {
+        let named = entry.rsplit('/').nth(1).unwrap_or_default();
+        assert!(built.section(named).is_empty(), "{entry}: the defaults belong in the connector's config export");
+    }
+}
+
+#[test]
+fn a_connector_takes_its_declared_defaults_and_the_config_file_still_overrides_them() {
+    let entry = format!("{FOLDER}figma/{ENTRY}");
+    let host = |configuration: &Configuration| {
+        ScriptedProvider::load_with(None, &entry, configuration)
+            .map(|provider| provider.script.data["config"]["host"].clone())
+    };
+    assert_eq!(host(&Configuration::built()), Ok(serde_json::json!("figma.com")));
+    let changed = Configuration::built().with_text("[figma]\nhost = \"figma.test\"\n");
+    assert_eq!(host(&changed), Ok(serde_json::json!("figma.test")));
+}

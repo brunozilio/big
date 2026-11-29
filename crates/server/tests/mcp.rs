@@ -50,15 +50,15 @@ async fn asked(
 }
 
 fn token(world: &World) -> String {
-    let file = world.dir.path().join("data").join(brand::mcp::TOKEN_FILE.trim());
+    let file = world.dir.path().join("data").join(brand::mcp_server::TOKEN_FILE.trim());
     std::fs::read_to_string(file).unwrap_or_default().trim().to_owned()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn another_agent_reaches_the_browser_tools_with_the_token() {
     let world = World::new().await;
-    assert_eq!(brand::mcp::ROUTE.trim(), ROUTE);
-    assert_eq!(brand::mcp::RESOURCES_HEADER.trim(), "mcp-resources");
+    assert_eq!(brand::mcp_server::ROUTE.trim(), ROUTE);
+    assert_eq!(brand::mcp_server::RESOURCES_HEADER.trim(), "mcp-resources");
     let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
     let (status, _, refused) = call(&world, Some("wrong"), None, &list).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");

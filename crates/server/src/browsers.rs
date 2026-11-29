@@ -78,7 +78,7 @@ fn status_of(ctx: &Ctx, person: &Principal) -> ApiResult<Value> {
             "headers": { crate::mcp::resources_header(): resource },
             "command": [
                 std::env::current_exe().unwrap_or_default(),
-                PathBuf::from(brand::mcp::COMMAND.trim()),
+                PathBuf::from(brand::mcp_server::COMMAND.trim()),
                 PathBuf::from(&resource),
             ],
         })),

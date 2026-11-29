@@ -13,7 +13,7 @@ const KINDS = new Set(["file", "design", "proto", "board", "slides", "buzz", "ma
 type Ctx = { config: { host: string } } & Record<string, any>;
 
 export const config: ConfigSchema = {
-  host: { required: true, description: "The Figma domain the links and the API live on" },
+  host: { required: true, default: "figma.com", description: "The Figma domain the links and the API live on" },
   protocol: { description: "The scheme of the desktop app's links; the first label of the host by default" },
 };
 

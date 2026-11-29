@@ -41,10 +41,10 @@ fn not_running() -> String {
 
 fn target(data: &Path) -> Result<(String, String), String> {
     let address = crate::instance::address(data).ok_or_else(not_running)?;
-    let token = std::fs::read_to_string(data.join(brand::mcp::TOKEN_FILE.trim()))
+    let token = std::fs::read_to_string(data.join(brand::mcp_server::TOKEN_FILE.trim()))
         .map(|text| text.trim().to_owned())
         .map_err(|_| not_running())?;
-    let url = format!("{}{}", address.trim_end_matches('/'), brand::mcp::ROUTE.trim());
+    let url = format!("{}{}", address.trim_end_matches('/'), brand::mcp_server::ROUTE.trim());
     Ok((url, token))
 }
 
@@ -74,11 +74,11 @@ impl Bridge {
         let mut headers = vec![
             ("Authorization", authorization.as_str()),
             ("Content-Type", "application/json"),
-            (brand::mcp::RESOURCES_HEADER.trim(), self.resources.as_str()),
-            (brand::mcp::PROJECT_HEADER.trim(), self.project.as_str()),
+            (brand::mcp_server::RESOURCES_HEADER.trim(), self.resources.as_str()),
+            (brand::mcp_server::PROJECT_HEADER.trim(), self.project.as_str()),
         ];
         if let Some(connection) = &self.connection {
-            headers.push((brand::mcp::CONNECTION_HEADER.trim(), connection.as_str()));
+            headers.push((brand::mcp_server::CONNECTION_HEADER.trim(), connection.as_str()));
         }
         let session = self.session.clone().unwrap_or_default();
         if !session.is_empty() {

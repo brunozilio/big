@@ -24,23 +24,23 @@ mod session_reads;
 mod traced;
 
 pub fn route() -> &'static str {
-    brand::mcp::ROUTE.trim()
+    brand::mcp_server::ROUTE.trim()
 }
 
 pub fn resources_header() -> &'static str {
-    brand::mcp::RESOURCES_HEADER.trim()
+    brand::mcp_server::RESOURCES_HEADER.trim()
 }
 
 fn project_header() -> &'static str {
-    brand::mcp::PROJECT_HEADER.trim()
+    brand::mcp_server::PROJECT_HEADER.trim()
 }
 
 fn connection_header() -> &'static str {
-    brand::mcp::CONNECTION_HEADER.trim()
+    brand::mcp_server::CONNECTION_HEADER.trim()
 }
 
 pub fn token_file(data: &Path) -> PathBuf {
-    data.join(brand::mcp::TOKEN_FILE.trim())
+    data.join(brand::mcp_server::TOKEN_FILE.trim())
 }
 
 pub fn token(data: &Path) -> std::io::Result<String> {

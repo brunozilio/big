@@ -7,10 +7,14 @@ export const SITE = "site";
 type Ctx = { config: { site: string; sites: string; mcp_url: string; api_url: string } } & Record<string, any>;
 
 export const config: ConfigSchema = {
-  mcp_url: { required: true, description: "The MCP server, with {site} for the chosen site" },
+  mcp_url: { required: true, default: "https://mcp.{site}/v1/mcp", description: "The MCP server, with {site} for the chosen site" },
   api_url: { default: "https://api.{site}", description: "The REST API a service account reaches, with {site} for the chosen site" },
-  site: { required: true, description: "The site used when none is entered" },
-  sites: { required: true, description: "The known sites as site=label, separated by spaces" },
+  site: { required: true, default: "datadoghq.com", description: "The site used when none is entered" },
+  sites: {
+    required: true,
+    default: "datadoghq.com=US1 us3.datadoghq.com=US3 us5.datadoghq.com=US5 datadoghq.eu=EU1 ap1.datadoghq.com=AP1 ap2.datadoghq.com=AP2 uk1.datadoghq.com=UK1",
+    description: "The known sites as site=label, separated by spaces",
+  },
 };
 
 export const sites = (ctx: Ctx): string[][] => entries(ctx.config.sites);

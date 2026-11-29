@@ -1,4 +1,4 @@
-import { type Creds, type Language, fail, pick, text, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, fail, pick, text, tokenAlternative, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { binding, email, files, messaging } from "sdk/connectors/contracts.ts";
 import { type Api, apiOf, get } from "./graph.ts";
 import { createEvent, listEvents } from "./calendar.ts";
@@ -9,6 +9,27 @@ import { listMessages, message, reply, send } from "./mail.ts";
 export { signIn } from "./login.ts";
 
 type Ctx = { config: { graph: string } } & Record<string, any>;
+
+export const config: ConfigSchema = {
+  client_id: { required: true, default: "14d82eec-204b-4c2f-b7e8-296a70dab67e", description: "The application the sign-in uses" },
+  tenant: { required: true, default: "common", description: "The directory the sign-in goes to" },
+  authorize_url: {
+    required: true,
+    default: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
+    description: "Where the sign-in starts, with {tenant} for the directory",
+  },
+  token_url: {
+    required: true,
+    default: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
+    description: "Where the sign-in gets the token, with {tenant} for the directory",
+  },
+  graph: { required: true, default: "https://graph.microsoft.com/v1.0", description: "The Microsoft Graph API" },
+  scopes: {
+    required: true,
+    default: "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite.All Sites.Read.All Chat.ReadWrite",
+    description: "The OAuth scopes, separated by spaces",
+  },
+};
 
 export function provider() {
   return {
