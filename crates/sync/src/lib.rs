@@ -22,4 +22,4 @@ pub use policy::{FieldPolicy, ReconcilePolicy};
 pub use push::{Pushed, push, push_impediment, push_status};
 pub use runner::{PollReport, ReconcileReport, Synchronizer, TickReport};
 pub use sink::EventSink;
-pub use view::{ItemView, StoreView};
+pub use view::{ItemView, Policies, StoreView};

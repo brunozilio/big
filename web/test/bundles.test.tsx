@@ -134,4 +134,26 @@ describe('pacotes declarados pelo workflow', () => {
     await waitFor(() => expect(result.current.bundles).toBe(true))
     expect(reached).toEqual([])
   })
+
+  test('no modo mock, o workflow próprio vem da pasta dos repositórios da aplicação', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const shared = await api.groupingWorkflow()
+    const own = await api.groupingWorkflow('app-checkout')
+    const checkout = (await api.applications()).find((application) => application.id === 'app-checkout')
+    if (!checkout) throw new Error('a aplicação Checkout do mock')
+    const folder = checkout.repositories[0]?.directory ?? ''
+    const copy = await api.createApplication({ name: 'Outra loja', repositories: [{ id: 'r-outra', directory: folder, run: [], verify: [] }] })
+    expect(await api.groupingWorkflow(copy.id)).toEqual(own)
+    const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
+    const made = await api.createItem({ ...base, application: copy.id, workflow: own.workflow ?? undefined })
+    expect(made.groups).toEqual(own.commands)
+    const trimmed = await api.saveApplication({ ...checkout, repositories: checkout.repositories.slice(1) })
+    expect(trimmed.repositories.some((repository) => repository.directory === folder)).toBe(false)
+    expect(await api.groupingWorkflow('app-checkout')).toEqual(shared)
+    await expect(api.createItem({ ...base, application: 'app-checkout', workflow: own.workflow ?? undefined })).rejects.toThrow()
+    setApi(api)
+    const { result } = renderHook(() => usePackageBoard([], copy.id))
+    await waitFor(() => expect(result.current.bundles).toBe(true))
+    expect(reached).toEqual([])
+  })
 })

@@ -7,7 +7,7 @@ use domain::effect::EffectOutcome;
 use domain::workflow::{ItemId, StepState, WorkItem, WorkflowEvent};
 use domain::{AskId, Decision};
 use serde_json::{Value, json};
-use sync::{Health, ReconcilePolicy, StoreView, Synchronizer};
+use sync::{Health, StoreView, Synchronizer};
 use tokio::sync::broadcast;
 
 use crate::asks::PendingAsk;
@@ -127,10 +127,6 @@ impl Orchestrator {
 
     pub fn workflows(&self) -> Vec<String> {
         self.shared.config.resources.workflows()
-    }
-
-    pub fn skills(&self) -> Vec<String> {
-        self.shared.config.resources.skills()
     }
 
     pub fn create_item(&self, workflow: &str, input: Value) -> Result<ItemId> {
@@ -464,6 +460,10 @@ impl Orchestrator {
         self.shared.resources_for(within).workflows()
     }
 
+    pub fn skills_within(&self, within: &Value) -> Vec<String> {
+        self.shared.resources_for(within).skills()
+    }
+
     pub fn describe_within(&self, workflow: &str, within: &Value) -> Value {
         let script = self.shared.script_within(within, workflow);
         script.map(|script| script.described.clone()).unwrap_or(Value::Null)
@@ -546,19 +546,8 @@ fn mentions(input: &Value, subject: &str) -> bool {
 }
 
 fn start_sync(shared: &Arc<Shared>) {
-    let view = Arc::new(StoreView::new(Arc::clone(&shared.store)));
-    for workflow in shared.config.resources.workflows() {
-        let Ok(script) = shared.script(&workflow) else { continue };
-        for shape in script.described["workflows"].as_array().cloned().unwrap_or_default() {
-            let policy = ReconcilePolicy::from_workflow(&shape["reconcile"]);
-            if shape["name"] == script.target["workflow"] {
-                view.set_policy(&workflow, policy);
-            }
-            if let Some(name) = shape["name"].as_str() {
-                view.set_policy(name, policy);
-            }
-        }
-    }
+    let declared = Arc::new(crate::sink::DeclaredPolicies::new(Arc::downgrade(shared)));
+    let view = Arc::new(StoreView::declared_by(Arc::clone(&shared.store), declared));
     let sink = Arc::new(KernelSink::new(Arc::downgrade(shared)));
     let synchronizer = Arc::new(Synchronizer::new(
         Arc::clone(&shared.store),

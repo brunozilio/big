@@ -12,18 +12,39 @@ pub fn id_of(input: &Value) -> Option<String> {
     input["application"]["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
-pub fn live(store: &Store, input: &Value) -> Value {
-    let found = id_of(input).and_then(|id| store.application(&id).ok().flatten());
-    let Some(application) = found else { return input.clone() };
+pub const TARGETED: &str = "repositories";
+
+fn targeted(input: &Value) -> Option<Vec<&str>> {
+    let ids: Vec<&str> = input[TARGETED].as_array()?.iter().filter_map(Value::as_str).collect();
+    (!ids.is_empty()).then_some(ids)
+}
+
+fn stored(store: &Store, input: &Value, narrowed: bool) -> Option<Application> {
+    let mut application = id_of(input).and_then(|id| store.application(&id).ok().flatten())?;
+    if let Some(ids) = targeted(input).filter(|_| narrowed) {
+        application.repositories.retain(|repository| ids.contains(&repository.id.as_str()));
+    }
+    Some(application)
+}
+
+fn with_repositories(input: &Value, application: Option<Application>) -> Value {
+    let Some(application) = application else { return input.clone() };
     let Ok(repositories) = serde_json::to_value(&application.repositories) else { return input.clone() };
     let mut input = input.clone();
     input["application"]["repositories"] = repositories;
     input
 }
 
+pub fn live(store: &Store, input: &Value) -> Value {
+    with_repositories(input, stored(store, input, true))
+}
+
+pub fn whole(store: &Store, input: &Value) -> Value {
+    with_repositories(input, stored(store, input, false))
+}
+
 pub fn current(store: &Store, input: &Value) -> Value {
-    let found = id_of(input).and_then(|id| store.application(&id).ok().flatten());
-    found.map_or(Value::Null, |application| crate::provenance::snapshot(store, &application))
+    stored(store, input, true).map_or(Value::Null, |application| crate::provenance::snapshot(store, &application))
 }
 
 pub fn environment(store: &Store, input: &Value) -> Vec<(String, String)> {

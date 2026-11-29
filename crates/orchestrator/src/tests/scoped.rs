@@ -176,3 +176,87 @@ async fn a_schedule_only_an_application_declares_opens_an_item_of_that_applicati
     made.sort_by(|left, right| left.0.cmp(&right.0));
     assert_eq!(made, vec![("daily".to_owned(), Value::Null), ("nightly".to_owned(), json!("shop"))]);
 }
+
+const SETTLED: &str = r#"import { workflow } from "sdk";
+export default workflow({
+  name: "settled",
+  reconcile: { status: "STATUS" },
+  async run(ctx) { return await ctx.waitHuman([]); },
+});"#;
+
+async fn policies_of(kernel: &Handle) -> Vec<(Value, sync::FieldPolicy)> {
+    use sync::ItemView as _;
+    let declared = Arc::new(crate::sink::DeclaredPolicies::new(Arc::downgrade(&kernel.shared)));
+    let view = sync::StoreView::declared_by(Arc::clone(&kernel.shared.store), declared);
+    let active = view.active().await.expect("active");
+    let mut found: Vec<(Value, sync::FieldPolicy)> = active
+        .iter()
+        .map(|desired| {
+            let item = kernel.item(&desired.item).expect("store").expect("item");
+            (item.input["application"]["id"].clone(), desired.policy.status)
+        })
+        .collect();
+    found.sort_by_key(|(application, _)| application.to_string());
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reconcile_policy_comes_from_the_workflow_of_the_item_s_own_application() {
+    let world = World::new();
+    world.workflow("settled", &SETTLED.replace("STATUS", "local"));
+    let remote = folder(&world, "remote", &[("workflows/settled.ts", &SETTLED.replace("STATUS", "remote"))]);
+    let local = folder(&world, "plain", &[]);
+    world.store().save_application(&tracked("far", vec![repository("r", &remote)])).expect("far");
+    world.store().save_application(&tracked("near", vec![repository("n", &local)])).expect("near");
+    let kernel = world.start().await;
+    for application in ["far", "near"] {
+        let input = json!({ "title": application, "application": { "id": application } });
+        kernel.create_item("settled", input).expect("item");
+    }
+    kernel.create_item("settled", json!({ "title": "solto" })).expect("loose");
+    let found = policies_of(&kernel).await;
+    assert_eq!(
+        found,
+        vec![
+            (json!("far"), sync::FieldPolicy::Remote),
+            (json!("near"), sync::FieldPolicy::Local),
+            (Value::Null, sync::FieldPolicy::Local),
+        ]
+    );
+}
+
+const SWEPT: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "swept",
+  triggers: [on("schedule", { cron: "0 5 * * *", applications: "security", zone: "America/Sao_Paulo", title: "Varrida" })],
+  async run(ctx) { return await ctx.waitHuman([]); },
+});"#;
+
+fn ids(listed: &Value) -> Vec<String> {
+    let listed = listed.as_array().cloned().unwrap_or_default();
+    listed.iter().filter_map(|repository| repository["id"].as_str().map(str::to_owned)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_application_s_own_schedule_per_repository_carries_only_the_targeted_repository() {
+    let world = World::new();
+    let holder = folder(&world, "holder", &[("workflows/swept.ts", SWEPT)]);
+    let scanned = folder(&world, "scanned", &[]);
+    let mut target = repository("scanned", &scanned);
+    target.bindings = Bindings::from([("security".to_owned(), Binding::new("c1", "guid-scanned"))]);
+    world.store().save_application(&tracked("shop", vec![repository("holder", &holder), target])).expect("shop");
+    let kernel = world.start().await;
+    let five = date(2026, 11, 24).at(5, 0, 17, 0).in_tz("America/Sao_Paulo").expect("zoned");
+    assert_eq!(kernel.tick_schedules(&five).expect("tick"), 1);
+    let items = kernel.items().expect("items");
+    let kept = kernel.item(&items[0].id).expect("store").expect("item");
+    assert_eq!(kept.workflow, "swept");
+    assert_eq!(ids(&kept.input["application"]["repositories"]), ["scanned"]);
+    assert_eq!(kept.input["repositories"], json!(["scanned"]));
+    assert!(kernel.shared.script_for(&kept).is_ok(), "the workflow still comes from the application's folders");
+    let checkouts: Vec<String> = kernel.shared.checkouts(&kept).into_iter().map(|checkout| checkout.id).collect();
+    assert_eq!(checkouts, ["scanned"]);
+    let current = crate::application::current(&kernel.shared.store, &kept.input);
+    assert_eq!(ids(&current["repositories"]), ["scanned"]);
+    assert_eq!(kernel.shared.homes(&kept.input), vec![holder, scanned]);
+}

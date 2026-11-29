@@ -1,4 +1,5 @@
 import type { Application, Attempt as WireAttempt, Attention, Block, ChangeRef, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
+import { declaredInSomeFolder, type DeclaredWorkflow } from './applications'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
 import { say } from './say'
 import { autoTriage, findingsFor, qualityFor } from './security'
@@ -12,21 +13,18 @@ export const TICK_MS = 60_000
 export const GROUPING_WORKFLOW = 'bundle'
 export const GROUPING: Grouping = { link: 'link', unlink: 'unlink' }
 export const ASIDE_WORKFLOW = 'question'
-export const OWN_GROUPING: Readonly<Record<string, GroupingWorkflow>> = {
-  'app-checkout': { workflow: 'checkout-release', commands: { link: 'attach', unlink: 'detach' } },
+export function groupingFor(own: readonly DeclaredWorkflow[]): GroupingWorkflow {
+  const grouping = own.find((declared) => declared.groups)
+  return grouping ? { workflow: grouping.name, commands: grouping.groups } : { workflow: GROUPING_WORKFLOW, commands: GROUPING }
 }
 
-export function groupingFor(application?: string | null): GroupingWorkflow {
-  return (application ? OWN_GROUPING[application] : undefined) ?? { workflow: GROUPING_WORKFLOW, commands: GROUPING }
+export function ownedElsewhere(workflow: string | undefined, own: readonly DeclaredWorkflow[]): boolean {
+  return declaredInSomeFolder(workflow) && !own.some((declared) => declared.name === workflow)
 }
 
-export function ownedElsewhere(workflow: string | undefined, application?: string | null): boolean {
-  return Object.entries(OWN_GROUPING).some(([owner, own]) => own.workflow === workflow && owner !== application)
-}
-
-function groupsOf(workflow: string | undefined, application?: string | null): Grouping | null {
-  const own = groupingFor(application)
-  if (own.workflow === workflow) return own.commands
+function groupsOf(workflow: string | undefined, own: readonly DeclaredWorkflow[]): Grouping | null {
+  const declared = own.find((one) => one.name === workflow)
+  if (declared) return declared.groups
   return workflow === GROUPING_WORKFLOW ? GROUPING : null
 }
 
@@ -115,7 +113,7 @@ function recap(it: SimItem): string | null {
   return null
 }
 
-export function toItem(it: SimItem): Omit<Item, 'updatedAt'> {
+export function toItem(it: SimItem, own: readonly DeclaredWorkflow[]): Omit<Item, 'updatedAt'> {
   const cur = STEPS[it.cur]
   const blocked = isBlocked(it)
   const need = cur && blocked ? needMark(cur) : null
@@ -123,7 +121,7 @@ export function toItem(it: SimItem): Omit<Item, 'updatedAt'> {
     id: String(it.id),
     title: it.title,
     workflow: it.workflow ?? 'sdlc',
-    groups: groupsOf(it.workflow, it.application?.id),
+    groups: groupsOf(it.workflow, own),
     aside: it.workflow === ASIDE_WORKFLOW,
     group: it.done ? 'delivered' : withYou(it) ? 'you' : 'running',
     status: it.done ? 'Done' : it.cur >= IDX.review ? 'In Review' : 'In Progress',

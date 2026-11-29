@@ -236,7 +236,7 @@ impl Shared {
     }
 
     pub fn homes(&self, input: &Value) -> Vec<PathBuf> {
-        let live = crate::application::live(&self.store, input);
+        let live = crate::application::whole(&self.store, input);
         let mut found: Vec<PathBuf> = Vec::new();
         for directory in repos::of_input(&live, None).into_iter().filter_map(|checkout| checkout.directory) {
             if !found.contains(&directory) {

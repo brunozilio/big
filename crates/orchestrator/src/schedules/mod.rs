@@ -130,6 +130,9 @@ fn input_of(shared: &Shared, workflow: &str, filter: &Value, target: Option<&Tar
     if let Some(target) = target {
         input["application"] = crate::provenance::snapshot(&shared.store, &target.application);
     }
+    if let Some(repository) = target.and_then(|target| target.repository.as_ref()) {
+        input[crate::application::TARGETED] = json!([repository]);
+    }
     input
 }
 

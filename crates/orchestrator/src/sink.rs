@@ -2,8 +2,9 @@ use std::sync::Weak;
 
 use async_trait::async_trait;
 use connectors::ExternalEvent;
-use domain::workflow::{ItemId, WorkflowEvent};
-use sync::{Error, EventSink};
+use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
+use serde_json::Value;
+use sync::{Error, EventSink, Policies, ReconcilePolicy};
 
 use crate::api::Orchestrator;
 use crate::shared::Shared;
@@ -44,5 +45,35 @@ impl EventSink for KernelSink {
 
     async fn record(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<(), Error> {
         self.orchestrator()?.record(item, events).map_err(failed)
+    }
+}
+
+#[derive(Debug)]
+pub struct DeclaredPolicies {
+    shared: Weak<Shared>,
+}
+
+impl DeclaredPolicies {
+    pub fn new(shared: Weak<Shared>) -> DeclaredPolicies {
+        DeclaredPolicies { shared }
+    }
+}
+
+fn named(described: &Value, name: &Value) -> Option<ReconcilePolicy> {
+    let shapes = described["workflows"].as_array()?;
+    shapes.iter().find(|shape| &shape["name"] == name).map(|shape| ReconcilePolicy::from_workflow(&shape["reconcile"]))
+}
+
+impl Policies for DeclaredPolicies {
+    fn policy_of(&self, item: &WorkItem) -> Option<ReconcilePolicy> {
+        let shared = self.shared.upgrade()?;
+        if let Ok(script) = shared.script_for(item) {
+            return named(&script.described, &script.target["workflow"]);
+        }
+        let wanted = Value::String(item.workflow.clone());
+        shared.resources_for(&item.input).workflows().into_iter().find_map(|workflow| {
+            let script = shared.script_within(&item.input, &workflow).ok()?;
+            named(&script.described, &wanted)
+        })
     }
 }

@@ -141,7 +141,7 @@ impl Known {
             .map(|repository| serde_json::json!({ "id": UNSAVED, "directory": repository.directory.trim() }))
             .collect();
         let within = serde_json::json!({ "application": { "repositories": listed } });
-        Known { workflows: orchestrator.workflows_within(&within), skills: orchestrator.skills() }
+        Known { workflows: orchestrator.workflows_within(&within), skills: orchestrator.skills_within(&within) }
     }
 }
 

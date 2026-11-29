@@ -1,4 +1,4 @@
-import type { Application, ApplicationDraft, BindingOption, Bindings, CloudAccount, CodeBranch, CodeRepo, DirListing, OpenPull } from '../contract'
+import type { Application, ApplicationDraft, BindingOption, Bindings, CloudAccount, CodeBranch, CodeRepo, DirListing, Grouping, OpenPull } from '../contract'
 import { say } from './say'
 
 export const MOCK_HOME = '/Users/voce'
@@ -22,6 +22,29 @@ const TREE: Record<string, Folder[]> = {
   [`${MOCK_HOME}/projetos/web`]: [{ name: 'src' }],
   [`${MOCK_HOME}/projetos/checkout/src`]: [],
   [`${MOCK_HOME}/projetos/web/src`]: [],
+}
+
+export interface DeclaredWorkflow {
+  name: string
+  groups: Grouping | null
+}
+
+const DECLARED: Readonly<Record<string, readonly DeclaredWorkflow[]>> = {
+  [`${MOCK_HOME}/projetos/checkout`]: [{ name: 'checkout-release', groups: { link: 'attach', unlink: 'detach' } }],
+}
+
+export function workflowsOf(application: Application | undefined): DeclaredWorkflow[] {
+  const found: DeclaredWorkflow[] = []
+  for (const repository of application?.repositories ?? []) {
+    for (const declared of DECLARED[repository.directory.replace(/\/+$/, '')] ?? []) {
+      if (!found.some((kept) => kept.name === declared.name)) found.push(declared)
+    }
+  }
+  return found
+}
+
+export function declaredInSomeFolder(workflow: string | undefined): boolean {
+  return Object.values(DECLARED).some((declared) => declared.some((one) => one.name === workflow))
 }
 
 export const CODE_REPOS: CodeRepo[] = ['checkout', 'web', 'infra'].map((name, i) => ({

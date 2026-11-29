@@ -945,6 +945,22 @@ async fn an_application_s_own_workflow_is_accepted_and_wins_its_choices_over_the
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_application_accepts_a_skill_only_its_repository_declares() {
+    let world = World::new().await;
+    let folder = world.dir.path().join("own-skill");
+    let file = folder.join(brand::DIR).join("skills/tidy/SKILL.md");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(file, "---\nname: tidy\ndescription: Keep it tidy.\n---\nTidy up.\n").expect("write");
+    let repositories = json!([{ "directory": folder.to_string_lossy() }]);
+    let body = json!({ "name": "Arrumada", "skills": ["tidy"], "repositories": repositories });
+    let (status, made) = world.send(Method::POST, "/api/applications", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["skills"], json!(["tidy"]));
+    let elsewhere = json!({ "name": "Sem pasta", "skills": ["tidy"], "repositories": [] });
+    assert_eq!(world.send(Method::POST, "/api/applications", Some(elsewhere)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_browser_can_be_turned_off_and_back_on() {
     let world = World::new().await;
     assert_eq!(world.get("/api/browser").await["enabled"], json!(true));

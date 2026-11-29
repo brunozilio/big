@@ -2,7 +2,7 @@ import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
 import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
-import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, codeBranches, openPulls, initialApplications, listDirs } from './applications'
+import { CLOUD_ACCOUNTS, CODE_REPOS, checkedApplication, cloudFieldOptions, cloudOptions, codeBranches, openPulls, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { say } from './say'
@@ -84,6 +84,7 @@ export function mockApi(options: MockOptions = {}): Api {
   setClock(() => EPOCH + store.clock * TICK_MS + Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS))
   let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'VS Code', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: 'Concise', description: say('shortReplies') }] }
   let applications: Application[] = initialApplications()
+  const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
   let onboarding: OnboardingState = { skipped: false }
   const flows = new Map<string, Flow>()
   const library = mockLibrary()
@@ -103,7 +104,7 @@ export function mockApi(options: MockOptions = {}): Api {
   }, delay === 0 ? 0 : ms))
 
   const item = (it: SimItem): Item => {
-    const base = toItem(it)
+    const base = toItem(it, ownOf(it.application?.id))
     const sig = JSON.stringify(base)
     const known = itemSigs.get(base.id)
     if (known?.sig === sig) return { ...base, updatedAt: known.updatedAt }
@@ -274,7 +275,7 @@ export function mockApi(options: MockOptions = {}): Api {
     createItem: (input) => wait(() => {
       const app = applications.find((x) => x.id === input.application)
       if (input.application && !app) throw new Error(say('appGone'))
-      if (ownedElsewhere(input.workflow, input.application)) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
+      if (ownedElsewhere(input.workflow, ownOf(input.application))) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
       const space = app?.bindings?.tracker?.value ?? null
       const issueKey = input.issue?.key ?? input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
       const pull = input.sources?.find((s) => s.kind === 'pull_request')
@@ -300,7 +301,7 @@ export function mockApi(options: MockOptions = {}): Api {
     }, 80),
     input,
     itemUsage: (id) => wait(() => mockUsage(findItem(id)), 120),
-    groupingWorkflow: (application) => wait(() => groupingFor(application)),
+    groupingWorkflow: (application) => wait(() => groupingFor(ownOf(application))),
     call,
     session: (id) => wait(() => {
       const s = sessionById(id)
