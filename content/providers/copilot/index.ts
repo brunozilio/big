@@ -75,6 +75,39 @@ export const path = ({ model }) => PATHS[wireOf(model)] ?? "/";
 
 export const bare = ({ raw }: { raw: string }) => ({ auth: { access_token: raw.trim() } });
 
+export function ways({ language }: { language: string }) {
+  return [
+    {
+      key: "github_token",
+      holder: "person",
+      label: pick(language, "Use a GitHub token", "Usar un token de GitHub", "Usar um token do GitHub"),
+      button: pick(language, "Connect", "Conectar", "Conectar"),
+      site: "GitHub",
+      fields: [
+        {
+          name: "token",
+          label: pick(language, "Fine-grained GitHub token", "Token fine-grained de GitHub", "Token fine-grained do GitHub"),
+          kind: "text",
+          mono: true,
+          secret: true,
+          placeholder: "github_pat_…",
+          help: pick(
+            language,
+            "In GitHub, open Settings → Developer settings → Fine-grained tokens and create one with the Copilot Requests permission. It spends the Copilot seat of the account that made it.",
+            "En GitHub, abre Settings → Developer settings → Fine-grained tokens y crea uno con el permiso Copilot Requests. Consume el asiento de Copilot de la cuenta que lo creó.",
+            "No GitHub, abra Settings → Developer settings → Fine-grained tokens e crie um com a permissão Copilot Requests. Ele gasta o assento do Copilot da conta que o criou.",
+          ),
+        },
+      ],
+    },
+  ];
+}
+
+export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
+  if (method !== "github_token") invalid(`Copilot has no way to sign in called ${method}`);
+  return bare({ raw: typeof fields?.token === "string" ? fields.token : "" });
+}
+
 export function check({ config }: { config: Config }) {
   const token = config.auth?.access_token ?? "";
   if (token === "" || /\s/.test(token)) unauthorized("GitHub token is empty or contains whitespace");

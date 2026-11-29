@@ -95,7 +95,13 @@ export const providers = (): MockProvider[] => [
   { key: 'claude', name: 'Claude', group: 'ai', description: say('yourAccount', { name: 'Claude' }), logo: 'claude', signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Claude Team · ti@acme.com.br'] },
   { key: 'chatgpt', name: 'ChatGPT', group: 'ai', description: say('yourAccount', { name: 'ChatGPT' }), logo: 'chatgpt', signIn: 'browser', paste: true, fields: [], multiple: false, capabilities: ['ai'], accounts: ['ChatGPT Business · ti@acme.com.br'] },
   { key: 'copilot', name: 'GitHub Copilot', group: 'ai', description: say('yourAccount', { name: 'GitHub Copilot' }), logo: 'copilot', signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Copilot Business · acme'] },
-  { key: 'grok', name: 'Grok', group: 'ai', description: say('yourAccount', { name: 'Grok' }), logo: 'grok', signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['SuperGrok · bruno@acme.com.br'] },
+  {
+    key: 'grok', name: 'Grok', group: 'ai', description: say('yourAccount', { name: 'Grok' }), logo: 'grok', signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['SuperGrok · bruno@acme.com.br'],
+    alternatives: [{
+      key: 'api_key', label: say('xaiKeyWay'), button: say('connect'), site: 'xAI', signIn: 'token',
+      fields: [{ name: 'key', label: say('xaiKey'), kind: 'text', mono: true, secret: true, placeholder: 'xai-…', help: say('xaiKeyHelp') }],
+    }],
+  },
   { key: 'kiro', name: 'Kiro', group: 'ai', description: say('yourAccount', { name: 'Kiro' }), logo: 'kiro', signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Kiro Pro · AWS IAM Identity Center'] },
   { key: 'antigravity', name: 'Antigravity', group: 'ai', description: say('yourAccount', { name: 'Antigravity' }), logo: 'antigravity', signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Google One AI Pro · ti@acme.com.br'] },
 ]

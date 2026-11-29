@@ -38,6 +38,13 @@ pub enum ClientCommand {
         #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
         fields: serde_json::Value,
     },
+    ConnectProvider {
+        provider: ModelProvider,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        method: Option<String>,
+        #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+        fields: serde_json::Value,
+    },
     DisconnectProvider {
         provider: ModelProvider,
     },
@@ -75,6 +82,7 @@ impl ClientCommand {
             Self::ListModels => "list_models",
             Self::ListProviders => "list_providers",
             Self::SignInProvider { .. } => "sign_in_provider",
+            Self::ConnectProvider { .. } => "connect_provider",
             Self::DisconnectProvider { .. } => "disconnect_provider",
             Self::RemoveProviderAccount { .. } => "remove_provider_account",
             Self::ListSessions => "list_sessions",
@@ -112,6 +120,11 @@ mod tests {
                 provider: ModelProvider::new("browser-sub"),
                 back: Some("http://127.0.0.1:7999/settings".into()),
                 fields: serde_json::json!({ "model": "owner/repo" }),
+            },
+            ClientCommand::ConnectProvider {
+                provider: ModelProvider::new("keyed"),
+                method: Some("api_key".into()),
+                fields: serde_json::json!({ "key": "sk-1" }),
             },
             ClientCommand::DisconnectProvider { provider: ModelProvider::new("keyed") },
             ClientCommand::RemoveProviderAccount { provider: ModelProvider::new("keyed"), account: "a@x.io".into() },

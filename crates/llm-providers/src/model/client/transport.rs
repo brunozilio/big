@@ -102,10 +102,11 @@ impl Transport {
             return Ok(None);
         }
         let _turn = self.turns.take();
-        let mut response = self.limits_once(false)?;
+        let Some(mut response) = self.limits_once(false)? else { return Ok(None) };
         if self.provider.retries_after_refresh(response.status) {
             drop(response);
-            response = self.limits_once(true)?;
+            let Some(again) = self.limits_once(true)? else { return Ok(None) };
+            response = again;
         }
         let response = accepted(self.provider, response)?;
         let value: Value = serde_json::from_str(&read(response, llm_providers::limits::LIMIT)?)
@@ -113,13 +114,14 @@ impl Transport {
         Ok(Some(self.provider.windows(&value, language)?))
     }
 
-    fn limits_once(&self, force: bool) -> Result<Response, ModelError> {
+    fn limits_once(&self, force: bool) -> Result<Option<Response>, ModelError> {
         let config = self.config(force)?;
-        let call = self.provider.limits(&config).ok_or_else(|| ModelError::Provider("no plan limits".into()))?;
+        let Some(call) = self.provider.limits(&config) else { return Ok(None) };
         match &call.body {
             Some(body) => self.http.post(&call.url, &call.headers, body),
             None => self.http.get(&call.url, &call.headers),
         }
+        .map(Some)
         .map_err(ModelError::Network)
     }
 

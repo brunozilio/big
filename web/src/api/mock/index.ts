@@ -208,7 +208,8 @@ export function mockApi(options: MockOptions = {}): Api {
       const server = provider === 'mcp' ? mcpServer(fields) : null
       const flow = `f-${provider}-${Date.now()}`
       flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields })
-      if (method === 'api_token' || method === 'access_keys' || server?.open) return { flow, kind: 'token' }
+      const pasted = method !== undefined && (p.alternatives?.find((a) => a.key === method)?.signIn ?? p.signIn) === 'token'
+      if (method === 'api_token' || method === 'access_keys' || pasted || server?.open) return { flow, kind: 'token' }
       if (p.signIn === 'device' || p.signIn === 'sso' || method === 'sso') {
         const url = provider === 'aws' ? 'https://device.sso.us-east-1.amazonaws.com/' : provider === 'grok' ? 'https://accounts.x.ai/device' : 'https://github.com/login/device'
         return { flow, kind: 'device', url, code: provider === 'aws' ? 'KQTX-WMPB' : 'WDJB-MJHT', expiresIn: 900, interval: 1 }

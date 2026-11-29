@@ -126,6 +126,24 @@ impl ModelProviders {
         self.answer(provider, result)
     }
 
+    pub fn connect_way(&self, provider: ModelProvider, method: Option<&str>, fields: &serde_json::Value) -> Reply {
+        let Some(method) = method.filter(|method| !method.is_empty()) else {
+            return self.connect(provider, fields["key"].as_str().unwrap_or_default());
+        };
+        let kept = self.secrets.unkept().map_or(Ok(()), |reason| Err(crate::secrets::refusal(&reason)));
+        let result = kept.and_then(|()| self.pasted(provider, method, fields)).and_then(|config| {
+            self.keep(provider, agent_engine::providers::name(provider), &config)
+        });
+        self.answer(provider, result)
+    }
+
+    fn pasted(&self, provider: ModelProvider, method: &str, fields: &serde_json::Value) -> Result<Config, String> {
+        let provider = agent_engine::providers::get(provider).map_err(|e| e.to_string())?;
+        let config = provider.pasted(method, fields).map_err(|e| e.to_string())?;
+        config.validate(provider).map_err(|e| e.to_string())?;
+        Ok(config)
+    }
+
     fn parse(&self, provider: ModelProvider, raw: &str) -> Result<(Config, String), String> {
         let provider = agent_engine::providers::get(provider).map_err(|e| e.to_string())?;
         if provider.access().subscription() {

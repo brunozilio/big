@@ -54,6 +54,14 @@ pub fn provider_fields(provider: ModelProvider, language: domain::Language) -> s
     llm_providers::providers::find(provider).map_or(serde_json::Value::Null, |found| found.fields(language))
 }
 
+pub fn provider_holder(provider: ModelProvider) -> Option<&'static str> {
+    llm_providers::providers::find(provider).and_then(|found| found.holder())
+}
+
+pub fn provider_ways(provider: ModelProvider, language: domain::Language) -> serde_json::Value {
+    llm_providers::providers::find(provider).map_or(serde_json::Value::Null, |found| found.ways(language))
+}
+
 pub fn release_local_models() {
     llm_providers::release_local_models();
 }

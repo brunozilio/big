@@ -90,3 +90,27 @@ fn each_provider_declares_its_own_native_web_search_per_model() {
         assert_eq!(provider(id).web_search("claude-opus-5-5"), None, "{id}");
     }
 }
+
+#[test]
+fn a_provider_declares_who_holds_its_credential_and_the_ways_it_takes_a_pasted_one() {
+    let root = std::env::temp_dir().join(format!("holder-{}", uuid::Uuid::new_v4()));
+    let folder = root.join("providers/keyed");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+    let declared = r#"
+export function provider() { return { id: "keyed", name: "Keyed", access: "browser", holder: " service " }; }
+export const ways = ({ language }) => [{ key: "api_key", label: language }];
+export const connect = ({ method, fields }) => ({ api_key: `${method}:${fields.key}`, auth: { access_token: "t" } });
+"#;
+    std::fs::write(folder.join("index.ts"), declared).unwrap_or_else(|error| panic!("{error}"));
+    let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/keyed/index.ts");
+    let _ = std::fs::remove_dir_all(&root);
+    let keyed = loaded.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(keyed.holder(), Some("service"));
+    assert_eq!(keyed.ways(domain::Language::Portuguese)[0]["label"], "pt-BR");
+    let pasted = keyed.pasted("api_key", &serde_json::json!({ "key": "k" }));
+    assert_eq!(pasted.map(|config| config.api_key), Ok("api_key:k".to_owned()));
+    let bare = provider("claude-subscription");
+    assert_eq!(bare.holder(), None);
+    assert!(bare.ways(domain::Language::English).is_null());
+    assert!(bare.pasted("api_key", &serde_json::Value::Null).is_err());
+}

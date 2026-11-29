@@ -46,7 +46,7 @@ fn windows(windows: &[domain::billing::PlanWindow]) -> Vec<Value> {
 }
 
 fn shown(shared: &Shared) -> HashMap<String, (Value, Value)> {
-    crate::ai::subscriptions(shared)
+    crate::ai::listed(shared)
         .iter()
         .map(|summary| {
             let described = crate::ai::provider_json(summary, shared.language());

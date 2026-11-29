@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::provider;
 use crate::model::{BlockingTurn, CancellationToken, Intent, ModelError, ToolSpec};
-use crate::providers::testing::{client, effort_body, header, sent_turn};
+use crate::providers::testing::{client, client_with, effort_body, header, sent_turn};
 use crate::testing::ScriptedHost;
 use crate::{Config, Provider, ProviderError, Tokens};
 
@@ -130,8 +130,9 @@ fn the_client_asks_the_usage_once_and_a_provider_without_limits_asks_nothing() {
     let sent = http.sent();
     assert_eq!((sent.len(), sent[0].url.as_str()), (1, USAGE));
     assert_eq!(header(&sent[0], "authorization").as_deref(), Some("Bearer access-1"));
-    let (grok, http) = client(ModelProvider::new("grok-subscription"), []);
-    assert_eq!(grok.limits(Language::Portuguese).ok(), Some(None));
+    let keyed = json!({ "api_key": "xai-1", "auth": { "access_token": "xai-1" } }).to_string();
+    let (grok, http) = client_with(ModelProvider::new("grok-subscription"), keyed, []);
+    assert_eq!(grok.limits(Language::Portuguese).map_err(|e| e.to_string()), Ok(None));
     assert!(http.sent().is_empty());
     let (failing, _) = client(CLAUDE, [(401, "{}".to_owned())]);
     assert!(failing.limits(Language::Portuguese).is_err());

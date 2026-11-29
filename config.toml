@@ -15,6 +15,10 @@ shared_personal_accounts = "deny"
 shared_sign_in = "service"
 shared_sign_in_any = "figma"
 
+[llm]
+shared_sign_in = "service"
+shared_sign_in_any = ""
+
 [zephyr]
 mcp_url = "https://zephyr.mcp.smartbear.com/mcp"
 oauth_redirect = "http://127.0.0.1:33418/oauth/callback"

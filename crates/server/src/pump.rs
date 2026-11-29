@@ -69,7 +69,7 @@ pub async fn orchestrator_loop(ctx: Ctx) {
 fn standing(shared: &Shared) -> String {
     let health = shared.backend.orchestrator.health().map(|health| health.all());
     let lapsed = shared.backend.connectors.keeper().lapsed();
-    let ai: Vec<(String, bool)> = crate::ai::subscriptions(shared)
+    let ai: Vec<(String, bool)> = crate::ai::listed(shared)
         .iter()
         .flat_map(|summary| {
             summary.accounts.iter().chain(&summary.account).map(|account| (account.id.clone(), account.lapsed))

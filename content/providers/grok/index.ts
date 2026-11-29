@@ -62,8 +62,46 @@ export function provider() {
 
 export const webSearch = () => ({ type: "web_search" });
 
+const keyed = (config: Config) => Boolean(config.api_key) && accessToken(config) === config.api_key;
+
 export function check({ config }: { config: Config }) {
+  if (keyed(config)) return;
   refreshable(config);
+}
+
+export function ways({ language }: { language: string }) {
+  return [
+    {
+      key: "api_key",
+      holder: "service",
+      label: pick(language, "Use an xAI API key", "Usar una API key de xAI", "Usar uma API key da xAI"),
+      button: pick(language, "Connect", "Conectar", "Conectar"),
+      site: "xAI",
+      fields: [
+        {
+          name: "key",
+          label: pick(language, "xAI API key", "API key de xAI", "API key da xAI"),
+          kind: "text",
+          mono: true,
+          secret: true,
+          placeholder: "xai-…",
+          help: pick(
+            language,
+            "In console.x.ai, open the organization's team → API Keys and create a key for this server. It is billed to the team, not to a person's subscription.",
+            "En console.x.ai, abre el equipo de la organización → API Keys y crea una clave para este servidor. Se factura al equipo, no a la suscripción de una persona.",
+            "No console.x.ai, abra o time da organização → API Keys e crie uma chave para este servidor. Ela é cobrada do time, não da assinatura de uma pessoa.",
+          ),
+        },
+      ],
+    },
+  ];
+}
+
+export function connect({ method, fields }: { method: string; fields: Record<string, unknown> }) {
+  if (method !== "api_key") invalid(`Grok has no way to sign in called ${method}`);
+  const key = typeof fields?.key === "string" ? fields.key.trim() : "";
+  if (key === "" || /\s/.test(key)) unauthorized("the xAI API key is empty or contains whitespace");
+  return { api_key: key, auth: { access_token: key } };
 }
 
 export const base = (_: unknown, ctx) => ctx.config.api;
@@ -101,6 +139,7 @@ export function shape({ model, body, effort, intent }) {
 }
 
 export function limits({ config }: { config: Config }, ctx) {
+  if (keyed(config)) return null;
   const sent = headers({ config }).filter(([name]) => name !== "accept");
   return { url: ctx.config.usage_url, headers: [...sent, ["accept", "application/json"]] as [string, string][], body: null };
 }
@@ -151,6 +190,7 @@ export function finish({ models }: { models: Model[] }) {
 }
 
 export function refresh({ previous }: { previous: Tokens }, ctx) {
+  if (!previous.refresh_token) return null;
   const pairs: [string, string][] = [
     ["grant_type", "refresh_token"],
     ["client_id", ctx.config.client_id],

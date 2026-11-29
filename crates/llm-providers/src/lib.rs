@@ -86,6 +86,18 @@ pub trait Provider: Sync {
         Value::Null
     }
 
+    fn holder(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn ways(&self, _language: domain::Language) -> Value {
+        Value::Null
+    }
+
+    fn pasted(&self, method: &str, _fields: &Value) -> Result<Config, ProviderError> {
+        Err(ProviderError::Invalid(format!("{} has no way to sign in called {method}", self.name())))
+    }
+
     fn bind(&self, _config: &Config, _body: &mut Value) {}
 
     fn owns(&self) -> &[&'static str] {

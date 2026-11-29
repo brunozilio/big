@@ -1,7 +1,10 @@
 # GitHub Copilot Subscription
 
 Id `copilot-subscription`. Signs in with GitHub's device flow (a code typed
-at `github.com/login/device`) or a GitHub token.
+at `github.com/login/device`) or a GitHub token (`ways` → `github_token`).
+Both spend a person's Copilot seat, so the token way declares holder
+`person` and shared mode offers neither unless `[llm] shared_sign_in_any`
+names `copilot-subscription`.
 
 Copilot is spoken as the Copilot CLI does (client id from `[copilot]` in `config.toml`,
 `Copilot-Integration-Id: copilot-developer-cli`): the GitHub token goes as

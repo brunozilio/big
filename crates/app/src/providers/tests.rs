@@ -272,3 +272,16 @@ fn each_connected_provider_lists_its_models_and_the_engine_s_come_last() {
 
 #[path = "port_tests.rs"]
 mod port;
+
+#[test]
+fn a_way_without_a_method_takes_the_key_field_and_an_undeclared_way_keeps_nothing() {
+    let rig = rig();
+    let keyed = ModelProvider::new("keyed");
+    let fields = serde_json::json!({ "key": "sk-proj-0123456789abcd" });
+    assert!(account(&rig.providers.connect_way(keyed, None, &fields), "keyed").is_some());
+    assert_eq!(api_key(&rig, keyed), "sk-proj-0123456789abcd");
+    let other = ModelProvider::new("keyed-too");
+    let refused = failure(&rig.providers.connect_way(other, Some("api_key"), &fields));
+    assert!(refused.contains("no way to sign in called api_key"), "{refused}");
+    assert!(rig.secrets.get(secret_id(other)).is_none());
+}

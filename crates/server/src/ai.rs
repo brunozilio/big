@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use domain::Language;
 use serde_json::{Value, json};
 
+use crate::ai_ways::AiWay;
 use crate::error::{ApiError, ApiResult, said};
 use crate::sign_in::{Stage, Waiting};
 use crate::state::{Shared, held};
@@ -25,30 +26,42 @@ pub struct AiFlow {
     progress: Arc<Mutex<Progress>>,
 }
 
-pub fn subscriptions(shared: &Shared) -> Vec<ProviderSummary> {
-    let listed = shared.backend.client.providers().unwrap_or_default();
-    listed.into_iter().filter(|summary| summary.access.subscription()).collect()
+pub fn listed(shared: &Shared) -> Vec<ProviderSummary> {
+    shared.backend.client.providers().unwrap_or_default()
+}
+
+fn or(text: &str, fallback: String) -> String {
+    if text.is_empty() { fallback } else { text.to_owned() }
+}
+
+fn described(summary: &ProviderSummary, language: Language, ways: Vec<AiWay>) -> Value {
+    let mut ways = ways.into_iter();
+    let first = ways.next().unwrap_or_else(|| crate::ai_ways::main_way(summary, language));
+    let alternatives: Vec<Value> = ways.map(|way| crate::ai_ways::way_json(&way)).collect();
+    let name = if summary.label.is_empty() { summary.name.as_str() } else { summary.label.as_str() };
+    let logo = if summary.logo.is_empty() { summary.provider.id() } else { summary.logo.trim() };
+    let button = language.pick(format!("Sign in with {name}"), format!("Iniciar sesión con {name}"), format!("Entrar com {name}"));
+    let site = language.pick(format!("from {name}"), format!("de {name}"), format!("do {name}"));
+    let mut provider = json!({
+        "key": summary.provider.id(), "name": name, "group": GROUP,
+        "description": language.pick(format!("Your {name} account"), format!("Tu cuenta de {name}"), format!("Sua conta {name}")),
+        "logo": logo, "button": or(&first.button, button), "site": or(&first.site, site),
+        "signIn": first.sign_in, "fields": first.fields, "multiple": true, "alternatives": alternatives, "ai": true,
+    });
+    if let Some(method) = first.method {
+        provider["method"] = json!(method);
+        provider["label"] = json!(first.label);
+    }
+    provider
 }
 
 pub fn provider_json(summary: &ProviderSummary, language: Language) -> Value {
-    let sign_in = match summary.access {
-        domain::provider::Access::Code => "device",
-        _ => "browser",
-    };
-    let name = if summary.label.is_empty() { summary.name.as_str() } else { summary.label.as_str() };
-    let fields = match app::provider_fields(summary.provider, language) {
-        Value::Array(fields) => Value::Array(fields),
-        _ => json!([]),
-    };
-    let logo = if summary.logo.is_empty() { summary.provider.id() } else { summary.logo.trim() };
-    json!({
-        "key": summary.provider.id(), "name": name, "group": GROUP,
-        "description": language.pick(format!("Your {name} account"), format!("Tu cuenta de {name}"), format!("Sua conta {name}")),
-        "logo": logo,
-        "button": language.pick(format!("Sign in with {name}"), format!("Iniciar sesión con {name}"), format!("Entrar com {name}")),
-        "site": language.pick(format!("from {name}"), format!("de {name}"), format!("do {name}")),
-        "signIn": sign_in, "fields": fields, "multiple": true, "alternatives": [], "ai": true,
-    })
+    described(summary, language, crate::ai_ways::allowed(summary, language))
+}
+
+pub fn offered(summary: &ProviderSummary, language: Language) -> Option<Value> {
+    let ways = crate::ai_ways::allowed(summary, language);
+    (!ways.is_empty()).then(|| described(summary, language, ways))
 }
 
 pub fn connections_of(summary: &ProviderSummary) -> Vec<Value> {
@@ -72,7 +85,7 @@ pub fn connections_of(summary: &ProviderSummary) -> Vec<Value> {
 }
 
 fn known(shared: &Shared, provider: &str) -> ApiResult<ProviderSummary> {
-    let found = subscriptions(shared).into_iter().find(|summary| summary.provider.id() == provider);
+    let found = listed(shared).into_iter().find(|summary| summary.provider.id() == provider);
     found.ok_or_else(|| {
         ApiError::missing(said("There is no such provider.", "No existe ese proveedor.", "Não há esse provedor."))
     })
@@ -134,8 +147,28 @@ fn origin(shared: &Shared, host: Option<&str>) -> String {
     }
 }
 
-pub fn start(shared: &Shared, provider: &str, fields: Value, host: Option<&str>) -> ApiResult<Value> {
+fn pasted(shared: &Shared, summary: &ProviderSummary, method: Option<&str>, fields: Value) -> ApiResult<Value> {
+    let listed = shared.backend.client.connect_provider(summary.provider, method, fields).map_err(|error| ApiError::bad(error.to_string()))?;
+    let connection = connected(summary.provider.id(), &listed, shared.language()).map_err(ApiError::upstream)?;
+    let flow = AiFlow::default();
+    held(&flow.progress).ended = Some(Ok(connection));
+    let id = shared.flows.open(summary.provider.id(), Waiting::Ai(flow))?;
+    Ok(json!({ "flow": id, "kind": "token" }))
+}
+
+pub struct Asking<'a> {
+    pub fields: Value,
+    pub method: Option<&'a str>,
+    pub host: Option<&'a str>,
+}
+
+pub fn start(shared: &Shared, provider: &str, asking: Asking<'_>) -> ApiResult<Value> {
+    let Asking { fields, method, host } = asking;
     let summary = known(shared, provider)?;
+    let way = crate::ai_ways::chosen(&summary, shared.language(), method)?;
+    if way.sign_in == "token" {
+        return pasted(shared, &summary, way.method.as_deref(), fields);
+    }
     let client = shared.backend.client.sibling().map_err(ApiError::failed)?;
     let flow = AiFlow::default();
     let id = shared.flows.open(provider, Waiting::Ai(flow.clone()))?;

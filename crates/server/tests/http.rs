@@ -852,3 +852,28 @@ async fn the_kill_switch_answers_for_an_item_and_for_an_agent() {
     assert_eq!(none.0, StatusCode::OK, "{}", none.1);
     assert_eq!(none.1, json!({ "stopped": [], "failed": [] }));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ai_provider_offers_its_subscription_and_the_api_key_way_it_declares() {
+    let world = World::new().await;
+    let listed = world.get("/api/connections").await;
+    let grok = listed["providers"].as_array().and_then(|all| all.iter().find(|p| p["key"] == "grok-subscription")).cloned();
+    let grok = grok.unwrap_or_default();
+    assert_eq!((grok["signIn"].as_str(), grok.get("method")), (Some("device"), None), "{grok}");
+    let way = grok["alternatives"][0].clone();
+    assert_eq!((way["key"].as_str(), way["signIn"].as_str()), (Some("api_key"), Some("token")), "{way}");
+    assert_eq!(way["fields"][0]["secret"], true, "{way}");
+    let start = |key: &str| json!({ "fields": { "key": key }, "method": "api_key" });
+    let empty = world.send(Method::POST, "/api/connections/grok-subscription/start", Some(start(" "))).await;
+    assert_eq!(empty.0, StatusCode::BAD_REQUEST, "{}", empty.1);
+    let unknown = json!({ "fields": {}, "method": "nope" });
+    let (status, _) = world.send(Method::POST, "/api/connections/grok-subscription/start", Some(unknown)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, started) =
+        world.send(Method::POST, "/api/connections/grok-subscription/start", Some(start("xai-123"))).await;
+    assert_eq!((status, started["kind"].as_str()), (StatusCode::OK, Some("token")), "{started}");
+    let done =
+        world.send(Method::POST, "/api/connections/device/poll", Some(json!({ "flow": started["flow"] }))).await.1;
+    assert_eq!(done["state"], "done", "{done}");
+    assert!(done["connection"]["id"].as_str().is_some_and(|id| id.starts_with("ai:grok-subscription:")), "{done}");
+}

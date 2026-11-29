@@ -87,6 +87,65 @@ describe('diálogo de conexão', () => {
     expect(sent).toEqual(['api_token'])
   }, 10000)
 
+  test('o provedor de IA também entra com a API key que declara e manda o método dela', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const sent: (string | undefined)[] = []
+    const start = api.startSignIn
+    api.startSignIn = (provider, fields, method) => {
+      sent.push(method)
+      return start(provider, fields, method)
+    }
+    setApi(api)
+    await act(() => boot(api))
+    const view = render(
+      <TooltipProvider>
+        <ConnectDialog provider="grok" onClose={() => undefined} />
+      </TooltipProvider>,
+    )
+    const dialog = within(view.baseElement.querySelector('[role="dialog"]') as HTMLElement)
+    fireEvent.click(await dialog.findByRole('button', { name: 'Usar uma API key da xAI' }, wait))
+    const key = (await dialog.findByLabelText(/^API key da xAI/, {}, wait)) as HTMLInputElement
+    expect(key.type).toBe('password')
+    fireEvent.change(key, { target: { value: 'xai-1' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Adicionar conta|Conectar/ }))
+    expect(await dialog.findByText('Conectado', {}, wait)).toBeTruthy()
+    expect(sent).toEqual(['api_key'])
+  }, 10000)
+
+  test('no modo compartilhado a API key do provedor de IA é o caminho principal', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    const listed = api.connections
+    api.connections = () =>
+      listed().then((all) => ({
+        ...all,
+        providers: all.providers.map((p) => {
+          const way = p.alternatives?.[0]
+          if (p.key !== 'grok' || !way) return p
+          return { ...p, signIn: way.signIn, fields: way.fields, button: way.button, site: way.site, method: way.key, label: way.label, alternatives: [] }
+        }),
+      }))
+    const sent: (string | undefined)[] = []
+    const start = api.startSignIn
+    api.startSignIn = (provider, fields, method) => {
+      sent.push(method)
+      return start(provider, fields, method)
+    }
+    setApi(api)
+    await act(() => boot(api))
+    const view = render(
+      <TooltipProvider>
+        <ConnectDialog provider="grok" onClose={() => undefined} />
+      </TooltipProvider>,
+    )
+    const dialog = within(view.baseElement.querySelector('[role="dialog"]') as HTMLElement)
+    const key = (await dialog.findByLabelText(/^API key da xAI/, {}, wait)) as HTMLInputElement
+    expect(dialog.queryByRole('button', { name: /Entrar com/ })).toBeNull()
+    fireEvent.change(key, { target: { value: 'xai-1' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Adicionar conta|Conectar/ }))
+    expect(await dialog.findByText('Conectado', {}, wait)).toBeTruthy()
+    expect(sent).toEqual(['api_key'])
+  }, 10000)
+
   test('campo opcional em branco não bloqueia a conexão', async () => {
     const dialog = await opened('sonar')
     const token = (await dialog.findByLabelText(/^Token/, {}, wait)) as HTMLInputElement

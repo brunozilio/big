@@ -248,3 +248,18 @@ fn the_billing_call_is_a_json_get_with_the_subscription_token() {
     assert!(call.headers.contains(&("authorization".to_owned(), "Bearer a".to_owned())));
     assert!(call.headers.contains(&("accept".to_owned(), "application/json".to_owned())));
 }
+
+#[test]
+fn an_xai_api_key_is_a_service_way_sent_as_the_bearer_never_refreshed_and_without_plan_credits() {
+    let ways = grok().ways(Language::English);
+    assert_eq!((ways[0]["key"].as_str(), ways[0]["holder"].as_str()), (Some("api_key"), Some("service")), "{ways}");
+    assert_eq!(ways[0]["fields"][0]["name"], "key");
+    let config = grok().pasted("api_key", &json!({ "key": " xai-1 " })).unwrap_or_else(|error| panic!("{error}"));
+    assert!(config.validate(grok()).is_ok());
+    assert!(config.headers(grok()).contains(&("authorization".into(), "Bearer xai-1".into())));
+    assert!(!config.needs_refresh(grok(), true));
+    assert!(grok().limits(&config).is_none());
+    assert!(grok().limits(&signed_in()).is_some());
+    assert!(grok().pasted("api_key", &json!({ "key": "x y" })).is_err());
+    assert!(grok().pasted("other", &json!({ "key": "xai-1" })).is_err());
+}

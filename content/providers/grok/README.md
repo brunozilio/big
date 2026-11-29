@@ -8,6 +8,12 @@ The client is the one xAI's own Grok CLI and the other coding agents use
 (`b1a00492-…`), with scopes `openid profile email offline_access
 grok-cli:access api:access`; without `api:access` turns are refused with 403.
 
+It also connects with an xAI API key (`ways` → `api_key`, holder `service`):
+the key an administrator creates for the organization's team in
+`console.x.ai` goes as the bearer, is never refreshed and reads no plan
+credits. In shared mode this is the only way offered, since the device flow
+is a person's own subscription.
+
 Turns go to xAI's Responses API (`responses` wire) at `api.x.ai/v1` with the
 access token as bearer. Tokens last about six hours and are renewed with a
 form `refresh_token` grant before they expire and once after a 401; the

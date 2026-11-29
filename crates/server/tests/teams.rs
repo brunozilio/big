@@ -220,3 +220,33 @@ async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization
     let owner = world.store.owner_of(store::ownership::CONNECTION, &id).expect("owner");
     assert_eq!(owner, "org");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_by_an_admin() {
+    let world = team_world().await;
+    let ana = administrator(&world, "ana");
+    let bia = signed(&world, "bia");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let providers = listed["providers"].as_array().cloned().unwrap_or_default();
+    let grok = providers.iter().find(|provider| provider["key"] == "grok-subscription").cloned().unwrap_or_default();
+    assert_eq!((grok["signIn"].as_str(), grok["method"].as_str()), (Some("token"), Some("api_key")), "{grok}");
+    assert_eq!(grok["fields"][0]["name"], "key", "{grok}");
+    assert_eq!(grok["alternatives"], json!([]), "{grok}");
+    for person in ["claude-subscription", "copilot-subscription", "openai-subscription"] {
+        assert!(!providers.iter().any(|provider| provider["key"] == person), "{person}: {listed}");
+    }
+    let start = |method: Option<&str>| json!({ "fields": { "key": "xai-1" }, "method": method });
+    let path = "/api/connections/grok-subscription/start";
+    let (status, refused) = send(&world, &ana, Method::POST, path, Some(start(None))).await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
+    let claude = "/api/connections/claude-subscription/start";
+    let (status, refused) = send(&world, &ana, Method::POST, claude, Some(json!({ "fields": {} }))).await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
+    let (status, _) = send(&world, &bia, Method::POST, path, Some(start(Some("api_key")))).await;
+    assert_eq!(status, 403, "only an administrator sets up the organization's AI keys");
+    let (status, started) = send(&world, &ana, Method::POST, path, Some(start(Some("api_key")))).await;
+    assert_eq!((status, started["kind"].as_str()), (200, Some("token")), "{started}");
+    let polled = json!({ "flow": started["flow"] });
+    let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(polled)).await;
+    assert_eq!(done["state"], "done", "{done}");
+}

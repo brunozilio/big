@@ -47,6 +47,8 @@ struct Declared {
     #[serde(default)]
     access: Access,
     #[serde(default)]
+    holder: Option<String>,
+    #[serde(default)]
     rank: u8,
     #[serde(default)]
     slot: String,
@@ -95,6 +97,7 @@ pub struct ScriptedProvider {
     label: &'static str,
     logo: &'static str,
     access: Access,
+    holder: Option<&'static str>,
     rank: u8,
     slot: u128,
     window: u64,
@@ -174,6 +177,7 @@ impl ScriptedProvider {
             label: intern(&label),
             logo: intern(&logo_of(root, &folder, &declared.logo)),
             access: declared.access,
+            holder: declared.holder.as_deref().map(str::trim).filter(|holder| !holder.is_empty()).map(intern),
             rank: declared.rank,
             slot: slot_of(&declared.slot),
             window: declared.window,
@@ -344,6 +348,18 @@ impl Provider for ScriptedProvider {
     }
     fn fields(&self, language: Language) -> Value {
         self.quiet("fields", json!({ "language": language.code() }))
+    }
+    fn holder(&self) -> Option<&'static str> {
+        self.holder
+    }
+    fn ways(&self, language: Language) -> Value {
+        self.quiet("ways", json!({ "language": language.code() }))
+    }
+    fn pasted(&self, method: &str, fields: &Value) -> Result<Config, ProviderError> {
+        if !self.offers("connect") {
+            return Err(ProviderError::Invalid(format!("{} has no way to sign in called {method}", self.name)));
+        }
+        self.read("connect", json!({ "method": method, "fields": fields }))
     }
     fn bind(&self, config: &Config, body: &mut Value) {
         if self.offers("bind") {

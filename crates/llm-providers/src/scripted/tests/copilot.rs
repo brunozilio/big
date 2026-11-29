@@ -344,3 +344,11 @@ fn a_refused_or_expired_code_ends_the_sign_in() {
     let (error, _) = signed(vec![code(5, 10), pending.clone(), pending]);
     assert!(error.map(|_| ()).err().unwrap_or_else(|| panic!("expired")).to_string().contains("expired"));
 }
+
+#[test]
+fn a_pasted_github_token_is_a_person_s_way_because_it_spends_their_copilot_seat() {
+    let ways = copilot().ways(domain::Language::English);
+    assert_eq!((ways[0]["key"].as_str(), ways[0]["holder"].as_str()), (Some("github_token"), Some("person")));
+    let pasted = copilot().pasted("github_token", &serde_json::json!({ "token": " github_pat_1 " }));
+    assert_eq!(pasted.map(|config| config.access_token().to_owned()), Ok("github_pat_1".to_owned()));
+}

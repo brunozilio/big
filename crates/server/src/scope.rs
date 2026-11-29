@@ -18,6 +18,14 @@ pub fn sign_in_policy() -> SignInPolicy {
     SignInPolicy::configured_for(shared_mode())
 }
 
+pub fn ai_sign_in_policy() -> SignInPolicy {
+    if shared_mode() {
+        SignInPolicy::parse(brand::llm::SHARED_SIGN_IN, brand::llm::SHARED_SIGN_IN_ANY)
+    } else {
+        SignInPolicy::open()
+    }
+}
+
 const CLAIMED_KEY: &str = "auth.claimed_admins";
 
 static CLAIMED: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());

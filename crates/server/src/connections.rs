@@ -143,14 +143,14 @@ fn status(shared: &Shared, record: &ConnectionRecord, lapsed: &BTreeSet<Connecti
 
 pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
     let descriptors: Vec<ProviderDescriptor> = shared.backend.connectors.descriptors().into_iter().cloned().collect();
-    let ai = crate::ai::subscriptions(shared);
+    let ai = crate::ai::listed(shared);
     let connectors = &shared.backend.connectors;
     let mut providers: Vec<Value> = descriptors
         .iter()
         .filter(|descriptor| !connectors.presentation(&descriptor.key, shared.language()).is_ok_and(|look| look.hidden))
         .filter_map(|descriptor| provider_json(shared, descriptor))
         .collect();
-    providers.extend(ai.iter().map(|summary| crate::ai::provider_json(summary, shared.language())));
+    providers.extend(ai.iter().filter_map(|summary| crate::ai::offered(summary, shared.language())));
     let records = shared.backend.store.connections_of(owner)?;
     let lapsed = connectors.keeper().lapsed();
     let mut connections: Vec<Value> =
@@ -207,7 +207,14 @@ pub async fn start(
     }
     let shared = Arc::clone(&ctx);
     let host = headers.get(header::HOST).and_then(|host| host.to_str().ok()).map(str::to_owned);
-    Ok(reply(blocking(move || crate::ai::start(&shared, &provider, fields, host.as_deref())).await?))
+    let method = body["method"].as_str().map(str::to_owned);
+    Ok(reply(
+        blocking(move || {
+            let asking = crate::ai::Asking { fields, method: method.as_deref(), host: host.as_deref() };
+            crate::ai::start(&shared, &provider, asking)
+        })
+        .await?,
+    ))
 }
 
 pub async fn poll(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Response> {

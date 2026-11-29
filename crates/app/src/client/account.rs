@@ -36,6 +36,16 @@ impl Client {
         })
     }
 
+    pub fn connect_provider(
+        &self,
+        provider: ModelProvider,
+        method: Option<&str>,
+        fields: serde_json::Value,
+    ) -> Result<Vec<ProviderSummary>, Error> {
+        let command = ClientCommand::ConnectProvider { provider, method: method.map(str::to_owned), fields };
+        self.dispatcher.call(command, listed)
+    }
+
     pub fn disconnect_provider(&self, provider: ModelProvider) -> Result<Vec<ProviderSummary>, Error> {
         self.dispatcher.call(ClientCommand::DisconnectProvider { provider }, listed)
     }

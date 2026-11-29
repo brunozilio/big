@@ -83,6 +83,9 @@ impl CommandHandler {
                 providers.sign_in_returning(provider, back, fields, replies);
                 return None;
             }
+            ClientCommand::ConnectProvider { provider, method, fields } => {
+                providers.connect_way(provider, method.as_deref(), &fields)
+            }
             ClientCommand::DisconnectProvider { provider } => providers.disconnect(provider),
             ClientCommand::RemoveProviderAccount { provider, account } => providers.remove_account(provider, &account),
             ClientCommand::ListSessions => Reply::Sessions(crate::sessions::listed(&self.services)),

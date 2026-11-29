@@ -38,8 +38,16 @@ pub fn client(
     provider: ModelProvider,
     answers: impl IntoIterator<Item = (u16, String)>,
 ) -> (ProviderClient, Arc<ScriptedHttp>) {
+    client_with(provider, credentials(provider), answers)
+}
+
+pub fn client_with(
+    provider: ModelProvider,
+    credentials: String,
+    answers: impl IntoIterator<Item = (u16, String)>,
+) -> (ProviderClient, Arc<ScriptedHttp>) {
     let http = Arc::new(ScriptedHttp::new(answers));
-    (ProviderClient::new(provider, http.clone(), Arc::new(ProviderKey::new(credentials(provider)))), http)
+    (ProviderClient::new(provider, http.clone(), Arc::new(ProviderKey::new(credentials))), http)
 }
 
 pub fn sent_turn(provider: ModelProvider, fixture: &str) -> (Sent, Value) {

@@ -205,7 +205,26 @@
     },
     {
       "ai": true,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "button": "Conectar",
+          "fields": [
+            {
+              "help": "No GitHub, abra Settings → Developer settings → Fine-grained tokens e crie um com a permissão Copilot Requests. Ele gasta o assento do Copilot da conta que o criou.",
+              "kind": "text",
+              "label": "Token fine-grained do GitHub",
+              "mono": true,
+              "name": "token",
+              "placeholder": "github_pat_…",
+              "secret": true
+            }
+          ],
+          "key": "github_token",
+          "label": "Usar um token do GitHub",
+          "signIn": "token",
+          "site": "GitHub"
+        }
+      ],
       "button": "Entrar com GitHub Copilot",
       "description": "Sua conta GitHub Copilot",
       "fields": [],
@@ -219,7 +238,26 @@
     },
     {
       "ai": true,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "button": "Conectar",
+          "fields": [
+            {
+              "help": "No console.x.ai, abra o time da organização → API Keys e crie uma chave para este servidor. Ela é cobrada do time, não da assinatura de uma pessoa.",
+              "kind": "text",
+              "label": "API key da xAI",
+              "mono": true,
+              "name": "key",
+              "placeholder": "xai-…",
+              "secret": true
+            }
+          ],
+          "key": "api_key",
+          "label": "Usar uma API key da xAI",
+          "signIn": "token",
+          "site": "xAI"
+        }
+      ],
       "button": "Entrar com Grok",
       "description": "Sua conta Grok",
       "fields": [],
