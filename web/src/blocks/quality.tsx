@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { ShapedOf } from './shaped'
 import { ago } from '@/api/clock'
 import type { Block, QualityCondition, QualityGrade, QualityIssue } from '@/api/contract'
 import { cn } from '@/ui/cn'
@@ -6,7 +7,7 @@ import { Icon } from '@/ui/icon'
 import { useT, type MessageKey } from '@/i18n'
 import { SourceCard } from './findings'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 const GRADE: Record<QualityGrade, string> = {
   A: 'bg-success-soft text-success-fg',

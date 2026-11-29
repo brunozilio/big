@@ -1,4 +1,5 @@
 import type { Block, StageView, StepState } from '@/api/contract'
+import type { ShapedOf } from './shaped'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Badge } from '@/ui/display'
@@ -10,7 +11,7 @@ import { stageStep } from './stageStep'
 export { stageStep }
 import { windowLabel, WindowPicker, zoneOf } from './windowPicker'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 const variantOf = (variant?: string) => (variant === 'primary' ? 'primary' : 'secondary')
 

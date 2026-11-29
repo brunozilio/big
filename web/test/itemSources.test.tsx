@@ -91,7 +91,7 @@ describe('opções do composer declaradas pelo conector', () => {
     const chosen = apps[0]
     const repo = chosen.repositories[0]
     const it = await api.createItem({
-      application: chosen.id, text: '', issue: null, model: 'claude-opus', effort: 'medium', fast: false, attachments: [],
+      application: chosen.id, text: '', model: 'claude-opus', effort: 'medium', attachments: [],
       sources: [{ kind: 'pull_request', connection: null, subject: 'acme/checkout#9' }],
       git: { [repo.id]: { base: 'develop' } },
     })

@@ -112,6 +112,12 @@ impl Connectors {
         self.entry(key).map(|entry| entry.provider.requires()).unwrap_or_default()
     }
 
+    pub fn call_label(&self, action: &str, args: &Value) -> Option<String> {
+        let specs = self.descriptors().into_iter().flat_map(|descriptor| descriptor.actions.iter());
+        let mut declared = specs.filter(|spec| spec.name == action && !spec.label.is_empty());
+        declared.find_map(|spec| spec.named(args))
+    }
+
     pub fn descriptors(&self) -> Vec<&ProviderDescriptor> {
         self.entries.iter().map(|entry| &entry.descriptor).collect()
     }
@@ -279,7 +285,7 @@ impl Connectors {
             self.limiter.learn(&connection.id, error);
         }
         self.counted(connection, action, attribution, result.is_ok());
-        result
+        result.map(|value| crate::references::decorated(&spec.reference, args, connection.id.as_str(), value))
     }
 
     fn counted(&self, connection: &Connection, action: &str, attribution: Option<&Attribution>, ok: bool) {

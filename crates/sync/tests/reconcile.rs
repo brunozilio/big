@@ -2,14 +2,14 @@
 
 mod support;
 
-use connectors::contracts::{pipelines, tracker};
 use domain::workflow::WorkflowEvent;
 use serde_json::json;
-use support::{HOST_CONNECTION, call, declared, harness, standard_item, wait};
+use support::{BATCH, FLAG, LINE_CONNECTION, MOVE, call, declared, harness, standard_item, wait};
 use sync::{ReconcilePolicy, desired_of};
 
-fn pull_state(h: &support::Harness) -> Option<String> {
-    desired_of(&h.item("i1"), ReconcilePolicy::default()).pulls[0].state.clone()
+fn job(h: &support::Harness) -> domain::workflow::Reference {
+    let desired = desired_of(&h.item("i1"), declared(json!({})));
+    desired.of_kind("job").next().cloned().expect("job")
 }
 
 #[tokio::test]
@@ -22,23 +22,24 @@ async fn nothing_diverges_nothing_is_written() {
 }
 
 #[tokio::test]
-async fn lost_events_are_caught_and_without_a_rule_the_local_status_is_reapplied() {
+async fn lost_events_are_caught_and_without_a_listener_the_local_status_is_reapplied() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.fake.world().issues.insert("K-1".into(), ("Done".into(), false));
-    h.fake.world().pulls.insert("o/r#7".into(), "merged".into());
+    h.fake.world().tickets.insert("K-1".into(), ("Done".into(), false));
+    h.fake.world().jobs.insert("J-7".into(), "shipped".into());
     let report = h.sync.reconcile_now().await.unwrap();
     assert_eq!(report.corrections, 2, "{report:?}");
     let writes = h.fake.writes();
     assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].0, tracker::TRANSITION);
-    assert_eq!(writes[0].1, json!({"issue": "K-1", "status": "Doing"}));
+    assert_eq!(writes[0].0, MOVE);
+    assert_eq!(writes[0].1, json!({ "id": "K-1", "status": "Doing" }));
     assert_eq!(writes[0].2, "i1/reconcile/status");
-    assert_eq!(h.fake.world().issues["K-1"].0, "Doing");
-    assert_eq!(pull_state(&h).as_deref(), Some("merged"));
+    assert_eq!(h.fake.world().tickets["K-1"].0, "Doing");
+    let found = job(&h);
+    assert_eq!((found.state.as_deref(), found.done), (Some("shipped"), true));
     let mut actions = h.sink.reconciled();
     actions.sort();
-    assert_eq!(actions, [("pull_request".into(), "observed".into()), ("status".into(), "reapplied".into())]);
+    assert_eq!(actions, [("stage".into(), "observed".into()), ("status".into(), "reapplied".into())]);
     let again = h.sync.reconcile_now().await.unwrap();
     assert_eq!(again.corrections, 0);
     assert_eq!(h.fake.writes().len(), 1);
@@ -48,15 +49,17 @@ async fn lost_events_are_caught_and_without_a_rule_the_local_status_is_reapplied
 async fn a_status_changed_by_a_person_goes_to_the_workflow_when_a_rule_listens() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.sink.trigger_on("tracker.status.changed");
-    h.fake.world().issues.insert("K-1".into(), ("Blocked".into(), false));
+    h.sink.trigger_on("desk.status.changed");
+    h.fake.world().tickets.insert("K-1".into(), ("Blocked".into(), false));
     let report = h.sync.reconcile_now().await.unwrap();
     assert_eq!(report.corrections, 1);
     let triggered = h.sink.triggered();
     assert_eq!(triggered.len(), 1);
     assert_eq!(triggered[0].subject, "K-1");
-    assert_eq!(triggered[0].data["from"], "Doing");
-    assert_eq!(triggered[0].data["to"], "Blocked");
+    assert_eq!(
+        (triggered[0].data["from"].clone(), triggered[0].data["to"].clone()),
+        (json!("Doing"), json!("Blocked"))
+    );
     assert!(h.fake.writes().is_empty());
     assert_eq!(h.sink.reconciled(), [("status".into(), "event".into())]);
     assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
@@ -64,81 +67,81 @@ async fn a_status_changed_by_a_person_goes_to_the_workflow_when_a_rule_listens()
 }
 
 #[tokio::test]
-async fn the_workflow_policy_can_adopt_the_remote_status_and_the_impediment_stays_local() {
+async fn the_workflow_can_adopt_the_remote_status_and_the_impediment_stays_local() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.view.set_policy("flow", declared(json!({ "status": "remote" })));
-    h.fake.world().issues.insert("K-1".into(), ("Done".into(), true));
+    h.view.set_policy("flow", declared(json!({ "status": { "rule": "remote" } })));
+    h.fake.world().tickets.insert("K-1".into(), ("Done".into(), true));
     let report = h.sync.reconcile_now().await.unwrap();
     assert_eq!(report.corrections, 2);
     assert_eq!(h.item("i1").status.as_deref(), Some("Done"));
     let writes = h.fake.writes();
     assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].0, tracker::SET_IMPEDIMENT);
-    assert_eq!(writes[0].1, json!({"issue": "K-1", "on": false}));
-    assert!(!h.fake.world().issues["K-1"].1);
+    assert_eq!((writes[0].0.as_str(), writes[0].1.clone()), (FLAG, json!({ "id": "K-1", "on": false })));
+    assert!(!h.fake.world().tickets["K-1"].1);
     let mut actions = h.sink.reconciled();
     actions.sort();
-    assert_eq!(actions, [("impediment".into(), "reapplied".into()), ("status".into(), "adopted".into())]);
+    assert_eq!(actions, [("flag".into(), "reapplied".into()), ("status".into(), "adopted".into())]);
 }
 
 #[tokio::test]
 async fn a_local_impediment_lost_remotely_is_put_back_with_its_reason() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.add("i1", &[WorkflowEvent::ImpedimentSet { on: true, reason: Some("deploy rejected".into()) }]);
+    h.add("i1", &[WorkflowEvent::ImpedimentSet { on: true, reason: Some("stuck".into()) }]);
     h.sync.reconcile_now().await.unwrap();
-    let writes = h.fake.writes();
-    assert_eq!(writes[0].1, json!({"issue": "K-1", "on": true, "reason": "deploy rejected"}));
+    assert_eq!(h.fake.writes()[0].1, json!({ "id": "K-1", "on": true, "reason": "stuck" }));
 }
 
 #[tokio::test]
-async fn a_pull_request_closed_outside_wakes_whoever_waits_for_it() {
+async fn a_reference_closed_outside_wakes_whoever_waits_for_it_and_then_is_left_alone() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.sink.wait_on("o/r#7");
-    h.fake.world().pulls.insert("o/r#7".into(), "closed".into());
+    h.sink.wait_on("J-7");
+    h.fake.world().jobs.insert("J-7".into(), "closed".into());
     h.sync.reconcile_now().await.unwrap();
     let delivered = h.sink.delivered();
     assert_eq!(delivered.len(), 1);
-    assert_eq!(delivered[0].kind, "code.pr.closed");
-    assert_eq!(delivered[0].connection.as_str(), HOST_CONNECTION);
-    assert_eq!(h.sink.reconciled(), [("pull_request".into(), "event".into())]);
+    assert_eq!((delivered[0].kind.as_str(), delivered[0].connection.as_str()), ("line.job.closed", LINE_CONNECTION));
+    assert_eq!(delivered[0].data["done"], true);
+    assert_eq!(h.sink.reconciled(), [("stage".into(), "event".into())]);
     h.sync.reconcile_now().await.unwrap();
     assert_eq!(h.sink.delivered().len(), 1);
 }
 
 #[tokio::test]
-async fn a_finished_run_resolves_the_wait_even_if_its_event_was_lost() {
+async fn a_state_the_workflow_does_not_name_raises_no_event() {
     let h = harness().await;
     standard_item(&h, "i1");
-    let mut events =
-        call("i1", 2, pipelines::RUN, HOST_CONNECTION, json!({"run": "o/r/runs/42"}), json!({"state": "running"}))
-            .to_vec();
-    events.push(wait("i1", 3, "pipelines.run.finished", json!({"subject": "o/r/runs/42"})));
-    h.add("i1", &events);
-    h.sink.wait_on("o/r/runs/42");
+    h.view.set_policy("flow", declared(json!({ "stage": { "event": { "closed": "line.job.closed" } } })));
+    h.fake.world().jobs.insert("J-7".into(), "review".into());
     assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
-    h.fake.world().runs.insert("o/r/runs/42".into(), "passed".into());
-    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 1);
-    let delivered = h.sink.delivered();
-    assert_eq!(delivered.len(), 1);
-    assert_eq!(delivered[0].kind, "pipelines.run.finished");
-    assert_eq!(delivered[0].data["state"], "passed");
-    assert_eq!(delivered[0].data["run"], "o/r/runs/42");
+}
+
+fn batch_reads(h: &support::Harness) -> usize {
+    h.fake.world().calls.iter().filter(|(action, _, _)| action == BATCH).count()
 }
 
 #[tokio::test]
-async fn runs_are_left_alone_when_nothing_waits_for_a_pipeline() {
+async fn a_reference_read_only_while_waiting_resolves_the_wait_even_if_its_event_was_lost() {
     let h = harness().await;
     standard_item(&h, "i1");
-    let events =
-        call("i1", 2, pipelines::RUN, HOST_CONNECTION, json!({"run": "o/r/runs/42"}), json!({"state": "running"}));
+    let reference = json!({ "kind": "batch", "subject": "B-42" });
+    let mut events = call("i1", 2, "line.run", LINE_CONNECTION, json!({}), json!({ "reference": reference })).to_vec();
     h.add("i1", &events);
-    h.fake.world().runs.insert("o/r/runs/42".into(), "passed".into());
+    h.fake.world().batches_of.insert("B-42".into(), "passed".into());
     h.sync.reconcile_now().await.unwrap();
-    let reads = h.fake.world().calls.iter().filter(|(action, _, _)| action == pipelines::RUN).count();
-    assert_eq!(reads, 0);
+    assert_eq!(batch_reads(&h), 0, "nothing waits yet");
+    events = vec![wait("i1", 3, "line.batch.finished", json!({ "subject": "B-42" }))];
+    h.add("i1", &events);
+    h.sink.wait_on("B-42");
+    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 1);
+    let delivered = h.sink.delivered();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(
+        (delivered[0].kind.as_str(), delivered[0].data["state"].clone()),
+        ("line.batch.finished", json!("passed"))
+    );
 }
 
 #[tokio::test]
@@ -146,47 +149,46 @@ async fn ended_items_are_not_reconciled() {
     let h = harness().await;
     standard_item(&h, "i1");
     h.add("i1", &[WorkflowEvent::Finished { output: json!(null), delivered: None }]);
-    h.fake.world().issues.insert("K-1".into(), ("Done".into(), false));
+    h.fake.world().tickets.insert("K-1".into(), ("Done".into(), false));
     assert_eq!(h.sync.reconcile_now().await.unwrap().items, 0);
 }
 
 #[tokio::test]
-async fn a_field_only_the_workflow_declares_is_compared_and_adopted_then_settles() {
+async fn a_value_only_the_workflow_declares_is_compared_and_adopted_then_settles() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.add(
-        "i1",
-        &[WorkflowEvent::StepFinished {
-            step: "plan".into(),
-            branch: None,
-            state: domain::workflow::StepState::Passed,
-            output: json!({ "size": "small" }),
-        }],
-    );
-    let size = json!({ "kind": "value", "on": "issue", "remote": "/fields/size", "local": "/size", "rule": "remote" });
+    let done = domain::workflow::StepState::Passed;
+    let output = json!({ "size": "small" });
+    h.add("i1", &[WorkflowEvent::StepFinished { step: "plan".into(), branch: None, state: done, output }]);
+    let read = json!({ "action": "desk.ticket", "args": { "id": "$subject" } });
+    let size = json!({ "on": "ticket", "read": read, "remote": "/fields/size", "local": "/size", "rule": "remote" });
     h.view.set_policy("flow", declared(json!({ "size": size })));
     h.fake.world().fields.insert("K-1".into(), json!({ "size": "large" }));
     let report = h.sync.reconcile_now().await.unwrap();
     assert_eq!(report.corrections, 1, "{report:?}");
     assert_eq!(h.sink.reconciled(), [("size".into(), "adopted".into())]);
     let item = h.item("i1");
-    let seen: Vec<_> = item.observed.values().filter(|seen| seen.kind == "tracker.size.changed").collect();
+    let seen: Vec<_> = item.observed.values().filter(|seen| seen.kind == "desk.size.changed").collect();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].data["to"], "large");
     assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
+    let calls = h.fake.world().calls.iter().filter(|(action, _, _)| action == "desk.ticket").count();
+    assert_eq!(calls, 2, "one read per reference and pass, shared by the fields that read the same");
 }
 
 #[tokio::test]
-async fn a_declared_field_kept_local_is_reapplied_through_the_action_it_names() {
+async fn a_value_kept_local_is_reapplied_through_the_call_it_names() {
     let h = harness().await;
     standard_item(&h, "i1");
-    let size = json!({ "kind": "value", "on": "issue", "remote": "/fields/size", "local": "/issue", "rule": "local", "reapply": tracker::TRANSITION });
+    let read = json!({ "action": "desk.ticket", "args": { "id": "$subject" } });
+    let reapply = json!({ "action": MOVE, "args": { "id": "$subject", "field": "$field", "value": "$local" } });
+    let size = json!({ "on": "ticket", "read": read, "remote": "/fields/size", "local": "/sources/0/subject", "rule": "local", "reapply": reapply });
     h.view.set_policy("flow", declared(json!({ "size": size })));
     h.fake.world().fields.insert("K-1".into(), json!({ "size": "other" }));
     h.sync.reconcile_now().await.unwrap();
     let writes = h.fake.writes();
     assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].1, json!({ "issue": "K-1", "field": "size", "value": "K-1" }));
+    assert_eq!(writes[0].1, json!({ "id": "K-1", "field": "size", "value": "K-1" }));
     assert_eq!(writes[0].2, "i1/reconcile/size");
 }
 
@@ -194,9 +196,10 @@ async fn a_declared_field_kept_local_is_reapplied_through_the_action_it_names() 
 async fn a_field_left_out_of_the_declaration_is_never_reconciled() {
     let h = harness().await;
     standard_item(&h, "i1");
-    h.view.set_policy("flow", ReconcilePolicy::from_workflow(&json!({ "impediment": "local" })));
-    h.fake.world().issues.insert("K-1".into(), ("Done".into(), false));
-    h.fake.world().pulls.insert("o/r#7".into(), "merged".into());
+    let flag = support::fields()["flag"].clone();
+    h.view.set_policy("flow", ReconcilePolicy::from_workflow(&json!({ "flag": flag })));
+    h.fake.world().tickets.insert("K-1".into(), ("Done".into(), false));
+    h.fake.world().jobs.insert("J-7".into(), "shipped".into());
     assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
     assert!(h.fake.writes().is_empty());
 }

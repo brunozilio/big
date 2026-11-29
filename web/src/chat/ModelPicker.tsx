@@ -8,7 +8,7 @@ import { CHIP } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { ProviderLogo } from '@/ui/domain'
 import { Icon } from '@/ui/icon'
-import { dur, easeOut, IconSwap, springSnap, tween, tweenClose } from '@/ui/motion'
+import { dur, easeOut, springSnap, tween, tweenClose } from '@/ui/motion'
 import { Tooltip } from '@/ui/overlay'
 import { useT, type T } from '@/i18n'
 
@@ -72,15 +72,11 @@ export function ModelPicker({
   onChange,
   effort,
   onEffort,
-  fast,
-  onFast,
 }: {
   value: string | null
   onChange: (id: string | null) => void
   effort: Effort
   onEffort: (e: Effort) => void
-  fast: boolean
-  onFast: (v: boolean) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -111,12 +107,11 @@ export function ModelPicker({
 
   const levels = current.efforts
   const dialed = levels.length > 0
-  const isDefault = (value === null || value === defaultId) && effort === DEFAULT_EFFORT && !fast
+  const isDefault = (value === null || value === defaultId) && effort === DEFAULT_EFFORT
   const choose = (m: Model) => {
     onChange(m.id === defaultId ? null : m.id)
     const fitted = fittedEffort(m.efforts, effort)
     if (fitted !== effort) onEffort(fitted)
-    if (!m.fast && fast) onFast(false)
     setView('effort')
   }
 
@@ -136,7 +131,7 @@ export function ModelPicker({
               </motion.span>
             ) : (
               <motion.span key="value" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={swap} className="flex items-center gap-1.5">
-                {fast ? <Bolt filled size={13} className="text-fg" /> : <ModelGlyph model={current} />}
+                <ModelGlyph model={current} />
                 <span className="text-fg2">{shortName(current.name)}</span>
                 {dialed && <span className="text-muted">{effortLabel(t, effort)}</span>}
               </motion.span>
@@ -161,7 +156,7 @@ export function ModelPicker({
                   {view === 'effort' ? (
                     <motion.div key="effort" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={swap} className="w-[244px] p-2.5">
                       <div className="flex items-start gap-1">
-                        <FastToggle fast={fast} available={current.fast} onFast={onFast} />
+                        <span className="size-7 shrink-0" />
                         <div className="min-w-0 flex-1 pt-0.5 text-center">
                           <AnimatePresence mode="popLayout" initial={false}>
                             <motion.p key={dialed ? effort : 'none'} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={swap} className={cn('text-md font-medium leading-5', dialed ? 'text-fg' : 'text-muted')}>
@@ -181,7 +176,6 @@ export function ModelPicker({
                             onClick={() => {
                               onChange(null)
                               onEffort(DEFAULT_EFFORT)
-                              onFast(false)
                             }}
                             className="flex size-7 shrink-0 items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40"
                           >
@@ -217,26 +211,6 @@ export function ModelPicker({
         )}
       </AnimatePresence>
     </RPopover.Root>
-  )
-}
-
-function FastToggle({ fast, available, onFast }: { fast: boolean; available: boolean; onFast: (v: boolean) => void }) {
-  const t = useT()
-  return (
-    <Tooltip content={!available ? t('chat.fastUnavailable') : fast ? t('chat.fastOn') : t('chat.fast')}>
-      <motion.button
-        whileTap={available ? { scale: 0.97 } : undefined}
-        aria-pressed={fast}
-        aria-disabled={!available}
-        aria-label={t('chat.fast')}
-        onClick={() => available && onFast(!fast)}
-        className={cn('flex size-7 shrink-0 items-center justify-center rounded-full transition-colors', available ? 'hover:bg-hover' : 'cursor-default opacity-40', fast ? 'text-fg' : 'text-faint')}
-      >
-        <IconSwap k={fast ? 'on' : 'off'}>
-          <Bolt filled={fast} size={15} />
-        </IconSwap>
-      </motion.button>
-    </Tooltip>
   )
 }
 
@@ -341,8 +315,4 @@ function useWidth(x: ReturnType<typeof useMotionValue<number>>) {
     return x.on('change', sync)
   }, [x, w])
   return w
-}
-
-function Bolt({ filled, size = 15, className }: { filled?: boolean; size?: number; className?: string }) {
-  return <Icon name="bolt" size={size} strokeWidth={1.8} className={cn(filled && '[&_path]:fill-current', className)} />
 }

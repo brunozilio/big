@@ -1,21 +1,22 @@
 use domain::connection::{Capability, ConnectionId, ProviderKey};
-use domain::effect::{EffectRequest, IdempotencyKey};
+use domain::effect::{Call, EffectRequest, IdempotencyKey};
 use domain::workflow::{Observed, StepState, WorkflowEvent, replay};
 use serde_json::json;
 
 use super::*;
+use crate::policy::DeclaredField;
 
 fn created(input: Value) -> WorkflowEvent {
     WorkflowEvent::ItemCreated { id: ItemId::from("i1"), workflow: "flow".into(), parent: None, input }
 }
 
-fn call(seq: u64, action: &str, connection: Option<&str>, args: Value, value: Value) -> [WorkflowEvent; 2] {
+fn call(seq: u64, action: &str, value: Value) -> [WorkflowEvent; 2] {
     let key = IdempotencyKey::new("i1", "s", None, seq, 1);
     let effect = Effect::ConnectorCall(Call {
         capability: action.split('.').next().unwrap_or_default().into(),
         action: action.into(),
-        connection: connection.map(str::to_owned),
-        args,
+        connection: None,
+        args: json!({}),
         operation: None,
     });
     [
@@ -42,95 +43,85 @@ fn connection(id: &str, capabilities: &[&str]) -> Connection {
     }
 }
 
+fn seen(subject: &str, data: Value) -> WorkflowEvent {
+    WorkflowEvent::ExternalObserved(Observed {
+        id: format!("e-{subject}"),
+        connection: "line".into(),
+        kind: "line.job.moved".into(),
+        subject: subject.into(),
+        data,
+        at: 5,
+        aliases: Vec::new(),
+        capability: "line".into(),
+    })
+}
+
 #[test]
-fn the_issue_pull_request_and_run_come_from_effect_results_and_step_outputs() {
-    let mut events = vec![created(json!({"title": "t"}))];
-    events.extend(call(1, tracker::CREATE_ISSUE, Some("trk"), json!({"project": "P"}), json!({"ref": "P-1"})));
+fn references_come_from_the_sources_declared_call_results_and_step_outputs() {
+    let mut events =
+        vec![created(json!({ "sources": [{ "kind": "ticket", "subject": "T-1", "connection": "desk" }] }))];
     events.extend(call(
-        2,
-        code::OPEN_PULL_REQUEST,
-        Some("host"),
-        json!({"head": "h"}),
-        json!({"ref": "o/r#7", "state": "open"}),
+        1,
+        "line.start",
+        json!({ "reference": { "kind": "job", "subject": "J-7", "state": "queued", "connection": "line" } }),
     ));
-    events.extend(call(3, pipelines::RUN, None, json!({"run": "o/r/runs/99"}), json!({"state": "running"})));
+    events.extend(call(2, "line.peek", json!({ "state": "running" })));
     events.push(WorkflowEvent::StepFinished {
         step: "s".into(),
         branch: None,
         state: StepState::Passed,
-        output: json!({"pr": "o/r#8"}),
+        output: json!({ "references": [{ "kind": "job", "subject": "J-8" }, { "kind": "job", "subject": "J-7", "url": "u" }] }),
     });
     let desired = desired_of(&replay(&events), ReconcilePolicy::default());
-    assert_eq!(desired.issue, Some(IssueRef { issue: "P-1".into(), connection: Some("trk".into()) }));
-    assert_eq!(desired.pulls.len(), 2);
-    assert_eq!(desired.pulls[0].state.as_deref(), Some("open"));
-    assert_eq!(desired.pulls[0].connection.as_deref(), Some("host"));
-    assert_eq!(desired.runs[0].state.as_deref(), Some("running"));
-    assert_eq!(desired.subjects(), ["P-1", "o/r#7", "o/r#8", "o/r/runs/99"]);
-    assert!(desired.uses("trk") && desired.uses("host") && !desired.uses("other"));
+    assert_eq!(desired.subjects(), ["T-1", "J-7", "J-8"]);
+    assert_eq!(desired.references[1].state.as_deref(), Some("queued"));
+    assert_eq!(desired.references[1].url.as_deref(), Some("u"));
+    assert!(desired.uses("desk") && desired.uses("line") && !desired.uses("other"));
+    assert_eq!(desired.of_kind("job").count(), 2);
 }
 
 #[test]
-fn the_input_issue_wins_and_events_seen_later_move_the_known_state() {
-    let mut events = vec![created(json!({"issue": "K-9"}))];
-    events.extend(call(1, code::MERGE, None, json!({"pr": "o/r#3"}), json!({"merged": false})));
-    events.extend(call(2, pipelines::RUN, None, json!({"run": "o/r/runs/5"}), json!({"state": "queued"})));
-    events.push(WorkflowEvent::ExternalObserved(Observed {
-        id: "e".into(),
-        connection: "host".into(),
-        kind: kinds::PR_MERGED.into(),
-        subject: "o/r#3".into(),
-        data: json!({}),
-        at: 10,
-        aliases: Vec::new(),
-        capability: String::new(),
-    }));
-    let resolved_wait = IdempotencyKey::new("i1", "s", None, 3, 1);
-    events.push(wait(3, kinds::RUN_FINISHED, json!({})));
-    events.push(WorkflowEvent::EffectResolved {
-        key: resolved_wait,
-        outcome: EffectOutcome::Ok {
-            value: json!({"kind": kinds::RUN_FINISHED, "subject": "o/r/runs/5", "data": {"state": "failed"}}),
+fn events_seen_later_move_the_known_state_and_a_declared_end_closes_the_reference() {
+    let mut events =
+        vec![created(json!({ "sources": [{ "kind": "job", "subject": "J-1" }, { "kind": "job", "subject": "J-2" }] }))];
+    events.push(seen("J-1", json!({ "state": "over" })));
+    events.push(seen("J-2", json!({ "state": "paused", "done": false })));
+    let policy = ReconcilePolicy::default().with(
+        "stage",
+        DeclaredField {
+            on: "job".into(),
+            local: "state".into(),
+            done: vec!["over".into()],
+            ..DeclaredField::default()
         },
+    );
+    let desired = desired_of(&replay(&events), policy);
+    assert_eq!(desired.references[0].state.as_deref(), Some("over"));
+    assert!(desired.references[0].done);
+    assert_eq!((desired.references[1].state.as_deref(), desired.references[1].done), (Some("paused"), false));
+}
+
+#[test]
+fn a_pending_wait_counts_for_the_connection_it_listens_to() {
+    let events = vec![created(json!({})), wait(1, "line.job.over", json!({ "subject": "J-1", "connection": "line" }))];
+    let desired = desired_of(&replay(&events), ReconcilePolicy::default());
+    assert!(desired.waits_on(&connection("line", &["line"])));
+    assert!(!desired.waits_on(&connection("other", &["line"])));
+    assert!(desired.waits_for("line", "x") && desired.waits_for("desk", "J-1") && !desired.waits_for("desk", "x"));
+}
+
+#[test]
+fn a_declared_value_is_read_from_the_newest_output_and_an_adopted_change_wins() {
+    let mut events = vec![created(json!({ "size": 1 }))];
+    events.push(WorkflowEvent::StepFinished {
+        step: "s".into(),
+        branch: None,
+        state: StepState::Passed,
+        output: json!({ "size": 2 }),
     });
-    let desired = desired_of(&replay(&events), ReconcilePolicy::default());
-    assert_eq!(desired.issue.map(|i| i.issue), Some("K-9".into()));
-    assert_eq!(desired.pulls[0].state.as_deref(), Some(MERGED));
-    assert!(desired.runs[0].finished());
-    assert!(desired.waits.is_empty());
-}
-
-#[test]
-fn a_pending_event_wait_makes_its_connection_hot() {
-    let events = [created(json!({})), wait(1, "code.review.submitted", json!({"connection": "host"}))];
-    let desired = desired_of(&replay(&events), ReconcilePolicy::default());
-    assert!(desired.waits_on(&connection("host", &["code"])));
-    assert!(!desired.waits_on(&connection("other", &["code"])));
-    assert!(!desired.waits_on(&connection("host", &["tracker"])));
-    assert!(desired.waits_for("code") && !desired.waits_for("pipelines"));
-}
-
-#[test]
-fn the_sources_of_the_input_bring_the_issue_and_the_pull_requests() {
-    let sources = json!([
-        {"kind": "pull_request", "connection": "host", "subject": "o/r#4", "repository": "web"},
-        {"kind": "issue", "connection": "trk", "subject": "K-2"},
-        {"kind": "branch", "connection": null, "subject": "feature/x"},
-    ]);
-    let mut events = vec![created(json!({"sources": sources}))];
-    events.extend(call(1, code::PULL_REQUEST, None, json!({"pr": "o/r#4"}), json!({"ref": "o/r#4", "state": "open"})));
-    let desired = desired_of(&replay(&events), ReconcilePolicy::default());
-    assert_eq!(desired.issue, Some(IssueRef { issue: "K-2".into(), connection: Some("trk".into()) }));
-    assert_eq!(desired.pulls.len(), 1);
-    assert_eq!(desired.pulls[0].state.as_deref(), Some("open"));
-    assert_eq!(desired.pulls[0].connection.as_deref(), Some("host"));
-    assert_eq!(desired.subjects(), ["K-2", "o/r#4"]);
-    assert!(desired.uses("trk") && desired.uses("host"));
-}
-
-#[test]
-fn the_legacy_issue_learns_its_connection_from_the_matching_source() {
-    let input = json!({"issue": "K-9", "sources": [{"kind": "issue", "connection": "trk", "subject": "K-9"}]});
-    let desired = desired_of(&replay(&[created(input)]), ReconcilePolicy::default());
-    assert_eq!(desired.issue, Some(IssueRef { issue: "K-9".into(), connection: Some("trk".into()) }));
+    let policy = ReconcilePolicy::default()
+        .with("size", DeclaredField { on: "ticket".into(), local: "/size".into(), ..DeclaredField::default() });
+    assert_eq!(desired_of(&replay(&events), policy.clone()).values.get("size"), Some(&json!(2)));
+    events.push(seen("T-1", json!({ "field": "size", "to": 5, "reconciled": true })));
+    assert_eq!(desired_of(&replay(&events), policy).values.get("size"), Some(&json!(5)));
 }

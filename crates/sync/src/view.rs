@@ -72,7 +72,7 @@ mod tests {
     use crate::policy::{DeclaredField, FieldPolicy};
 
     fn status(rule: FieldPolicy) -> ReconcilePolicy {
-        ReconcilePolicy::default().with("state", DeclaredField::ruled("status", rule))
+        ReconcilePolicy::default().with("state", DeclaredField { rule, on: "ticket".into(), local: "status".into(), ..DeclaredField::default() })
     }
 
     fn rule_of(desired: &Desired) -> Option<FieldPolicy> {

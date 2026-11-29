@@ -6,50 +6,12 @@ use serde_json::Value;
 
 use crate::descriptor::ActionSpec;
 
-pub const TRACKER: &str = "tracker";
-pub const CODE: &str = "code";
-pub const PIPELINES: &str = "pipelines";
-pub const TESTS: &str = "tests";
 pub const MCP: &str = "mcp";
-pub const SECURITY: &str = "security";
-pub const QUALITY: &str = "quality";
-pub const CHANGES: &str = "changes";
 
-pub mod tracker {
-    pub const CREATE_ISSUE: &str = "tracker.create_issue";
-    pub const ISSUE: &str = "tracker.issue";
-    pub const COMMENT: &str = "tracker.comment";
-    pub const STATUSES: &str = "tracker.statuses";
-    pub const TRANSITION: &str = "tracker.transition";
-    pub const SET_IMPEDIMENT: &str = "tracker.set_impediment";
-    pub const SEARCH: &str = "tracker.search";
-    pub const PROJECTS: &str = "tracker.projects";
-    pub const FIELDS: &str = "tracker.fields";
-    pub const UPDATE_ISSUE: &str = "tracker.update_issue";
-    pub const LINK_ISSUES: &str = "tracker.link_issues";
-    pub const ATTACH: &str = "tracker.attach";
-    pub const SCHEMA: &str = "tracker.schema";
-}
+pub const CODE: &str = "code";
 
 pub mod code {
-    pub const OPEN_PULL_REQUEST: &str = "code.open_pull_request";
-    pub const PULL_REQUEST: &str = "code.pull_request";
-    pub const FILES_DIFF: &str = "code.files_diff";
-    pub const REVIEW_COMMENTS: &str = "code.review_comments";
-    pub const SUBMIT_REVIEW: &str = "code.submit_review";
-    pub const RESOLVE_THREAD: &str = "code.resolve_thread";
-    pub const MERGE: &str = "code.merge";
-    pub const REPOS: &str = "code.repos";
-    pub const PULL_REQUESTS: &str = "code.pull_requests";
-    pub const BRANCHES: &str = "code.branches";
-    pub const MERGE_BRANCHES: &str = "code.merge_branches";
     pub const GIT_CREDENTIALS: &str = "code.git_credentials";
-}
-
-pub mod pipelines {
-    pub const RUNS: &str = "pipelines.runs";
-    pub const RUN: &str = "pipelines.run";
-    pub const JOB_LOG: &str = "pipelines.job_log";
 }
 
 pub const OPTIONS: &str = "options";
@@ -69,31 +31,35 @@ pub fn callback_of(capability: &str) -> String {
     format!("{capability}.{LEASE_CALLBACK}")
 }
 
-pub mod changes {
-    pub const CREATE: &str = "changes.create";
-    pub const UPDATE: &str = "changes.update";
-    pub const GET: &str = "changes.get";
-    pub const CANCEL: &str = "changes.cancel";
-    pub const STATUS_CHANGED: &str = "changes.status.changed";
+pub const GIT_CREDENTIALS: &str = "git_credentials";
+
+pub fn git_credentials_of(capability: &str) -> String {
+    format!("{capability}.{GIT_CREDENTIALS}")
 }
 
-pub mod tests {
-    pub const CREATE_CASE: &str = "tests.create_case";
-    pub const CASES: &str = "tests.cases";
-    pub const CREATE_CYCLE: &str = "tests.create_cycle";
-    pub const RECORD: &str = "tests.record";
-    pub const FINISH_CYCLE: &str = "tests.finish_cycle";
-    pub const PROJECTS: &str = "tests.projects";
+const GIT_HOSTS: &str = "gitHosts";
+
+static HOSTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn git_hosts() -> &'static [String] {
+    HOSTS.get_or_init(|| {
+        let listed = sdk(content::folder().as_deref(), GIT_HOSTS, &[]).unwrap_or_default();
+        let names = listed.as_array().map(Vec::as_slice).unwrap_or_default();
+        names.iter().filter_map(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned).collect()
+    })
 }
 
-pub mod security {
-    pub const PROJECTS: &str = "security.projects";
-    pub const FINDINGS: &str = "security.findings";
-    pub const STATUS: &str = "security.status";
+pub fn is_git_host(capability: &str) -> bool {
+    git_hosts().iter().any(|host| host == capability)
 }
 
-pub mod quality {
-    pub const REPORT: &str = "quality.report";
+pub fn is_host_secret(action: &str) -> bool {
+    let named = |name: &str| action.split_once('.').is_some_and(|(capability, rest)| !capability.is_empty() && rest == name);
+    is_git_credentials(action) || named(LEASE) || named(LEASE_CALLBACK)
+}
+
+pub fn is_git_credentials(action: &str) -> bool {
+    action.split_once('.').is_some_and(|(capability, name)| !capability.is_empty() && name == GIT_CREDENTIALS)
 }
 
 pub mod mcp {
@@ -121,7 +87,7 @@ pub(crate) fn sdk(root: Option<&Path>, export: &str, arguments: &[Value]) -> Res
     script::run_modules_in(&modules, &entry, export, arguments, &Value::Null, host, stop, limit)
 }
 
-fn catalog(capability: &str) -> Vec<ActionSpec> {
+pub fn actions_of(capability: &str) -> Vec<ActionSpec> {
     let listed = sdk(content::folder().as_deref(), capability, &[])
         .and_then(|listed| serde_json::from_value(listed).map_err(|error| error.to_string()));
     listed.unwrap_or_else(|error| {
@@ -130,75 +96,31 @@ fn catalog(capability: &str) -> Vec<ActionSpec> {
     })
 }
 
-pub fn tracker() -> Vec<ActionSpec> {
-    catalog(TRACKER)
-}
-
-pub fn code() -> Vec<ActionSpec> {
-    catalog(CODE)
-}
-
-pub fn pipelines() -> Vec<ActionSpec> {
-    catalog(PIPELINES)
-}
-
-pub fn changes() -> Vec<ActionSpec> {
-    catalog(CHANGES)
-}
-
-pub fn tests() -> Vec<ActionSpec> {
-    catalog(TESTS)
-}
-
-pub fn security() -> Vec<ActionSpec> {
-    catalog(SECURITY)
-}
-
-pub fn quality() -> Vec<ActionSpec> {
-    catalog(QUALITY)
-}
-
 pub fn mcp() -> Vec<ActionSpec> {
-    catalog(MCP)
+    actions_of(MCP)
 }
 
 #[cfg(test)]
 mod checks {
     use super::*;
-    use crate::descriptor::Idempotency;
 
     #[test]
-    fn every_standard_action_is_named_after_its_capability() {
-        let all = [
-            (TRACKER, tracker()),
-            (CODE, code()),
-            (PIPELINES, pipelines()),
-            (TESTS, tests()),
-            (SECURITY, security()),
-            (QUALITY, quality()),
-            (MCP, mcp()),
-            (CHANGES, changes()),
-        ];
-        for (capability, actions) in all {
-            assert!(!actions.is_empty());
-            for action in actions {
-                assert_eq!(action.capability().map(|c| c.0), Some(capability.to_owned()), "{}", action.name);
-                assert_eq!(action.input_schema["type"], "object");
-            }
+    fn every_listed_action_is_named_after_its_capability() {
+        let actions = mcp();
+        assert!(!actions.is_empty());
+        for action in actions {
+            assert_eq!(action.capability().map(|c| c.0), Some(MCP.to_owned()), "{}", action.name);
+            assert_eq!(action.input_schema["type"], "object");
         }
+        assert!(actions_of("not-declared-anywhere").is_empty());
     }
 
     #[test]
-    fn writes_declare_how_they_stay_idempotent() {
-        let all: Vec<ActionSpec> =
-            [tracker(), code(), pipelines(), tests(), security(), mcp(), changes()].concat();
-        let lookups: Vec<&str> =
-            all.iter().filter(|a| a.idempotent == Idempotency::Lookup).map(|a| a.name.as_str()).collect();
-        assert!(lookups.contains(&tracker::CREATE_ISSUE));
-        assert!(lookups.contains(&code::MERGE));
-        assert!(lookups.contains(&tests::CREATE_CASE));
-        assert!(lookups.contains(&changes::CREATE));
-        assert!(lookups.contains(&code::MERGE_BRANCHES));
-        assert!(all.iter().filter(|a| !a.writes).all(|a| a.idempotent == Idempotency::Native));
+    fn git_credentials_are_asked_of_any_capability_that_declares_them() {
+        assert_eq!(git_credentials_of("host"), "host.git_credentials");
+        assert!(is_git_credentials("host.git_credentials"));
+        assert!(!is_git_credentials(".git_credentials"));
+        assert!(!is_git_credentials("host.other"));
+        assert!(is_host_secret("vault.lease") && is_host_secret("vault.lease_callback") && !is_host_secret("vault.read"));
     }
 }

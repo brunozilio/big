@@ -29,7 +29,7 @@ pub struct BaseBranches {
 }
 
 fn own(name: &str) -> bool {
-    name.starts_with(&format!("{}/", brand::workflow::BRANCH_PREFIX))
+    name.starts_with(&format!("{}/", brand::COMMAND))
 }
 
 fn listed(repo: &Path) -> BaseBranches {
@@ -159,7 +159,7 @@ mod tests {
         git(&local, &["checkout", "-q", "-b", "main"]);
         commit(&local);
         git(&local, &["push", "-q", "-u", "origin", "main"]);
-        git(&local, &["branch", &format!("{}/x", brand::workflow::BRANCH_PREFIX)]);
+        git(&local, &["branch", &format!("{}/x", brand::COMMAND)]);
 
         let before = listed(&local);
         assert_eq!(before.branches, vec!["main".to_owned()], "the product's own branches are not offered");

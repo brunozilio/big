@@ -25,12 +25,13 @@ export function isItem(v: unknown): v is Item {
     str(v.updatedAt) &&
     strOrNull(v.doneAt) &&
     strOrNull(v.archivedAt) &&
-    (v.issue === null || isRef(v.issue)) &&
-    (v.change === null || (isRef(v.change) && bool((v.change as Shape).merged))) &&
+    (v.origin === null || (isRef(v.origin) && str((v.origin as Shape).kind))) &&
+    (v.output === null || (isRef(v.output) && bool((v.output as Shape).done))) &&
     (v.impediment === null || (obj(v.impediment) && str(v.impediment.reason))) &&
     (v.attention === null || obj(v.attention)) &&
     strOrNull(v.recap) &&
     (v.activity === null || (obj(v.activity) && str(v.activity.text) && str(v.activity.since))) &&
+    arr(v.references, isReference) &&
     arr(v.sources, isSource) &&
     arr(v.git, isGit) &&
     arr(v.steps, isItemStep)
@@ -39,6 +40,10 @@ export function isItem(v: unknown): v is Item {
 
 function isSource(v: unknown): v is Item['sources'][number] {
   return obj(v) && str(v.kind) && str(v.key) && strOrNull(v.connection) && strOrNull(v.repository) && strOrNull(v.provider) && strOrNull(v.name) && strOrNull(v.logo) && strOrNull(v.url)
+}
+
+function isReference(v: unknown): v is Item['references'][number] {
+  return obj(v) && str(v.kind) && str(v.key) && strOrNull(v.connection) && strOrNull(v.provider) && strOrNull(v.url) && strOrNull(v.state) && bool(v.done)
 }
 
 function isGit(v: unknown): v is Item['git'][number] {
@@ -53,10 +58,6 @@ function isItemStep(v: unknown): v is Item['steps'][number] {
   return obj(v) && str(v.id) && str(v.label) && str(v.icon) && STEP_STATES.includes(v.state as Item['steps'][number]['state']) && num(v.attempts) && num(v.seconds)
 }
 
-function isCase(v: unknown): v is Shape {
-  return obj(v) && str(v.title) && (v.kind === 'api' || v.kind === 'ui') && strOrNull(v.objective) && strOrNull(v.ref) && strOrNull(v.url) && arr(v.given, str) && arr(v.when, str) && arr(v.then, str)
-}
-
 function isCall(v: unknown): v is Shape {
   return obj(v) && str(v.id) && str(v.title) && str(v.tag) && (v.state === 'running' || v.state === 'ok' || v.state === 'error') && num(v.durationMs)
 }
@@ -67,21 +68,21 @@ function isFinding(v: unknown): v is Shape {
 
 const blockChecks: Record<BlockType, (b: Shape) => boolean> = {
   chat: (b) => str(b.session) && bool(b.composer),
-  issue: (b) => str(b.connection) && str(b.key) && bool(b.comment),
-  change: (b) => str(b.connection) && str(b.change),
-  review: (b) => str(b.connection) && str(b.change) && bool(b.editable) && strOrNull(b.session) && str(b.submit),
-  pipeline: (b) => str(b.connection) && str(b.run) && (b.gate === null || (obj(b.gate) && str(b.gate.approve) && str(b.gate.reject))),
-  merge: (b) => str(b.connection) && str(b.change) && bool(b.ready) && Array.isArray(b.methods) && str(b.action) && Array.isArray(b.checks),
+  issue: (b) => str(b.key) || str(b.ref),
+  change: (b) => str(b.change) || str(b.pr),
+  review: (b) => str(b.change) || str(b.pr),
+  pipeline: (b) => str(b.run),
+  merge: (b) => str(b.change) || str(b.pr),
   markdown: (b) => str(b.text),
-  cases: (b) => arr(b.cases, isCase) && strOrNull(b.session) && bool(b.editable) && strOrNull(b.approve) && strOrNull(b.changes),
+  cases: (b) => Array.isArray(b.cases),
   logs: (b) => Array.isArray(b.commands),
   calls: (b) => arr(b.calls, isCall),
   form: (b) => Array.isArray(b.fields) && obj(b.submit) && str(b.submit.action),
   actions: (b) => arr(b.buttons, (x): x is Shape => obj(x) && str(x.action) && str(x.label)),
-  findings: (b) => str(b.connection) && str(b.project) && strOrNull(b.scannedAt) && strOrNull(b.url) && strOrNull(b.triage) && arr(b.findings, isFinding),
-  quality: (b) => str(b.connection) && str(b.project) && str(b.branch) && strOrNull(b.analyzedAt) && strOrNull(b.url) && obj(b.report) && (b.report.gate === 'passed' || b.report.gate === 'failed') && Array.isArray(b.report.conditions) && Array.isArray(b.report.issues),
-  stages: (b) => Array.isArray(b.stages) && bool(b.live),
-  tasks: (b) => Array.isArray(b.tasks) && Array.isArray(b.kinds) && bool(b.locked) && strOrNull(b.environment) && (b.owners === undefined || Array.isArray(b.owners)),
+  findings: (b) => arr(b.findings ?? [], isFinding),
+  quality: (b) => obj(b.report) && (b.report.gate === 'passed' || b.report.gate === 'failed') && Array.isArray(b.report.conditions) && Array.isArray(b.report.issues),
+  stages: (b) => Array.isArray(b.stages),
+  tasks: (b) => Array.isArray(b.tasks) && Array.isArray(b.kinds) && (b.owners === undefined || Array.isArray(b.owners)),
 }
 
 export function isBlock(v: unknown): v is Block {

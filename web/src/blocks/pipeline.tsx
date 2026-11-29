@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ShapedOf } from './shaped'
 import { ago } from '@/api/clock'
 import type { Block, Job, JobState, PipelineRun } from '@/api/contract'
 import { useCall, useProviderOf } from '@/api/store'
@@ -13,7 +14,7 @@ import { useT, type MessageKey } from '@/i18n'
 import { useBlockHost } from './context'
 import { Commands, Loading, SendError, useSend } from './shared'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 export function JobIcon({ state, size = 16 }: { state: JobState; size?: number }) {
   if (state === 'running') return <Spinner size={size} className="text-warning" />

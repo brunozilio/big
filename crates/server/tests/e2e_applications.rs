@@ -45,7 +45,7 @@ async fn an_item_of_an_application_with_two_repositories_delivers_a_pull_request
 
     for _ in 0..2 {
         server.until(&id, "a review waits", |item| waiting_on(item, "review")).await;
-        server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "ok", "notes": [] })).await;
+        server.input(&id, "review", "approve", json!({ "body": "ok", "lines": [] })).await;
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;

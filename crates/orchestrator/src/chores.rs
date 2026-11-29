@@ -142,13 +142,13 @@ pub fn recap(shared: &Arc<Shared>, item: &ItemId, moment: &str) {
 
 fn source_text(item: &WorkItem) -> Option<String> {
     let input = &item.input;
-    let issue = input["issue"]["key"].as_str().or(input["issue"].as_str());
+    let origin = domain::workflow::reference::origin(input).map(|origin| origin.subject);
     item.name.clone().or_else(|| {
         input["text"]
             .as_str()
             .or(input["title"].as_str())
-            .or(issue)
             .map(str::to_owned)
+            .or(origin)
             .filter(|text| !text.trim().is_empty())
     })
 }
@@ -157,7 +157,7 @@ pub fn branch_for(item: &WorkItem) -> Option<String> {
     let slug = domain::workflow::slug(&source_text(item)?)?;
     let id: String = item.id.as_str().chars().filter(char::is_ascii_alphanumeric).collect();
     let short = &id[id.len().saturating_sub(SHORT_ID)..];
-    Some(format!("{}/{slug}-{}", brand::workflow::BRANCH_PREFIX, short.to_ascii_lowercase()))
+    Some(format!("{}/{slug}-{}", brand::COMMAND, short.to_ascii_lowercase()))
 }
 
 pub fn ensure_branch(shared: &Shared, item: &WorkItem, current: &str) -> WorkItem {
@@ -193,11 +193,11 @@ mod tests {
     #[test]
     fn an_item_s_branch_reads_like_its_title_and_ends_with_its_id() {
         let named = item(json!({ "text": "x" }), Some("Corrigir a validação do login"));
-        let expected = format!("{}/corrigir-a-validacao-do-login-34ef56", brand::workflow::BRANCH_PREFIX);
+        let expected = format!("{}/corrigir-a-validacao-do-login-34ef56", brand::COMMAND);
         assert_eq!(branch_for(&named).as_deref(), Some(expected.as_str()));
         let texted = item(json!({ "text": "Adicionar exportação CSV" }), None);
         assert!(branch_for(&texted).is_some_and(|branch| branch.ends_with("/adicionar-exportacao-csv-34ef56")));
-        let issued = item(json!({ "issue": { "key": "PROJ-12" } }), None);
+        let issued = item(json!({ "sources": [{ "kind": "ticket", "subject": "PROJ-12" }] }), None);
         assert!(branch_for(&issued).is_some_and(|branch| branch.ends_with("/proj-12-34ef56")));
         assert_eq!(branch_for(&item(json!({}), None)), None);
     }

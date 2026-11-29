@@ -256,11 +256,11 @@ async fn an_approved_plan_ends_a_planning_agent_even_if_it_would_keep_going() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_status_is_kept_and_sent_to_the_tracker_of_the_item_s_issue() {
+async fn a_status_is_kept_and_sent_through_the_call_the_workflow_declares_for_its_origin() {
     let world = World::new();
-    world.workflow("status", "import { workflow } from \"sdk\";\nexport default workflow({ name: \"status\", async run(ctx) { await ctx.status(\"Fazendo\"); await ctx.impediment(true, \"travou\"); return null; } });");
+    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"tracker.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"tracker.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Fazendo\"); await ctx.impediment(true, \"travou\"); return null; } });");
     let kernel = world.start().await;
-    let id = kernel.create_item("status", json!({ "issue": "K-7" })).expect("item");
+    let id = kernel.create_item("status", json!({ "sources": [{ "kind": "ticket", "subject": "K-7" }] })).expect("item");
     let item = ended(&kernel, &id).await;
     assert_eq!(item.status.as_deref(), Some("Fazendo"));
     let calls = world.provider.calls.lock().expect("lock").clone();
@@ -275,9 +275,9 @@ async fn a_status_the_tracker_board_does_not_have_does_not_stop_the_item() {
     world
         .provider
         .then("tracker.transition", Reply::Fail(ActionError::permanent("K-7 cannot go from Fazendo to Revisando")));
-    world.workflow("status", "import { workflow } from \"sdk\";\nexport default workflow({ name: \"status\", async run(ctx) { await ctx.status(\"Revisando\"); return \"seguiu\"; } });");
+    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"tracker.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"tracker.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Revisando\"); return \"seguiu\"; } });");
     let kernel = world.start().await;
-    let id = kernel.create_item("status", json!({ "issue": "K-7" })).expect("item");
+    let id = kernel.create_item("status", json!({ "sources": [{ "kind": "ticket", "subject": "K-7" }] })).expect("item");
     let item = ended(&kernel, &id).await;
     assert_eq!(output(&item), json!("seguiu"));
     assert_eq!(item.status.as_deref(), Some("Revisando"), "the item keeps its own status");
@@ -314,6 +314,10 @@ async fn at_most_the_configured_number_of_items_work_at_once() {
     assert_eq!(world.provider.count("tracker.issue"), 1, "the second item waits for the only permit");
 }
 
+fn subject(item: &crate::ItemSummary) -> Option<String> {
+    item.origin.as_ref().map(|origin| origin.subject.clone())
+}
+
 const DELIVERY: &str = "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"delivery\", triggers: [on(\"tracker.issue.created\")], async run(ctx) { return await ctx.waitHuman([]); } });";
 
 #[tokio::test(flavor = "multi_thread")]
@@ -340,11 +344,11 @@ async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
     other.subject = "K-10".into();
     assert_eq!(kernel.trigger(&other).expect("trigger"), 1, "the built-in delivery takes what the filter left out");
     let all = kernel.items().expect("items");
-    assert!(all.iter().any(|item| item.workflow == "delivery" && item.issue.as_deref() == Some("K-10")));
+    assert!(all.iter().any(|item| item.workflow == "delivery" && subject(item).as_deref() == Some("K-10")));
     let items: Vec<_> = all.into_iter().filter(|item| item.workflow == "intake").collect();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Nova");
-    assert_eq!(items[0].issue.as_deref(), Some("K-9"));
+    assert_eq!(subject(&items[0]).as_deref(), Some("K-9"));
     let kept = kernel.item(&items[0].id).expect("store").expect("item");
     assert_eq!(kept.input["sources"], json!([{ "kind": "issue", "connection": "c1", "subject": "K-9" }]));
 }
@@ -364,7 +368,7 @@ async fn a_pull_request_trigger_keeps_a_typed_source_and_no_issue() {
     let items = kernel.items().expect("items");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Ajustar cache");
-    assert_eq!(items[0].issue, None);
+    assert_eq!(subject(&items[0]).as_deref(), Some("o/r#12"));
     let kept = kernel.item(&items[0].id).expect("store").expect("item");
     assert_eq!(kept.input["sources"], json!([{ "kind": "pull_request", "connection": "c1", "subject": "o/r#12" }]));
     assert!(kept.input["issue"].is_null() && kept.input["connection"].is_null());

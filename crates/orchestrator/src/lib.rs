@@ -27,7 +27,6 @@ mod events;
 mod factory;
 mod git;
 mod kept;
-mod kept_blocks;
 mod kill;
 mod lease;
 pub mod kinds;
@@ -63,6 +62,7 @@ pub mod ui_modules;
 mod triggers;
 mod views;
 
+pub use branches::hosted_name;
 pub use api::{Handle, Orchestrator};
 pub use asks::PendingAsk;
 pub use bases::{BaseBranches, blocked as blocked_base, missing as missing_base};

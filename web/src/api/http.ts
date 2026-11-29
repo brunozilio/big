@@ -1,4 +1,5 @@
 import { at, appPath, toLogin } from './base'
+import { composed } from './connectorShapes'
 import { isLiveEvent } from './guards'
 import { settingsHttp } from './settingsHttp'
 import { currentLanguage, translate } from '@/i18n'
@@ -151,7 +152,8 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
     itemUsage: (item) => call('GET', ROUTES.itemUsage(item)),
     groupingWorkflow: (application) => call('GET', ROUTES.groupingWorkflow(application)),
     uiModules: () => call<UiModuleRef[]>('GET', ROUTES.uiModules).then(uiModulesOf),
-    call: <A extends CallAction>(connection: string, action: A, args: CallArgs<A>) => call<CallResult<A>>('POST', ROUTES.call(connection), { action, args }),
+    call: <A extends CallAction>(connection: string, action: A, args: CallArgs<A>) =>
+      composed((raw, rawArgs) => call<unknown>('POST', ROUTES.call(connection), { action: raw, args: rawArgs }), action, args as Record<string, unknown>) as Promise<CallResult<A>>,
     session: (id) => call('GET', ROUTES.session(id)),
     send: (session, message) => call('POST', ROUTES.messages(session), message),
     side: (session, question) => call('POST', ROUTES.side(session), question),

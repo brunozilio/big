@@ -1,10 +1,8 @@
 {
-  "assignee": null,
   "attachments": [],
   "comments": [],
   "description": "texto",
-  "key": "K-1",
-  "parent": null,
+  "ref": "K-1",
   "status": "A fazer",
   "subtasks": [],
   "title": "Corrigir",

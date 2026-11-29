@@ -1,6 +1,6 @@
 [package]
 name = "sync"
-description = "Keeps work items in step with their trackers, code hosts and pipelines: event polling, routing, reconciliation and status push."
+description = "Keeps work items in step with the external references they declare: event polling, routing, declared reconciliation and push."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -151,17 +151,19 @@ async fn a_restart_while_the_pipeline_runs_waits_for_the_same_run_and_goes_on() 
 
 const FANOUT: &str = r#"
 import { workflow } from "sdk";
+import { reconcile } from "../reconcile.js";
 
 export default workflow({
   name: "default",
+  reconcile,
   async run(ctx, item) {
     await ctx.status("Fazendo");
     const [child, moved] = await ctx.all([
       ctx.child("kid", { from: item.id }),
-      ctx.event("tracker.status.changed", { subject: item.issue, to: "Pronto" }, { timeout: 120000 }),
+      ctx.event("tracker.status.changed", { subject: item.origin.subject, to: "Pronto" }, { timeout: 120000 }),
     ]);
     const late = await ctx.event("tracker.status.changed", { subject: "K-404" }, { timeout: 300 }).then(() => "chegou", (error) => error.kind);
-    await ctx.call("tracker", "comment", { issue: item.issue, body: `filho: ${child}` });
+    await ctx.call("tracker", "comment", { issue: item.origin.subject, body: `filho: ${child}` });
     return { child, to: moved.data.to, late };
   },
 });
@@ -186,7 +188,7 @@ async fn a_custom_workflow_with_all_child_and_event_timeouts_resumes_after_a_res
     hub.write("workflows/kid.ts", KID);
     hub.tracker.add_issue("K-9", "Paralelo", "A fazer");
     let server = hub.start().await;
-    let body = json!({ "text": "Paralelo", "issue": { "connection": "trk", "key": "K-9" }, "model": "auto", "attachments": [] });
+    let body = json!({ "text": "Paralelo", "sources": [{ "kind": "issue", "connection": "trk", "subject": "K-9" }], "model": "auto", "attachments": [] });
     let id = server.create(body).await;
     let parent = domain::workflow::ItemId::from(id.as_str());
     let child = e2e::eventually(|| {

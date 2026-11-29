@@ -210,10 +210,7 @@ impl Provider for Tracker {
             key: ProviderKey::from(KEY),
             name: "Tracker".into(),
             logo: "<svg/>".into(),
-            capabilities: vec![
-                Capability::from(connectors::contracts::TRACKER),
-                Capability::from(connectors::contracts::TESTS),
-            ],
+            capabilities: vec![Capability::from("tracker"), Capability::from("tests")],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -223,7 +220,7 @@ impl Provider for Tracker {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [connectors::contracts::tracker(), connectors::contracts::tests()].concat(),
+            actions: [connectors::contracts::actions_of("tracker"), connectors::contracts::actions_of("tests")].concat(),
         }
     }
 

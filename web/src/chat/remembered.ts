@@ -6,7 +6,6 @@ const TUNING = 'composer.tuning'
 
 export interface RememberedTuning {
   effort: Effort
-  fast: boolean
 }
 
 const listeners = new Set<() => void>()
@@ -56,10 +55,9 @@ export function rememberedTuning(fallback: RememberedTuning): RememberedTuning {
   try {
     const parsed: unknown = JSON.parse(read(TUNING) ?? 'null')
     if (!parsed || typeof parsed !== 'object') return fallback
-    const { effort, fast } = parsed as Record<string, unknown>
+    const { effort } = parsed as Record<string, unknown>
     return {
       effort: EFFORTS.includes(effort as Effort) ? (effort as Effort) : fallback.effort,
-      fast: typeof fast === 'boolean' ? fast : fallback.fast,
     }
   } catch {
     return fallback

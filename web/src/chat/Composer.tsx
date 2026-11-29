@@ -13,7 +13,6 @@ import { useT } from '@/i18n'
 
 export interface Tuning {
   effort: Effort
-  fast: boolean
 }
 
 export interface ComposerImport {
@@ -28,7 +27,6 @@ export interface ComposerSubmit {
   attachments: string[]
   model: string | null
   effort: Effort
-  fast: boolean
 }
 
 const BTW = /^\/btw(?:\s+([\s\S]*))?$/
@@ -80,9 +78,9 @@ export function Composer({
   const [dragging, setDragging] = useState(false)
   const [focused, setFocused] = useState(false)
   const [ownModel, setOwnModel] = useRememberedModel()
-  const [ownTuning, setOwnTuning] = useRememberedTuning({ effort: DEFAULT_EFFORT, fast: false })
-  const { effort, fast } = tuning ?? ownTuning
-  const tune = (patch: Partial<Tuning>) => (onTuning ?? setOwnTuning)({ effort, fast, ...patch })
+  const [ownTuning, setOwnTuning] = useRememberedTuning({ effort: DEFAULT_EFFORT })
+  const { effort } = tuning ?? ownTuning
+  const tune = (patch: Partial<Tuning>) => (onTuning ?? setOwnTuning)({ effort, ...patch })
   const models = useModels()
   const noModel = models.loaded && models.list.length === 0
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -150,7 +148,7 @@ export function Composer({
       return
     }
     if (!ready) return
-    onSubmit({ text: text.trim(), attachments: attachments.serverIds, model: chosen, effort, fast })
+    onSubmit({ text: text.trim(), attachments: attachments.serverIds, model: chosen, effort })
     history.record(text)
     setText('')
     setRefusal(null)
@@ -231,7 +229,7 @@ export function Composer({
           {leading}
           <span className="ml-auto flex items-center">
             {(btw !== null || (aside && hasText)) && <AsideButton onAsk={askAside} disabled={!!disabled || btw === ''} />}
-            <ModelPicker value={chosen} onChange={chooseModel} effort={effort} onEffort={(next) => tune({ effort: next })} fast={fast} onFast={(next) => tune({ fast: next })} />
+            <ModelPicker value={chosen} onChange={chooseModel} effort={effort} onEffort={(next) => tune({ effort: next })} />
             <SendButton running={!!running && !hasText} ready={ready && btw === null} onSend={submit} onStop={onStop} />
           </span>
         </div>

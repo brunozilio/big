@@ -23,14 +23,14 @@ describe('remembered composer choice', () => {
   })
 
   test('tuning survives a reload', () => {
-    const first = renderHook(() => useRememberedTuning({ effort: 'medium', fast: false }))
-    act(() => first.result.current[1]({ effort: 'high', fast: true }))
-    const reloaded = renderHook(() => useRememberedTuning({ effort: 'medium', fast: false }))
-    expect(reloaded.result.current[0]).toEqual({ effort: 'high', fast: true })
+    const first = renderHook(() => useRememberedTuning({ effort: 'medium' }))
+    act(() => first.result.current[1]({ effort: 'high' }))
+    const reloaded = renderHook(() => useRememberedTuning({ effort: 'medium' }))
+    expect(reloaded.result.current[0]).toEqual({ effort: 'high' })
   })
 
   test('corrupt tuning falls back', () => {
-    localStorage.setItem('composer.tuning', '{"effort":"huge","fast":"yes"}')
-    expect(rememberedTuning({ effort: 'medium', fast: false })).toEqual({ effort: 'medium', fast: false })
+    localStorage.setItem('composer.tuning', '{"effort":"huge"}')
+    expect(rememberedTuning({ effort: 'medium' })).toEqual({ effort: 'medium' })
   })
 })

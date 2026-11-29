@@ -32,7 +32,7 @@ export function paletteEntries(items: Item[], labels: PaletteLabels): PaletteEnt
     { id: 'page:security', kind: 'page', label: labels.security, to: '/security' },
     ...SETTINGS_GROUPS.flatMap((g) => g.tabs).map((tab): PaletteEntry => ({ id: `page:settings:${tab}`, kind: 'page', label: labels.tab(tab), hint: labels.settings, to: `/settings/${tab}` })),
   ]
-  const open = items.filter((it) => !it.archivedAt).map((it): PaletteEntry => ({ id: `item:${it.id}`, kind: 'item', label: labels.title(it), hint: it.issue?.key, to: itemPath(it.id) }))
+  const open = items.filter((it) => !it.archivedAt).map((it): PaletteEntry => ({ id: `item:${it.id}`, kind: 'item', label: labels.title(it), hint: it.origin?.key, to: itemPath(it.id) }))
   return [...pages, ...open]
 }
 

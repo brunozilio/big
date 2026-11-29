@@ -41,7 +41,16 @@ export type Action = {
   description?: string;
   secret?: boolean;
   secretFields?: string[];
+  reference?: Reference;
+  label?: string;
 } & Profile;
+
+export type Reference = { kind: string; subject: string; state?: string; url?: string; done?: string | boolean };
+
+export const referencing = (action: Action, reference: Reference): Action => ({ ...action, reference });
+
+export const labelled = (actions: Action[], labels: Record<string, string>): Action[] =>
+  actions.map((action) => (labels[action.name] ? { ...action, label: labels[action.name] } : action));
 
 export type Offers = { capabilities?: string[]; actions?: Action[] };
 
@@ -289,7 +298,11 @@ export function tracker(): Action[] {
   );
   const search = object([], [["query", "string"], ["project", "string"], ["status", "string"], ["limit", "integer"], ["cursor", "string"], ["pick", "boolean"]]);
   return [
-    write("tracker.create_issue", newIssue, issueSummary(), "lookup"),
+    referencing(write("tracker.create_issue", newIssue, issueSummary(), "lookup"), {
+      kind: "issue",
+      subject: "/result/ref",
+      url: "/result/url",
+    }),
     read("tracker.issue", object([["issue", "string"]]), issueOutput()),
     write(
       "tracker.comment",
@@ -342,14 +355,16 @@ const pullOutput = () =>
 
 const pullRef = () => object([["pr", "string"]]);
 
+const pullReference: Reference = { kind: "pull_request", subject: "/result/ref", url: "/result/url", state: "/result/state", done: "/result/merged" };
+
 export function code(): Action[] {
   const open = object([["head", "string"], ["title", "string"]], [["repo", "string"], ["base", "string"], ["body", "string"], ["draft", "boolean"]]);
   const review = object([["pr", "string"], ["verdict", "string"]], [["body", "string"], ["lines", "array"], ["agent", "string"]]);
   const merge = object([["pr", "string"]], [["method", "string"], ["delete_branch", "boolean"]]);
   const repo = object([["id", "string"], ["ref", "string"], ["name", "string"]], [["url", "string"], ["default_branch", "string"], ["private", "boolean"]]);
   return [
-    write("code.open_pull_request", open, pullOutput(), "lookup"),
-    read("code.pull_request", pullRef(), pullOutput()),
+    referencing(write("code.open_pull_request", open, pullOutput(), "lookup"), pullReference),
+    referencing(read("code.pull_request", pullRef(), pullOutput()), pullReference),
     read("code.files_diff", pullRef(), list()),
     read("code.review_comments", pullRef(), list()),
     write("code.submit_review", review, object([["id", "string"], ["verdict", "string"]], [["created", "boolean"]]), "lookup"),
@@ -359,7 +374,11 @@ export function code(): Action[] {
       object([["thread", "string"], ["resolved", "boolean"]]),
       "native",
     ),
-    write("code.merge", merge, object([["merged", "boolean"]], [["sha", "string"], ["already", "boolean"], ["deleted", "boolean"]]), "lookup"),
+    referencing(write("code.merge", merge, object([["merged", "boolean"]], [["sha", "string"], ["already", "boolean"], ["deleted", "boolean"]]), "lookup"), {
+      kind: "pull_request",
+      subject: "/args/pr",
+      done: "/result/merged",
+    }),
     read("code.repos", object([], [["query", "string"]]), listOf(repo)),
     read("code.pull_requests", object([], [["repo", "string"]]), list()),
     read("code.branches", object([], [["repo", "string"]]), listOf(object([["name", "string"]], [["default", "boolean"]]))),
@@ -380,7 +399,7 @@ export function pipelines(): Action[] {
   const review = object([["run", "string"], ["decision", "string"]], [["deployments", "array"], ["comment", "string"]]);
   return [
     read("pipelines.runs", runs, list()),
-    read("pipelines.run", runRef, runOutput),
+    referencing(read("pipelines.run", runRef, runOutput), { kind: "run", subject: "/result/ref", url: "/result/url", state: "/result/state" }),
     read("pipelines.job_log", object([["run", "string"], ["job", "string"]], [["tail", "integer"]]), object([["text", "string"]], [["truncated", "boolean"]])),
     read("pipelines.pending_deployments", runRef, list()),
     write("pipelines.review_deployment", review, object([["decision", "string"], ["deployments", "array"]], [["already", "boolean"]]), "lookup"),
@@ -574,6 +593,12 @@ export function assistant(): Action[] {
   const asked = object([["question", "string"]], [["context", "string"], ["thread", "string"], ["mode", "string"]]);
   const answered = object([["answer", "string"], ["thread", "string"], ["sources", "array"]], [["model", "string"]]);
   return [read("assistant.ask", asked, answered)];
+}
+
+export function gitHosts(): string[] {
+  const CATALOGS: Record<string, () => Action[]> = { tracker, code, pipelines, changes, tests, security, audit, mcp, quality, email, files, messaging, design, assistant };
+  const offers = ([capability, listed]: [string, () => Action[]]) => listed().some((action) => action.name === `${capability}.git_credentials`);
+  return Object.entries(CATALOGS).filter(offers).map(([capability]) => capability);
 }
 
 export type BindingScope = "application" | "repository";

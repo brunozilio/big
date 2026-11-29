@@ -55,7 +55,7 @@ async fn an_issue_moved_outside_is_put_back_and_a_deploy_approved_outside_lets_t
     assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo", "Fazendo"]);
     assert_eq!(hub.tracker.state().issues["K-101"].status, "Fazendo");
 
-    server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "", "notes": [] })).await;
+    server.input(&id, "review", "approve", json!({ "body": "", "lines": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
     server.input(&id, "merge", "merge", json!({ "method": "squash" })).await;
     server.until(&id, "the deploy waits", |item| waiting_on(item, "release")).await;
@@ -76,7 +76,7 @@ async fn a_pull_request_closed_outside_reaches_the_item_by_event_and_the_merge_s
     hub.forge.close_pull("acme/app#1");
     e2e::eventually(|| observed(&server, &id).iter().any(|kind| kind == "code.pr.closed").then_some(())).await;
     assert!(observed(&server, &id).iter().any(|kind| kind == "code.pr.closed"), "{:?}", observed(&server, &id));
-    server.input(&id, "review", "review", json!({ "verdict": "approve", "body": "", "notes": [] })).await;
+    server.input(&id, "review", "approve", json!({ "body": "", "lines": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
     server.input(&id, "merge", "merge", json!({ "method": "squash" })).await;
     let stuck = server.until(&id, "the merge stops", |item| item["impediment"].is_object()).await;
@@ -93,6 +93,7 @@ async fn a_pull_request_closed_outside_reaches_the_item_by_event_and_the_merge_s
 
 const LEAN: &str = r#"
 import { workflow, step, chat, markdown, actions } from "sdk";
+import { reconcile } from "../reconcile.js";
 
 const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
 
@@ -121,6 +122,7 @@ const merge = step({ name: "merge", async run(ctx) {
 
 export default workflow({
   name: "enxuto",
+  reconcile,
   statuses: ["Etapa 1", "Etapa 2", "Etapa 3"],
   steps: [plan({ status: "Etapa 1" }), ticket(), develop({ status: "Etapa 2" }), pr(), merge({ doneStatus: "Etapa 3" })],
 });

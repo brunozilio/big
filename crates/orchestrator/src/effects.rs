@@ -3,7 +3,6 @@ use std::process::Stdio;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use connectors::contracts;
 use domain::Language;
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
 use domain::effect::{Call, Effect, EffectOutcome, EffectRequest, ErrorClass, IdempotencyKey, next_retry};
@@ -230,11 +229,12 @@ async fn push(shared: &Shared, item: &WorkItem, command: &Command, key: &Idempot
     if let Effect::ImpedimentSet { on: false, .. } = request.effect {
         request.effect = Effect::ImpedimentSet { on: false, reason: None };
     }
-    match sync::push(&shared.config.connectors, &shared.store, item, &request).await {
-        Ok(Pushed::Done(_) | Pushed::NoIssue | Pushed::NotSynced) => Ok(Value::Null),
-        Ok(Pushed::NoConnection) => Err(Failure::Blocked(format!("{NEEDS_CONNECTION}{}", contracts::TRACKER))),
+    let policy = crate::sink::policy_for(shared, item).unwrap_or_default();
+    match sync::push(&shared.config.connectors, &shared.store, item, &request, policy).await {
+        Ok(Pushed::Done(_) | Pushed::NoReference | Pushed::NotSynced) => Ok(Value::Null),
+        Ok(Pushed::NoConnection(capability)) => Err(Failure::Blocked(format!("{NEEDS_CONNECTION}{capability}"))),
         Err(error) if matches!(request.effect, Effect::StatusSet { .. }) && error.class() == ErrorClass::Permanent => {
-            tracing::warn!(%error, "the tracker refused the status; the item keeps it here");
+            tracing::warn!(%error, "the connection refused the status; the item keeps it here");
             Ok(json!({ "unsynced": error.to_string() }))
         }
         Err(error) => Err(Failure::Class(error.class(), error.to_string())),

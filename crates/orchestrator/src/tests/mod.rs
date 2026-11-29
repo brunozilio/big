@@ -403,31 +403,14 @@ pub struct World {
     pub builtins: Vec<(&'static str, &'static str)>,
 }
 
-pub const BRANCHES: &str = r#"import { flow } from "sdk/flow.js";
-
-const gitflow = flow({
-  branch: "feature/{issue}-{slug}",
-  base: "develop",
-  method: "squash",
-  byType: {
-    Bug: { branch: "bugfix/{issue}-{slug}" },
-    Hotfix: { branch: "hotfix/{issue}-{slug}", base: "main", method: "merge" },
-  },
-  promote: [
-    { from: "develop", into: "release", method: "merge" },
-    { from: "release", into: "main", method: "merge" },
-  ],
-});
-
-const trunk = flow({
-  branch: "feature/{issue}-{slug}",
-  method: "squash",
-  byType: { Bug: { branch: "bugfix/{issue}-{slug}" }, Hotfix: { branch: "hotfix/{issue}-{slug}" } },
-});
+pub const BRANCHES: &str = r#"import { slugOf } from "sdk/flow.js";
 
 export function branches(asked) {
-  if (asked.repository?.kind === "configuration") return trunk(asked);
-  return gitflow(asked);
+  const item = asked.item || {};
+  const lane = item.type === "Urgent" ? "urgent" : "lane";
+  const head = `${lane}/${item.origin ? item.origin.subject : item.id}-${slugOf(item.title || "")}`;
+  if (asked.repository?.kind === "plain") return { head, label: lane };
+  return { head, base: "next", label: lane, steps: [{ from: "next", into: "main" }] };
 }
 "#;
 

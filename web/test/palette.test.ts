@@ -10,7 +10,7 @@ const labels: PaletteLabels = {
   title: (it) => it.title,
 }
 
-const item = (id: string, title: string, key: string | null, archived = false) => ({ id, title, issue: key ? { key } : null, archivedAt: archived ? '2026-01-01T00:00:00Z' : null }) as unknown as Item
+const item = (id: string, title: string, key: string | null, archived = false) => ({ id, title, origin: key ? { key, kind: 'issue' } : null, archivedAt: archived ? '2026-01-01T00:00:00Z' : null }) as unknown as Item
 
 const entries = paletteEntries([item('a', 'Corrigir login com SSO', 'PAY-12'), item('b', 'Exportar relatório de uso', 'PAY-120'), item('c', 'Item arquivado', 'OLD-1', true), item('d', 'Sem tarefa', null)], labels)
 

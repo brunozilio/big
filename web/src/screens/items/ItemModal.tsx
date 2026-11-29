@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import { issueOf } from './refs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { mins } from '@/api/clock'
@@ -46,7 +47,7 @@ export function ItemModal({ it, step, onStep, onClose, onConnect }: DetailProps)
   useFollowCurrent(it, step, onStep)
   const t = useT()
   return (
-    <Dialog open={!!it} onOpenChange={(o) => !o && onClose()} size="xl" bare title={it ? `${it.issue?.key ?? ''} ${titleOf(t, it)}` : ''}>
+    <Dialog open={!!it} onOpenChange={(o) => !o && onClose()} size="xl" bare title={it ? `${issueOf(it)?.key ?? ''} ${titleOf(t, it)}` : ''}>
       {it && (
         <div className="overflow-hidden">
           <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} className="h-16 px-5" />
@@ -66,7 +67,7 @@ export function ItemPage({ it, step, onStep, onClose, onConnect }: DetailProps) 
   const t = useT()
   if (!it) return null
   return (
-    <section aria-label={`${it.issue?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-[calc(100dvh-176px)] min-h-[520px] flex-col gap-3">
+    <section aria-label={`${issueOf(it)?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-[calc(100dvh-176px)] min-h-[520px] flex-col gap-3">
       <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} page className="min-h-10" />
       <div className="min-h-0 flex-1">
         <ItemDetail it={it} step={shownStep(it, step)} onStep={onStep} page />
@@ -78,13 +79,14 @@ export function ItemPage({ it, step, onStep, onClose, onConnect }: DetailProps) 
 function ItemHeader({ it, step, onStep, onClose, onConnect, page, className }: OpenProps & { page?: boolean; className?: string }) {
   const t = useT()
   const title = titleOf(t, it)
+  const issue = issueOf(it)
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
       {page && <IconButton tooltip={t('app.back')} onClick={onClose}><Icon name="left" size={18} /></IconButton>}
-      {it.issue && <IssueKey issue={it.issue} />}
+      {issue && <IssueKey issue={issue} />}
       <span className="min-w-[120px] flex-1 truncate text-lg font-medium tracking-tightish text-fg" title={title}>{title}</span>
       <span className="flex min-w-0 max-w-[60%] items-center justify-end gap-2">
-        {it.impediment ? <RowRight it={it} onStep={onStep} onConnect={(p) => { onClose(); onConnect(p) }} /> : <ChangeChip change={it.change} />}
+        {it.impediment ? <RowRight it={it} onStep={onStep} onConnect={(p) => { onClose(); onConnect(p) }} /> : <ChangeChip change={it.output} />}
       </span>
       <ItemMenu it={it} step={step ?? it.current} onClose={onClose} />
       {!page && <IconButton tooltip={t('items.close')} onClick={onClose}><Icon name="close" size={18} /></IconButton>}
@@ -196,7 +198,7 @@ function RunPicker({ view, onPick, className = 'mb-4' }: { view: StepView; onPic
 }
 
 export function planDestination(it: Item, step: string): PlanDestination | null {
-  if (it.issue) return null
+  if (issueOf(it)) return null
   const at = it.steps.findIndex((s) => s.id === step)
   const next = it.steps.slice(at + 1).find((s) => s.requires === 'tracker')
   if (at < 0 || !next?.provider || next.state !== 'pending') return null

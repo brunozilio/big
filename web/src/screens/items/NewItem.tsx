@@ -109,7 +109,7 @@ function useComposerModel() {
   const models = useStore((s) => s.models)
   const defaultModel = models?.default ?? null
   const model = remembered && models?.models.some((m) => m.id === remembered) ? remembered : null
-  const [tuning, setTuning] = useRememberedTuning({ effort: 'medium', fast: false })
+  const [tuning, setTuning] = useRememberedTuning({ effort: 'medium' })
   return { model, setModel, defaultModel, tuning, setTuning }
 }
 
@@ -209,7 +209,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
     setError(null)
     const git = baseOffer ? gitOf(bases, places) : undefined
     api()
-      .createItem({ application: application?.id ?? null, text, issue: null, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
+      .createItem({ application: application?.id ?? null, text, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
       .then((it) => (done(it), reset(), onCreated(it)))
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))

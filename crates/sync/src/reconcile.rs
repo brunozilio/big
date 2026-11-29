@@ -1,53 +1,114 @@
 use connectors::ExternalEvent;
-use connectors::contracts::{CODE, PIPELINES, TRACKER, code, pipelines, tracker};
-use domain::workflow::WorkflowEvent;
+use domain::workflow::{Reference, WorkflowEvent};
 use futures_util::stream::{self, StreamExt};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::book::{Book, Entry};
-use crate::desired::{CLOSED, Desired, FINISHED, MERGED, PullRef, RunRef, WAITING, kinds};
+use crate::desired::Desired;
 use crate::error::Error;
-use crate::policy::{DeclaredField, FieldPolicy, field_kinds, subjects};
+use crate::policy::{Call, DeclaredField, FieldPolicy, Local};
 use crate::runner::{ReconcileReport, Synchronizer, observed, reconciled};
 
 const TRIGGERED: domain::origin::Attribution =
     domain::origin::Attribution { item: None, step: None, origin: domain::origin::Origin::Trigger };
 
-struct Divergence {
-    field: String,
-    policy: FieldPolicy,
-    local: Value,
-    remote: Value,
-    event: ExternalEvent,
-    reapply: Option<(String, Value)>,
-    adopt: Vec<WorkflowEvent>,
+pub(crate) struct Divergence {
+    pub(crate) field: String,
+    pub(crate) policy: FieldPolicy,
+    pub(crate) local: Value,
+    pub(crate) remote: Value,
+    pub(crate) event: ExternalEvent,
+    pub(crate) reapply: Option<(String, Value)>,
+    pub(crate) adopt: Vec<WorkflowEvent>,
 }
 
-struct Read<'a> {
-    capability: &'a str,
-    subject: &'a str,
-    on: &'a str,
-    arg: &'a str,
-    remote: &'a Value,
-}
-
-fn declared<'a>(item: &'a Desired, kind: &'a str) -> Option<(&'a str, &'a DeclaredField)> {
-    item.policy.of_kind(kind).next()
-}
+type Fields<'a> = Vec<(&'a str, &'a DeclaredField)>;
 
 fn agrees(local: &Value, remote: &Value) -> bool {
     match (local.as_str(), remote.as_str()) {
-        (Some(local), Some(remote)) => same(local, remote),
+        (Some(local), Some(remote)) => local.trim().to_lowercase() == remote.trim().to_lowercase(),
         _ => local == remote,
     }
 }
 
-fn same(local: &str, remote: &str) -> bool {
-    local.trim().to_lowercase() == remote.trim().to_lowercase()
+pub(crate) fn vars(item: &Desired, reference: &Reference, local: &Value, field: &str) -> Map<String, Value> {
+    let reason = item.impediment.as_ref().and_then(|impediment| impediment.reason.clone());
+    let mut vars = Map::new();
+    vars.insert("subject".into(), json!(reference.subject));
+    vars.insert("kind".into(), json!(reference.kind));
+    vars.insert("connection".into(), json!(reference.connection));
+    vars.insert("local".into(), local.clone());
+    vars.insert("reason".into(), json!(reason));
+    vars.insert("field".into(), json!(field));
+    vars
 }
 
-fn text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
-    value.get(name).and_then(Value::as_str).filter(|text| !text.is_empty())
+fn applies(item: &Desired, reference: &Reference, field: &DeclaredField, read: &Call) -> bool {
+    if field.waiting() {
+        return item.waits_for(read.capability(), &reference.subject);
+    }
+    field.local() != Some(Local::State) || reference.state.is_some()
+}
+
+pub(crate) fn reads<'a>(item: &'a Desired, reference: &'a Reference) -> Vec<(Call, Fields<'a>)> {
+    let mut grouped: Vec<(Call, Fields<'a>)> = Vec::new();
+    for (name, field) in item.policy.on(&reference.kind) {
+        let Some(read) = field.read.as_ref().filter(|read| applies(item, reference, field, read)) else { continue };
+        let call =
+            Call { action: read.action.clone(), args: read.args_with(&vars(item, reference, &Value::Null, name)) };
+        match grouped.iter_mut().find(|(known, _)| known == &call) {
+            Some((_, fields)) => fields.push((name, field)),
+            None => grouped.push((call, vec![(name, field)])),
+        }
+    }
+    grouped
+}
+
+fn local_of(item: &Desired, reference: &Reference, name: &str, local: &Local) -> Option<Value> {
+    match local {
+        Local::Status => item.status.as_ref().map(|status| json!(status)),
+        Local::Impediment => Some(json!(item.impediment.is_some())),
+        Local::State => Some(json!(reference.state.clone().unwrap_or_default())),
+        Local::Value(_) => item.values.get(name).cloned(),
+    }
+}
+
+fn adopted(local: &Local, remote: &Value, event: &ExternalEvent) -> Option<Vec<WorkflowEvent>> {
+    Some(match local {
+        Local::Status => vec![WorkflowEvent::StatusSet(remote.as_str()?.to_owned())],
+        Local::Impediment => vec![WorkflowEvent::ImpedimentSet { on: remote.as_bool()?, reason: None }],
+        Local::State | Local::Value(_) => vec![WorkflowEvent::ExternalObserved(observed(event))],
+    })
+}
+
+pub(crate) fn divergence(
+    entry: &Entry,
+    item: &Desired,
+    reference: &Reference,
+    read: (&Call, &Value),
+    declared: (&str, &DeclaredField),
+) -> Option<Divergence> {
+    let ((call, found), (name, field)) = (read, declared);
+    let kept = field.local()?;
+    let remote = found.pointer(field.remote.as_deref()?)?.clone();
+    let local = local_of(item, reference, name, &kept)?;
+    if agrees(&local, &remote) {
+        return None;
+    }
+    let kind = field.event_for(name, &remote)?;
+    let mut data = json!({ "field": name, "from": local, "to": remote, "reconciled": true });
+    if kept == Local::State {
+        data["state"] = remote.clone();
+        data["done"] = json!(remote.as_str().is_some_and(|state| field.ends(state)));
+    }
+    let id = format!("reconcile:{}:{}:{name}:{local}->{remote}", item.item, reference.subject);
+    let event = Synchronizer::synthetic(entry, call.capability(), &kind, &reference.subject, data, id);
+    let adopt = adopted(&kept, &remote, &event)?;
+    let reapply = field
+        .reapply
+        .as_ref()
+        .map(|again| (again.action.clone(), again.args_with(&vars(item, reference, &local, name))));
+    Some(Divergence { field: name.to_owned(), policy: field.rule, local, remote, event, reapply, adopt })
 }
 
 impl Synchronizer {
@@ -71,29 +132,17 @@ impl Synchronizer {
 
     async fn reconcile_one(&self, book: &Book, all: &[Desired], item: &Desired) -> ReconcileReport {
         let mut part = ReconcileReport { items: 1, ..ReconcileReport::default() };
-        self.reconcile_item(book, all, item, &mut part).await;
+        for reference in item.references.iter().filter(|reference| !reference.done) {
+            for (read, fields) in reads(item, reference) {
+                let Some(entry) = book.resolve_for(&item.owner, reference.connection.as_deref(), read.capability())
+                else {
+                    continue;
+                };
+                let outcome = self.reconcile_read(entry, item, reference, &read, &fields).await;
+                self.tally(outcome, entry, book, all, &mut part).await;
+            }
+        }
         part
-    }
-
-    async fn reconcile_item(&self, book: &Book, all: &[Desired], item: &Desired, report: &mut ReconcileReport) {
-        if let Some(issue) = &item.issue
-            && let Some(entry) = book.resolve_for(&item.owner, issue.connection.as_deref(), TRACKER)
-        {
-            let outcome = self.reconcile_issue(entry, item, &issue.issue).await;
-            self.tally(outcome, entry, book, all, report).await;
-        }
-        for pull in &item.pulls {
-            if let Some(entry) = book.resolve_for(&item.owner, pull.connection.as_deref(), CODE) {
-                let outcome = self.reconcile_pull(entry, item, pull).await;
-                self.tally(outcome, entry, book, all, report).await;
-            }
-        }
-        for run in item.runs.iter().filter(|run| !run.finished()) {
-            if let Some(entry) = book.resolve_for(&item.owner, run.connection.as_deref(), PIPELINES) {
-                let outcome = self.reconcile_run(entry, item, run).await;
-                self.tally(outcome, entry, book, all, report).await;
-            }
-        }
     }
 
     async fn tally(
@@ -115,125 +164,25 @@ impl Synchronizer {
         }
     }
 
-    async fn read(&self, entry: &Entry, action: &str, args: Value) -> Result<Value, Error> {
-        Ok(self.connectors.call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, action, &args, "").await?)
-    }
-
-    async fn reconcile_issue(&self, entry: &Entry, item: &Desired, issue: &str) -> Result<usize, Error> {
-        let remote = self.read(entry, tracker::ISSUE, json!({ "issue": issue })).await?;
+    async fn reconcile_read(
+        &self,
+        entry: &Entry,
+        item: &Desired,
+        reference: &Reference,
+        read: &Call,
+        fields: &Fields<'_>,
+    ) -> Result<usize, Error> {
+        let connectors = &self.connectors;
+        let found = connectors
+            .call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, &read.action, &read.args, "")
+            .await?;
         let mut corrections = 0;
-        if let Some((name, field)) = declared(item, field_kinds::STATUS)
-            && let (Some(local), Some(now)) = (item.status.as_deref(), text(&remote, "status"))
-            && !same(local, now)
-        {
-            let data = json!({ "from": local, "to": now, "author": null, "reconciled": true });
-            let id = format!("reconcile:{}:{issue}:{name}:{local}->{now}", item.item);
-            corrections += self
-                .settle(
-                    entry,
-                    item,
-                    Divergence {
-                        field: name.to_owned(),
-                        policy: field.rule,
-                        local: json!(local),
-                        remote: json!(now),
-                        event: Synchronizer::synthetic(entry, TRACKER, kinds::STATUS_CHANGED, issue, data, id),
-                        reapply: Some((tracker::TRANSITION.to_owned(), json!({ "issue": issue, "status": local }))),
-                        adopt: vec![WorkflowEvent::StatusSet(now.to_owned())],
-                    },
-                )
-                .await?;
-        }
-        if let Some((name, field)) = declared(item, field_kinds::IMPEDIMENT)
-            && let Some(flagged) = remote.pointer("/impediment/on").and_then(Value::as_bool)
-            && flagged != item.impediment.is_some()
-        {
-            corrections += self.settle(entry, item, impediment(entry, item, issue, (name, field), flagged)).await?;
-        }
-        let read = Read { capability: TRACKER, subject: issue, on: subjects::ISSUE, arg: "issue", remote: &remote };
-        Ok(corrections + self.settle_values(entry, item, &read).await?)
-    }
-
-    async fn settle_values(&self, entry: &Entry, item: &Desired, read: &Read<'_>) -> Result<usize, Error> {
-        let mut corrections = 0;
-        for (name, field) in item.policy.values_on(read.on) {
-            if let Some(divergence) = value_divergence(entry, item, read, name, field) {
+        for (name, field) in fields {
+            if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
                 corrections += self.settle(entry, item, divergence).await?;
             }
         }
         Ok(corrections)
-    }
-
-    async fn reconcile_pull(&self, entry: &Entry, item: &Desired, pull: &PullRef) -> Result<usize, Error> {
-        let tracked = declared(item, field_kinds::PULL_REQUEST).filter(|_| pull.state.is_some());
-        if tracked.is_none() && item.policy.values_on(subjects::PULL_REQUEST).next().is_none() {
-            return Ok(0);
-        }
-        let remote = self.read(entry, code::PULL_REQUEST, json!({ "pr": pull.reference })).await?;
-        let subject = pull.subject();
-        let read = Read { capability: CODE, subject: &subject, on: subjects::PULL_REQUEST, arg: "pr", remote: &remote };
-        let values = self.settle_values(entry, item, &read).await?;
-        let (Some((name, field)), Some(local), Some(now)) = (tracked, pull.state.as_deref(), text(&remote, "state"))
-        else {
-            return Ok(values);
-        };
-        if same(local, now) {
-            return Ok(values);
-        }
-        let kind = match now {
-            MERGED => kinds::PR_MERGED,
-            CLOSED => kinds::PR_CLOSED,
-            _ => kinds::PR_UPDATED,
-        };
-        let data = json!({ "pr": pull.reference, "state": now, "head": remote["head"] });
-        let id = format!("reconcile:{}:{subject}:{local}->{now}", item.item);
-        let event = Synchronizer::synthetic(entry, CODE, kind, &subject, data, id);
-        let adopt = vec![WorkflowEvent::ExternalObserved(observed(&event))];
-        let divergence = Divergence {
-            field: name.to_owned(),
-            policy: field.rule,
-            local: json!(local),
-            remote: json!(now),
-            event,
-            reapply: None,
-            adopt,
-        };
-        Ok(values + self.settle(entry, item, divergence).await?)
-    }
-
-    async fn reconcile_run(&self, entry: &Entry, item: &Desired, run: &RunRef) -> Result<usize, Error> {
-        let tracked = declared(item, field_kinds::PIPELINE).filter(|_| item.waits_for(PIPELINES));
-        if tracked.is_none() && item.policy.values_on(subjects::RUN).next().is_none() {
-            return Ok(0);
-        }
-        let remote = self.read(entry, pipelines::RUN, json!({ "run": run.reference })).await?;
-        let subject = run.subject();
-        let read = Read { capability: PIPELINES, subject: &subject, on: subjects::RUN, arg: "run", remote: &remote };
-        let values = self.settle_values(entry, item, &read).await?;
-        let (Some((name, field)), Some(now)) = (tracked, text(&remote, "state")) else { return Ok(values) };
-        let kind = match now {
-            state if FINISHED.contains(&state) => kinds::RUN_FINISHED,
-            WAITING => kinds::DEPLOYMENT_WAITING,
-            _ => return Ok(values),
-        };
-        let local = run.state.clone().unwrap_or_default();
-        if same(&local, now) {
-            return Ok(values);
-        }
-        let data = json!({ "run": run.reference, "state": now, "head": remote["head"] });
-        let id = format!("reconcile:{}:{subject}:{now}:{}", item.item, remote["attempt"]);
-        let event = Synchronizer::synthetic(entry, PIPELINES, kind, &subject, data, id);
-        let adopt = vec![WorkflowEvent::ExternalObserved(observed(&event))];
-        let divergence = Divergence {
-            field: name.to_owned(),
-            policy: field.rule,
-            local: json!(local),
-            remote: json!(now),
-            event,
-            reapply: None,
-            adopt,
-        };
-        Ok(values + self.settle(entry, item, divergence).await?)
     }
 
     async fn settle(&self, entry: &Entry, item: &Desired, divergence: Divergence) -> Result<usize, Error> {
@@ -276,57 +225,5 @@ impl Synchronizer {
             self.store.mark_seen(connection, &event.id)?;
         }
         Ok(Some(handled))
-    }
-}
-
-fn value_divergence(
-    entry: &Entry,
-    item: &Desired,
-    read: &Read<'_>,
-    name: &str,
-    field: &DeclaredField,
-) -> Option<Divergence> {
-    let remote = read.remote.pointer(field.remote.as_deref()?)?.clone();
-    let local = item.values.get(name)?.clone();
-    if agrees(&local, &remote) {
-        return None;
-    }
-    let kind = field.event.clone().unwrap_or_else(|| format!("{}.{name}.changed", read.capability));
-    let data = json!({ "field": name, "from": local, "to": remote, "reconciled": true });
-    let id = format!("reconcile:{}:{}:{name}:{local}->{remote}", item.item, read.subject);
-    let event = Synchronizer::synthetic(entry, read.capability, &kind, read.subject, data, id);
-    let reapply = field.reapply.clone().map(|action| {
-        let mut args = json!({ "field": name, "value": local });
-        args[read.arg] = json!(read.subject);
-        (action, args)
-    });
-    let adopt = vec![WorkflowEvent::ExternalObserved(observed(&event))];
-    Some(Divergence { field: name.to_owned(), policy: field.rule, local, remote, event, reapply, adopt })
-}
-
-fn impediment(
-    entry: &Entry,
-    item: &Desired,
-    issue: &str,
-    declared: (&str, &DeclaredField),
-    flagged: bool,
-) -> Divergence {
-    let (name, field) = declared;
-    let local = item.impediment.is_some();
-    let reason = item.impediment.as_ref().and_then(|impediment| impediment.reason.clone());
-    let reapply = match &reason {
-        Some(reason) => json!({ "issue": issue, "on": local, "reason": reason }),
-        None => json!({ "issue": issue, "on": local }),
-    };
-    let data = json!({ "from": local, "to": flagged, "reconciled": true });
-    let id = format!("reconcile:{}:{issue}:{name}:{local}->{flagged}", item.item);
-    Divergence {
-        field: name.to_owned(),
-        policy: field.rule,
-        local: json!(local),
-        remote: json!(flagged),
-        event: Synchronizer::synthetic(entry, TRACKER, kinds::IMPEDIMENT_CHANGED, issue, data, id),
-        reapply: Some((tracker::SET_IMPEDIMENT.to_owned(), reapply)),
-        adopt: vec![WorkflowEvent::ImpedimentSet { on: flagged, reason: None }],
     }
 }

@@ -35,9 +35,26 @@ export interface ExternalRef extends ProviderMark {
 
 export type ChecksState = 'pending' | 'running' | 'passed' | 'failed'
 
-export interface ChangeRef extends ExternalRef {
-  checks: ChecksState | null
-  merged: boolean
+export interface OriginRef extends ExternalRef {
+  kind: string
+  repository: string | null
+}
+
+export interface OutputRef extends ExternalRef {
+  kind: string
+  done: boolean
+}
+
+export interface ItemReference {
+  provider: string | null
+  name: string | null
+  logo: string | null
+  connection: string | null
+  key: string
+  url: string | null
+  kind: string
+  state: string | null
+  done: boolean
 }
 
 export interface DiffSummary {
@@ -140,8 +157,9 @@ export interface Item {
   workflow: string
   group: BoardGroup
   status: string | null
-  issue: ExternalRef | null
-  change: ChangeRef | null
+  origin: OriginRef | null
+  output: OutputRef | null
+  references: ItemReference[]
   sources: ItemSource[]
   git: ItemGit[]
   steps: ItemStep[]
@@ -172,13 +190,11 @@ export interface ItemApplication {
 export interface NewItem {
   application?: string | null
   text: string
-  issue: { connection: string; key: string } | null
   sources?: NewSource[]
   git?: NewGit
   workflow?: string
   model: string
   effort: Effort
-  fast: boolean
   attachments: string[]
 }
 
@@ -329,23 +345,29 @@ export interface QualityReport {
   total: number
 }
 
-export type Block =
+export interface OpenBlock {
+  waiting?: boolean
+  capability?: string
+}
+
+export type Block = (
   | { type: 'chat'; session: string; composer: boolean; title?: string }
-  | { type: 'issue'; connection: string; key: string; comment: boolean }
-  | { type: 'change'; connection: string; change: string }
-  | { type: 'review'; connection: string; change: string; editable: boolean; session: string | null; submit: string }
-  | { type: 'pipeline'; connection: string; run: string; gate: { approve: string; reject: string } | null }
-  | { type: 'merge'; connection: string; change: string; ready: boolean; methods: MergeMethod[]; action: string; checks: DetailRow[]; result: DetailRow[] | null }
+  | { type: 'issue'; connection: string; key: string; comment?: boolean; ref?: string }
+  | { type: 'change'; connection: string; change: string; pr?: string }
+  | { type: 'review'; connection: string; change: string; editable?: boolean; session?: string | null; submit?: string; pr?: string }
+  | { type: 'pipeline'; connection: string; run: string; gate?: { approve: string; reject: string } | null }
+  | { type: 'merge'; connection: string; change: string; ready?: boolean; methods?: MergeMethod[]; action?: string; checks?: DetailRow[]; result?: DetailRow[] | null; pr?: string }
   | { type: 'markdown'; text: string; muted?: boolean }
-  | { type: 'cases'; cases: TestCaseView[]; session: string | null; editable: boolean; approve: string | null; changes: string | null }
+  | { type: 'cases'; cases: TestCaseView[]; session?: string | null; editable?: boolean; approve?: string | null; changes?: string | null }
   | { type: 'logs'; commands: Command[] }
   | { type: 'calls'; calls: ToolCall[] }
   | { type: 'form'; title?: string; fields: FormField[]; submit: { action: string; label: string } }
   | { type: 'actions'; buttons: ActionButton[] }
-  | { type: 'findings'; connection: string; project: string; scannedAt: Iso | null; url: string | null; triage: string | null; findings: Finding[] }
-  | { type: 'quality'; connection: string; project: string; branch: string; analyzedAt: Iso | null; url: string | null; report: QualityReport }
-  | { type: 'stages'; stages: StageView[]; live: boolean }
-  | { type: 'tasks'; tasks: ChangeTaskView[]; kinds: TaskKindView[]; locked: boolean; environment: string | null; owners?: TaskOwner[] }
+  | { type: 'findings'; connection: string; project: string; scannedAt?: Iso | null; url?: string | null; triage?: string | boolean | null; findings: Finding[] }
+  | { type: 'quality'; connection: string; project: string; branch?: string; analyzedAt?: Iso | null; url?: string | null; report: QualityReport }
+  | { type: 'stages'; stages: StageView[]; live?: boolean }
+  | { type: 'tasks'; tasks: ChangeTaskView[]; kinds: TaskKindView[]; locked?: boolean; environment?: string | null; owners?: TaskOwner[] }
+) & OpenBlock
 
 export type BlockType = Block['type']
 
@@ -638,7 +660,6 @@ export interface NewMessage {
   text: string
   model: string | null
   effort: Effort
-  fast: boolean
   attachments: string[]
 }
 
@@ -896,7 +917,6 @@ export interface Model {
   logo: string
   description?: string
   efforts: Effort[]
-  fast: boolean
 }
 
 export interface Models {

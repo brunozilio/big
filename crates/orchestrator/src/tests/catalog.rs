@@ -57,7 +57,7 @@ async fn a_trigger_on_the_old_name_and_on_the_new_one_both_fire_and_say_the_decl
     let items = kernel.items().expect("items");
     let kept = kernel.item(&items[0].id).expect("store").expect("item");
     assert_eq!(kept.input["sources"][0]["kind"], "issue", "the source comes from the catalog, not the capability");
-    assert_eq!(kept.input["issue"], "BIG-9");
+    assert_eq!(kept.input["sources"][0]["subject"], "BIG-9");
 
     let world = World::new();
     declared(&world);

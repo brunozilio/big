@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { ShapedOf } from './shaped'
 import type { Block, TestCaseView } from '@/api/contract'
 import { ChatView } from '@/chat/ChatView'
 import { Button } from '@/ui/button'
@@ -13,7 +14,7 @@ import { useBlockHost } from './context'
 import { CommentItem, SendError, useSend } from './shared'
 import { useViewed } from './viewed'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 const KINDS = { api: { label: 'blocks.caseKindApi', icon: 'server' }, ui: { label: 'blocks.caseKindUi', icon: 'computer' } } as const
 

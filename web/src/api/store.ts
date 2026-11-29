@@ -225,7 +225,7 @@ export function stepSignature(item: Item, step: string): string {
   const here = item.current === step
   const stuck = here && item.impediment ? item.impediment.reason : ''
   const asked = here && item.attention ? `${item.attention.action?.step ?? ''}:${item.attention.badge?.text ?? ''}` : ''
-  const change = here && item.change ? `${item.change.key}:${item.change.checks ?? ''}:${item.change.merged}` : ''
+  const change = here && item.output ? `${item.output.key}:${item.output.done}` : ''
   return [found?.state ?? '', found?.attempts ?? 0, Math.floor((found?.seconds ?? 0) / STEP_SECONDS_BUCKET), item.current ?? '', here && item.live, stuck, asked, change, item.doneAt ?? ''].join('|')
 }
 

@@ -69,7 +69,7 @@ describe('plano em inglês e espanhol', () => {
 })
 
 const stepOf = (id: string, extra: Partial<ItemStep> = {}): ItemStep => ({ id, label: id, icon: 'sCode', state: 'pending', attempts: 0, seconds: 0, ...extra })
-const itemWith = (steps: ItemStep[], issue: Item['issue'] = null) => ({ issue, steps }) as Item
+const itemWith = (steps: ItemStep[], origin: Item['origin'] = null) => ({ origin, steps }) as Item
 
 describe('destino do plano', () => {
   const steps = [stepOf('plan', { state: 'waiting_human' }), stepOf('ticket', { requires: 'tracker', provider: 'Tracker', logo: '<svg/>' }), stepOf('develop')]
@@ -80,7 +80,7 @@ describe('destino do plano', () => {
 
   test('sem etapa de issue, com issue já ligada ou com a issue já criada, só aprova', () => {
     expect(planDestination(itemWith([steps[0], steps[2]]), 'plan')).toBeNull()
-    expect(planDestination(itemWith(steps, { connection: 'c', key: 'K-1' } as Item['issue']), 'plan')).toBeNull()
+    expect(planDestination(itemWith(steps, { connection: 'c', key: 'K-1', kind: 'issue' } as Item['origin']), 'plan')).toBeNull()
     expect(planDestination(itemWith([steps[0], { ...steps[1], state: 'passed' }]), 'plan')).toBeNull()
   })
 })

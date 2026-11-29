@@ -4,10 +4,10 @@ import { errorText, setItems, useStore } from '@/api/store'
 import type { ReactNode } from 'react'
 import { useT, type T } from '@/i18n'
 import { spoken } from '@/i18n/server'
-import type { ChangeRef, Connections, ExternalRef, Item, ItemSource, ItemStep, PickSpec, StepState } from '@/api/contract'
+import type { OutputRef, Connections, ExternalRef, Item, ItemSource, ItemStep, PickSpec, StepState } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
-import { Badge, Spinner } from '@/ui/display'
+import { Badge } from '@/ui/display'
 import { ProviderLogo } from '@/ui/domain'
 import { Icon, isIconName, NamedIcon } from '@/ui/icon'
 import { motion, springPop } from '@/ui/motion'
@@ -180,14 +180,14 @@ export function IssueKey({ issue, className }: { issue: ExternalRef; className?:
   )
 }
 
-export function ChangeChip({ change }: { change: ChangeRef | null }) {
+export function ChangeChip({ change }: { change: OutputRef | null }) {
   const t = useT()
   if (!change) return null
   const body = (
     <>
       <ProviderLogo logo={change.logo} name={change.name} size={13} className="text-fg" />
       <span className="tabular-nums">{change.key}</span>
-      {change.merged ? <Icon name="hGitMerge" size={13} className="text-accent" /> : change.checks === 'passed' ? <Icon name="check" size={13} strokeWidth={2.2} className="text-success" /> : change.checks === 'failed' ? <Icon name="close" size={13} strokeWidth={2.2} className="text-danger" /> : change.checks === 'running' ? <Spinner size={11} className="text-warning" /> : null}
+      {change.done ? <Icon name="hGitMerge" size={13} className="text-accent" /> : null}
     </>
   )
   const cls = 'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-control-sm bg-inset px-2 text-sm leading-none text-fg2 transition-colors hover:bg-active hover:text-fg'
@@ -218,7 +218,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   if (it.doneAt) {
     return (
       <>
-        <ChangeChip change={it.change} />
+        <ChangeChip change={it.output} />
         <span className="w-[72px] text-right text-sm tabular-nums text-muted">{ago(it.doneAt)}</span>
       </>
     )
@@ -227,7 +227,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
     const c = it.impediment.connect
     return (
       <>
-        <ChangeChip change={it.change} />
+        <ChangeChip change={it.output} />
         <Badge className="min-w-0" icon={<Icon name="lock" size={12} className="shrink-0" />}><span className="truncate" title={spoken(t, it.impediment.said, it.impediment.reason)}>{spoken(t, it.impediment.said, it.impediment.reason)}</span></Badge>
         {c && <Button size="sm" variant="secondary" icon={<ProviderLogo logo={c.logo} name={c.name} size={15} />} onClick={() => onConnect(c.provider)}>{t('items.connect')}</Button>}
       </>
@@ -237,7 +237,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   if (a) {
     return (
       <>
-        <ChangeChip change={it.change} />
+        <ChangeChip change={it.output} />
         {a.badge && <Badge tone={a.badge.tone === 'accent' ? 'neutral' : a.badge.tone} icon={a.badge.icon ? <NamedIcon name={a.badge.icon} size={12} /> : undefined}>{spoken(t, a.badge.said, a.badge.text)}</Badge>}
         {a.diff && <span className="hidden md:inline-flex"><DiffStat files={a.diff.files} additions={a.diff.additions} deletions={a.diff.deletions} href={a.diff.url ?? undefined} /></span>}
         {a.action && <Button size="sm" variant="primary" icon={a.action.icon ? <NamedIcon name={a.action.icon} size={15} /> : undefined} onClick={() => a.action && onStep(a.action.step)}>{spoken(t, a.action.said, a.action.label)}</Button>}
@@ -246,7 +246,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   }
   return (
     <>
-      <ChangeChip change={it.change} />
+      <ChangeChip change={it.output} />
       <Pipeline it={it} onStep={onStep} />
       <StepText it={it} />
     </>

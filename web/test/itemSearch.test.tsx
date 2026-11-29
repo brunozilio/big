@@ -15,11 +15,11 @@ afterEach(() => {
   setApi(null)
 })
 
-const it = (over: Partial<Item>) => ({ id: 'x', workflow: 'default', archivedAt: null, title: '', issue: null, change: null, sources: [], git: [], ...over }) as Item
+const it = (over: Partial<Item>) => ({ id: 'x', workflow: 'default', archivedAt: null, title: '', origin: null, output: null, references: [], sources: [], git: [], ...over }) as Item
 
 describe('busca da lista', () => {
-  const login = it({ id: 'a', title: 'Corrigir Login', issue: { key: 'APP-12' } as Item['issue'] })
-  const pull = it({ id: 'b', title: 'Revisar', change: { key: '#481' } as Item['change'], sources: [{ kind: 'branch', key: 'feat/Checkout', repository: 'acme/web' } as Item['sources'][number]] })
+  const login = it({ id: 'a', title: 'Corrigir Login', origin: { key: 'APP-12', kind: 'issue' } as Item['origin'] })
+  const pull = it({ id: 'b', title: 'Revisar', output: { key: '#481' } as Item['output'], sources: [{ kind: 'branch', key: 'feat/Checkout', repository: 'acme/web' } as Item['sources'][number]] })
 
   test('acha por título, issue, pull request e origem, sem ligar para maiúsculas', () => {
     expect(matchesQuery(login, 'login')).toBe(true)

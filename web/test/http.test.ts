@@ -18,7 +18,7 @@ describe('cliente HTTP', () => {
     await api.items()
     await api.rerun('7', 'ci')
     await api.step('7', 'ci', 2)
-    await api.input('7', 'review', { action: 'review', payload: { verdict: 'approve' } })
+    await api.input('7', 'review', { action: 'approve', payload: { body: '' } })
     await api.call('c1', 'ci.run', { run: 'r1' })
     await api.respond('s1', 'e1', { kind: 'plan', decision: 'approve' })
     await api.startSignIn('github', {})
@@ -35,7 +35,7 @@ describe('cliente HTTP', () => {
       'POST /api/connections/device/poll',
       'PUT /api/branding',
     ])
-    expect(calls[4].body).toEqual({ action: 'ci.run', args: { run: 'r1' } })
+    expect(calls[4].body).toEqual({ action: 'pipelines.run', args: { run: 'r1' } })
     expect(calls[5].body).toEqual({ event: 'e1', response: { kind: 'plan', decision: 'approve' } })
   })
 

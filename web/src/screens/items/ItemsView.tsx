@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
+import { issueOf } from './refs'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { BOARD_GROUPS, type BoardGroup, type Item, type ItemApplication } from '@/api/contract'
@@ -37,7 +38,7 @@ export const isBtw = (it: Item) => !!it.aside
 function haystack(it: Item): string {
   const sources = (it.sources ?? []).flatMap((s) => [s.key, s.repository, s.name])
   const git = (it.git ?? []).flatMap((g) => [g.head, g.name, g.base, g.repository])
-  const refs = [it.issue, it.change].flatMap((r) => (r ? [r.key, r.name] : []))
+  const refs = [it.origin, it.output].flatMap((r) => (r ? [r.key, r.name] : []))
   return [it.title, it.recap, it.application?.name, ...refs, ...sources, ...git].filter(Boolean).join('\n').toLowerCase()
 }
 
@@ -349,8 +350,9 @@ const Row = memo(function Row({ it, fresh, draggable, onOpen, onConnect }: RowPr
 
 function originOf(it: Item) {
   if (isBtw(it)) return <BtwChip />
-  if (it.issue) return <IssueKey issue={it.issue} className="min-w-0 shrink" />
-  const source = (it.sources ?? []).find((s) => s.kind === 'branch' || (s.kind === 'pull_request' && !it.change))
+  const issue = issueOf(it)
+  if (issue) return <IssueKey issue={issue} className="min-w-0 shrink" />
+  const source = (it.sources ?? []).find((s) => s.kind === 'branch' || (s.kind === 'pull_request' && !it.output))
   return source ? <SourceChip source={source} className="max-w-full shrink" /> : null
 }
 

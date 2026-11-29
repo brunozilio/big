@@ -74,12 +74,12 @@ fn init(folder: &Path) -> Result<(), String> {
         json!({ "name": "workflows", "private": true, "type": "module", "dependencies": { name.clone(): "*" } });
     write(&folder.join("package.json"), format!("{package:#}\n").as_bytes())?;
     write(&folder.join("workflows/example.js"), example(&name).as_bytes())?;
-    write(&folder.join("fixtures/example.json"), b"{\n  \"tracker.comment\": { \"id\": \"c1\" }\n}\n")
+    write(&folder.join("fixtures/example.json"), b"{\n  \"notes.add\": { \"id\": \"c1\" }\n}\n")
 }
 
 fn example(name: &str) -> String {
     format!(
-        "import {{ workflow, on }} from \"{name}\";\n\nworkflow({{\n  name: \"example\",\n  triggers: [on(\"tracker.issue.created\")],\n  async run(ctx, item) {{\n    const plan = await ctx.agent(\"planner\", `planeje ${{item.title}}`);\n    return {{ plan: plan.text }};\n  }},\n}});\n"
+        "import {{ workflow, on }} from \"{name}\";\n\nworkflow({{\n  name: \"example\",\n  triggers: [on(\"schedule\", {{ cron: \"0 9 * * 1\" }})],\n  async run(ctx, item) {{\n    const plan = await ctx.agent(\"planner\", `planeje ${{item.title}}`);\n    return {{ plan: plan.text }};\n  }},\n}});\n"
     )
 }
 

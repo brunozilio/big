@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { isApplication, isBlock, isItem, isLiveEvent, isMcpTool, isSession, isStepView } from '../src/api/guards'
 import type { Application, Branding, CallResult, Connections, Models, UiModuleRef } from '../src/api/contract'
 import { uiModulesOf } from '../src/api/http'
+import { changeShape, composed, issueShape } from '../src/api/connectorShapes'
 
 const load = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'server', `${name}.json`), 'utf8'))
 
@@ -58,18 +59,19 @@ describe('respostas reais do servidor', () => {
     expect(connections.connections.every((c) => c.status === 'ok' || c.status === 'error')).toBe(true)
     const models = load('models') as Models
     expect(models.models[0].id).toBe(models.default ?? '')
-    expect(models.models.every((m) => Array.isArray(m.efforts) && typeof m.fast === 'boolean')).toBe(true)
+    expect(models.models.every((m) => Array.isArray(m.efforts) && !('fast' in m))).toBe(true)
     const branding = load('branding') as Branding
     expect(['system', 'light', 'dark']).toContain(branding.theme)
     expect(['en', 'es', 'pt-BR']).toContain(branding.language)
   })
 
-  test('leituras dos blocos', () => {
-    const issue = load('call-issue') as CallResult<'tracker.issue'>
+  test('leituras dos blocos', async () => {
+    const issue: CallResult<'tracker.issue'> = issueShape(load('call-issue'))
     expect(Array.isArray(issue.comments) && Array.isArray(issue.subtasks) && typeof issue.title === 'string').toBe(true)
-    const change = load('call-change') as CallResult<'code.change'>
+    const raw = load('call-change') as { pull: unknown; files: unknown; threads: unknown }
+    const change: CallResult<'code.change'> = changeShape('o/r#3', raw.pull, raw.files, raw.threads)
     expect(change.files.every((f) => typeof f.diff === 'string' && typeof f.firstLine === 'number')).toBe(true)
-    const projects = load('call-projects') as CallResult<'tracker.projects'>
+    const projects = (await composed(async () => load('call-projects'), 'tracker.projects', {})) as CallResult<'tracker.projects'>
     expect(projects.every((p) => typeof p.key === 'string' && typeof p.name === 'string' && (p.avatar === null || typeof p.avatar === 'string'))).toBe(true)
     const tools = load('call-mcp-tools') as unknown[]
     expect(tools.length).toBeGreaterThan(0)

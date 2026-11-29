@@ -86,29 +86,6 @@ fn an_old_workflow_that_imports_a_name_that_moved_still_loads_and_is_warned() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_wait_whose_blocks_still_name_pr_shows_the_change_through_the_code_capability() {
-    let world = super::World::new();
-    let blocks = r#"[{ type: "merge", pr: "o/r#9", methods: ["squash"] }, { type: "change", pr: "o/r#9" }]"#;
-    let source = format!(
-        "import {{ workflow, step }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ await ctx.waitHuman({blocks}); return ctx.pass(1); }} }});\nexport default workflow({{ name: \"antigo\", steps: [only()] }});\n"
-    );
-    world.workflow("antigo", &source);
-    let kernel = world.start().await;
-    let id = kernel.create_item("antigo", serde_json::json!({})).expect("item");
-    let waiting = |item: &domain::workflow::WorkItem| {
-        item.step("only", Some("main")).is_some_and(|run| run.state == domain::workflow::StepState::WaitingHuman)
-    };
-    super::until(&kernel, &id, waiting).await;
-    let view = kernel.step_view(&id, "only", None).await.expect("view");
-    for block in view.blocks.as_array().into_iter().flatten() {
-        assert_eq!(block["change"], "o/r#9", "{block}");
-        assert_eq!(block["capability"], connectors::contracts::CODE, "{block}");
-    }
-    assert_eq!(view.blocks[0]["methods"], serde_json::json!(["squash"]));
-    assert_eq!(view.blocks.as_array().map(Vec::len), Some(2));
-}
-
 const LINKED_TABLE: &str = r#"{ "schema_version": 1,
   "imports": [{ "from": "sdk/steps/pack.js", "to": "kit/pack.js" }],
   "exports": [{ "from": "sdk/steps/index.js", "to": "kit/index.js", "names": ["build", "ship"] }] }"#;

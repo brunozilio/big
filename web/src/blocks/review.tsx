@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
+import type { ShapedOf } from './shaped'
 import type { Block, Comment, FileDiff, Person } from '@/api/contract'
 import { now } from '@/api/clock'
 import { useCall } from '@/api/store'
@@ -14,7 +15,7 @@ import { useBlockHost } from './context'
 import { CommentItem, Loading, SendError, Thread, useSend } from './shared'
 import { useViewed } from './viewed'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 export interface Note {
   id: string
@@ -168,6 +169,8 @@ function ReviewFile({ file, comments, editable, viewed, onViewed, review }: { fi
 
 type Verdict = 'comment' | 'approve' | 'changes'
 
+export const VERDICTS: Record<Verdict, string> = { approve: 'approve', changes: 'request_changes', comment: 'comment' }
+
 const options: { v: Verdict; t: MessageKey; d: MessageKey }[] = [
   { v: 'comment', t: 'blocks.comment', d: 'blocks.reviewCommentHint' },
   { v: 'approve', t: 'blocks.reviewApprove', d: 'blocks.reviewApproveHint' },
@@ -213,7 +216,7 @@ export function ReviewBlock({ block }: { block: Of<'review'> }) {
   const approval = change.comments.find((c) => c.kind === 'approved')
   const lineNotes = notes.length
   const submit = () => {
-    void send(block.submit, { verdict: kind, body: body.trim(), notes: notes.map(({ file, line, body: text }) => ({ file, line, body: text })) }).then(() => {
+    void send(VERDICTS[kind], { body: body.trim(), lines: notes.map(({ file, line, body: text }) => ({ path: file, line, body: text })) }).then(() => {
       setBody('')
       setNotes([])
       clearViewed()

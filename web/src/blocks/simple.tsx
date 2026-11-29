@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ShapedOf } from './shaped'
 import type { Block, ButtonVariant } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { Field, Input, Select, Textarea } from '@/ui/form'
@@ -7,7 +8,7 @@ import { ToolCallItem } from '@/chat/events'
 import { MarkdownPreview } from '@/ui/markdownProse'
 import { Commands, Muted, SendError, useSend } from './shared'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 export function MarkdownBlock({ block }: { block: Of<'markdown'> }) {
   if (block.muted) return <Muted>{block.text}</Muted>

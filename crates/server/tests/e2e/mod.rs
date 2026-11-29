@@ -40,8 +40,24 @@ pub async fn eventually<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
+pub const RECONCILE: &str = r#"
+const issue = { action: "tracker.issue", args: { issue: "$subject" } };
+const finished = ["passed", "failed", "cancelled", "skipped"];
+export const reconcile = {
+  status: { on: "issue", local: "status", read: issue, remote: "/status", rule: "event", event: "tracker.status.changed",
+    reapply: { action: "tracker.transition", args: { issue: "$subject", status: "$local" } } },
+  impediment: { on: "issue", local: "impediment", read: issue, remote: "/impediment/on", rule: "local", event: "tracker.impediment.changed",
+    reapply: { action: "tracker.set_impediment", args: { issue: "$subject", on: "$local", reason: "$reason" } } },
+  pull_request: { on: "pull_request", local: "state", read: { action: "code.pull_request", args: { pr: "$subject" } }, remote: "/state",
+    event: { merged: "code.pr.merged", closed: "code.pr.closed", "*": "code.pr.updated" }, done: ["merged", "closed"] },
+  pipeline: { on: "run", local: "state", when: "waiting", read: { action: "pipelines.run", args: { run: "$subject" } }, remote: "/state",
+    event: Object.fromEntries([...finished.map((state) => [state, "pipelines.run.finished"]), ["waiting", "pipelines.deployment.waiting"]]), done: finished },
+};
+"#;
+
 pub const DELIVERY: &str = r#"
 import { workflow, step, chat, markdown, actions } from "sdk";
+import { reconcile } from "../reconcile.js";
 
 const talk = (s) => (s.session ? [chat(s.session)] : []);
 const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
@@ -59,7 +75,8 @@ const ticket = step({
   name: "ticket",
   provides: "issue",
   async run(ctx) {
-    if (ctx.item.issue) return ctx.pass({ issue: ctx.item.issue, created: false });
+    const origin = ctx.item.origin;
+    if (origin) return ctx.pass({ issue: origin.subject, created: false });
     const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
     return ctx.pass({ issue: made.ref, created: true });
   },
@@ -113,6 +130,7 @@ const merge = step({
 
 export default workflow({
   name: "default",
+  reconcile,
   accepts: ["issue", "text"],
   statuses: ["A fazer", "Fazendo", "Revisando", "Feito"],
   steps: [plan(), ticket(), develop({ status: "Fazendo" }), open(), ci(), review(), merge({ doneStatus: "Feito" })],
@@ -195,6 +213,7 @@ impl Hub {
         git(&repo, &["branch", "develop"]);
         std::fs::create_dir_all(dir.path().join("data")).expect("data");
         let hub = Hub { dir, forge: Forge::leaked(), tracker: Tracker::leaked(), agents: Agents::default() };
+        hub.write("reconcile.js", RECONCILE);
         hub.write("workflows/default.ts", DELIVERY);
         hub.write("agents/planner.md", PLANNER);
         hub.write("agents/developer.md", DEVELOPER);

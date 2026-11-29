@@ -78,10 +78,6 @@ fn step_json(known: &Known<'_>, step: &StepSummary) -> Value {
     value
 }
 
-fn outputs(item: Option<&WorkItem>) -> Vec<&Value> {
-    item.map(|item| item.steps.iter().map(|run| &run.output).collect()).unwrap_or_default()
-}
-
 fn text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) if !text.is_empty() => Some(text.clone()),
@@ -90,25 +86,33 @@ fn text(value: &Value) -> Option<String> {
     }
 }
 
-fn issue(known: &Known<'_>, summary: &ItemSummary, item: Option<&WorkItem>) -> Value {
-    let Some(key) = summary.issue.as_deref() else { return Value::Null };
-    let chosen = item.and_then(|item| item.input["connection"].as_str());
-    let record = chosen
-        .and_then(|id| known.connections.iter().find(|record| record.id == id))
-        .or_else(|| serving(known.connections, "tracker"));
-    let Some(record) = record else { return Value::Null };
-    let url = outputs(item).into_iter().find(|output| text(&output["issue"]).as_deref() == Some(key));
-    reference(known.descriptors, record, key, url.and_then(|output| output["url"].as_str()))
-}
-
 pub(crate) fn listed_sources(item: Option<&WorkItem>) -> Vec<Value> {
     let Some(item) = item else { return Vec::new() };
-    if let Some(found) = item.input["sources"].as_array() {
-        return found.clone();
+    item.input["sources"].as_array().cloned().unwrap_or_default()
+}
+
+fn references(known: &Known<'_>, summary: &ItemSummary) -> Vec<Value> {
+    let shown = |found: &domain::workflow::Reference| {
+        let mut value = source_json(known, &found.json());
+        value["url"] = json!(found.url);
+        value["state"] = json!(found.state);
+        value["done"] = json!(found.done);
+        value
+    };
+    summary.references.iter().map(shown).collect()
+}
+
+fn origin(known: &Known<'_>, summary: &ItemSummary, item: Option<&WorkItem>) -> Value {
+    let Some(origin) = summary.origin.as_ref() else { return Value::Null };
+    let mut value = source_json(known, &origin.json());
+    let declared = item.into_iter().flat_map(|item| item.steps.iter()).flat_map(|step| {
+        domain::workflow::Reference::listed(&step.output[domain::workflow::reference::REFERENCES])
+    });
+    let url = declared.filter(|found| found.same(origin)).find_map(|found| found.url);
+    if value["url"].is_null() {
+        value["url"] = json!(url.or_else(|| origin.url.clone()));
     }
-    let legacy = text(&item.input["issue"])
-        .map(|issue| json!({ "kind": "issue", "connection": item.input["connection"].clone(), "subject": issue }));
-    legacy.into_iter().collect()
+    value
 }
 
 fn source_json(known: &Known<'_>, source: &Value) -> Value {
@@ -134,8 +138,8 @@ fn repository_name(item: &WorkItem, id: &str) -> String {
     let repositories = item.input["application"]["repositories"].as_array().map(Vec::as_slice).unwrap_or_default();
     let found = repositories.iter().find(|repository| repository["id"] == id);
     let named = found.and_then(|repository| {
-        text(&repository["bindings"][connectors::contracts::CODE]["value"])
-            .or_else(|| text(&repository["code"]["repo"]))
+        Some(orchestrator::hosted_name(repository))
+            .filter(|name| !name.is_empty())
             .or_else(|| text(&repository["directory"]))
     });
     named.unwrap_or_else(|| id.to_owned())
@@ -321,8 +325,9 @@ pub(crate) fn title(summary: &ItemSummary, language: Language) -> String {
         return chosen.to_owned();
     }
     summary
-        .issue
-        .clone()
+        .origin
+        .as_ref()
+        .map(|origin| origin.subject.clone())
         .unwrap_or_else(|| language.pick("Untitled item", "Ítem sin título", "Item sem título").to_owned())
 }
 
@@ -371,12 +376,13 @@ pub fn item(known: &Known<'_>, summary: &ItemSummary, item: Option<&WorkItem>) -
     json!({
         "id": summary.id.as_str(),
         "title": title(summary, language),
-        "untitled": summary.title.trim().is_empty() && summary.issue.is_none(),
+        "untitled": summary.title.trim().is_empty() && summary.origin.is_none(),
         "workflow": summary.workflow,
         "group": group(summary.group),
         "status": summary.status,
-        "issue": issue(known, summary, item),
-        "change": crate::change_view::change(known, summary, item),
+        "origin": origin(known, summary, item),
+        "output": crate::output_view::output(known, item),
+        "references": references(known, summary),
         "delivered": crate::delivered_view::delivered(known, summary, item),
         "sources": sources(known, item),
         "git": git(item),

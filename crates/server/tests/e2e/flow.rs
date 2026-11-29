@@ -51,7 +51,8 @@ export const ticket = step({
   requires: "tracker",
   provides: "issue",
   async run(ctx) {
-    if (ctx.item.issue) return ctx.pass({ issue: ctx.item.issue, created: false });
+    const origin = ctx.item.origin;
+    if (origin) return ctx.pass({ issue: origin.subject, created: false });
     const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
     return ctx.pass({ issue: made.ref, created: true });
   },
@@ -286,9 +287,11 @@ pub const WORKFLOW: &str = r#"
 import { workflow } from "sdk";
 import { plan, ticket, develop, checks, pr, ci, review, merge, promote, release } from "../steps/delivery.js";
 import { branches } from "../branches.ts";
+import { reconcile } from "../reconcile.js";
 
 export default workflow({
   name: "default",
+  reconcile,
   accepts: ["issue", "text"],
   statuses: ["A fazer", "Fazendo", "Revisando", "Feito"],
   branches,
@@ -307,17 +310,13 @@ export default workflow({
 });
 "#;
 
-pub const BRANCHES: &str = r#"import { flow } from "sdk/flow.js";
-
-const gitflow = flow({
-  branch: "feature/{issue}-{slug}",
-  base: "develop",
-  method: "squash",
-  promote: [{ from: "develop", into: "release", method: "merge" }],
-});
+pub const BRANCHES: &str = r#"import { filled, slugOf } from "sdk/flow.js";
 
 export function branches(asked) {
-  return gitflow(asked);
+  const item = asked.item || {};
+  const values = { subject: item.origin ? item.origin.subject : "", slug: slugOf(item.title || "") };
+  const head = filled("feature/{subject}-{slug}", values);
+  return { head, base: "develop", method: "squash", promote: [{ from: "develop", into: "release", method: "merge" }] };
 }
 "#;
 

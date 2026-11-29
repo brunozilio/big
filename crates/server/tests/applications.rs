@@ -108,7 +108,7 @@ async fn a_new_item_keeps_a_snapshot_of_its_application_and_its_space() {
     assert_eq!(status, StatusCode::OK, "{created}");
     let id = domain::workflow::ItemId::from(created["id"].as_str().expect("id"));
     let kept = world.handle.item(&id).expect("store").expect("item");
-    assert_eq!((kept.input["project"].as_str(), kept.input["connection"].as_str()), (Some("APP"), Some("c1")));
+    assert_eq!((kept.input["project"].as_str(), kept.input["connection"].as_str()), (None, None), "the steps read the bindings");
     assert_eq!(kept.input["application"]["name"], "Loja");
     assert!(kept.input["application"].get("env").is_none(), "the variables stay with the application, not in the item");
     assert_eq!(
@@ -117,7 +117,7 @@ async fn a_new_item_keeps_a_snapshot_of_its_application_and_its_space() {
     );
     assert_eq!(kept.input["application"]["repositories"][0]["directory"], json!(web));
 
-    let from_issue = json!({ "text": "", "issue": { "connection": "c1", "key": "K-1" }, "model": "auto",
+    let from_issue = json!({ "text": "", "sources": [{ "kind": "issue", "connection": "c1", "subject": "K-1" }], "model": "auto",
         "attachments": [], "application": made["id"] });
     let (status, created) = world.send(Method::POST, "/api/items", Some(from_issue)).await;
     assert_eq!(status, StatusCode::OK, "{created}");
@@ -163,7 +163,8 @@ async fn the_page_lists_the_repositories_of_a_code_connection() {
     assert_eq!(
         listed,
         json!([{ "id": "10", "ref": "acme/web", "name": "web", "url": "https://code.test/acme/web",
-                 "defaultBranch": "main", "private": true }])
+                 "default_branch": "main", "private": true }]),
+        "the connector's answer reaches the page as it is"
     );
 }
 

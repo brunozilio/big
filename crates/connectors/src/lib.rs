@@ -23,6 +23,7 @@ pub mod provider;
 pub mod providers;
 mod published;
 pub mod redaction;
+pub mod references;
 pub mod scripted;
 pub mod texts;
 

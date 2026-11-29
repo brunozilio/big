@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { ShapedOf } from './shaped'
 import type { Block, MergeMethod } from '@/api/contract'
 import { useCall } from '@/api/store'
 import { Button } from '@/ui/button'
@@ -11,7 +12,7 @@ import { useT, type MessageKey } from '@/i18n'
 import { useBlockHost } from './context'
 import { Loading, Muted, SendError, useSend } from './shared'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 export function ChangeBlock({ block }: { block: Of<'change'> }) {
   const t = useT()

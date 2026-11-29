@@ -22,7 +22,7 @@ pub fn listing(models: &[app::Model]) -> Value {
     let listed = models.iter().map(|model| {
         json!({
             "id": model.id, "name": model.label, "provider": model.provider.id(), "logo": app::logo(&model.id, model.provider),
-            "efforts": app::efforts(model), "fast": false,
+            "efforts": app::efforts(model),
         })
     });
     json!({ "models": listed.collect::<Vec<_>>(), "default": models.first().map(|model| &model.id) })
@@ -33,13 +33,6 @@ fn unknown_effort() -> Spoken {
 }
 
 pub fn tuning(body: &Value) -> ApiResult<Option<app::Effort>> {
-    if body["fast"] == Value::Bool(true) {
-        return Err(ApiError::bad(said(
-            "Fast mode is not available for this model.",
-            "El modo rápido no está disponible para este modelo.",
-            "O modo rápido não está disponível para este modelo.",
-        )));
-    }
     match &body["effort"] {
         Value::Null => Ok(None),
         Value::String(name) => app::Effort::named(name).map(Some).ok_or_else(|| ApiError::bad(unknown_effort())),
@@ -78,7 +71,6 @@ mod tests {
         assert_eq!(listed["default"], "acmeco:acme-opus-5-5");
         assert_eq!(listed["models"][0]["efforts"], json!(["low", "medium", "high", "xhigh", "max"]));
         assert_eq!(listed["models"][1]["efforts"], json!([]));
-        assert_eq!(listed["models"][0]["fast"], false);
     }
 
     #[test]
@@ -106,11 +98,10 @@ mod tests {
     }
 
     #[test]
-    fn the_effort_is_read_and_fast_is_refused() {
+    fn the_effort_is_read_and_anything_else_is_refused() {
         assert_eq!(tuning(&json!({ "effort": "low" })).ok(), Some(Some(app::Effort::Low)));
         assert_eq!(tuning(&json!({})).ok(), Some(None));
         assert!(tuning(&json!({ "effort": 3 })).is_err());
-        assert!(tuning(&json!({ "fast": true })).is_err());
     }
 }
 

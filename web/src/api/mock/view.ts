@@ -1,4 +1,4 @@
-import type { Application, Attempt as WireAttempt, Attention, Block, ChangeRef, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
+import type { ItemReference, OriginRef, OutputRef, Application, Attempt as WireAttempt, Attention, Block, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
 import { declaredInSomeFolder, type DeclaredWorkflow } from './applications'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
 import { say } from './say'
@@ -49,11 +49,23 @@ function issueRef(it: SimItem): ExternalRef {
   return { ...mark('jira'), connection: connectionOf('jira'), key: it.key, url: issueUrl(it.key) }
 }
 
-function changeRef(it: SimItem): ChangeRef | null {
+function outputRef(it: SimItem): OutputRef | null {
   if (!it.pr) return null
-  const ci = it.states.ci
-  const checks = ci === 'passed' ? 'passed' : ci === 'failed' ? 'failed' : ci === 'running' ? 'running' : 'pending'
-  return { ...mark('github'), connection: connectionOf('github'), key: `#${it.pr}`, url: prUrl(it.pr), checks, merged: it.states.merge === 'passed' }
+  return { ...mark('github'), connection: connectionOf('github'), key: `#${it.pr}`, url: prUrl(it.pr), kind: 'change', done: it.states.merge === 'passed' }
+}
+
+function referencesOf(it: SimItem): ItemReference[] {
+  const issue: ItemReference[] = it.linked || it.states.ticket === 'passed' ? [{ ...issueRef(it), kind: 'issue', state: null, done: false }] : []
+  const out = outputRef(it)
+  const change: ItemReference[] = out ? [{ ...out, kind: 'pull_request', state: out.done ? 'merged' : 'open' }] : []
+  return [...issue, ...change]
+}
+
+function originRef(it: SimItem): OriginRef | null {
+  if (it.linked || it.states.ticket === 'passed') return { ...issueRef(it), kind: 'issue', repository: null }
+  const first = it.origin?.sources[0]
+  if (!first || !first.connection || !first.provider || !first.name || !first.logo) return null
+  return { provider: first.provider, name: first.name, logo: first.logo, connection: first.connection, key: first.key, url: first.url, kind: first.kind, repository: first.repository }
 }
 
 export function originOf(input: NewItem, app: Application | undefined): { sources: ItemSource[]; git: ItemGit[] } {
@@ -125,8 +137,9 @@ export function toItem(it: SimItem, own: readonly DeclaredWorkflow[]): Omit<Item
     aside: it.workflow === ASIDE_WORKFLOW,
     group: it.done ? 'delivered' : withYou(it) ? 'you' : 'running',
     status: it.done ? 'Done' : it.cur >= IDX.review ? 'In Review' : 'In Progress',
-    issue: it.linked || it.states.ticket === 'passed' ? issueRef(it) : null,
-    change: changeRef(it),
+    origin: originRef(it),
+    output: outputRef(it),
+    references: referencesOf(it),
     sources: sourcesOf(it),
     git: it.origin?.git ?? [],
     application: it.application ?? null,
@@ -203,7 +216,7 @@ function blocksFor(it: SimItem, s: Step, attempt: number): Block[] {
     const done = a ? a.start + a.ticks : store.clock
     return [{ type: 'quality', connection: connectionOf('sonar'), project: 'acme_checkout', branch: 'main', analyzedAt: iso(done), url: 'https://sonarcloud.io/summary/new_code?id=acme_checkout', report: qualityFor(it, a?.state === 'failed') }]
   }
-  if (s.id === 'review') return [{ type: 'review', connection: github, change: `#${it.pr}`, editable: st === 'waiting', session: `r-${it.id}`, submit: 'review' }]
+  if (s.id === 'review') return [{ type: 'review', connection: github, change: `#${it.pr}`, session: `r-${it.id}`, waiting: st === 'waiting' }]
   const approver = it.approvedBy ? PEOPLE[it.approvedBy] : undefined
   const checks = [
     { label: say('approved'), text: approver?.name ?? '—', person: approver },
@@ -217,7 +230,7 @@ function blocksFor(it: SimItem, s: Step, attempt: number): Block[] {
     { label: 'Commit', text: it.h.toString(16).slice(0, 7), mono: true, url: it.pr ? prUrl(it.pr) : undefined },
     { label: 'Branch', text: it.branch, mono: true, note: say('removed') },
   ] : null
-  return [{ type: 'merge', connection: github, change: `#${it.pr}`, ready: st === 'waiting', methods: ['squash', 'merge', 'rebase'], action: 'merge', checks, result }]
+  return [{ type: 'merge', connection: github, change: `#${it.pr}`, waiting: st === 'waiting', methods: ['squash', 'merge', 'rebase'], action: 'merge', checks, result }]
 }
 
 export function stepView(it: SimItem, step: StepId, attempt: number | null): StepView {

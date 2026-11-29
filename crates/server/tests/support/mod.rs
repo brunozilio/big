@@ -51,7 +51,8 @@ const approve = step({
   async run(ctx) {
     const answer = await ctx.waitHuman([markdown("Aprovar?"), actions(["approve"])]);
     const issue = await ctx.call("tracker", "issue", { issue: "K-1" });
-    return ctx.pass({ by: answer.action, issue: issue.ref, url: issue.url, change: "o/r#3" });
+    const references = [{ kind: "ticket", subject: issue.ref, url: issue.url, connection: "c1" }];
+    return ctx.pass({ by: answer.action, issue: issue.ref, url: issue.url, change: "o/r#3", references });
   },
 });
 
@@ -88,17 +89,14 @@ const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged:
 export default workflow({ name: "reviews", accepts: ["pull_request"], output: pullRequest, steps: [look()] });
 "#;
 
-pub const BRANCHES: &str = r#"import { flow } from "sdk/flow.js";
-
-const gitflow = flow({
-  branch: "feature/{issue}-{slug}",
-  base: "develop",
-  method: "squash",
-  byType: { Bug: { branch: "bugfix/{issue}-{slug}" }, Hotfix: { branch: "hotfix/{issue}-{slug}", base: "main", method: "merge" } },
-});
+pub const BRANCHES: &str = r#"import { filled, slugOf } from "sdk/flow.js";
 
 export function branches(asked) {
-  return gitflow(asked);
+  const item = asked.item || {};
+  const values = { subject: item.origin ? item.origin.subject : "", slug: slugOf(item.title || "") };
+  const urgent = item.type === "Hotfix";
+  const head = filled(`${urgent ? "hotfix" : "feature"}/{subject}-{slug}`, values);
+  return urgent ? { head, base: "main", method: "merge" } : { head, base: "develop", method: "squash" };
 }
 "#;
 
@@ -201,7 +199,7 @@ impl Provider for FakeProvider {
             "tracker.comment" => json!({ "id": "9", "created": true }),
             "tracker.create_issue" => json!({ "ref": "K-2", "url": "https://tracker.test/K-2", "status": "A fazer" }),
             "code.pull_request" => {
-                json!({ "ref": "o/r#3", "number": 3, "title": "PR", "url": "https://code.test/3", "state": "open", "head": "h", "base": "main", "reviews": [] })
+                json!({ "ref": "o/r#3", "repo": "o/r", "number": 3, "title": "PR", "url": "https://code.test/3", "state": "open", "head": "h", "base": "main", "reviews": [] })
             }
             "code.files_diff" => {
                 json!([{ "path": "a.rs", "change": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" }])

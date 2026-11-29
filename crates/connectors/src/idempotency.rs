@@ -57,7 +57,7 @@ pub fn carries_tag(body: &str, key: &str) -> bool {
 }
 
 pub fn branch(name: &str) -> String {
-    let prefix = format!("{}/", brand::workflow::BRANCH_PREFIX);
+    let prefix = format!("{}/", brand::COMMAND);
     if name.starts_with(&prefix) { name.to_owned() } else { format!("{prefix}{name}") }
 }
 
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(label("k1"), label("k1"));
         assert_ne!(label("k1"), label("k2"));
         assert!(label("k1").starts_with(&format!("{}-", brand::connectors::MARKER)) && !label("k1").contains(' '));
-        assert_eq!(branch("x"), format!("{}/x", brand::workflow::BRANCH_PREFIX));
+        assert_eq!(branch("x"), format!("{}/x", brand::COMMAND));
         assert_eq!(branch(&branch("x")), branch("x"));
     }
 }

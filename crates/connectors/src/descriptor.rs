@@ -52,6 +52,10 @@ pub struct ActionSpec {
     pub max_input_level: Option<String>,
     #[serde(default, deserialize_with = "tag_of", skip_serializing_if = "Option::is_none")]
     pub operation: Option<OperationTag>,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub reference: Value,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 fn tag_of<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<OperationTag>, D::Error> {
@@ -63,6 +67,26 @@ fn native() -> Idempotency {
 }
 
 impl ActionSpec {
+    pub fn named(&self, args: &Value) -> Option<String> {
+        let template = self.label.trim();
+        if template.is_empty() {
+            return None;
+        }
+        let shaped = if template.contains('{') { template.to_owned() } else { format!("{{{template}}}") };
+        let mut named = shaped.clone();
+        let fields = args.as_object().into_iter().flatten();
+        for (name, value) in fields {
+            let text = match value {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                _ => continue,
+            };
+            named = named.replace(&format!("{{{name}}}"), &text);
+        }
+        let open = named.find('{').is_some_and(|at| named[at..].contains('}'));
+        Some(named.trim().to_owned()).filter(|named| !named.is_empty() && !open && *named != shaped)
+    }
+
     pub fn read(name: &str, input_schema: Value, output_schema: Value, profile: Profile) -> ActionSpec {
         ActionSpec {
             name: name.to_owned(),
@@ -82,6 +106,8 @@ impl ActionSpec {
             output_level: None,
             max_input_level: None,
             operation: None,
+            reference: Value::Null,
+            label: String::new(),
         }
     }
 
@@ -110,6 +136,8 @@ impl ActionSpec {
             output_level: None,
             max_input_level: None,
             operation: None,
+            reference: Value::Null,
+            label: String::new(),
         }
     }
 

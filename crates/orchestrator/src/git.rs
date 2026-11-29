@@ -18,7 +18,7 @@ pub fn head(dir: &Path) -> Option<String> {
 }
 
 pub fn branch_name(item: &str) -> String {
-    format!("{}/{item}", brand::workflow::BRANCH_PREFIX)
+    format!("{}/{item}", brand::COMMAND)
 }
 
 pub fn folder_for(branch: &str) -> String {

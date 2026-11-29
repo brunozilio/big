@@ -14,14 +14,13 @@ fn keys(value: &Value) -> Vec<String> {
     keys
 }
 
-const ITEM_KEYS: [&str; 33] = [
+const ITEM_KEYS: [&str; 34] = [
     "accepting",
     "activity",
     "application",
     "aside",
     "archivedAt",
     "attention",
-    "change",
     "createdAt",
     "current",
     "delivered",
@@ -31,13 +30,15 @@ const ITEM_KEYS: [&str; 33] = [
     "groups",
     "id",
     "impediment",
-    "issue",
     "joinable",
     "links",
     "creator",
     "live",
+    "origin",
+    "output",
     "owner",
     "recap",
+    "references",
     "running",
     "sensitivity",
     "sources",
@@ -111,9 +112,10 @@ async fn an_item_runs_waits_for_the_human_and_is_delivered() {
 
     let delivered = world.until("delivered", |item| item["group"] == "delivered").await;
     assert!(delivered["doneAt"].is_string());
-    assert_eq!(delivered["issue"]["url"], "https://tracker.test/K-1", "the issue the step reported");
-    assert_eq!(delivered["change"]["key"], "o/r#3");
-    assert_eq!(delivered["change"]["connection"], "c1");
+    assert_eq!(delivered["references"][0]["url"], "https://tracker.test/K-1", "the reference the step reported");
+    assert_eq!(delivered["references"][0]["name"], "Fake");
+    assert_eq!(delivered["output"]["key"], "o/r#3");
+    assert_eq!(delivered["output"]["connection"], "c1");
     assert!(world.provider.calls.lock().expect("calls").iter().any(|(action, _)| action == "tracker.issue"));
 
     let rerun = world.send(Method::POST, &format!("/api/items/{id}/rerun"), Some(json!({ "step": "approve" }))).await;
@@ -138,21 +140,21 @@ async fn a_new_item_needs_a_text_or_an_issue_and_keeps_the_issue_and_model() {
         )
         .await;
     assert_eq!(empty.0, StatusCode::BAD_REQUEST);
-    for wrong in [json!({ "effort": "enorme" }), json!({ "effort": "high", "fast": true })] {
-        let mut body = json!({ "text": "x", "issue": null, "model": "m1", "attachments": [] });
+    for wrong in [json!({ "effort": "enorme" }), json!({ "effort": 3 })] {
+        let mut body = json!({ "text": "x", "model": "m1", "attachments": [] });
         body.as_object_mut().expect("object").extend(wrong.as_object().expect("object").clone());
         assert_eq!(world.send(Method::POST, "/api/items", Some(body)).await.0, StatusCode::BAD_REQUEST);
     }
     let body = json!({
-        "text": "", "issue": { "connection": "c1", "key": "K-1" }, "model": "m1", "effort": "high", "fast": false,
-        "attachments": [],
+        "text": "", "sources": [{ "kind": "issue", "connection": "c1", "subject": "K-1" }], "model": "m1",
+        "effort": "high", "attachments": [],
     });
     let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["title"], "K-1");
-    assert_eq!(item["issue"]["key"], "K-1");
-    assert_eq!(item["issue"]["connection"], "c1");
-    assert_eq!(item["issue"]["name"], "Fake");
+    assert_eq!(item["origin"]["key"], "K-1");
+    assert_eq!(item["origin"]["connection"], "c1");
+    assert_eq!(item["origin"]["name"], "Fake");
     assert_eq!(item["sources"][0]["kind"], "issue");
     assert_eq!(item["sources"][0]["key"], "K-1");
     assert_eq!(item["sources"][0]["connection"], "c1");
@@ -309,63 +311,31 @@ async fn connections_list_sign_in_with_a_device_choose_an_account_and_disconnect
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_page_s_reads_go_through_the_connection() {
+async fn the_page_s_calls_reach_the_connection_as_declared_and_come_back_as_answered() {
     let world = World::new().await;
     let call = |action: &str, args: Value| json!({ "action": action, "args": args });
-    let issue = world
-        .send(Method::POST, "/api/connections/c1/call", Some(call("tracker.issue", json!({ "key": "K-1" }))))
-        .await;
+    let send = |action: &str, args: Value| world.send(Method::POST, "/api/connections/c1/call", Some(call(action, args)));
+    let issue = send("tracker.issue", json!({ "issue": "K-1" })).await;
     assert_eq!(issue.0, StatusCode::OK, "{}", issue.1);
     assert_eq!(issue.1["url"], "https://tracker.test/K-1");
+    assert_eq!(issue.1["ref"], "K-1", "the connector's answer, not reshaped by the core");
     fixture("call-issue", &issue.1);
-    let found = world
-        .send(Method::POST, "/api/connections/c1/call", Some(call("tracker.search", json!({ "query": "login" }))))
-        .await
-        .1;
-    assert_eq!(found, json!([{ "key": "K-1", "title": "Corrigir", "status": "A fazer" }]));
-    let projects =
-        world.send(Method::POST, "/api/connections/c1/call", Some(call("tracker.projects", json!({})))).await;
+    let projects = send("tracker.projects", json!({})).await;
     assert_eq!(projects.0, StatusCode::OK, "{}", projects.1);
-    assert_eq!(
-        projects.1[0],
-        json!({ "id": "1", "key": "APP", "name": "Aplicativo", "avatar": "https://tracker.test/app.png" })
-    );
-    assert_eq!(projects.1[1]["avatar"], Value::Null);
+    assert_eq!(projects.1[1], json!({ "id": "2", "key": "OPS", "name": "Operações" }));
     fixture("call-projects", &projects.1);
-    let filtered = call("tracker.search", json!({ "query": "", "project": "OPS" }));
-    assert_eq!(world.send(Method::POST, "/api/connections/c1/call", Some(filtered)).await.0, StatusCode::OK);
+    let args = json!({ "pr": "o/r#3" });
+    let pull = send("code.pull_request", args.clone()).await.1;
+    let files = send("code.files_diff", args.clone()).await.1;
+    let threads = send("code.review_comments", args).await.1;
+    assert_eq!(files[0]["path"], "a.rs");
+    fixture("call-change", &json!({ "pull": pull, "files": files, "threads": threads }));
     let sent = world.provider.calls.lock().expect("calls").clone();
-    assert!(sent.iter().any(|(action, args)| action == "tracker.search" && args["project"] == "OPS"));
-    let comment = world
-        .send(
-            Method::POST,
-            "/api/connections/c1/call",
-            Some(call("tracker.comment", json!({ "key": "K-1", "body": "oi" }))),
-        )
-        .await
-        .1;
-    assert_eq!(comment["kind"], "comment");
-    let task =
-        call("tracker.create_issue", json!({ "title": "Vulnerabilidade: XSS", "description": "d", "project": "APP" }));
-    let made = world.send(Method::POST, "/api/connections/c1/call", Some(task)).await.1;
-    assert_eq!(made, json!({ "key": "K-2", "url": "https://tracker.test/K-2" }));
-    let sent = world.provider.calls.lock().expect("calls").clone();
-    assert!(sent.iter().any(|(action, args)| action == "tracker.create_issue" && args["project"] == "APP"));
-    let change = world
-        .send(Method::POST, "/api/connections/c1/call", Some(call("code.change", json!({ "change": "o/r#3" }))))
-        .await
-        .1;
-    assert_eq!(change["files"][0]["path"], "a.rs");
-    fixture("call-change", &change);
-    let run = world
-        .send(Method::POST, "/api/connections/c1/call", Some(call("ci.run", json!({ "run": "o/r/runs/9" }))))
-        .await
-        .1;
-    assert_eq!(run["state"], "passed");
-    let unknown = world.send(Method::POST, "/api/connections/c1/call", Some(call("x.y", json!({})))).await;
+    assert!(sent.iter().any(|(action, args)| action == "tracker.issue" && args["issue"] == "K-1"));
+    let unknown = send("x.y", json!({})).await;
     assert_eq!(unknown.0, StatusCode::BAD_REQUEST);
     let missing =
-        world.send(Method::POST, "/api/connections/zz/call", Some(call("tracker.issue", json!({ "key": "K" })))).await;
+        world.send(Method::POST, "/api/connections/zz/call", Some(call("tracker.issue", json!({ "issue": "K" })))).await;
     assert_eq!(missing.0, StatusCode::NOT_FOUND);
 }
 
@@ -376,7 +346,6 @@ async fn models_branding_and_attachments() {
     assert_eq!(models["default"], "m1");
     assert_eq!(models["models"][0]["id"], "m1");
     assert_eq!(models["models"][0]["efforts"], json!([]));
-    assert_eq!(models["models"][0]["fast"], false);
     fixture("models", &models);
     let branding = world.get("/api/branding").await;
     assert_eq!(
@@ -537,7 +506,7 @@ async fn a_connection_saved_without_its_choice_learns_the_only_one_and_a_sign_in
     let call = json!({ "action": "tracker.search", "args": { "query": "x" } });
     let found = world.send(Method::POST, "/api/connections/c2/call", Some(call)).await;
     assert_eq!(found.0, StatusCode::OK, "{}", found.1);
-    assert_eq!(found.1[0]["title"], "only.test");
+    assert_eq!(found.1["issues"][0]["title"], "only.test");
     let kept = world.store.connection("c2").expect("store").expect("record");
     assert_eq!(kept.settings["site"], "only.test");
     let started = world.send(Method::POST, "/api/connections/picky/start", Some(json!({ "fields": {} }))).await.1;
@@ -711,7 +680,7 @@ async fn a_new_item_needs_no_issue_and_keeps_the_base_branch_chosen_per_reposito
     let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["sources"], json!([]));
-    assert_eq!(item["issue"], Value::Null);
+    assert_eq!(item["origin"], Value::Null);
     assert_eq!(item["workflow"], "default");
     assert_eq!(
         item["git"],
@@ -763,7 +732,7 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
     assert_eq!(item["sources"][0]["kind"], "pull_request");
     assert_eq!(item["sources"][0]["key"], "o/r#3");
     assert_eq!(item["sources"][0]["repository"], repository);
-    assert_eq!(item["change"]["key"], "o/r#3");
+    assert_eq!(item["output"]["key"], "o/r#3");
     assert_eq!(item["git"][0]["base"], "main");
     assert_eq!(item["git"][0]["head"], "h");
     let input = kept(&world, &item);
@@ -782,8 +751,9 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["workflow"], "default");
     assert_eq!(item["title"], "Revisar");
-    assert_eq!(item["issue"]["key"], "K-1");
-    assert_eq!(kept(&world, &item)["issue"], "K-1");
+    assert_eq!(item["origin"]["key"], "o/r#3", "the first source is the origin");
+    assert_eq!(item["sources"][1]["key"], "K-1");
+    assert!(kept(&world, &item)["issue"].is_null());
 }
 
 const DECLARED: &str = r#"

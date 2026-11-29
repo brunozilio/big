@@ -140,10 +140,10 @@ export function agentPerson(id: string): Person {
 const ALL_EFFORTS: Model['efforts'] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export const MODELS: Model[] = [
-  { id: 'claude-opus', name: 'Claude Opus', provider: 'claude', logo: 'claude', efforts: ALL_EFFORTS, fast: false },
-  { id: 'claude-sonnet', name: 'Claude Sonnet', provider: 'claude', logo: 'claude', efforts: ALL_EFFORTS, fast: false },
-  { id: 'gpt-5', name: 'GPT-5', provider: 'copilot', logo: 'copilot', efforts: ['low', 'medium', 'high', 'xhigh'], fast: false },
-  { id: 'kiro-subscription:auto', name: 'Auto', provider: 'kiro', logo: 'kiro', efforts: [], fast: false },
+  { id: 'claude-opus', name: 'Claude Opus', provider: 'claude', logo: 'claude', efforts: ALL_EFFORTS },
+  { id: 'claude-sonnet', name: 'Claude Sonnet', provider: 'claude', logo: 'claude', efforts: ALL_EFFORTS },
+  { id: 'gpt-5', name: 'GPT-5', provider: 'copilot', logo: 'copilot', efforts: ['low', 'medium', 'high', 'xhigh'] },
+  { id: 'kiro-subscription:auto', name: 'Auto', provider: 'kiro', logo: 'kiro', efforts: [] },
 ]
 
 interface UsageSource { provider: string; name: string; logo: string; account: string; calls: number; models: [string, number, number][] }

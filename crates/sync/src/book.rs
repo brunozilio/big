@@ -91,20 +91,20 @@ mod tests {
     #[test]
     fn an_explicit_connection_wins_and_otherwise_the_first_offering_the_capability() {
         let Ok(store) = Store::in_memory(0) else { panic!("store") };
-        for record in [record("a", &["code"]), record("b", &["tracker"]), record("c", &["tracker"])] {
+        for record in [record("a", &["line"]), record("b", &["desk"]), record("c", &["desk"])] {
             assert!(store.save_connection(&record).is_ok());
         }
         let Ok(book) = Book::load(&store) else { panic!("book") };
-        assert_eq!(book.resolve(None, "tracker").map(|e| e.connection.id.as_str()), Some("b"));
-        assert_eq!(book.resolve(Some("c"), "tracker").map(|e| e.settings["project"].clone()), Some(json!("c")));
-        assert!(book.resolve(Some("z"), "tracker").is_none());
-        assert!(book.resolve(None, "pipelines").is_none());
+        assert_eq!(book.resolve(None, "desk").map(|e| e.connection.id.as_str()), Some("b"));
+        assert_eq!(book.resolve(Some("c"), "desk").map(|e| e.settings["project"].clone()), Some(json!("c")));
+        assert!(book.resolve(Some("z"), "desk").is_none());
+        assert!(book.resolve(None, "vault").is_none());
     }
 
     #[test]
     fn every_connection_carries_its_owner_and_an_unclaimed_one_is_the_local_user_s() {
         let Ok(store) = Store::in_memory(0) else { panic!("store") };
-        for record in [record("a", &["code"]), record("b", &["tracker"])] {
+        for record in [record("a", &["line"]), record("b", &["desk"])] {
             assert!(store.save_connection(&record).is_ok());
         }
         assert!(store.set_owner(store::ownership::CONNECTION, "b", "u-bia").is_ok());
@@ -122,14 +122,14 @@ fn each_owner_resolves_only_to_their_connections() {
             provider: ProviderKey::new("p".to_owned()),
             label: id.to_owned(),
             account: String::new(),
-            capabilities: vec![Capability::new("tracker".to_owned())],
+            capabilities: vec![Capability::new("desk".to_owned())],
         },
         settings: Value::Null,
         owner: owner.to_owned(),
     };
     let book = Book { entries: vec![entry("a", "u-ana"), entry("b", "u-bia")] };
     let found = |owner: &str, id: Option<&str>| {
-        book.resolve_for(owner, id, "tracker").map(|e| e.connection.id.as_str().to_owned())
+        book.resolve_for(owner, id, "desk").map(|e| e.connection.id.as_str().to_owned())
     };
     assert_eq!(found("u-bia", None), Some("b".to_owned()));
     assert_eq!(found("u-bia", Some("a")), None);

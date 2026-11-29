@@ -1,4 +1,5 @@
 import { Reorder, useDragControls } from 'framer-motion'
+import type { ShapedOf } from './shaped'
 import { useEffect, useRef, useState } from 'react'
 import type { Block, ChangeTaskView, TaskKindView, TaskOwner } from '@/api/contract'
 import { useT } from '@/i18n'
@@ -11,7 +12,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { SendError, useSend } from './shared'
 import { TaskFiles } from './taskFiles'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 type Edit = (change: Partial<ChangeTaskView>) => void
 
 const TONES: Record<string, string> = { info: 'text-info', warning: 'text-warning', success: 'text-success', accent: 'text-cat-2', teal: 'text-cat-6', neutral: 'text-muted' }

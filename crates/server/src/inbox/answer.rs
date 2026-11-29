@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use store::Claim;
 
 use crate::assignees::Reader;
-use crate::blocks;
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::session_view;
 use crate::state::{Ctx, Shared};
@@ -149,8 +148,7 @@ fn wait_now(
     let action = response["action"].as_str().filter(|action| !action.is_empty());
     let action = action.ok_or_else(|| ApiError::bad(said("Say the action.", "Indica la acción.", "Diga a ação.")))?;
     let given = if response["payload"].is_null() { response["values"].clone() } else { response["payload"].clone() };
-    let (action, payload) = blocks::input(action, given);
-    shared.backend.orchestrator.human_input_by(item, step, &action, noted(payload, note), reader.display())?;
+    shared.backend.orchestrator.human_input_by(item, step, action, noted(given, note), reader.display())?;
     Ok(())
 }
 

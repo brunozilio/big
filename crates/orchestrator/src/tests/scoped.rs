@@ -180,7 +180,7 @@ async fn a_schedule_only_an_application_declares_opens_an_item_of_that_applicati
 const SETTLED: &str = r#"import { workflow } from "sdk";
 export default workflow({
   name: "settled",
-  reconcile: { status: "STATUS" },
+  reconcile: { status: { on: "ticket", local: "status", rule: "STATUS" } },
   async run(ctx) { return await ctx.waitHuman([]); },
 });"#;
 
@@ -228,12 +228,12 @@ async fn the_reconcile_policy_comes_from_the_workflow_of_the_item_s_own_applicat
 const OWN_FIELDS: &str = r#"import { workflow } from "sdk";
 export default workflow({
   name: "fielded",
-  reconcile: { size: { kind: "value", on: "issue", remote: "/fields/size", local: "/size", rule: "remote" }, pipeline: null },
+  reconcile: { size: { on: "ticket", read: { action: "desk.ticket", args: { id: "$subject" } }, remote: "/fields/size", local: "/size", rule: "remote" }, stage: null },
   async run(ctx) { return await ctx.waitHuman([]); },
 });"#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workflow_declares_its_own_reconcile_fields_over_the_sdk_defaults() {
+async fn a_workflow_declares_its_own_reconcile_fields_and_nothing_else_is_reconciled() {
     use sync::ItemView as _;
     let world = World::new();
     world.workflow("fielded", OWN_FIELDS);
@@ -244,10 +244,9 @@ async fn a_workflow_declares_its_own_reconcile_fields_over_the_sdk_defaults() {
     let active = view.active().await.expect("active");
     let policy = &active[0].policy;
     let size = policy.field("size").expect("declared");
-    assert_eq!((size.kind.as_str(), size.rule), ("value", sync::FieldPolicy::Remote));
-    assert_eq!(policy.field("status").map(|field| field.rule), Some(sync::FieldPolicy::Event));
-    assert_eq!(policy.field("impediment").map(|field| field.rule), Some(sync::FieldPolicy::Local));
-    assert!(policy.field("pipeline").is_none());
+    assert_eq!((size.on.as_str(), size.rule), ("ticket", sync::FieldPolicy::Remote));
+    assert_eq!(size.read.as_ref().map(|read| read.action.as_str()), Some("desk.ticket"));
+    assert!(policy.field("status").is_none() && policy.field("stage").is_none());
     assert_eq!(active[0].values.get("size"), Some(&json!("small")));
 }
 

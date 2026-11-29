@@ -42,15 +42,15 @@ class Nondeterminism extends Error {
 const block = (type, fields) => Object.freeze({ type, ...fields });
 
 export const chat = (session, options) => block("chat", { session, composer: Boolean(options && options.composer) });
-export const issue = (ref) => block("issue", { ref });
+export const issue = (ref, options) => block("issue", { key: String(ref ?? ""), capability: (options && options.capability) || "tracker", comment: true });
 const changeOf = (ref, options) => ({ change: ref, capability: (options && options.capability) || "code" });
 export const change = (ref, options) => block("change", changeOf(ref, options));
 export const review = (ref, options) =>
   block("review", options && options.session ? { ...changeOf(ref, options), session: options.session } : changeOf(ref, options));
-export const pipeline = (run) => block("pipeline", { run });
+export const pipeline = (run, options) => block("pipeline", { run: String(run ?? ""), capability: (options && options.capability) || "pipelines", gate: null });
 export const merge = (ref, methods, options) => block("merge", { ...changeOf(ref, options), methods: methods || [] });
-export const findingList = (fields) => block("findings", fields || {});
-export const qualityReport = (fields) => block("quality", fields || {});
+export const findingList = (fields) => block("findings", { capability: "security", ...(fields || {}) });
+export const qualityReport = (fields) => block("quality", { capability: "quality", ...(fields || {}) });
 export const markdown = (text) => block("markdown", { text: String(text === undefined ? "" : text) });
 export const testCases = (list, options) =>
   block("cases", {
@@ -1178,23 +1178,10 @@ export function workflow(definition) {
   return shape;
 }
 
-const RECONCILE = {
-  status: { kind: "status", rule: "event" },
-  impediment: { kind: "impediment", rule: "local" },
-  pull_request: { kind: "pull_request", rule: "event" },
-  pipeline: { kind: "pipeline", rule: "event" },
-};
-
 function reconcileOf(declared) {
-  const fields = Object.fromEntries(Object.entries(RECONCILE).map(([name, field]) => [name, { ...field }]));
+  const fields = {};
   for (const [name, given] of Object.entries(objectOf(declared))) {
-    if (given === null || given === false) {
-      delete fields[name];
-      continue;
-    }
-    const known = fields[name] || { kind: name };
-    if (typeof given === "string") fields[name] = { ...known, rule: given };
-    else if (given && typeof given === "object") fields[name] = { ...known, ...plain(given) };
+    if (given && typeof given === "object" && !Array.isArray(given)) fields[name] = plain(given);
   }
   return fields;
 }
@@ -1352,20 +1339,19 @@ function describe() {
     steps: tree(found.steps, "", nodes, 0),
     code: found.code,
   }));
-  return { workflows, steps: [...registry.steps.keys()], labels, nodes, reconcile: reconcileOf(null) };
+  return { workflows, steps: [...registry.steps.keys()], labels, nodes, reconcile: {} };
 }
-
-const BRANCH_FIELDS = ["head", "base", "method"];
 
 function branch(target, asked) {
   const found = registry.workflows.get(objectOf(target).workflow);
   if (!found || !found.branches) return null;
-  const given = objectOf(found.branches(objectOf(asked)));
+  const given = plain(objectOf(found.branches(objectOf(asked)))) || {};
   const chosen = {};
-  for (const name of BRANCH_FIELDS) {
-    if (typeof given[name] === "string" && given[name].trim() !== "") chosen[name] = given[name].trim();
+  for (const [name, value] of Object.entries(given)) {
+    if (typeof value === "string" && value.trim() !== "") chosen[name] = value.trim();
+    else if (value !== null && typeof value === "object") chosen[name] = value;
+    else if (typeof value === "number" || typeof value === "boolean") chosen[name] = value;
   }
-  if (Array.isArray(given.promote)) chosen.promote = given.promote.map(objectOf).filter((step) => step.from && step.into);
   return Object.keys(chosen).length > 0 ? chosen : null;
 }
 

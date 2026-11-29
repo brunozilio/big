@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use connectors::contracts::{CODE, PIPELINES, TRACKER};
 use connectors::{Connectors, ExternalEvent};
 use domain::connection::{Capability, ConnectionId};
 use domain::effect::{ErrorClass, next_retry};
@@ -90,13 +89,18 @@ fn moved(outcome: &Result<Option<PollReport>, String>) -> bool {
 }
 
 pub(crate) fn linked(desired: &Desired, book: &Book) -> BTreeSet<ConnectionId> {
-    let issue =
-        desired.issue.iter().filter_map(|issue| book.resolve_for(&desired.owner, issue.connection.as_deref(), TRACKER));
-    let pulls =
-        desired.pulls.iter().filter_map(|pull| book.resolve_for(&desired.owner, pull.connection.as_deref(), CODE));
-    let runs =
-        desired.runs.iter().filter_map(|run| book.resolve_for(&desired.owner, run.connection.as_deref(), PIPELINES));
-    issue.chain(pulls).chain(runs).map(|entry| entry.connection.id.clone()).collect()
+    let mut found = BTreeSet::new();
+    for reference in &desired.references {
+        for (read, _) in crate::reconcile::reads(desired, reference) {
+            if let Some(entry) = book.resolve_for(&desired.owner, reference.connection.as_deref(), read.capability()) {
+                found.insert(entry.connection.id.clone());
+            }
+        }
+        if let Some(entry) = reference.connection.as_deref().and_then(|id| book.find(id)) {
+            found.insert(entry.connection.id.clone());
+        }
+    }
+    found
 }
 
 impl Synchronizer {

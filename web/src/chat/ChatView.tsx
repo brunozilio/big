@@ -199,7 +199,7 @@ function ChatComposer({ session, running, model, onModel, ask, stick }: { sessio
   const onSubmit = useStable((input: ComposerSubmit) => {
     stick()
     setSendError(null)
-    api().send(id, { text: input.text, model: input.model, effort: input.effort, fast: input.fast, attachments: input.attachments }).catch((e: unknown) => setSendError(e instanceof Error ? e.message : t('plan.sendFailed')))
+    api().send(id, { text: input.text, model: input.model, effort: input.effort, attachments: input.attachments }).catch((e: unknown) => setSendError(e instanceof Error ? e.message : t('plan.sendFailed')))
   })
   return (
     <>

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import type { ShapedOf } from './shaped'
 import { ago } from '@/api/clock'
 import type { Block, Finding, FindingChoice, FindingKind, IgnoreReason, LinkRef } from '@/api/contract'
 import { useProviderOf } from '@/api/store'
@@ -12,7 +13,7 @@ import { useT, type MessageKey } from '@/i18n'
 import { TaskButton, useTaskTarget } from './findingTask'
 import { SendError, useSend } from './shared'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 type Pick = 'fix' | 'task' | 'ignore:false_positive' | 'ignore:accepted_risk'
 

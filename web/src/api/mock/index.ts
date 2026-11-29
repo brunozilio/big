@@ -266,11 +266,14 @@ export function mockApi(options: MockOptions = {}): Api {
       return { state: 'done', connection: finish(f, req.choice ?? null) }
     }, 400)
 
+  const REVIEWED: Record<string, 'comment' | 'approve' | 'changes'> = { approve: 'approve', request_changes: 'changes', comment: 'comment' }
   const input = (itemId: string, step: string, payload: { action: string; payload: unknown }) =>
     wait(() => {
       const it = findItem(itemId)
-      const p = (payload.payload ?? {}) as { verdict?: 'comment' | 'approve' | 'changes'; body?: string; notes?: Note[]; method?: string }
-      if (payload.action === 'review') submitReview(it.id, p.verdict ?? 'comment', p.body ?? '', p.notes ?? [])
+      const p = (payload.payload ?? {}) as { body?: string; lines?: { path: string; line: number; body: string }[]; method?: string }
+      const verdict = REVIEWED[payload.action]
+      const notes: Note[] = (p.lines ?? []).map((l) => ({ file: l.path, line: l.line, body: l.body }))
+      if (verdict) submitReview(it.id, verdict, p.body ?? '', notes)
       else if (payload.action === 'merge') mergePr(it.id)
       else if (payload.action === 'deploy.approve') approveDeploy(it.id)
       else if (payload.action === 'deploy.reject') rejectDeploy(it.id)
@@ -289,7 +292,7 @@ export function mockApi(options: MockOptions = {}): Api {
       if (input.application && !app) throw new Error(say('appGone'))
       if (ownedElsewhere(input.workflow, ownOf(input.application))) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
       const space = app?.bindings?.tracker?.value ?? null
-      const issueKey = input.issue?.key ?? input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
+      const issueKey = input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
       const pull = input.sources?.find((s) => s.kind === 'pull_request')
       const text = input.text || (pull && !issueKey ? `Pull request ${pull.subject}` : '')
       const made = createItem(text, issueKey, input.model, space, input.workflow)

@@ -68,20 +68,24 @@ fn fallback(described: &Value) -> Option<ReconcilePolicy> {
     described.get("reconcile").map(ReconcilePolicy::from_workflow)
 }
 
+pub(crate) fn policy_for(shared: &Shared, item: &WorkItem) -> Option<ReconcilePolicy> {
+    if let Ok(script) = shared.script_for(item) {
+        return named(&script.described, &script.target["workflow"]).or_else(|| fallback(&script.described));
+    }
+    let wanted = Value::String(item.workflow.clone());
+    let mut seen = None;
+    let found = shared.resources_for(&item.input).workflows().into_iter().find_map(|workflow| {
+        let script = shared.script_within(&item.input, &workflow).ok()?;
+        let policy = named(&script.described, &wanted);
+        seen = seen.take().or_else(|| fallback(&script.described));
+        policy
+    });
+    found.or(seen)
+}
+
 impl Policies for DeclaredPolicies {
     fn policy_of(&self, item: &WorkItem) -> Option<ReconcilePolicy> {
         let shared = self.shared.upgrade()?;
-        if let Ok(script) = shared.script_for(item) {
-            return named(&script.described, &script.target["workflow"]).or_else(|| fallback(&script.described));
-        }
-        let wanted = Value::String(item.workflow.clone());
-        let mut seen = None;
-        let found = shared.resources_for(&item.input).workflows().into_iter().find_map(|workflow| {
-            let script = shared.script_within(&item.input, &workflow).ok()?;
-            let policy = named(&script.described, &wanted);
-            seen = seen.take().or_else(|| fallback(&script.described));
-            policy
-        });
-        found.or(seen)
+        policy_for(&shared, item)
     }
 }

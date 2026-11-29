@@ -38,7 +38,7 @@ async fn a_typescript_workflow_runs_each_effect_once_and_replays_without_repeati
     assert_ne!(request.host.credentials.client, 0, "each agent run has a client of its own");
     let branch = crate::bindings::lane(&item).expect("the item names its branch before the first agent runs");
     let id_tail: String = id.as_str().chars().filter(char::is_ascii_alphanumeric).collect();
-    assert!(branch.starts_with(&format!("{}/", brand::workflow::BRANCH_PREFIX)), "{branch}");
+    assert!(branch.starts_with(&format!("{}/", brand::COMMAND)), "{branch}");
     assert!(branch.ends_with(&id_tail[id_tail.len() - 6..]), "{branch}");
     assert!(request.session.cwd.ends_with(git::folder_for(&branch)));
     let keys = world.provider.keys("tracker.issue");
@@ -324,8 +324,11 @@ export default workflow({ name: "calling", steps: [busca()] });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_running_step_shows_its_connector_calls_done_and_in_progress() {
+async fn a_running_step_shows_its_connector_calls_done_and_in_progress_named_as_each_action_declares() {
     let world = World::new();
+    let named = connectors::descriptor::object(&[], &[]);
+    let comment = ActionSpec::read("tracker.comment", named, json!({}), looked());
+    world.provider.shape(ActionSpec { label: "{issue}".into(), ..comment });
     world.workflow("calling", CALLING);
     world.provider.then("tracker.issue", Reply::Hang);
     let kernel = world.start().await;
@@ -336,7 +339,7 @@ async fn a_running_step_shows_its_connector_calls_done_and_in_progress() {
     assert_eq!(view.blocks[0]["type"], "calls", "{}", view.blocks);
     let states: Vec<(&str, &str)> =
         calls.iter().filter_map(|call| Some((call["title"].as_str()?, call["state"].as_str()?))).collect();
-    assert_eq!(states, [("comment · K-1", "ok"), ("issue · K-2", "running")]);
+    assert_eq!(states, [("comment · K-1", "ok"), ("issue", "running")], "an action that names nothing shows its own name");
     assert_eq!(calls[0]["tag"], "tracker");
     assert!(calls[0]["output"].is_string() && calls[1].get("output").is_none(), "{calls:?}");
 }

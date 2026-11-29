@@ -1,4 +1,3 @@
-use connectors::contracts::CODE;
 use domain::workflow::WorkItem;
 use serde_json::{Value, json};
 use store::{Application, ConnectionRecord, Store};
@@ -41,7 +40,7 @@ fn by_repo<'a>(applications: &'a [Application], repo: &str) -> Option<Found<'a>>
         let repository = application
             .repositories
             .iter()
-            .find(|repository| repository.bound(CODE).is_some_and(|code| code.holds(repo)))?;
+            .find(|repository| repository.bindings.values().any(|binding| binding.is_set() && binding.holds(repo)))?;
         Some((application, Some(repository.id.clone())))
     })
 }

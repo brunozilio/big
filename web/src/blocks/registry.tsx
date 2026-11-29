@@ -16,8 +16,9 @@ import { ReviewBlock } from './review'
 import { ActionsBlock, CallsBlock, FormBlock, LogsBlock, MarkdownBlock } from './simple'
 import { StagesBlock } from './stages'
 import { TasksBlock } from './tasks'
+import { shaped, type Shaped, type ShapedOf } from './shaped'
 
-type Of<T extends BlockType> = Extract<Block, { type: T }>
+type Of<T extends BlockType> = ShapedOf<T>
 
 function ChatBlock({ block }: { block: Of<'chat'> }) {
   if (!block.title) return <PlanSplit sessionId={block.session} composer={block.composer} />
@@ -60,8 +61,8 @@ function Declared({ block }: { block: DeclaredBlock }) {
 }
 
 export function BlockView({ block }: { block: Block | DeclaredBlock }) {
-  const View = (registry as Record<string, ComponentType<{ block: Block }> | undefined>)[block.type]
-  if (View) return <View block={block as Block} />
+  const View = (registry as Record<string, ComponentType<{ block: Shaped }> | undefined>)[block.type]
+  if (View) return <View block={shaped(block as Block)} />
   const Plugin = pluginBlock(block.type)
   if (Plugin) return <Plugin block={block as DeclaredBlock} />
   return <Declared block={block as DeclaredBlock} />

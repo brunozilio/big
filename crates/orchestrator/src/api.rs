@@ -248,7 +248,7 @@ impl Orchestrator {
         let latest = tried.last().map_or(0, |last| last.n);
         let chosen = attempt.and_then(|wanted| tried.iter().find(|tried| tried.n == wanted && wanted != latest));
         let kind = ledger.step_type(step);
-        let live = if chosen.is_none() { live_blocks(&ledger, step) } else { None };
+        let live = if chosen.is_none() { live_blocks(&ledger, step, &|action, args| self.shared.config.connectors.call_label(action, args)) } else { None };
         let blocks = match (live, kind.clone()) {
             (Some(blocks), _) => blocks,
             (None, Some(kind)) => {
@@ -261,7 +261,6 @@ impl Orchestrator {
             }
             (None, None) => json!([]),
         };
-        let blocks = crate::kept_blocks::upgraded(&blocks, id.as_str(), step);
         Ok(StepView {
             item: id.clone(),
             step: step.to_owned(),
@@ -424,16 +423,12 @@ impl Orchestrator {
         let title = value["data"]["title"].as_str().unwrap_or(&event.subject).to_owned();
         let source = json!({ "kind": kind, "connection": event.connection, "subject": event.subject });
         let mut input = json!({ "title": title, "sources": [source], "event": value });
-        if kind == ISSUE {
-            input["issue"] = json!(event.subject);
-            input["connection"] = json!(event.connection);
-        }
         provenance::attach(&self.shared.store, &mut input, &value);
         let fresh: Vec<String> = self
             .triggered(&event.names(), &value, &input)
             .into_iter()
             .filter(|workflow| {
-                !existing.iter().any(|item| &item.workflow == workflow && mentions(&item.input, &event.subject))
+                !existing.iter().any(|item| &item.workflow == workflow && domain::workflow::reference::mentions(&item.input, &event.subject))
             })
             .collect();
         let resources = self.shared.resources_for(&input);
@@ -532,19 +527,12 @@ impl Orchestrator {
     }
 }
 
-const ISSUE: &str = "issue";
-
 fn flatten(steps: &Value, found: &mut Vec<(String, Option<String>)>) {
     for call in steps.as_array().map(Vec::as_slice).unwrap_or_default() {
         let Some(id) = call["path"].as_str().or_else(|| call["id"].as_str()) else { continue };
         found.push((id.to_owned(), call["step"].as_str().map(str::to_owned)));
         flatten(&call["steps"], found);
     }
-}
-
-fn mentions(input: &Value, subject: &str) -> bool {
-    let sources = input["sources"].as_array().map(Vec::as_slice).unwrap_or_default();
-    input["issue"] == subject || sources.iter().any(|source| source["subject"] == subject)
 }
 
 fn start_sync(shared: &Arc<Shared>) {

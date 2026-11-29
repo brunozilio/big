@@ -295,10 +295,7 @@ impl Provider for Forge {
             key: ProviderKey::from(KEY),
             name: "Forge".into(),
             logo: "<svg/>".into(),
-            capabilities: vec![
-                Capability::from(connectors::contracts::CODE),
-                Capability::from(connectors::contracts::PIPELINES),
-            ],
+            capabilities: vec![Capability::from("code"), Capability::from("pipelines")],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -308,7 +305,7 @@ impl Provider for Forge {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [connectors::contracts::code(), connectors::contracts::pipelines()].concat(),
+            actions: [connectors::contracts::actions_of("code"), connectors::contracts::actions_of("pipelines")].concat(),
         }
     }
 

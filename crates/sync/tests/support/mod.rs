@@ -4,11 +4,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use connectors::contracts::{self, code, pipelines, tracker};
 use connectors::oauth::Dialect;
 use connectors::{
-    AccountOption, ActionError, AuthSpec, Connectors, Credentials, DeviceApp, EventBatch, EventSource, ExternalEvent,
-    FakeHttp, FixedClock, Grant, Http, MemoryTokenStore, Provider, ProviderDescriptor, TokenKeeper, TokenStore,
+    AccountOption, ActionError, ActionSpec, AuthSpec, Connectors, Credentials, DeviceApp, EventBatch, EventSource,
+    ExternalEvent, FakeHttp, FixedClock, Grant, Http, Idempotency, MemoryTokenStore, Provider, ProviderDescriptor,
+    TokenKeeper, TokenStore,
 };
 use domain::connection::{Capability, ConnectionId, ProviderKey};
 use domain::effect::{Call, Effect, EffectOutcome, EffectRequest, IdempotencyKey};
@@ -21,9 +21,9 @@ use sync::{EventSink, ReconcilePolicy, StoreView, SyncConfig, Synchronizer};
 pub struct World {
     pub batches: VecDeque<Result<Vec<ExternalEvent>, ActionError>>,
     pub cursors: Vec<Option<String>>,
-    pub issues: HashMap<String, (String, bool)>,
-    pub pulls: HashMap<String, String>,
-    pub runs: HashMap<String, String>,
+    pub tickets: HashMap<String, (String, bool)>,
+    pub jobs: HashMap<String, String>,
+    pub batches_of: HashMap<String, String>,
     pub fields: HashMap<String, Value>,
     pub calls: Vec<(String, Value, String)>,
     pub fail: Option<ActionError>,
@@ -44,45 +44,65 @@ impl Fake {
     }
 
     pub fn writes(&self) -> Vec<(String, Value, String)> {
-        let writes = [tracker::TRANSITION, tracker::SET_IMPEDIMENT];
+        let writes = [MOVE, FLAG];
         self.world().calls.iter().filter(|(action, _, _)| writes.contains(&action.as_str())).cloned().collect()
     }
 }
 
+pub const TICKET: &str = "desk.ticket";
+pub const MOVE: &str = "desk.move";
+pub const FLAG: &str = "desk.flag";
+pub const OPEN: &str = "desk.open";
+pub const JOB: &str = "line.job";
+pub const BATCH: &str = "line.batch";
+
 fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, ActionError> {
     let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
     match action {
-        tracker::ISSUE => {
-            let (status, flagged) = world.issues.get(&text("issue")).cloned().unwrap_or_default();
-            let fields = world.fields.get(&text("issue")).cloned().unwrap_or_else(|| json!({}));
-            Ok(json!({
-                "ref": text("issue"), "title": "", "status": status,
-                "impediment": {"on": flagged, "reason": null}, "fields": fields,
-            }))
+        TICKET => {
+            let (status, flagged) = world.tickets.get(&text("id")).cloned().unwrap_or_default();
+            let fields = world.fields.get(&text("id")).cloned().unwrap_or_else(|| json!({}));
+            Ok(json!({ "ref": text("id"), "status": status, "flag": { "on": flagged }, "fields": fields }))
         }
-        tracker::TRANSITION => {
-            let entry = world.issues.entry(text("issue")).or_default();
+        MOVE => {
+            let entry = world.tickets.entry(text("id")).or_default();
             let changed = entry.0 != text("status");
             entry.0 = text("status");
-            Ok(json!({"ref": text("issue"), "status": entry.0, "changed": changed}))
+            Ok(json!({ "ref": text("id"), "status": entry.0, "changed": changed }))
         }
-        tracker::SET_IMPEDIMENT => {
+        FLAG => {
             let on = args["on"].as_bool().unwrap_or_default();
-            world.issues.entry(text("issue")).or_default().1 = on;
-            Ok(json!({"on": on}))
+            world.tickets.entry(text("id")).or_default().1 = on;
+            Ok(json!({ "on": on }))
         }
-        code::PULL_REQUEST => {
-            let subject = text("pr");
-            let state = world.pulls.get(&subject).cloned().unwrap_or_else(|| "open".into());
-            Ok(json!({"ref": subject, "state": state, "head": "h", "base": "main", "url": ""}))
+        OPEN => Ok(json!({ "ref": format!("T-{}", world.tickets.len() + 1) })),
+        JOB => {
+            let state = world.jobs.get(&text("job")).cloned().unwrap_or_else(|| "open".into());
+            Ok(json!({ "ref": text("job"), "state": state }))
         }
-        pipelines::RUN => {
-            let id = text("run");
-            let state = world.runs.get(&id).cloned().unwrap_or_else(|| "running".into());
-            Ok(json!({"ref": id, "state": state, "head": "h", "attempt": 1, "jobs": []}))
+        BATCH => {
+            let state = world.batches_of.get(&text("batch")).cloned().unwrap_or_else(|| "running".into());
+            Ok(json!({ "ref": text("batch"), "state": state, "attempt": 1 }))
         }
         _ => Err(ActionError::permanent(format!("fake does not answer {action}"))),
     }
+}
+
+fn actions() -> Vec<ActionSpec> {
+    let reads =
+        [TICKET, JOB, BATCH].map(|name| ActionSpec::read(name, json!({ "type": "object" }), json!({}), looked()));
+    let writes = [MOVE, FLAG, OPEN]
+        .map(|name| ActionSpec::write(name, json!({ "type": "object" }), json!({}), Idempotency::Lookup, looked()));
+    let mut all: Vec<ActionSpec> = reads.into_iter().chain(writes).collect();
+    if let Some(open) = all.iter_mut().find(|spec| spec.name == OPEN) {
+        open.reference = json!({ "kind": "ticket", "subject": "/result/ref" });
+    }
+    all
+}
+
+fn looked() -> domain::operation::Profile {
+    use domain::operation::{Kind, Profile, Reversible, Risk};
+    Profile::new(vec![Kind::Read], Risk::Low, Reversible::Yes, false, false)
 }
 
 #[async_trait]
@@ -92,7 +112,7 @@ impl Provider for Fake {
             key: ProviderKey::from("fake"),
             name: "Fake".into(),
             logo: "<svg/>".into(),
-            capabilities: [contracts::TRACKER, contracts::CODE, contracts::PIPELINES].map(Capability::from).to_vec(),
+            capabilities: [DESK, LINE].map(Capability::from).to_vec(),
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -102,7 +122,7 @@ impl Provider for Fake {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [contracts::tracker(), contracts::code(), contracts::pipelines()].concat(),
+            actions: actions(),
         }
     }
 
@@ -239,8 +259,10 @@ impl EventSink for FakeSink {
     }
 }
 
-pub const TRACKER_CONNECTION: &str = "trk";
-pub const HOST_CONNECTION: &str = "host";
+pub const DESK: &str = "desk";
+pub const LINE: &str = "line";
+pub const DESK_CONNECTION: &str = "desk1";
+pub const LINE_CONNECTION: &str = "line1";
 
 pub fn config() -> SyncConfig {
     SyncConfig::from_values("10", "100", "5", "2", "30")
@@ -271,10 +293,10 @@ pub async fn harness_on(store: Arc<Store>, fake: &'static Fake) -> Harness {
 }
 
 pub async fn harness_with(store: Arc<Store>, fake: &'static Fake, config: SyncConfig) -> Harness {
-    store.save_connection(&record(TRACKER_CONNECTION, &[contracts::TRACKER])).unwrap();
-    store.save_connection(&record(HOST_CONNECTION, &[contracts::CODE, contracts::PIPELINES])).unwrap();
+    store.save_connection(&record(DESK_CONNECTION, &[DESK])).unwrap();
+    store.save_connection(&record(LINE_CONNECTION, &[LINE])).unwrap();
     let tokens = Arc::new(MemoryTokenStore::new());
-    for id in [TRACKER_CONNECTION, HOST_CONNECTION] {
+    for id in [DESK_CONNECTION, LINE_CONNECTION] {
         tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.unwrap();
     }
     let keeper = TokenKeeper::new(tokens.clone(), Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));
@@ -287,10 +309,40 @@ pub async fn harness_with(store: Arc<Store>, fake: &'static Fake, config: SyncCo
     Harness { fake, store, sink, view, tokens, sync }
 }
 
+pub fn fields() -> Value {
+    let ticket = json!({ "action": TICKET, "args": { "id": "$subject" } });
+    json!({
+        "status": {
+            "on": "ticket", "local": "status", "read": ticket, "remote": "/status", "rule": "event",
+            "event": "desk.status.changed", "reapply": { "action": MOVE, "args": { "id": "$subject", "status": "$local" } },
+        },
+        "flag": {
+            "on": "ticket", "local": "impediment", "read": ticket, "remote": "/flag/on", "rule": "local",
+            "event": "desk.flag.changed",
+            "reapply": { "action": FLAG, "args": { "id": "$subject", "on": "$local", "reason": "$reason" } },
+        },
+        "stage": {
+            "on": "job", "local": "state", "read": { "action": JOB, "args": { "job": "$subject" } }, "remote": "/state",
+            "event": { "shipped": "line.job.shipped", "closed": "line.job.closed", "*": "line.job.updated" },
+            "done": ["shipped", "closed"],
+        },
+        "batch": {
+            "on": "batch", "local": "state", "when": "waiting", "read": { "action": BATCH, "args": { "batch": "$subject" } },
+            "remote": "/state", "event": { "passed": "line.batch.finished", "failed": "line.batch.finished" },
+            "done": ["passed", "failed"],
+        },
+    })
+}
+
 pub fn declared(more: Value) -> ReconcilePolicy {
-    let mut fields = json!({ "status": "event", "impediment": "local", "pull_request": "event", "pipeline": "event" });
+    let mut fields = fields();
     for (name, field) in more.as_object().into_iter().flatten() {
-        fields[name] = field.clone();
+        let mut merged = fields[name].clone();
+        match (merged.as_object_mut(), field) {
+            (Some(known), Value::Object(changed)) => known.extend(changed.clone()),
+            _ => merged = field.clone(),
+        }
+        fields[name] = merged;
     }
     ReconcilePolicy::from_workflow(&fields)
 }
@@ -345,19 +397,21 @@ pub fn wait(item: &str, seq: u64, kind: &str, filter: Value) -> WorkflowEvent {
 }
 
 pub fn standard_item(h: &Harness, id: &str) {
-    let mut events = vec![created(id, json!({"issue": "K-1"})), WorkflowEvent::StatusSet("Doing".into())];
+    let source = json!({ "sources": [{ "kind": "ticket", "subject": "K-1" }] });
+    let mut events = vec![created(id, source), WorkflowEvent::StatusSet("Doing".into())];
+    let reference = json!({ "kind": "job", "subject": "J-7", "state": "open", "connection": LINE_CONNECTION });
     events.extend(call(
         id,
         1,
-        code::OPEN_PULL_REQUEST,
-        HOST_CONNECTION,
-        json!({"head": "h"}),
-        json!({"ref": "o/r#7", "number": 7, "state": "open"}),
+        "line.start",
+        LINE_CONNECTION,
+        json!({}),
+        json!({ "ref": "J-7", "reference": reference }),
     ));
     h.add(id, &events);
     let mut world = h.fake.world();
-    world.issues.insert("K-1".into(), ("Doing".into(), false));
-    world.pulls.insert("o/r#7".into(), "open".into());
+    world.tickets.insert("K-1".into(), ("Doing".into(), false));
+    world.jobs.insert("J-7".into(), "open".into());
 }
 
 pub fn event(id: &str, connection: &str, kind: &str, subject: &str, data: Value, second: i64) -> ExternalEvent {

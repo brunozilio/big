@@ -1,29 +1,26 @@
 use std::collections::HashMap;
 
-use crate::calls::connection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Json};
 use connectors::ProviderDescriptor;
-use connectors::contracts::{self, code};
 use domain::principal::Principal;
 use domain::workflow::{ItemId, StepState};
 use orchestrator::ItemSummary;
 use serde_json::{Map, Value, json};
-use store::{Application, ConnectionRecord, Repository};
+use store::{Application, ConnectionRecord};
 
 use crate::blocks::{self, Place};
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
+use crate::item_sources::Resolved;
 use crate::item_view::{self, Known};
-use crate::marks::{iso, serving};
+use crate::marks::iso;
 use crate::state::{Ctx, Shared};
 
 const MOST_TITLE: usize = 120;
-const ISSUE: &str = "issue";
-const PULL_REQUEST: &str = "pull_request";
 const BRANCH: &str = "branch";
-const KINDS: [&str; 3] = [PULL_REQUEST, ISSUE, BRANCH];
+const KINDS: [&str; 1] = [BRANCH];
 
 struct Context {
     connections: Vec<ConnectionRecord>,
@@ -196,141 +193,69 @@ fn git(body: &Value) -> Map<String, Value> {
     kept
 }
 
-fn code_record(shared: &Shared, source: &Value, application: Option<&Application>) -> ApiResult<ConnectionRecord> {
-    let connections = shared.backend.store.connections()?;
-    let repositories = application.into_iter().flat_map(|application| &application.repositories);
-    let linked = repositories.filter_map(|repository| repository.bound(contracts::CODE)).next();
-    match filled(&source["connection"]).or_else(|| linked.map(|code| code.connection.clone())) {
-        Some(id) => connections.into_iter().find(|record| record.id == id).ok_or_else(|| {
-            ApiError::bad(said(
-                "The pull request account is no longer connected.",
-                "La cuenta del pull request ya no está conectada.",
-                "A conta do pull request não está mais conectada.",
-            ))
-        }),
-        None => serving(&connections, contracts::CODE).cloned().ok_or_else(|| {
-            ApiError::bad(said(
-                "Connect a code account to start from a pull request.",
-                "Conecta una cuenta de código para empezar desde un pull request.",
-                "Conecte uma conta de código para começar de um pull request.",
-            ))
-        }),
-    }
-}
-
-async fn issue_type(shared: &Shared, source: &Value) -> Option<String> {
-    let connections = shared.backend.store.connections().ok()?;
-    let record = match filled(&source["connection"]) {
-        Some(id) => connections.iter().find(|record| record.id == id),
-        None => serving(&connections, contracts::TRACKER),
-    }?;
-    let args = json!({ "issue": filled(&source["subject"])? });
-    let hub = &shared.backend.connectors;
-    let found = hub.call(&connection(record), &record.settings, contracts::tracker::ISSUE, &args, "").await.ok()?;
-    filled(&found["type"])
-}
-
-async fn read_pull(shared: &Shared, record: &ConnectionRecord, subject: &str) -> ApiResult<Value> {
-    let key = format!("{}:{}", brand::connectors::MARKER, crate::attachments::random_id()?);
-    let args = json!({ "pr": subject });
-    let hub = &shared.backend.connectors;
-    let found = hub.call(&connection(record), &record.settings, code::PULL_REQUEST, &args, &key).await;
-    found.map_err(|error| {
-        ApiError::bad(said(
-            format!("Could not read pull request {subject}: {}", error.shown()),
-            format!("No pude leer el pull request {subject}: {}", error.shown()),
-            format!("Não consegui ler o pull request {subject}: {}", error.shown()),
-        ))
-    })
-}
-
-fn pull_repo(found: &Value) -> Option<String> {
-    let from_ref = || filled(&found["ref"]).and_then(|whole| whole.split_once('#').map(|(repo, _)| repo.to_owned()));
-    filled(&found["repo"]).or_else(from_ref)
-}
-
-fn matching<'a>(applications: &'a [Application], repo: &str) -> Option<(&'a Application, &'a Repository)> {
-    applications.iter().find_map(|application| {
-        let same = |repository: &&Repository| {
-            repository.bound(contracts::CODE).is_some_and(|code| code.value.eq_ignore_ascii_case(repo))
-        };
-        application.repositories.iter().find(same).map(|repository| (application, repository))
-    })
-}
-
 impl<'a> Origin<'a> {
     fn read(body: &Value, application: Option<&'a Application>, kinds: &[String]) -> ApiResult<Origin<'a>> {
         let listed = body["sources"].as_array().map(Vec::as_slice).unwrap_or_default();
-        let mut sources = listed.iter().map(|found| source(found, kinds)).collect::<ApiResult<Vec<_>>>()?;
-        if let Some(key) = filled(&body["issue"]["key"])
-            && !sources.iter().any(|source| source["kind"] == ISSUE)
-        {
-            let connection = filled(&body["issue"]["connection"]);
-            sources.insert(0, json!({ "kind": ISSUE, "connection": connection, "subject": key }));
-        }
+        let sources = listed.iter().map(|found| source(found, kinds)).collect::<ApiResult<Vec<_>>>()?;
         Ok(Origin { sources, git: git(body), application, title: None, kind: None })
     }
 
-    fn of(&self, kind: &str) -> Option<&Value> {
-        self.sources.iter().find(|source| source["kind"] == kind)
-    }
-
     fn primary(&self) -> &str {
-        let known = KINDS.into_iter().find(|kind| self.of(kind).is_some());
-        known.or_else(|| self.sources.first().and_then(|source| source["kind"].as_str())).unwrap_or("text")
+        self.sources.first().and_then(|source| source["kind"].as_str()).unwrap_or("text")
     }
 
     async fn resolve(&mut self, shared: &Shared, applications: &'a [Application]) -> ApiResult<()> {
         for at in 0..self.sources.len() {
-            match self.sources[at]["kind"].as_str() {
-                Some(PULL_REQUEST) => self.pull(shared, applications, at).await?,
-                Some(BRANCH) => self.branch(at)?,
-                Some(ISSUE) => self.kind = issue_type(shared, &self.sources[at]).await,
-                _ => {}
+            let kind = self.sources[at]["kind"].as_str().unwrap_or_default().to_owned();
+            if kind == BRANCH {
+                self.branch(at)?;
+                continue;
+            }
+            let Some(spec) = crate::item_sources::resolver(shared, &kind) else { continue };
+            let found = crate::item_sources::resolve(shared, &spec, &self.sources[at], self.application).await?;
+            if let Some(found) = found {
+                self.adopt(applications, at, found)?;
             }
         }
         self.checked()
     }
 
-    async fn pull(&mut self, shared: &Shared, applications: &'a [Application], at: usize) -> ApiResult<()> {
-        let subject = filled(&self.sources[at]["subject"]).unwrap_or_default();
-        let record = code_record(shared, &self.sources[at], self.application)?;
-        let found = read_pull(shared, &record, &subject).await?;
-        let repo = pull_repo(&found).ok_or_else(|| {
-            ApiError::bad(said(
-                format!("Pull request {subject} does not say which repository it is from."),
-                format!("El pull request {subject} no dice de qué repositorio es."),
-                format!("O pull request {subject} não diz de qual repositório é."),
-            ))
-        })?;
-        let among = self.application.map_or(applications, std::slice::from_ref);
-        let repository = if among.is_empty() {
-            String::new()
-        } else {
-            let (application, repository) = matching(among, &repo).ok_or_else(|| {
-                ApiError::bad(said(
-                    format!("No application repository matches {repo}."),
-                    format!("Ningún repositorio de las aplicaciones corresponde a {repo}."),
-                    format!("Nenhum repositório das aplicações corresponde a {repo}."),
-                ))
-            })?;
-            self.application = Some(application);
-            repository.id.clone()
+    fn adopt(&mut self, applications: &'a [Application], at: usize, found: Resolved) -> ApiResult<()> {
+        let repository = match found.repo.as_deref() {
+            Some(repo) => self.repository_of(applications, repo)?,
+            None => filled(&self.sources[at]["repository"]),
         };
         let source = &mut self.sources[at];
-        source["connection"] = json!(record.id);
-        source["repository"] = json!(repository);
-        if let Some(reference) = filled(&found["ref"]) {
-            source["subject"] = json!(reference);
+        source["connection"] = json!(found.connection);
+        if let Some(subject) = found.subject {
+            source["subject"] = json!(subject);
         }
-        let entry = self.git.entry(repository).or_insert_with(|| json!({}));
-        for name in ["base", "head"] {
-            if let Some(branch) = filled(&found[name]) {
-                entry[name] = json!(branch);
+        if let Some(repository) = repository {
+            source["repository"] = json!(repository);
+            let entry = self.git.entry(repository).or_insert_with(|| json!({}));
+            for (name, branch) in found.heads {
+                entry[name] = branch;
             }
         }
-        self.title = self.title.take().or_else(|| filled(&found["title"]));
+        self.title = self.title.take().or(found.title);
+        self.kind = self.kind.take().or(found.kind);
         Ok(())
+    }
+
+    fn repository_of(&mut self, applications: &'a [Application], repo: &str) -> ApiResult<Option<String>> {
+        let among = self.application.map_or(applications, std::slice::from_ref);
+        if among.is_empty() {
+            return Ok(Some(String::new()));
+        }
+        let (application, repository) = crate::item_sources::matching(among, repo).ok_or_else(|| {
+            ApiError::bad(said(
+                format!("No application repository matches {repo}."),
+                format!("Ningún repositorio de las aplicaciones corresponde a {repo}."),
+                format!("Nenhum repositório das aplicações corresponde a {repo}."),
+            ))
+        })?;
+        self.application = Some(application);
+        Ok(Some(repository.id.clone()))
     }
 
     fn branch(&mut self, at: usize) -> ApiResult<()> {
@@ -463,7 +388,7 @@ fn title(text: &str, origin: &Origin<'_>) -> String {
     if !first.is_empty() {
         return first;
     }
-    let subject = || origin.of(ISSUE).or_else(|| origin.sources.first()).and_then(|source| filled(&source["subject"]));
+    let subject = || origin.sources.first().and_then(|source| filled(&source["subject"]));
     origin.title.clone().or_else(subject).unwrap_or_default()
 }
 
@@ -471,9 +396,9 @@ fn input(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Value>
     let text = body["text"].as_str().map(str::trim).unwrap_or_default();
     if text.is_empty() && origin.sources.is_empty() {
         return Err(ApiError::bad(said(
-            "Describe the item or choose a source: issue, pull request or branch.",
-            "Describe el ítem o elige un origen: issue, pull request o branch.",
-            "Descreva o item ou escolha uma origem: issue, pull request ou branch.",
+            "Describe the item or choose where it starts from.",
+            "Describe el ítem o elige de dónde empieza.",
+            "Descreva o item ou escolha de onde ele começa.",
         )));
     }
     let files = crate::attachments::paths(&shared.backend.attachments(), &body["attachments"]);
@@ -489,13 +414,6 @@ fn input(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Value>
     let application = origin.application;
     if let Some(kind) = &origin.kind {
         input["type"] = json!(kind);
-    }
-    if let Some(issue) = origin.of(ISSUE) {
-        input["issue"] = issue["subject"].clone();
-        input["connection"] = issue["connection"].clone();
-    } else if let Some(chosen) = application.and_then(|application| application.bound(contracts::TRACKER)) {
-        input["project"] = json!(chosen.value);
-        input["connection"] = json!(chosen.connection);
     }
     if let Some(application) = application {
         input["application"] = crate::applications::snapshot(shared, application)?;

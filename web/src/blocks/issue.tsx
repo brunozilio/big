@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ShapedOf } from './shaped'
 import { api } from '@/api'
 import type { Block, IssueData } from '@/api/contract'
 import { errorText, useCall } from '@/api/store'
@@ -13,7 +14,7 @@ import { useT } from '@/i18n'
 import { useBlockHost } from './context'
 import { Loading, SendError, Thread } from './shared'
 
-type Of<T extends Block['type']> = Extract<Block, { type: T }>
+type Of<T extends Block['type']> = ShapedOf<T>
 
 function SubHead({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (

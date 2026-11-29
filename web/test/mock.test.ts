@@ -75,7 +75,7 @@ describe('adaptador mock', () => {
   test('review aprovado leva ao merge e o merge avança', async () => {
     const api = fresh()
     const id = byKey('APP-228')
-    await api.input(id, 'review', { action: 'review', payload: { verdict: 'approve', body: '', notes: [] } })
+    await api.input(id, 'review', { action: 'approve', payload: { body: '', lines: [] } })
     let it = (await api.items()).find((i) => i.id === id)
     expect(it?.current).toBe('merge')
     expect(it?.attention?.action?.step).toBe('merge')
@@ -90,7 +90,7 @@ describe('adaptador mock', () => {
     const item = (await api.items()).find((i) => i.id === id)
     const issue = await api.call('c-jira', 'tracker.issue', { key: 'APP-228' })
     expect(issue.subtasks.length).toBe(3)
-    const change = await api.call('c-github', 'code.change', { change: item?.change?.key ?? '' })
+    const change = await api.call('c-github', 'code.change', { change: item?.output?.key ?? '' })
     expect(change.files.length).toBeGreaterThan(0)
     const run = await api.call('c-github', 'ci.run', { run: `ci:${id}:1` })
     expect(run.jobs.length).toBeGreaterThan(0)
@@ -144,14 +144,14 @@ describe('adaptador mock', () => {
 
   test('criar item a partir de issue pula a etapa do tracker', async () => {
     const api = fresh()
-    const it = await api.createItem({ text: '', issue: { connection: 'c-jira', key: 'APP-251' }, model: 'claude-opus', effort: 'medium', fast: false, attachments: [] })
+    const it = await api.createItem({ text: '', sources: [{ kind: 'issue', connection: 'c-jira', subject: 'APP-251' }], model: 'claude-opus', effort: 'medium', attachments: [] })
     expect(it.steps.find((s) => s.id === 'ticket')?.state).toBe('skipped')
   })
 
   test('modelos trazem esforços e somem sem provedor de IA', async () => {
     const api = fresh()
     const listed = await api.models()
-    expect(listed.models[0]).toMatchObject({ id: 'claude-opus', fast: false })
+    expect(listed.models[0]).toMatchObject({ id: 'claude-opus' })
     expect(listed.models.every((m) => Array.isArray(m.efforts))).toBe(true)
     for (const id of ['c-claude', 'c-claude-dev', 'c-claude-ops']) await api.disconnect(id)
     await api.disconnect('c-copilot')

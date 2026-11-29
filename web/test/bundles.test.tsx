@@ -29,7 +29,7 @@ describe('grupos declarados pelo workflow', () => {
     const api = mockApi({ tickMs: 0, delayMs: 0 })
     const { workflow } = await api.groupingWorkflow()
     expect(workflow).not.toBeNull()
-    const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
+    const base: NewItem = { text: 'Entrega', model: 'auto', effort: 'medium', attachments: [] }
     const bundle = await api.createItem({ ...base, workflow: workflow ?? undefined })
     const plain = await api.createItem(base)
     expect(bundle.groups).toEqual({ link: 'link', unlink: 'unlink' })
@@ -45,7 +45,7 @@ describe('grupos declarados pelo workflow', () => {
     expect(await api.groupingWorkflow('app-sumida')).toEqual(shared)
     expect(own.workflow).not.toBe(shared.workflow)
     expect(own.commands).not.toEqual(shared.commands)
-    const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
+    const base: NewItem = { text: 'Entrega', model: 'auto', effort: 'medium', attachments: [] }
     const bundle = await api.createItem({ ...base, application: 'app-checkout', workflow: own.workflow ?? undefined })
     expect(bundle.groups).toEqual(own.commands)
     const elsewhere = await api.createItem({ ...base, application: 'app-checkout', workflow: shared.workflow ?? undefined })
@@ -63,7 +63,7 @@ describe('grupos declarados pelo workflow', () => {
     const folder = checkout.repositories[0]?.directory ?? ''
     const copy = await api.createApplication({ name: 'Outra loja', repositories: [{ id: 'r-outra', directory: folder, run: [], verify: [] }] })
     expect(await api.groupingWorkflow(copy.id)).toEqual(own)
-    const base: NewItem = { text: 'Entrega', issue: null, model: 'auto', effort: 'medium', fast: false, attachments: [] }
+    const base: NewItem = { text: 'Entrega', model: 'auto', effort: 'medium', attachments: [] }
     const made = await api.createItem({ ...base, application: copy.id, workflow: own.workflow ?? undefined })
     expect(made.groups).toEqual(own.commands)
     const trimmed = await api.saveApplication({ ...checkout, repositories: checkout.repositories.slice(1) })

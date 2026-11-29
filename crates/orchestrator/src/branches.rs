@@ -2,8 +2,6 @@ use serde_json::{Value, json};
 
 use crate::activation::Script;
 
-const KEPT: [&str; 3] = ["head", "base", "method"];
-
 fn text(value: &Value) -> Option<&str> {
     value.as_str().map(str::trim).filter(|found| !found.is_empty())
 }
@@ -14,18 +12,34 @@ fn item_of(id: &str, input: &Value) -> Value {
         "id": id,
         "title": text(&input["title"]).or(text(&input["text"])),
         "text": text(&input["text"]),
-        "issue": text(&input["issue"]).or(text(&event["ref"])),
         "type": text(&input["type"]).or(text(&event["type"])),
+        "origin": domain::workflow::reference::origin(input),
     })
+}
+
+pub fn hosted_name(repository: &Value) -> String {
+    let bindings = repository["bindings"].as_object().into_iter().flatten();
+    let mut hosted = bindings.filter(|(capability, _)| connectors::contracts::is_git_host(capability));
+    let named = hosted.find_map(|(_, binding)| text(&binding["value"]).map(str::to_owned));
+    named.unwrap_or_default()
 }
 
 fn repository_of(repository: &Value) -> Value {
     json!({
         "id": repository["id"],
         "kind": repository["kind"],
-        "repo": repository["bindings"]["code"]["value"],
+        "repo": hosted_name(repository),
         "directory": repository["directory"],
+        "bindings": repository["bindings"],
     })
+}
+
+fn missing(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(found) => found.trim().is_empty(),
+        _ => false,
+    }
 }
 
 fn kept(input: &mut Value, key: &str, found: &Value) {
@@ -35,17 +49,10 @@ fn kept(input: &mut Value, key: &str, found: &Value) {
     if !input["git"][key].is_object() {
         input["git"][key] = json!({});
     }
-    for name in KEPT {
-        if text(&input["git"][key][name]).is_none()
-            && let Some(value) = text(&found[name])
-        {
-            input["git"][key][name] = json!(value);
+    for (name, value) in found.as_object().into_iter().flatten() {
+        if missing(&input["git"][key][name]) && !missing(value) {
+            input["git"][key][name] = value.clone();
         }
-    }
-    if !input["git"][key]["promote"].is_array()
-        && let Some(steps) = found.get("promote").filter(|steps| steps.is_array())
-    {
-        input["git"][key]["promote"] = steps.clone();
     }
 }
 
@@ -79,10 +86,11 @@ mod tests {
 
     fn input(kind: &str, git: Value) -> Value {
         json!({
-            "title": "Corrigir o login do App!", "issue": "OPS-7", "type": kind, "git": git,
+            "title": "Corrigir o login do App!", "type": kind, "git": git,
+            "sources": [{ "kind": "ticket", "subject": "OPS-7" }],
             "application": { "id": "a", "name": "Loja", "repositories": [
-                { "id": "r1", "kind": "application", "bindings": { "code": { "value": "acme/web" } } },
-                { "id": "r2", "kind": "configuration", "bindings": { "code": { "value": "acme/config" } } }
+                { "id": "r1", "kind": "service", "bindings": { "host": { "value": "acme/web" } } },
+                { "id": "r2", "kind": "plain", "bindings": { "host": { "value": "acme/config" } } }
             ] }
         })
     }
@@ -102,27 +110,20 @@ mod tests {
     }
 
     #[test]
-    fn a_workflow_s_branch_rule_follows_gitflow_and_a_configuration_repository_goes_straight_to_its_main_branch() {
+    fn whatever_the_workflow_s_rule_answers_is_kept_for_each_repository() {
         let git = stamped("flowing", "Bug", Value::Null);
-        let promote = json!([
-            { "from": "develop", "into": "release", "method": "merge" },
-            { "from": "release", "into": "main", "method": "merge" }
-        ]);
-        let gitflow = json!({ "head": "bugfix/OPS-7-corrigir-o-login-do-app", "base": "develop", "method": "squash", "promote": promote });
-        assert_eq!(git["r1"], gitflow);
-        assert_eq!(
-            git["r2"],
-            json!({ "head": "bugfix/OPS-7-corrigir-o-login-do-app", "method": "squash" }),
-            "no base: the repository's own default branch"
-        );
+        let steps = json!([{ "from": "next", "into": "main" }]);
+        let full = json!({ "head": "lane/OPS-7-corrigir-o-login-do-app", "base": "next", "label": "lane", "steps": steps });
+        assert_eq!(git["r1"], full);
+        assert_eq!(git["r2"], json!({ "head": "lane/OPS-7-corrigir-o-login-do-app", "label": "lane" }));
     }
 
     #[test]
-    fn the_issue_type_picks_its_own_rule_and_what_the_person_chose_wins() {
-        let git = stamped("flowing", "Hotfix", json!({ "r1": { "base": "release/2.1" } }));
-        assert_eq!(git["r1"]["head"], "hotfix/OPS-7-corrigir-o-login-do-app");
+    fn the_item_type_reaches_the_rule_and_what_the_person_chose_wins() {
+        let git = stamped("flowing", "Urgent", json!({ "r1": { "base": "release/2.1" } }));
+        assert_eq!(git["r1"]["head"], "urgent/OPS-7-corrigir-o-login-do-app");
         assert_eq!(git["r1"]["base"], "release/2.1");
-        assert_eq!(git["r1"]["method"], "merge");
+        assert_eq!(git["r1"]["label"], "urgent");
     }
 
     #[test]

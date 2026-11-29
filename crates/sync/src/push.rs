@@ -1,21 +1,20 @@
 use connectors::Connectors;
-use connectors::contracts::{self, tracker};
 use domain::effect::{Effect, EffectRequest, IdempotencyKey};
-use domain::workflow::WorkItem;
+use domain::workflow::{Impediment, WorkItem};
 use serde_json::{Value, json};
 use store::Store;
 
 use crate::book::Book;
-use crate::desired::desired_of;
+use crate::desired::{Desired, desired_of};
 use crate::error::Error;
-use crate::policy::ReconcilePolicy;
+use crate::policy::{Local, ReconcilePolicy};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pushed {
     NotSynced,
-    NoIssue,
-    NoConnection,
-    Done(Value),
+    NoReference,
+    NoConnection(String),
+    Done(Vec<Value>),
 }
 
 pub async fn push(
@@ -23,58 +22,49 @@ pub async fn push(
     store: &Store,
     item: &WorkItem,
     request: &EffectRequest,
+    policy: ReconcilePolicy,
 ) -> Result<Pushed, Error> {
-    match &request.effect {
-        Effect::StatusSet { name } => push_status(connectors, store, item, name, &request.key).await,
+    let mut desired = desired_of(item, policy);
+    let (local, value) = match &request.effect {
+        Effect::StatusSet { name } => (Local::Status, json!(name)),
         Effect::ImpedimentSet { on, reason } => {
-            push_impediment(connectors, store, item, *on, reason.as_deref(), &request.key).await
+            desired.impediment = on.then(|| Impediment { reason: reason.clone() });
+            (Local::Impediment, json!(on))
         }
-        _ => Ok(Pushed::NotSynced),
-    }
-}
-
-pub async fn push_status(
-    connectors: &Connectors,
-    store: &Store,
-    item: &WorkItem,
-    status: &str,
-    key: &IdempotencyKey,
-) -> Result<Pushed, Error> {
-    send(connectors, store, item, tracker::TRANSITION, json!({ "status": status }), key).await
-}
-
-pub async fn push_impediment(
-    connectors: &Connectors,
-    store: &Store,
-    item: &WorkItem,
-    on: bool,
-    reason: Option<&str>,
-    key: &IdempotencyKey,
-) -> Result<Pushed, Error> {
-    let args = match reason {
-        Some(reason) => json!({ "on": on, "reason": reason }),
-        None => json!({ "on": on }),
+        _ => return Ok(Pushed::NotSynced),
     };
-    send(connectors, store, item, tracker::SET_IMPEDIMENT, args, key).await
+    send(connectors, store, &desired, (&local, &value), &request.key).await
 }
 
 async fn send(
     connectors: &Connectors,
     store: &Store,
-    item: &WorkItem,
-    action: &str,
-    mut args: Value,
+    desired: &Desired,
+    pushed: (&Local, &Value),
     key: &IdempotencyKey,
 ) -> Result<Pushed, Error> {
-    let Some(issue) = desired_of(item, ReconcilePolicy::default()).issue else { return Ok(Pushed::NoIssue) };
+    let (local, value) = pushed;
+    let declared: Vec<_> = desired.policy.keeping(local).filter(|(_, field)| field.reapply.is_some()).collect();
+    if declared.is_empty() {
+        return Ok(Pushed::NotSynced);
+    }
     let book = Book::load(store)?;
-    let owner = domain::principal::owner_in(&item.input);
-    let Some(entry) = book.resolve_for(owner, issue.connection.as_deref(), contracts::TRACKER) else {
-        return Ok(Pushed::NoConnection);
-    };
-    args["issue"] = Value::String(issue.issue);
-    let charged = domain::origin::Attribution::of_step(key.item.clone(), key.step.clone(), domain::origin::Origin::Step);
-    let value =
-        connectors.call_for(Some(&charged), &entry.connection, &entry.settings, action, &args, &key.to_string()).await?;
-    Ok(Pushed::Done(value))
+    let charged =
+        domain::origin::Attribution::of_step(key.item.clone(), key.step.clone(), domain::origin::Origin::Step);
+    let mut done = Vec::new();
+    for (name, field) in declared {
+        let Some(again) = &field.reapply else { continue };
+        for reference in desired.of_kind(&field.on).filter(|reference| !reference.done) {
+            let connection = reference.connection.as_deref();
+            let Some(entry) = book.resolve_for(&desired.owner, connection, again.capability()) else {
+                return Ok(Pushed::NoConnection(again.capability().to_owned()));
+            };
+            let args = again.args_with(&crate::reconcile::vars(desired, reference, value, name));
+            let keyed = if done.is_empty() { key.to_string() } else { format!("{key}/{}", reference.subject) };
+            let connectors =
+                connectors.call_for(Some(&charged), &entry.connection, &entry.settings, &again.action, &args, &keyed);
+            done.push(connectors.await?);
+        }
+    }
+    Ok(if done.is_empty() { Pushed::NoReference } else { Pushed::Done(done) })
 }

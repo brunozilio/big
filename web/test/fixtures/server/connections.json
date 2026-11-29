@@ -54,6 +54,16 @@
         {
           "badge": "Na sprint",
           "becomes": {
+            "resolve": {
+              "action": "tracker.issue",
+              "args": {
+                "issue": "{subject}"
+              },
+              "fields": {
+                "type": "type"
+              },
+              "optional": true
+            },
             "source": "issue"
           },
           "capability": "tracker",
@@ -70,6 +80,19 @@
         {
           "badge": null,
           "becomes": {
+            "resolve": {
+              "action": "code.pull_request",
+              "args": {
+                "pr": "{subject}"
+              },
+              "fields": {
+                "base": "base",
+                "head": "head",
+                "repo": "repo",
+                "subject": "ref",
+                "title": "title"
+              }
+            },
             "source": "pull_request"
           },
           "capability": "code",
@@ -161,6 +184,16 @@
         {
           "badge": "Na sprint",
           "becomes": {
+            "resolve": {
+              "action": "tracker.issue",
+              "args": {
+                "issue": "{subject}"
+              },
+              "fields": {
+                "type": "type"
+              },
+              "optional": true
+            },
             "source": "issue"
           },
           "capability": "tracker",
@@ -252,6 +285,16 @@
         {
           "badge": "Na sprint",
           "becomes": {
+            "resolve": {
+              "action": "tracker.issue",
+              "args": {
+                "issue": "{subject}"
+              },
+              "fields": {
+                "type": "type"
+              },
+              "optional": true
+            },
             "source": "issue"
           },
           "capability": "tracker",
@@ -268,6 +311,19 @@
         {
           "badge": null,
           "becomes": {
+            "resolve": {
+              "action": "code.pull_request",
+              "args": {
+                "pr": "{subject}"
+              },
+              "fields": {
+                "base": "base",
+                "head": "head",
+                "repo": "repo",
+                "subject": "ref",
+                "title": "title"
+              }
+            },
             "source": "pull_request"
           },
           "capability": "code",
@@ -336,6 +392,16 @@
         {
           "badge": "Na sprint",
           "becomes": {
+            "resolve": {
+              "action": "tracker.issue",
+              "args": {
+                "issue": "{subject}"
+              },
+              "fields": {
+                "type": "type"
+              },
+              "optional": true
+            },
             "source": "issue"
           },
           "capability": "tracker",

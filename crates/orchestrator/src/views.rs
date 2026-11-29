@@ -1,9 +1,8 @@
 use domain::board::{Group, group_of};
 use domain::effect::Effect;
-use domain::workflow::{Ending, Impediment, ItemId, StepState, WorkItem, WorkflowEvent};
+use domain::workflow::{Ending, Impediment, ItemId, Reference, StepState, WorkItem, WorkflowEvent};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sync::ReconcilePolicy;
 
 use crate::calls::calls_block;
 use crate::git;
@@ -46,7 +45,7 @@ pub fn item_json(item: &WorkItem) -> Value {
     fields.insert("branch".into(), json!(branch(item)));
     fields.insert("git".into(), heads(item));
     fields.insert("bindings".into(), json!(item.bindings));
-    fields.insert("issue".into(), json!(text("issue")));
+    fields.insert("origin".into(), json!(domain::workflow::reference::origin(input)));
     fields.insert("description".into(), json!(text("description").or_else(|| text("text"))));
     fields.insert("input".into(), input.clone());
     Value::Object(fields)
@@ -59,9 +58,6 @@ fn planned_title(item: &WorkItem) -> Option<String> {
     })
 }
 
-pub fn linked_issue(item: &WorkItem) -> Option<String> {
-    sync::desired_of(item, ReconcilePolicy::default()).issue.map(|issue| issue.issue)
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepSummary {
@@ -82,7 +78,8 @@ pub struct ItemSummary {
     pub parent: Option<ItemId>,
     pub group: Group,
     pub status: Option<String>,
-    pub issue: Option<String>,
+    pub origin: Option<Reference>,
+    pub references: Vec<Reference>,
     pub branch: String,
     pub impediment: Option<Impediment>,
     pub asks: usize,
@@ -215,7 +212,8 @@ pub fn summary(
         parent: item.parent.clone(),
         group: group_of(item, asks > 0),
         status: item.status.clone(),
-        issue: linked_issue(item),
+        origin: domain::workflow::reference::origin(&item.input),
+        references: sync::references_of(item, sync::ReconcilePolicy::default()),
         branch: branch(item),
         impediment: item.impediment.clone(),
         asks,
@@ -300,7 +298,7 @@ pub fn session_of(ledger: &Ledger, step: &str, attempt: Option<u32>) -> Option<S
         })
 }
 
-pub fn live_blocks(ledger: &Ledger, step: &str) -> Option<Value> {
+pub fn live_blocks(ledger: &Ledger, step: &str, labels: crate::calls::Labels<'_>) -> Option<Value> {
     let open: Vec<_> = ledger.open().filter(|request| request.key.step == step).collect();
     if open.is_empty() {
         return None;
@@ -311,7 +309,7 @@ pub fn live_blocks(ledger: &Ledger, step: &str) -> Option<Value> {
         return Some(view.clone());
     }
     let Some(running) = open.iter().rev().find(|request| kind_of(&request.effect) == AGENT) else {
-        return calls_block(ledger, step).map(|block| json!([block]));
+        return calls_block(ledger, step, labels).map(|block| json!([block]));
     };
     let session = ledger.progress.get(&running.key.seq).and_then(|data| data["session"].as_str())?;
     let planning = match &running.effect {
