@@ -163,14 +163,14 @@ async fn a_wait_without_an_sla_keeps_no_clock_and_the_tick_leaves_it_alone() {
     world.workflow("simples", PLAIN);
     let kernel = world.start().await;
     let id = kernel.create_item("simples", json!({})).expect("item");
-    let waiting = until(&kernel, &id, WorkItem::waiting_human).await;
+    let timed = |item: &WorkItem| item.timers.keys().any(|timer| timer.starts_with("timeout:"));
+    let waiting = until(&kernel, &id, |item| item.waiting_human() && timed(item)).await;
     assert!(waiting.deadlines.is_empty());
     let sla = waiting.effects.values().find_map(|entry| match &entry.request.effect {
         Effect::WaitHuman { sla, .. } => Some(sla.clone()),
         _ => None,
     });
     assert_eq!(sla, Some(None));
-    assert!(waiting.timers.keys().any(|timer| timer.starts_with("timeout:")), "waitTimeout still sets its timer");
     assert_eq!(kernel.tick_deadlines(u64::MAX).expect("tick"), 0);
     assert!(!kernel.acknowledge(&id, "approve", "bia").expect("ack"));
     assert_eq!(kernel.item(&id).expect("read").expect("item").version, waiting.version);
