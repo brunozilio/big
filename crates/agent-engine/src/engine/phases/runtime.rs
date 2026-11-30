@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::model_roles::{ModelRoles, SMALL};
+use domain::model_roles::ModelRoles;
 
 use super::equip::{MainAgent, Toolbox};
 use super::load_session::LoadedSession;
@@ -36,7 +36,7 @@ impl Job {
         workspace.teammate = crate::team::Me::of(workspace.home.as_deref(), self.request.session.teammate.as_ref());
         workspace.models.fallbacks = roles::fallbacks(&self.request.session, &settings.fallbacks);
         workspace.models.requires = self.requires();
-        workspace.models.small_model = self.small_model(&roles);
+        workspace.models.small_model = self.small_model(&roles, settings.small_model.as_deref());
         workspace.models.roles = roles;
         workspace.services.network = Some(tools::Network(Arc::clone(&self.mcp)));
         workspace.services.search = self.source.searcher(&self.request).map(tools::WebSearcher);
@@ -57,13 +57,10 @@ impl Job {
         Ok(Runtime { workspace, toolbox, main, worktree })
     }
 
-    pub(in crate::engine) fn small_model(&self, roles: &ModelRoles) -> Option<String> {
-        let small = small_model::pick(
-            self.request.session.model.provider,
-            &self.request.session.model.id,
-            roles.get(SMALL),
-            &self.source.catalog(&self.request),
-        );
+    pub(in crate::engine) fn small_model(&self, roles: &ModelRoles, set: Option<&str>) -> Option<String> {
+        let tiers = crate::tiers::current();
+        let asked = small_model::Background { tiers: &tiers, roles, set };
+        let small = small_model::pick(&self.request.session.model, &asked, &self.source.catalog(&self.request));
         if let Some(why) = &small.ignored {
             tracing::warn!("{why}");
         }
@@ -131,7 +128,10 @@ impl Job {
                     .unwrap_or_else(|_| asked.id.clone())
             }
             (None, Some(_)) => main.config.model_in(&asked.id, &workspace.models).map_err(Stop::failed)?,
-            (None, None) => workspace.models.roles.for_turn(&asked.id, self.request.policy.permission).to_owned(),
+            (None, None) => {
+                let (mode, small) = (self.request.policy.permission, models.small_model.as_deref());
+                models.roles.for_turn(&models.tiers, &asked.id, mode, small).to_owned()
+            }
         };
         if chosen != self.request.session.model.id {
             self.request.session.model.id.clone_from(&chosen);

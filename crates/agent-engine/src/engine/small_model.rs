@@ -1,4 +1,5 @@
 use domain::data_policy::{Requires, Rerouted, Skipped};
+use domain::model_roles::{ModelRoles, Tiers};
 use domain::small_model::{Offered, SmallChoice, choose};
 use domain::{EngineEvent, ModelOption, ModelProvider};
 
@@ -65,19 +66,44 @@ impl ModelApi for OrSession<'_> {
     }
 }
 
-pub fn pick(provider: ModelProvider, session: &str, configured: Option<&str>, catalog: &[ModelOption]) -> SmallChoice {
+#[derive(Debug, Clone, Copy)]
+pub struct Background<'a> {
+    pub tiers: &'a Tiers,
+    pub roles: &'a ModelRoles,
+    pub set: Option<&'a str>,
+}
+
+pub fn pick(session: &ModelOption, asked: &Background<'_>, catalog: &[ModelOption]) -> SmallChoice {
+    let provider = session.provider;
+    let roles = asked.roles.settled(asked.tiers);
+    let configured = roles.for_background(asked.tiers).or(asked.set);
     if let Some(elsewhere) = configured.filter(|name| super::roles::elsewhere(name, provider)) {
         return SmallChoice { model: Some(elsewhere.to_owned()), ..SmallChoice::default() };
     }
     let found = crate::providers::find(provider);
     let configured = configured.map(|name| found.and_then(|provider| provider.alias(name)).unwrap_or(name));
-    let declared = found.and_then(|provider| provider.tier_model(domain::model_roles::SMALL));
-    let offered: Vec<Offered> = catalog
-        .iter()
-        .filter(|model| model.provider == provider)
-        .map(|model| Offered { id: &model.id, input_rate: input_rate(found, &model.id) })
-        .collect();
-    choose(session, configured, declared, &offered)
+    let Some(tier) = asked.tiers.background() else {
+        return choose(&session.id, configured, None, &offered_by(provider, catalog, |_| None));
+    };
+    let chain = asked.tiers.chain(&tier.name);
+    let declared = found.and_then(|provider| {
+        let own = chain.iter().take_while(|spec| !spec.session).find_map(|spec| {
+            spec.names().find_map(|name| provider.tier_model(name))
+        });
+        own.or_else(|| provider.small_model())
+    });
+    let cheaper = chain.iter().all(|spec| !spec.session);
+    let rate = |id: &str| if cheaper { input_rate(found, id) } else { None };
+    choose(&session.id, configured, declared, &offered_by(provider, catalog, rate))
+}
+
+fn offered_by<'a>(
+    provider: ModelProvider,
+    catalog: &'a [ModelOption],
+    rate: impl Fn(&str) -> Option<u64>,
+) -> Vec<Offered<'a>> {
+    let own = catalog.iter().filter(|model| model.provider == provider);
+    own.map(|model| Offered { id: &model.id, input_rate: rate(&model.id) }).collect()
 }
 
 pub fn within(small: Option<String>, requires: &Requires, provider: ModelProvider) -> Option<String> {
@@ -197,6 +223,12 @@ mod tests {
         ModelOption::new(id, id).served_by(provider)
     }
 
+    fn pick(provider: ModelProvider, session: &str, set: Option<&str>, catalog: &[ModelOption]) -> SmallChoice {
+        let tiers = crate::tiers::current();
+        let asked = Background { tiers: &tiers, roles: &ModelRoles::default(), set };
+        super::pick(&offered(provider, session), &asked, catalog)
+    }
+
     const MAKER: ModelProvider = ModelProvider::new("maker-sub");
     const OTHER: ModelProvider = ModelProvider::new("other-sub");
     const RESELLER: ModelProvider = ModelProvider::new("reseller-sub");
@@ -252,5 +284,45 @@ mod tests {
         let elsewhere = pick(OTHER, "ot-big", Some("small"), &[offered(OTHER, "ot-small")]);
         assert!(elsewhere.ignored.is_some());
         assert_eq!(elsewhere.model.as_deref(), Some("ot-small"));
+    }
+
+    fn tiers(value: serde_json::Value) -> Tiers {
+        Tiers::read(&value)
+    }
+
+    fn picked(tiers: &Tiers, roles: &ModelRoles, set: Option<&str>) -> Option<String> {
+        crate::providers::install_fixtures();
+        let catalog = [offered(OTHER, "ot-big"), offered(OTHER, "ot-mid"), offered(OTHER, "ot-small")];
+        super::pick(&catalog[0], &Background { tiers, roles, set }, &catalog).model
+    }
+
+    #[test]
+    fn a_renamed_background_tier_is_asked_by_purpose() {
+        let renamed = tiers(serde_json::json!([{ "name": "chores", "aliases": ["small"], "purposes": ["background"] }]));
+        let mut roles = ModelRoles::default();
+        assert_eq!(picked(&renamed, &roles, None).as_deref(), Some("ot-small"), "the provider's own declaration");
+        roles.set("small", Some("ot-mid".into()));
+        assert_eq!(picked(&renamed, &roles, None).as_deref(), Some("ot-mid"), "a role stored under the old name");
+    }
+
+    #[test]
+    fn without_a_background_tier_the_session_s_model_does_the_chores_unless_the_settings_name_one() {
+        let none = tiers(serde_json::json!([{ "name": "main", "session": true }, { "name": "plan", "modes": ["plan"] }]));
+        assert_eq!(picked(&none, &ModelRoles::default(), None), None);
+        assert_eq!(picked(&none, &ModelRoles::default(), Some("ot-mid")).as_deref(), Some("ot-mid"));
+        assert_eq!(picked(&none, &ModelRoles::default(), Some("unlisted")), None);
+    }
+
+    #[test]
+    fn an_added_background_tier_takes_the_model_of_the_tier_it_falls_back_to() {
+        let added = tiers(serde_json::json!([
+            { "name": "titles", "purposes": ["background"], "fallback": "cheap" },
+            { "name": "cheap" },
+        ]));
+        let mut roles = ModelRoles::default();
+        roles.set("cheap", Some("ot-mid".into()));
+        assert_eq!(picked(&added, &roles, None).as_deref(), Some("ot-mid"));
+        roles.set("titles", Some("ot-big".into()));
+        assert_eq!(picked(&added, &roles, None).as_deref(), Some("ot-big"));
     }
 }

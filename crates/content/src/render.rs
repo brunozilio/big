@@ -129,6 +129,10 @@ pub fn value_in(folder: Option<&Path>, path: &str, export: &str) -> Option<Value
     mine.or_else(|| super::builtin_text(path).and_then(|source| evaluated(None, path, &source, export)))
 }
 
+pub fn layer_values(path: &str, export: &str) -> Vec<Value> {
+    super::layers(path).iter().filter_map(|source| evaluated(None, path, source, export)).collect()
+}
+
 pub fn exports(path: &str, export: &str) -> bool {
     let folder = super::folder();
     let folder = folder.as_deref();

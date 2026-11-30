@@ -271,3 +271,29 @@ async fn people_and_groups_are_searched_in_pages_and_a_chosen_one_keeps_its_name
     let gone = json!([{ "field": "group", "values": ["z999"] }]);
     assert_eq!(put(book(vec![rule("far", gone, &[&key])])).await.0, 400);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_stored_with_a_tier_s_old_name_follows_the_renamed_tier() {
+    let folder = tempfile::tempdir().expect("folder");
+    let tiers = r#"export const tiers = [{ name: "main", session: true }, { name: "chores", aliases: ["small"], purposes: ["background"] }];"#;
+    std::fs::write(folder.path().join("model-tiers.ts"), tiers).expect("tiers");
+    assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
+    let Rig { world, boss, key, .. } = rig().await;
+    let stored = domain::routing_rules::AiRule {
+        id: "cheap".into(),
+        when: vec![domain::routing_rules::Condition::new("role", &["small", "chores"])],
+        uses: vec![domain::routing_rules::Use::Account(key.clone())],
+        ..Default::default()
+    };
+    let old = domain::routing_rules::RoutingBook { rules: vec![stored], ..Default::default() };
+    world.store.set_ai_routing(&old).expect("stored before the rename");
+    for role in ["chores", "small"] {
+        assert_eq!(routed(&world, "ana", role).and_then(|routing| routing.rule).as_deref(), Some("cheap"), "{role}");
+    }
+    assert!(routed(&world, "ana", "main").is_none());
+    let (_, listed) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
+    assert_eq!(listed["rules"][0]["when"], json!([{ "field": "role", "values": ["chores"] }]), "{listed}");
+    let when = json!([{ "field": "role", "values": ["small"] }]);
+    let (status, saved) = send(&world, &boss, Method::PUT, "/api/ai/routing", Some(book(vec![rule("x", when, &[&key])]))).await;
+    assert_eq!((status, &saved["rules"][0]["when"][0]["values"]), (200, &json!(["chores"])), "{saved}");
+}

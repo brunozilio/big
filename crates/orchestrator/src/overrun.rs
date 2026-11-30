@@ -100,7 +100,7 @@ impl AgentEffect<'_> {
         if let Some(why) = agent_engine::data_gate::unmet(&requires, model, next.session.model.provider) {
             return Some(format!("{model}: {why}"));
         }
-        match agent_engine::tiers::current().find(model) {
+        match agent_engine::tiers::current().known(model) {
             Some(tier) => next.session.tier = Some(tier.name.clone()),
             None => {
                 next.session.tier = None;

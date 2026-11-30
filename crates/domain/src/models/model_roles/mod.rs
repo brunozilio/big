@@ -6,9 +6,8 @@ use serde_json::Value;
 
 use crate::approval::PermissionMode;
 
-pub const PLAN: &str = "plan";
-pub const EXPLORE: &str = "explore";
-pub const SMALL: &str = "small";
+mod purpose;
+pub use purpose::Purpose;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -41,6 +40,14 @@ pub struct TierSpec {
     pub session: bool,
     #[serde(default)]
     pub label: Option<TierLabel>,
+    #[serde(default, deserialize_with = "purpose::words")]
+    pub aliases: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "purpose::words")]
+    pub purposes: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "purpose::words")]
+    pub modes: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "purpose::words")]
+    pub agents: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,14 +61,27 @@ pub struct TierLabel {
 }
 
 impl TierSpec {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.name.as_str()).chain(self.aliases.iter().flatten().map(String::as_str))
+    }
+
     pub fn label_in(&self, language: crate::Language) -> String {
         let said = self.label.as_ref().map(|label| language.pick(&label.en, &label.es, &label.pt).trim().to_owned());
         said.filter(|text| !text.is_empty()).unwrap_or_else(|| self.name.clone())
     }
 }
 
+fn found<'a>(specs: &'a [TierSpec], name: &str) -> Option<&'a TierSpec> {
+    let wanted = name.trim();
+    let named = specs.iter().find(|spec| spec.name.eq_ignore_ascii_case(wanted));
+    named.or_else(|| specs.iter().find(|spec| spec.names().any(|known| known.eq_ignore_ascii_case(wanted))))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Tiers(Vec<TierSpec>);
+pub struct Tiers {
+    listed: Vec<TierSpec>,
+    inherited: Vec<TierSpec>,
+}
 
 static DECLARED: RwLock<Option<Arc<Tiers>>> = RwLock::new(None);
 
@@ -78,33 +98,66 @@ impl Tiers {
             }
             kept.push(spec);
         }
-        Self(kept)
+        Self { listed: kept, inherited: Vec::new() }
+    }
+
+    pub fn assigned(&self) -> bool {
+        self.listed.iter().any(TierSpec::assigned)
+    }
+
+    pub fn inheriting(mut self, layers: impl IntoIterator<Item = Tiers>) -> Self {
+        for spec in layers.into_iter().filter(Tiers::assigned).flat_map(|layer| layer.listed) {
+            if self.inherited.iter().all(|known| known.name != spec.name) {
+                self.inherited.push(spec);
+            }
+        }
+        self
     }
 
     pub fn all(&self) -> &[TierSpec] {
-        &self.0
+        &self.listed
     }
 
     pub fn find(&self, name: &str) -> Option<&TierSpec> {
-        let wanted = name.trim();
-        self.0.iter().find(|spec| spec.name.eq_ignore_ascii_case(wanted))
+        found(&self.listed, name)
+    }
+
+    pub fn known(&self, name: &str) -> Option<&TierSpec> {
+        self.find(name).or_else(|| found(&self.inherited, name))
+    }
+
+    pub fn serving(&self, purpose: Purpose<'_>) -> Option<&TierSpec> {
+        let named = |specs: &[TierSpec]| specs.iter().find(|spec| spec.serves(purpose)).map(|spec| spec.name.clone());
+        let older = || named(&self.inherited).filter(|_| !self.assigned());
+        named(&self.listed).or_else(older).and_then(|name| self.known(&name))
+    }
+
+    pub fn background(&self) -> Option<&TierSpec> {
+        self.serving(Purpose::Background).filter(|spec| !spec.session)
+    }
+
+    pub fn is_background(&self, name: &str) -> bool {
+        self.background().is_some_and(|spec| self.known(name).is_some_and(|asked| asked.name == spec.name))
+    }
+
+    pub fn chain(&self, name: &str) -> Vec<&TierSpec> {
+        let mut walked: Vec<&TierSpec> = Vec::new();
+        let mut current = self.known(name);
+        while let Some(spec) = current.filter(|spec| walked.iter().all(|seen| seen.name != spec.name)) {
+            walked.push(spec);
+            current = spec.fallback.as_deref().filter(|_| !spec.session).and_then(|next| self.known(next));
+        }
+        walked
     }
 
     pub fn weight(&self, tier: &str) -> Option<&str> {
-        let mut current = self.find(tier);
-        for _ in 0..=self.0.len() {
-            let spec = current?;
-            let own = spec.weight.as_deref().map(str::trim).filter(|weight| !weight.is_empty());
-            if own.is_some() {
-                return own;
-            }
-            current = spec.fallback.as_deref().and_then(|next| self.find(next));
-        }
-        None
+        self.chain(tier)
+            .into_iter()
+            .find_map(|spec| spec.weight.as_deref().map(str::trim).filter(|weight| !weight.is_empty()))
     }
 
     pub fn roles(&self) -> impl Iterator<Item = &TierSpec> {
-        self.0.iter().filter(|spec| !spec.session)
+        self.listed.iter().filter(|spec| !spec.session)
     }
 
     pub fn role(&self, text: &str) -> Option<ModelRole> {
@@ -145,35 +198,49 @@ impl ModelRoles {
         self.0.iter().map(|(role, model)| (role.name(), model.as_str()))
     }
 
-    pub fn for_turn<'a>(&'a self, session: &'a str, permission: PermissionMode) -> &'a str {
-        match permission {
-            PermissionMode::Plan => self.get(PLAN).unwrap_or(session),
-            _ => session,
+    pub fn settled(&self, tiers: &Tiers) -> Self {
+        let mut settled = Self::default();
+        for (role, model) in self.iter() {
+            let name = tiers.known(role).map_or(role, |spec| spec.name.as_str());
+            if name == role || self.get(name).is_none() {
+                settled.set(name, Some(model.to_owned()));
+            }
         }
+        settled
     }
 
-    pub fn for_agent<'a>(&'a self, agent: &str, small: Option<&'a str>) -> Option<&'a str> {
-        match agent {
-            "Plan" => self.get(PLAN),
-            "Explore" => self.get(EXPLORE).or(small),
-            _ => None,
-        }
+    fn first<'a>(&'a self, tiers: &Tiers, tier: &str, background: impl Fn() -> Option<&'a str>) -> Option<&'a str> {
+        let chores = tiers.background().map(|spec| spec.name.as_str());
+        tiers.chain(tier).into_iter().take_while(|spec| !spec.session).find_map(|spec| {
+            if chores == Some(spec.name.as_str()) { background() } else { self.get(&spec.name) }
+        })
+    }
+
+    pub fn for_turn<'a>(
+        &'a self,
+        tiers: &Tiers,
+        session: &'a str,
+        permission: PermissionMode,
+        small: Option<&'a str>,
+    ) -> &'a str {
+        tiers
+            .serving(Purpose::Mode(permission))
+            .and_then(|spec| self.first(tiers, &spec.name, || small))
+            .unwrap_or(session)
+    }
+
+    pub fn for_agent<'a>(&'a self, tiers: &Tiers, agent: &str, small: Option<&'a str>) -> Option<&'a str> {
+        tiers.serving(Purpose::Agent(agent)).and_then(|spec| self.first(tiers, &spec.name, || small))
     }
 
     pub fn for_tier<'a>(&'a self, tiers: &Tiers, tier: &str, session: &'a str, small: Option<&'a str>) -> &'a str {
-        let own = |name: &str| if name == SMALL { small.or_else(|| self.get(SMALL)) } else { self.get(name) };
-        let mut current = tiers.find(tier);
-        for _ in 0..=tiers.all().len() {
-            let Some(spec) = current else { break };
-            if spec.session {
-                return session;
-            }
-            if let Some(model) = own(&spec.name) {
-                return model;
-            }
-            current = spec.fallback.as_deref().and_then(|next| tiers.find(next));
-        }
-        session
+        let chores = || small.or_else(|| tiers.background().and_then(|spec| self.get(&spec.name)));
+        self.first(tiers, tier, chores).unwrap_or(session)
+    }
+
+    pub fn for_background<'a>(&'a self, tiers: &Tiers) -> Option<&'a str> {
+        let chain = tiers.chain(&tiers.background()?.name);
+        chain.into_iter().take_while(|spec| !spec.session).find_map(|spec| self.get(&spec.name))
     }
 }
 

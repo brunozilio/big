@@ -70,7 +70,30 @@ pub fn upgrade(fields: &[FieldSpec], former: Vec<(String, String)>) -> Upgrade {
 }
 
 pub fn book(store: &Store, former: Vec<(String, String)>) -> store::Result<RoutingBook> {
-    store.ai_routing(&upgrade(&declared(), former))
+    let fields = declared();
+    Ok(settled(store.ai_routing(&upgrade(&fields, former))?, &role_fields(&fields)))
+}
+
+pub fn tiers_settled(book: RoutingBook) -> RoutingBook {
+    settled(book, &role_fields(&declared()))
+}
+
+fn settled(mut book: RoutingBook, roles: &[String]) -> RoutingBook {
+    let tiers = agent_engine::tiers::current();
+    for condition in book.rules.iter_mut().flat_map(|rule| &mut rule.when) {
+        if !roles.contains(&condition.field) {
+            continue;
+        }
+        let mut kept: Vec<String> = Vec::new();
+        for value in std::mem::take(&mut condition.values) {
+            let name = tiers.find(&value).map_or(value, |spec| spec.name.clone());
+            if !kept.contains(&name) {
+                kept.push(name);
+            }
+        }
+        condition.values = kept;
+    }
+    book
 }
 
 fn listing(items: impl IntoIterator<Item = (String, String)>) -> Value {
@@ -313,7 +336,9 @@ pub fn document(store: &Store, run: Run<'_>) -> Value {
         Some((_, Some(Owner::Group(group)))) => put(&mut document, "group", Some(&group)),
         _ => {}
     }
-    put(&mut document, ROLE, run.role);
+    let tiers = agent_engine::tiers::current();
+    let role = run.role.map(|role| tiers.find(role).map_or(role, |spec| spec.name.as_str()));
+    put(&mut document, ROLE, role);
     put(&mut document, "provider", run.provider);
     put(&mut document, "agent", run.agent);
     if let Some(item) = &item {

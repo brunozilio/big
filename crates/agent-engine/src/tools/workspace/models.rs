@@ -23,7 +23,7 @@ impl Models {
     }
 
     pub fn resolved<'a>(&'a self, name: &'a str, parent: &'a str) -> &'a str {
-        match self.tiers.find(name) {
+        match self.tiers.known(name) {
             Some(_) => self.roles.for_tier(&self.tiers, name, parent, self.small_model.as_deref()),
             None => name,
         }

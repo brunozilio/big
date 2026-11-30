@@ -94,7 +94,7 @@ impl Job {
             emit: &emit,
         };
         let answering = command == SessionCommand::Answer;
-        let small = if answering { None } else { self.small_model(&self.request.session.roles) };
+        let small = if answering { None } else { self.small_model(&self.request.session.roles, None) };
         let template = TurnRequest {
             model: small.unwrap_or_else(|| self.request.session.model.id.clone()),
             system: crate::prompt::text("chores"),

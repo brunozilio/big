@@ -182,6 +182,7 @@ pub(crate) fn apply(providers: &ModelProviders, request: &mut PromptRequest) -> 
     let item = request.host.attribution.item.clone();
     let mut asked = Asked { providers, routing, book, owner, item, rotated: Vec::new(), request: request.clone() };
     let tiers = agent_engine::tiers::current();
+    asked.request.session.roles = request.session.roles.settled(&tiers);
     let session_tier = tiers.all().iter().find(|spec| spec.session).map(|spec| spec.name.clone());
     let main = asked.main(session_tier.as_deref());
     for spec in tiers.roles() {

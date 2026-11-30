@@ -48,7 +48,7 @@ pub use place::{
     Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, shipped, skills, use_folder, use_links,
 };
 
-pub use render::{LIMIT, call, call_in, exports, render, render_export, render_export_in, render_in, value, value_in};
+pub use render::{LIMIT, call, call_in, exports, layer_values, render, render_export, render_export_in, render_in, value, value_in};
 
 pub fn brand() -> serde_json::Value {
     serde_json::json!({

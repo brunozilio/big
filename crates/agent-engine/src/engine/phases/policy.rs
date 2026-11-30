@@ -35,7 +35,7 @@ impl Job {
         workspace.models.escalation.clone_from(&settings.escalation);
         self.request.policy.budgets = budgets(&self.request);
         workspace.services.files = Some(Arc::default());
-        let roles = roles::merged(&self.request.session.roles, settings);
+        let roles = roles::merged(&workspace.models.tiers, &self.request.session.roles, settings);
         workspace.session_id.clone_from(&session.0);
         crate::plugins::equip(&self.plugins, &settings.plugin_settings, &mut workspace);
         toolbox.tools.retain(|tool| tool.offered(&workspace));

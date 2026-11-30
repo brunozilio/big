@@ -14,7 +14,7 @@ pub fn choose(kind: &str, configured: Option<String>, input: &Value, parent: &st
         let config = AgentConfig { model, ..Default::default() };
         config.model.is_some() && config.model(parent, provider).is_ok()
     };
-    let configured = configured.and_then(|named| match workspace.models.tiers.find(&named) {
+    let configured = configured.and_then(|named| match workspace.models.tiers.known(&named) {
         Some(_) => {
             Some(workspace.models.resolved(&named, parent).to_owned()).filter(|model| served(Some(model.clone())))
         }
@@ -33,7 +33,7 @@ pub fn choose(kind: &str, configured: Option<String>, input: &Value, parent: &st
         return choice;
     }
     let models = &workspace.models;
-    let role = models.roles.for_agent(kind, models.small_model.as_deref()).map(str::to_owned);
+    let role = models.roles.for_agent(&models.tiers, kind, models.small_model.as_deref()).map(str::to_owned);
     if served(role.clone()) {
         choice.model = role;
     }

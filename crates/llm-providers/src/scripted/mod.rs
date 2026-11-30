@@ -447,11 +447,10 @@ impl Provider for ScriptedProvider {
         crate::serves(self, model)
     }
     fn small_model(&self) -> Option<&'static str> {
-        self.small.or_else(|| self.own_tier(domain::model_roles::SMALL))
+        self.small
     }
     fn tier_model(&self, tier: &str) -> Option<&'static str> {
-        let tier = tier.trim().to_ascii_lowercase();
-        self.own_tier(&tier).or_else(|| (tier == domain::model_roles::SMALL).then_some(self.small).flatten())
+        self.own_tier(&tier.trim().to_ascii_lowercase())
     }
     fn catalog_tiers(&self) -> bool {
         self.catalog_tiers

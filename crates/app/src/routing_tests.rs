@@ -200,3 +200,31 @@ fn without_rules_the_run_is_left_as_before() {
     assert_eq!(apply(&providers, &mut request), Applied::Nothing);
     assert!(request.host.credentials.model.is_none() && request.host.credentials.pinned.is_empty());
 }
+
+#[test]
+fn a_renamed_tier_and_an_added_one_are_routed_by_their_own_names() {
+    let folder = tempfile::tempdir().expect("folder");
+    let tiers = r#"export const tiers = [{ name: "work", aliases: ["main"], session: true },
+      { name: "chores", aliases: ["small"], purposes: ["background"] }, { name: "extra", fallback: "chores" }];"#;
+    std::fs::write(folder.path().join("model-tiers.ts"), tiers).expect("tiers");
+    assert_eq!(agent_engine::tiers::read_from(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
+    let (providers, first, _, other) = rig();
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}},{{"account":"{other}"}}]}}"#));
+    let role = |id: &str, model: &str| {
+        rule(&format!(
+            r#"{{"id":"{id}","when":[{{"field":"role","values":["{id}"]}}],"use":[{{"account":"{other}"}}]{model}}}"#
+        ))
+    };
+    let rules_of = vec![role("chores", ""), role("extra", r#","model":"keyed-too:extra""#), team];
+    crate::install_ai_routing(rules(rules_of));
+    let mut request = run("ana");
+    request.session.roles.set("small", Some("keyed-too:stored".into()));
+    apply(&providers, &mut request);
+    let roles: Vec<(&str, &str)> = request.session.roles.iter().collect();
+    assert_eq!(roles, [("chores", "keyed-too:stored"), ("extra", "keyed-too:extra")]);
+    let pool = pooled(&request.host.credentials.model_pool);
+    assert_eq!(pool[1], ("…cccc", "keyed-too:big-too", "team"), "the old name's model serves the renamed session tier");
+    let mut fresh = run("ana");
+    apply(&providers, &mut fresh);
+    assert_eq!(fresh.session.roles.get("chores"), Some("keyed-too:mini-too"));
+}

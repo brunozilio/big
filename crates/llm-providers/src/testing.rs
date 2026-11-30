@@ -60,7 +60,6 @@ impl Provider for Stand {
         match (self.id, tier) {
             ("keyed-too", "main") => Some("big-too"),
             ("keyed-too", "small") => Some("mini-too"),
-            _ if tier == domain::model_roles::SMALL => self.small_model(),
             _ => None,
         }
     }
@@ -69,7 +68,7 @@ impl Provider for Stand {
     }
     fn tier_pick(&self, (tier, _): (&str, Option<&str>), _way: &str, models: &[domain::ModelOption]) -> Option<String> {
         let last = models.last().map(|model| model.id.clone());
-        (std::ptr::eq(self, &BROWSER) && tier == domain::model_roles::SMALL).then_some(last).flatten()
+        (std::ptr::eq(self, &BROWSER) && tier == "small").then_some(last).flatten()
     }
     fn serves_listed(&self) -> bool {
         std::ptr::eq(self, &BROWSER)

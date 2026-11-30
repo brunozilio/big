@@ -120,8 +120,8 @@ pub trait Provider: Sync {
         None
     }
 
-    fn tier_model(&self, tier: &str) -> Option<&'static str> {
-        if tier == domain::model_roles::SMALL { self.small_model() } else { None }
+    fn tier_model(&self, _tier: &str) -> Option<&'static str> {
+        None
     }
 
     fn catalog_tiers(&self) -> bool {

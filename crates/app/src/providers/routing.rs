@@ -204,7 +204,10 @@ impl ModelProviders {
             return Some(wanted.to_owned());
         }
         let found = agent_engine::providers::find(provider);
-        let declared = target.tier.as_deref().and_then(|tier| llm_providers::ways::tier_model(found?, way, tier));
+        let declared = target.tier.as_deref().and_then(|tier| {
+            let tiers = agent_engine::tiers::current();
+            llm_providers::ways::declared_tier(found?, way, &tiers, tier)
+        });
         let catalog = || {
             let tier = target.tier.as_deref()?;
             let asks = found.is_some_and(|found| llm_providers::ways::catalog_tiers(found, way));

@@ -5,6 +5,7 @@ mod prices;
 
 use crate::Provider;
 use crate::scripted::ScriptedProvider;
+use serde_json::json;
 
 fn fixture(name: &str, files: &[(&str, &str)]) -> ScriptedProvider {
     let root = std::env::temp_dir().join(format!("fixture-{name}-{}", uuid::Uuid::new_v4()));
@@ -72,11 +73,20 @@ export function ways() { return [{ key: "sub", holder: "person" },
         ("2026-11-29".into(), "2026-01-01".into())
     );
     let tiers = ["main", "plan", "small", "explore"].map(|tier| loaded.tier_model(tier));
-    assert_eq!(tiers, [Some("m-1"), Some("m-2"), Some("m-0"), None]);
-    let by_way = |way: &str, tier: &str| crate::ways::tier_model(&loaded, way, tier);
+    assert_eq!(tiers, [Some("m-1"), Some("m-2"), None, None]);
+    let listed = json!([{ "name": "main" }, { "name": "small", "purposes": ["background"] }]);
+    let known = domain::model_roles::Tiers::read(&listed);
+    let by_way = |way: &str, tier: &str| crate::ways::declared_tier(&loaded, way, &known, tier);
     assert_eq!(by_way("api_key", "small").as_deref(), Some("m-api-small"), "a way names its own model for a tier");
     assert_eq!(by_way("api_key", "main").as_deref(), Some("m-1"), "and keeps the provider's for the others");
-    assert_eq!(by_way("sub", "small").as_deref(), Some("m-0"));
+    assert_eq!(by_way("sub", "small").as_deref(), Some("m-0"), "its small model serves the background tier");
+    let listed = json!([{ "name": "work", "aliases": ["main"] }, { "name": "chores", "aliases": ["small"], "purposes": ["background"] },
+        { "name": "extra" }]);
+    let renamed = domain::model_roles::Tiers::read(&listed);
+    let by_way = |way: &str, tier: &str| crate::ways::declared_tier(&loaded, way, &renamed, tier);
+    assert_eq!(by_way("api_key", "chores").as_deref(), Some("m-api-small"), "a renamed tier keeps its model");
+    assert_eq!((by_way("sub", "chores").as_deref(), by_way("", "work").as_deref()), (Some("m-0"), Some("m-1")));
+    assert_eq!(by_way("sub", "extra"), None, "an added tier has only what is declared for it");
     let named = [domain::Language::English, domain::Language::Spanish, domain::Language::Portuguese]
         .map(|language| loaded.main_way_name(language));
     assert_eq!(named, [Some("Plan".into()), Some("Plan".into()), Some("Plano".into())], "the main way's short name");

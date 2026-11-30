@@ -334,7 +334,7 @@ fn tidy(body: Body) -> RoutingBook {
 }
 
 fn saved(shared: &Shared, person: &Principal, body: Body) -> ApiResult<Value> {
-    let book = tidy(body);
+    let book = orchestrator::ai_routing::tiers_settled(tidy(body));
     let accounts = shared.backend.client.ai_accounts();
     let ids = accounts.iter().map(|account| account.id.clone()).collect();
     let known = orchestrator::ai_routing::known(&catalog(shared), ids, &book)?;
