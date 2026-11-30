@@ -14,8 +14,6 @@ export const repositoryFields = (): PlaceField[] => [
   { key: 'remote', type: 'remote', label: say('fieldRemote'), placeholder: say('fieldRemotePlaceholder'), suggests: 'code' },
   { key: 'run', type: 'lines', label: say('fieldRun'), icon: 'play', brief: 'To run' },
   { key: 'verify', type: 'lines', label: say('fieldVerify'), icon: 'check', brief: 'To verify' },
-  { key: 'e2e', type: 'lines', label: say('fieldE2e'), icon: 'sTest', brief: 'End-to-end suite', within: 'e2eDirectory' },
-  { key: 'e2eDirectory', type: 'subfolder', label: say('fieldE2eDirectory') },
 ]
 
 export const repositoryKinds = (): RepositoryKind[] => [

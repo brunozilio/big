@@ -9,13 +9,14 @@ import { Icon } from '@/ui/icon'
 import { Collapse } from '@/ui/motion'
 import { toast } from '@/ui/toast'
 import { useT, type T } from '@/i18n'
-import { cleanOf, draftOf, editingOf, folderName, parentOf, reduce, sameDraft, withFolders, type Change, type Editing, type Row, type Variable } from './applicationDraft'
+import { blankRepository, cleanOf, draftOf, editingOf, folderName, parentOf, reduce, sameDraft, withFolders, withRemote, type Change, type Editing, type Row, type Variable } from './applicationDraft'
 import { useKinds, fieldText, useFields } from './applicationFacts'
 import { saveApplication, saveOptimistically } from './applicationSave'
 import { BindingFields, groupedBySection, missingOf, suggested, useBindingFields, type BindingField, type BindingProblem, type FieldGroup } from './bindings'
 import { FolderPopover } from './FolderDialog'
 import { useAdmin, useShared } from '@/api/me'
-import { RemotePopover, type RemoteChoice } from './RemotePopover'
+import { RemotePopover } from './RemotePopover'
+import type { RemoteChoice } from './remotes'
 import { RepositoryCard } from './RepositoryEditor'
 
 const GENERAL = 'general'
@@ -146,24 +147,36 @@ function useSaving({ application, optimistic, onSaved, onSubmitted }: EditorProp
   return { busy, send }
 }
 
+function tail(ref: string | null | undefined): string {
+  return (ref ?? '').split('/').pop()?.toLowerCase() ?? ''
+}
+
+function ownOrigin(bindings: Bindings, capability: string | undefined, before: Bindings | undefined, ref: string | null): Bindings {
+  if (!capability || before?.[capability] || tail(bindings[capability]?.value) === tail(ref)) return bindings
+  const { [capability]: _, ...rest } = bindings
+  return rest
+}
+
 function useFolderActions(editing: Editing, own: BindingField[], kind: string | undefined, change: (change: Change) => void) {
   const field = useFields().find((f) => f.type === 'remote')
   const remote = field?.key
+  const suggests = field?.suggests
   const latest = useRef({ editing, own, kind })
   latest.current = { editing, own, kind }
   const suggest = useCallback((listing: DirListing, current: Bindings | undefined) => {
     const now = latest.current
     if (remote) change({ type: 'field', path: listing.path, key: remote, value: listing.remote.url ?? '' })
-    void suggested(listing.remote.ref, now.own, current, [folderName(listing.path), now.editing.name]).then((bindings) => change({ type: 'suggested', path: listing.path, bindings }))
-  }, [change, remote])
+    void suggested(listing.remote.ref, now.own, current, [folderName(listing.path), now.editing.name]).then((bindings) => change({ type: 'suggested', path: listing.path, bindings: ownOrigin(bindings, suggests, current, listing.remote.ref) }))
+  }, [change, remote, suggests])
   const onFolder = useCallback((key: string, listing: DirListing) => {
     const rows = latest.current.editing.repositories
     const row = rows.find((r) => r.key === key)
     if (!row) return
-    change({ type: 'repository', key, change: (r) => ({ ...r, directory: listing.path, ...(remote ? { [remote]: listing.remote.url ?? '' } : {}) }) })
+    const { [suggests ?? '']: _, ...bindings } = row.value.bindings ?? {}
+    change({ type: 'repository', key, change: (r) => ({ ...r, directory: listing.path, bindings, ...(remote ? { [remote]: listing.remote.url ?? '' } : {}) }) })
     if (rows[0]?.key === key) change({ type: 'named', path: listing.path })
-    suggest(listing, row.value.bindings)
-  }, [change, suggest, remote])
+    suggest(listing, bindings)
+  }, [change, suggest, remote, suggests])
   const onAdded = useCallback((paths: string[]) => {
     const now = latest.current
     const before = now.editing.repositories.map((r) => r.value)
@@ -175,14 +188,14 @@ function useFolderActions(editing: Editing, own: BindingField[], kind: string | 
       void api().dirs(repository.directory).then((listing) => suggest(listing, repository.bindings)).catch(() => undefined)
     }
   }, [change, suggest, remote])
-  const suggests = field?.suggests
   const onRemote = useCallback(({ repo, connection }: RemoteChoice) => {
-    if (!remote) return
+    if (!field || !remote) return
     const now = latest.current
-    const bound: Bindings = suggests ? { [suggests]: { connection, value: repo.ref, label: repo.ref } } : {}
-    const add = (bindings: Bindings) => change({ type: 'remote', kind: now.kind, repository: { id: '', directory: '', bindings, [remote]: repo.url ?? '' } })
+    const fresh = withRemote(blankRepository(), field, { repo, connection })
+    const bound = fresh.bindings ?? {}
+    const add = (bindings: Bindings) => change({ type: 'remote', kind: now.kind, repository: { ...fresh, bindings } })
     void suggested(repo.ref, now.own, bound, [repo.name, now.editing.name]).then(add, () => add(bound))
-  }, [change, remote, suggests])
+  }, [change, field, remote])
   return { onFolder, onAdded, onRemote }
 }
 

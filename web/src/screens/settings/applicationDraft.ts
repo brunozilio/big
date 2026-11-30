@@ -1,4 +1,5 @@
-import type { Application, ApplicationDraft, ApplicationRepository, Bindings } from '@/api/contract'
+import type { Application, ApplicationDraft, ApplicationRepository, Bindings, PlaceField } from '@/api/contract'
+import type { RemoteChoice } from './remotes'
 
 export function folderName(directory: string): string {
   return directory.split('/').filter(Boolean).pop() ?? directory
@@ -27,6 +28,11 @@ export function withFolders(repositories: ApplicationRepository[], paths: string
 export function withAccess(repository: ApplicationRepository, readOnly: boolean): ApplicationRepository {
   const { readOnly: _, ...rest } = repository
   return readOnly ? { ...rest, readOnly: true } : rest
+}
+
+export function withRemote(repository: ApplicationRepository, field: PlaceField, { repo, connection }: RemoteChoice): ApplicationRepository {
+  const bound = field.suggests ? { [field.suggests]: { connection, value: repo.ref, label: repo.ref } } : {}
+  return { ...repository, [field.key]: repo.url ?? '', bindings: { ...repository.bindings, ...bound } }
 }
 
 export type Variable = [string, string]
@@ -70,7 +76,8 @@ function envOf(rows: Variable[], before: Record<string, string>): Record<string,
 }
 
 function cleanRepository(repository: ApplicationRepository): ApplicationRepository {
-  return { ...repository, directory: repository.directory.trim() }
+  const kept = Object.entries(repository).map(([key, value]) => [key, Array.isArray(value) && value.every((line) => typeof line === 'string') ? value.filter((line) => line.trim()) : value])
+  return { ...repository, ...Object.fromEntries(kept), directory: repository.directory.trim() }
 }
 
 export function cleanOf(editing: Editing, base: ApplicationDraft): ApplicationDraft {

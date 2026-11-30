@@ -139,8 +139,9 @@ describe('aba Aplicações', () => {
     fireEvent.click(view.getByRole('button', { name: 'Escolher' }))
     const name = (await view.findByLabelText('Nome')) as HTMLInputElement
     await waitFor(() => expect(name.value).toBe('web'))
-    expect((await view.findByRole('combobox', { name: 'GitHub' }, { timeout: 3000 })).textContent).toContain('acme/web')
-    expect(view.queryByLabelText('Rodar 1')).toBeNull()
+    await waitFor(() => expect(view.getByRole('button', { name: 'Diretório local' }).textContent).toMatch(/^web.?acme\/web$/))
+    expect(view.queryByRole('combobox', { name: 'GitHub' })).toBeNull()
+    expect((view.getByLabelText('Rodar 1') as HTMLInputElement).value).toBe('')
     expect(view.getByRole('combobox', { name: 'Tipo' }).textContent).toContain('Aplicação')
     fireEvent.click(view.getByRole('button', { name: 'Variáveis de ambiente' }))
     fireEvent.change(await view.findByLabelText('Nome 1'), { target: { value: 'CYPRESS_BASE_URL' } })
@@ -519,7 +520,8 @@ describe('edição no lugar', () => {
     expect(within(view.getByTestId('section-declared:Planejamento')).getByRole('combobox', { name: 'Jira' })).toBeTruthy()
     expandRepositories(view)
     const repository = view.getByTestId('repository-0')
-    expect(within(within(repository).getByTestId('repository-section-Código')).getByRole('combobox', { name: 'GitHub' })).toBeTruthy()
+    expect(within(repository).queryByTestId('repository-section-Código')).toBeNull()
+    expect(within(repository).queryByRole('combobox', { name: 'GitHub' })).toBeNull()
     const quality = within(within(repository).getByTestId('repository-section-Qualidade')).getAllByRole('combobox')
     expect(quality.map((el) => el.getAttribute('aria-label'))).toEqual(['SonarQube', 'Veracode'])
   })
@@ -577,13 +579,24 @@ describe('edição no lugar', () => {
     await view.findByLabelText('Nome')
     expandRepositories(view)
     const first = within(view.getByTestId('repository-0'))
-    const run = first.getByRole('textbox', { name: 'Rodar' }) as HTMLTextAreaElement
-    expect(run.value).toBe('bun dev')
-    expect((first.getByRole('textbox', { name: 'Verificação' }) as HTMLTextAreaElement).value).toBe('bun test\nbun run lint')
-    fireEvent.change(run, { target: { value: 'bun api\nbun web' } })
+    const lines = (name: string) => within(first.getByRole('group', { name })).getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)
+    expect(lines('Rodar')).toEqual(['bun dev'])
+    expect(lines('Verificação')).toEqual(['bun test', 'bun run lint'])
+    expect(first.queryByRole('group', { name: /E2E/ })).toBeNull()
+    const run = within(first.getByRole('group', { name: 'Rodar' }))
+    fireEvent.change(run.getByLabelText('Rodar 1'), { target: { value: 'bun api' } })
+    fireEvent.click(run.getByRole('button', { name: 'Adicionar' }))
+    fireEvent.change(run.getByLabelText('Rodar 2'), { target: { value: 'bun web' } })
+    fireEvent.keyDown(run.getByLabelText('Rodar 2'), { key: 'Enter' })
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Rodar 3'))
+    const verify = within(first.getByRole('group', { name: 'Verificação' }))
+    fireEvent.paste(verify.getByLabelText('Verificação 2'), { clipboardData: { getData: () => 'make a\nmake b\n' } })
+    expect(lines('Verificação')).toEqual(['bun test', 'bun run lint', 'make a', 'make b'])
+    fireEvent.click(verify.getAllByRole('button', { name: 'Remover' })[1])
+    expect(lines('Verificação')).toEqual(['bun test', 'make a', 'make b'])
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(sent.length).toBe(1))
-    expect(sent[0].repositories[0]).toMatchObject({ run: ['bun api', 'bun web'], verify: ['bun test', 'bun run lint'], e2e: ['npx cypress run'], e2eDirectory: 'e2e' })
+    expect(sent[0].repositories[0]).toMatchObject({ run: ['bun api', 'bun web'], verify: ['bun test', 'make a', 'make b'] })
   })
 
   test('descobrir preenche só o que está vazio, oferece as variáveis e não salva nada sozinho', async () => {
@@ -604,8 +617,8 @@ describe('edição no lugar', () => {
     expandRepositories(view)
     const card = within(view.getByTestId('repository-0'))
     fireEvent.click(card.getByRole('button', { name: 'Descobrir' }))
-    await waitFor(() => expect((card.getByRole('textbox', { name: 'Rodar' }) as HTMLTextAreaElement).value).toBe('bun dev'))
-    expect((card.getByRole('textbox', { name: 'Verificação' }) as HTMLTextAreaElement).value).toBe('make check')
+    await waitFor(() => expect((card.getByLabelText('Rodar 1') as HTMLInputElement).value).toBe('bun dev'))
+    expect((card.getByLabelText('Verificação 1') as HTMLInputElement).value).toBe('make check')
     expect(asked).toEqual([`${MOCK_HOME}/projetos/web`])
     expect(sent).toEqual([])
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
@@ -725,11 +738,36 @@ describe('lista de aplicações enxuta', () => {
     const card = await view.findByTestId('repository-0')
     const toggle = within(card).getAllByRole('button')[0]
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
-    for (const name of ['GitHub', 'Veracode']) {
+    for (const name of ['SonarQube', 'Veracode']) {
       const select = await within(card).findByRole('combobox', { name })
       expect(select.querySelectorAll('svg, img').length).toBeGreaterThan(1)
     }
     expect(asked.filter((action) => action.endsWith('.options'))).toEqual([])
+  })
+
+  test('trocar a pasta leva o vínculo junto; pasta sem remoto deixa escolher o repositório', async () => {
+    await started()
+    const view = listed()
+    fireEvent.click(await view.findByRole('button', { name: 'Editar Checkout' }))
+    const card = await view.findByTestId('repository-0')
+    expandRepositories(view)
+    const go = async (name: string) => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Diretório local' }))
+      const list = await view.findByRole('list', { name: 'Pastas' })
+      await waitFor(() => expect(view.getByTestId('folder-path').textContent).toMatch(/projetos\/./))
+      await within(list).findAllByText(/src/)
+      fireEvent.click(view.getByRole('button', { name: 'Pasta de cima' }))
+      fireEvent.click(await within(list).findByText(name))
+      await waitFor(() => expect(view.getByTestId('folder-path').textContent).toContain(name))
+      const choose = view.getByRole('button', { name: 'Escolher' }) as HTMLButtonElement
+      await waitFor(() => expect(choose.disabled).toBe(false))
+      fireEvent.click(choose)
+    }
+    await go('web')
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Diretório local' }).textContent).toMatch(/^web.?acme\/web$/))
+    await go('rascunhos')
+    expect((await within(card).findByRole('combobox', { name: 'GitHub' })).textContent).not.toContain('acme/')
+    expect(within(card).getByRole('button', { name: 'Diretório local' }).textContent).toBe('rascunhos')
   })
 
   test('no servidor compartilhado não aparece diretório; o nome vem do vínculo', async () => {
@@ -745,6 +783,12 @@ describe('lista de aplicações enxuta', () => {
       if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
       expect(view.queryByRole('button', { name: 'Diretório local' })).toBeNull()
       expect((await view.findByTestId('application-editor')).textContent).not.toContain('projetos/')
+      expect(within(card).queryByRole('combobox', { name: 'GitHub' })).toBeNull()
+      const repository = within(card).getByRole('combobox', { name: 'Repositório' })
+      expect(repository.textContent).toContain('acme/checkout')
+      fireEvent.keyDown(repository, { key: 'Enter' })
+      fireEvent.click(await view.findByRole('option', { name: /acme\/web/ }))
+      await waitFor(() => expect(within(card).getAllByRole('button')[0].textContent).toContain('acme/web'))
     } finally {
       setMe(null)
     }

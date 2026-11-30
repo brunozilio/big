@@ -1,7 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import type { ApplicationRepository, Bindings, CodeRepo, DirListing, PlaceField, PlaceFound, RepositoryKind } from '@/api/contract'
-import { api } from '@/api'
-import { useStore } from '@/api/store'
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
+import type { ApplicationRepository, Binding, Bindings, DirListing, PlaceField, PlaceFound, RepositoryKind } from '@/api/contract'
 import { IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Field, Select, Switch } from '@/ui/form'
@@ -10,11 +8,12 @@ import { ProviderLogo } from '@/ui/domain'
 import { Icon } from '@/ui/icon'
 import { Collapse } from '@/ui/motion'
 import { useT } from '@/i18n'
-import { folderName, withAccess, type Change, type Row } from './applicationDraft'
+import { folderName, withAccess, withRemote, type Change, type Row } from './applicationDraft'
 import { fieldText, kindLabel, useFields, usePlaceName } from './applicationFacts'
-import { BindingFields, groupedBySection, type BindingField, type BindingProblem } from './bindings'
+import { BindingFields, groupedBySection, useBoundLook, type BindingField, type BindingProblem } from './bindings'
 import { FolderPopover } from './FolderDialog'
 import { DeclaredInputs, DiscoverButton, filledWith } from './PlaceFields'
+import { RemoteLogo, refOf, useRemoteChoices, type RemoteChoice } from './remotes'
 
 type Edit = (change: (repository: ApplicationRepository) => ApplicationRepository) => void
 
@@ -40,13 +39,14 @@ function KindSelect({ value, kinds, onChange }: { value: string | undefined; kin
   )
 }
 
-export function DirectoryField({ value, onChoose }: { value: string; onChoose: (listing: DirListing) => void }) {
+export function DirectoryField({ value, source, onChoose }: { value: string; source?: ReactNode; onChoose: (listing: DirListing) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const trigger = (
     <button type="button" aria-label={t('settings.app_directory')} title={value || undefined} className="ring-field flex h-10 w-full items-center gap-2 rounded-control bg-surface px-3 text-left shadow-card transition-colors hover:bg-hover">
-      <Icon name="folder" size={16} className="text-faint" />
-      <span className={value ? 'min-w-0 flex-1 truncate text-base text-fg' : 'min-w-0 flex-1 truncate text-base text-muted'}>{value ? folderName(value) : t('settings.app_chooseFolder')}</span>
+      <Icon name="folder" size={16} className="shrink-0 text-faint" />
+      <span className={cn('min-w-0 truncate text-base', value ? 'text-fg' : 'text-muted')}>{value ? folderName(value) : t('settings.app_chooseFolder')}</span>
+      {value && source}
     </button>
   )
   return (
@@ -60,40 +60,28 @@ export function DirectoryField({ value, onChoose }: { value: string; onChoose: (
   )
 }
 
-export function useCodeRepos(connection: string | undefined): CodeRepo[] {
-  const [repos, setRepos] = useState<CodeRepo[]>([])
-  useEffect(() => {
-    if (!connection) return
-    let alive = true
-    void api().call(connection, 'code.repos', {}).then((listed) => {
-      if (alive) setRepos(listed as CodeRepo[])
-    }).catch(() => {
-      if (alive) setRepos([])
-    })
-    return () => {
-      alive = false
-    }
-  }, [connection])
-  return repos
+function BoundSource({ capability, binding }: { capability: string; binding: Binding }) {
+  const { text, source } = useBoundLook()(capability, binding)
+  return (
+    <span className="ml-auto flex min-w-0 items-center gap-1.5 text-sm text-muted">
+      {source && <ProviderLogo logo={source.provider.logo} name={source.provider.name} size={14} />}
+      <span className="truncate">{text}</span>
+    </span>
+  )
 }
 
-function refOf(url: string): string {
-  return url.replace(/\/+$/, '').replace(/\.git$/, '').split('/').slice(-2).join('/') || url
-}
-
-export function RemoteField({ field, value, onChange }: { field: PlaceField; value: string; onChange: (remote: string) => void }) {
-  const known = useStore((s) => s.connections)
-  const connection = field.suggests ? known?.connections.find((c) => c.capabilities.includes(field.suggests ?? '')) : undefined
-  const provider = known?.providers.find((p) => p.key === connection?.provider)
-  const repos = useCodeRepos(connection?.id)
-  const options = useMemo(() => {
-    const icon = provider ? <ProviderLogo logo={provider.logo} name={provider.name} size={15} /> : undefined
-    const listed = repos.filter((repo) => repo.url).map((repo) => ({ value: repo.url as string, label: repo.ref, icon }))
-    return value && !listed.some((option) => option.value === value) ? [...listed, { value, label: refOf(value), icon }] : listed
-  }, [repos, value, provider])
+export function RemoteField({ field, value, bound, onChange }: { field: PlaceField; value: string; bound: Binding | undefined; onChange: (choice: RemoteChoice) => void }) {
+  const choices = useRemoteChoices(field.suggests)
+  const options = choices.map((choice) => ({ value: choice.repo.url ?? '', label: choice.repo.ref, icon: choice.icon }))
+  const current = value || choices.find(({ repo, connection }) => connection === bound?.connection && repo.ref === bound.value)?.repo.url || bound?.value || ''
+  const known = options.some((option) => option.value === current)
+  const saved = { value: current, label: bound?.label || bound?.value || refOf(current), icon: <RemoteLogo capability={field.suggests} connection={bound?.connection} /> }
   return (
     <Field label={field.label}>
-      <Select label={field.label} className="w-full" value={value} options={options} placeholder={field.placeholder} onValueChange={onChange} />
+      <Select label={field.label} className="w-full" value={current} options={current && !known ? [...options, saved] : options} placeholder={field.placeholder} onValueChange={(next) => {
+        const choice = choices.find(({ repo }) => repo.url === next)
+        if (choice) onChange(choice)
+      }} />
     </Field>
   )
 }
@@ -105,28 +93,25 @@ interface BodyProps {
   problem: BindingProblem | null
   edit: Edit
   onChoose: (listing: DirListing) => void
-  onVariables: (names: string[]) => void
 }
 
-function RepositoryBody({ value, fields, kinds, problem, edit, onChoose, onVariables }: BodyProps) {
-  const groups = useMemo(() => groupedBySection(fields), [fields])
-  const bound = useCallback((bindings: Bindings) => edit((r) => ({ ...r, bindings })), [edit])
+function RepositoryBody({ value, fields, kinds, problem, edit, onChoose }: BodyProps) {
   const shared = useShared()
   const admin = useAdmin()
   const declared = useFields()
   const remote = declared.find((f) => f.type === 'remote')
-  const found = (next: PlaceFound) => {
-    edit((r) => filledWith(r, next))
-    onVariables(next.variables)
-  }
+  const lead = remote?.suggests
+  const origin = lead ? value.bindings?.[lead] : undefined
+  const told = shared ? remote !== undefined : admin && origin !== undefined
+  const groups = useMemo(() => groupedBySection(told ? fields.filter((f) => f.capability !== lead) : fields), [fields, told, lead])
+  const bound = useCallback((bindings: Bindings) => edit((r) => ({ ...r, bindings })), [edit])
   return (
     <div className="space-y-5 border-t px-3 py-4">
-      {value.directory && <div className="flex justify-end"><DiscoverButton directory={value.directory} onFound={found} /></div>}
       <div className="grid gap-4 sm:grid-cols-2">
-        {shared && remote && <RemoteField field={remote} value={fieldText(value, remote.key)} onChange={(next) => edit((r) => ({ ...r, [remote.key]: next }))} />}
-        {admin && !shared && <DirectoryField value={value.directory} onChoose={onChoose} />}
-        <BindingFields fields={groups[0].fields} bindings={value.bindings} problem={problem} onChange={bound} />
+        {shared && remote && <RemoteField field={remote} value={fieldText(value, remote.key)} bound={origin} onChange={(choice) => edit((r) => withRemote(r, remote, choice))} />}
+        {admin && !shared && <DirectoryField value={value.directory} source={lead && origin && <BoundSource capability={lead} binding={origin} />} onChoose={onChoose} />}
         <KindSelect value={value.kind} kinds={kinds} onChange={(kind) => edit((r) => ({ ...r, kind }))} />
+        <BindingFields fields={groups[0].fields} bindings={value.bindings} problem={problem} onChange={bound} />
       </div>
       <DeclaredInputs value={value} fields={declared} edit={edit} />
       {groups.slice(1).map((group) => (
@@ -159,20 +144,26 @@ export const RepositoryCard = memo(function RepositoryCard({ row, index, removab
   const { key, value } = row
   const nameOf = usePlaceName()
   const edit = useCallback<Edit>((next) => change({ type: 'repository', key, change: next }), [change, key])
-  const onVariables = useCallback((names: string[]) => change({ type: 'found', names }), [change])
+  const found = (next: PlaceFound) => {
+    edit((r) => filledWith(r, next))
+    change({ type: 'found', names: next.variables })
+    if (!open) onToggle(key)
+  }
   const chosen = useCallback((listing: DirListing) => onFolder(key, listing), [onFolder, key])
   return (
     <div className={cn('rounded-card bg-inset', problem && 'shadow-[inset_0_0_0_1px_rgb(var(--danger)/0.45)]')} data-testid={`repository-${index}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-        <button type="button" aria-expanded={open} onClick={() => onToggle(key)} className="flex min-w-[min(100%,11rem)] flex-[1_1_11rem] items-center gap-2 rounded-control-sm text-left outline-none focus-visible:bg-hover">
+        <button type="button" aria-expanded={open} onClick={() => onToggle(key)} className="flex min-w-0 items-center gap-2 rounded-control-sm text-left outline-none focus-visible:bg-hover">
           <Icon name={open ? 'down' : 'right'} size={15} className="shrink-0 text-muted" />
           <span className="min-w-0 truncate text-base font-medium text-fg">{nameOf(value, index)}</span>
         </button>
+        {value.directory && <DiscoverButton directory={value.directory} onFound={found} />}
+        <span className="ml-auto" />
         <AccessSwitch value={value.readOnly === true} onChange={(readOnly) => edit((r) => withAccess(r, readOnly))} />
         {removable && <IconButton tooltip={t('settings.app_removeRepository')} size="sm" onClick={() => change({ type: 'remove', key })}><Icon name="trash" size={15} /></IconButton>}
       </div>
       <Collapse open={open}>
-        <RepositoryBody value={value} fields={fields} kinds={kinds} problem={problem} edit={edit} onChoose={chosen} onVariables={onVariables} />
+        <RepositoryBody value={value} fields={fields} kinds={kinds} problem={problem} edit={edit} onChoose={chosen} />
       </Collapse>
     </div>
   )
