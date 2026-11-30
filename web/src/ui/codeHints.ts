@@ -1,5 +1,5 @@
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult, snippet, startCompletion } from '@codemirror/autocomplete'
-import { syntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { ChangeSet, EditorState, Extension } from '@codemirror/state'
 import { EditorView, hoverTooltip } from '@codemirror/view'
 
@@ -31,6 +31,10 @@ interface Place {
   text: { from: number; to: number } | null
 }
 
+const PARSE_MS = 500
+
+const treeOf = (state: EditorState) => ensureSyntaxTree(state, state.doc.length, PARSE_MS) ?? syntaxTree(state)
+
 const textOf = (state: EditorState, node: SyntaxNode) => state.sliceDoc(node.from, node.to)
 
 function insideOf(state: EditorState, node: SyntaxNode): { from: number; to: number } {
@@ -39,7 +43,7 @@ function insideOf(state: EditorState, node: SyntaxNode): { from: number; to: num
 }
 
 export function placeAt(state: EditorState, pos: number, side: -1 | 1 = -1): Place {
-  const start = syntaxTree(state).resolveInner(pos, side)
+  const start = treeOf(state).resolveInner(pos, side)
   const place: Place = { call: null, props: [], direct: true, key: false, text: start.name === 'String' ? insideOf(state, start) : null }
   for (let node: SyntaxNode | null = start; node; node = node.parent) {
     if (node.name === 'Property') {
@@ -68,7 +72,7 @@ function imported(state: EditorState) {
   const names = new Set<string>()
   const lists: { from: string; end: number; named: boolean }[] = []
   let last = 0
-  syntaxTree(state).cursor().iterate((ref) => {
+  treeOf(state).cursor().iterate((ref) => {
     if (ref.name !== 'ImportDeclaration') return
     const node = ref.node
     const group = node.getChild('ImportGroup')
@@ -123,7 +127,7 @@ const valueOption = (quoted: boolean) => (value: CodeHintValue): Completion => (
 
 function keysAround(state: EditorState, pos: number): Set<string> {
   const names = new Set<string>()
-  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1)
+  let node: SyntaxNode | null = treeOf(state).resolveInner(pos, -1)
   while (node && node.name !== 'ObjectExpression') node = node.parent
   for (const property of node?.getChildren('Property') ?? []) {
     const key = property.getChild('PropertyDefinition')
@@ -176,7 +180,7 @@ export interface Explained {
 }
 
 export function explainedAt(hints: CodeHint[], state: EditorState, pos: number, side: -1 | 1): Explained | null {
-  const node = syntaxTree(state).resolveInner(pos, side)
+  const node = treeOf(state).resolveInner(pos, side)
   const name = textOf(state, node)
   const listed = (found: CodeHintField): Listed[] => [
     ...(found.fields ?? []),

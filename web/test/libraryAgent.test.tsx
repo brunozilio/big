@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { CompletionContext, currentCompletions } from '@codemirror/autocomplete'
 import { javascript } from '@codemirror/lang-javascript'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
@@ -165,6 +165,18 @@ describe('ajuda no código do workflow', () => {
     expect(labels('workflow({ steps: [plan({ agent: "|" })] })')).toEqual(['planner', 'developer', 'reviewer'])
     expect(labels('workflow({ steps: [plan({ status: { category: "|" } })] })')).toEqual(['todo', 'doing', 'done'])
     expect(labels('workflow({ steps: [plan({ | })] })')).toContain('agent')
+  })
+
+  test('a ajuda vale no fim de um código que ainda não foi lido inteiro', () => {
+    const before = Array.from({ length: 300 }, (_, n) => `const v${n} = { a: ${n} };`).join('\n')
+    const doc = `${before}\nworkflow({ accepts: [""] })`
+    const { now } = Date
+    let late = now()
+    Date.now = () => (late += 1000)
+    const state = EditorState.create({ doc, extensions: [javascript({ typescript: true })] })
+    Date.now = now
+    expect(syntaxTree(state).length).toBeLessThan(doc.length)
+    expect(completionsAt(hints, new CompletionContext(state, doc.length - 5, true))?.options.map((option) => option.label)).toEqual(['issue', 'text', 'pull_request'])
   })
 
   test('passar o mouse explica o campo, a chamada e o valor', () => {
