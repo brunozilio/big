@@ -7,6 +7,7 @@ mod limits;
 mod memory;
 mod run;
 mod session;
+mod skills;
 #[cfg(test)]
 mod testing;
 

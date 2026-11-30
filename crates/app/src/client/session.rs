@@ -67,6 +67,30 @@ impl Session {
         self
     }
 
+    pub fn set_agent(&mut self, agent: Option<domain::MainAgentSpec>) {
+        self.agent = agent;
+    }
+
+    pub fn model(&self) -> &ModelOption {
+        &self.model
+    }
+
+    pub fn set_model(&mut self, model: ModelOption) {
+        self.model = model;
+    }
+
+    pub fn effort_level(&self) -> Effort {
+        self.effort
+    }
+
+    pub fn set_effort(&mut self, effort: Effort) {
+        self.effort = effort;
+    }
+
+    pub fn permission_mode(&self) -> PermissionMode {
+        self.carried.locked().mode
+    }
+
     pub fn set_permission(&mut self, mode: PermissionMode) {
         self.carried.locked().mode = mode;
     }
@@ -79,13 +103,41 @@ impl Session {
         self.send_from(prompt, None)
     }
 
+    pub fn send_with_images(&self, prompt: &str, images: Vec<domain::Image>) -> Result<Run, Error> {
+        let mut request = self.conversation(prompt);
+        request.prompt.images = images;
+        self.start(request)
+    }
+
     pub fn send_from(&self, prompt: &str, from: Option<&str>) -> Result<Run, Error> {
-        let mut request = PromptRequest::plain(self.cwd.clone(), prompt, self.model.clone());
+        let mut request = self.conversation(prompt);
         request.prompt.shown = from.map(|from| domain::request::Shown {
             text: prompt.to_owned(),
             attached: Vec::new(),
             from: Some(from.to_owned()),
         });
+        self.start(request)
+    }
+
+    pub fn compact_on(&self, focus: &str) -> Result<Run, Error> {
+        self.session_command(domain::SessionCommand::Compact, focus)
+    }
+
+    pub fn measure_context(&self) -> Result<Run, Error> {
+        self.session_command(domain::SessionCommand::MeasureContext, "")
+    }
+
+    fn session_command(&self, command: domain::SessionCommand, prompt: &str) -> Result<Run, Error> {
+        let mut request = self.conversation(prompt);
+        if request.session.resume.is_none() {
+            return Err(Error::NothingToAsk);
+        }
+        request.session.command = Some(command);
+        self.start(request)
+    }
+
+    fn conversation(&self, prompt: &str) -> PromptRequest {
+        let mut request = PromptRequest::plain(self.cwd.clone(), prompt, self.model.clone());
         request.session.effort = self.effort;
         request.host.memory = Some(MemoryBrief::new(None));
         request.session.agent.clone_from(&self.agent);
@@ -94,7 +146,7 @@ impl Session {
             request.policy.permission = carried.mode;
             request.session.resume = carried.id.clone();
         }
-        self.start(request)
+        request
     }
 
     pub(crate) fn chore(&self, command: domain::SessionCommand, prompt: &str) -> Result<Run, Error> {

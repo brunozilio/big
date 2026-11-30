@@ -1,17 +1,21 @@
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use app::{EngineEvent, Model, PermissionMode};
 
 use crate::trace::{Style, Trace};
+use crate::tui;
 
 const INTERRUPTED: i32 = 130;
+const TERMINATED: u8 = 143;
+const HUNG_UP: u8 = 129;
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(4);
 const LEAVE: [&str; 3] = ["/exit", "/quit", "/sair"];
 
 #[derive(Debug, Default, clap::Args)]
 pub struct Args {
-    #[arg(help = "What to ask; without it the conversation stays open, one message per line")]
+    #[arg(help = "What to ask; without it the conversation stays open, full screen on a terminal")]
     prompt: Option<String>,
     #[arg(long, help = "The agent of the content to talk to (agents/<name>); the main agent by default")]
     agent: Option<String>,
@@ -45,15 +49,74 @@ pub fn chosen(models: &[Model], wanted: Option<&str>) -> Result<Model, String> {
 pub fn run(args: Args) -> Result<ExitCode, String> {
     let runtime =
         tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())?;
-    runtime.spawn(async {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            app::stop_provider_processes();
-            std::process::exit(INTERRUPTED);
-        }
-    });
-    let ended = talk(args);
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let ended = if on_screen(&args, terminal) {
+        chat(args, &runtime)
+    } else {
+        runtime.spawn(async {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                app::stop_provider_processes();
+                std::process::exit(INTERRUPTED);
+            }
+        });
+        talk(args)
+    };
     app::stop_provider_processes();
     ended
+}
+
+fn on_screen(args: &Args, terminal: bool) -> bool {
+    terminal && args.prompt.is_none() && !args.models
+}
+
+fn chat(args: Args, runtime: &tokio::runtime::Runtime) -> Result<ExitCode, String> {
+    let client = app::Client::builder().build().map_err(|error| error.to_string())?;
+    let cwd = folder(args.cwd)?;
+    let agent = spec(&cwd, args.agent.as_deref())?;
+    let stop = tui::Stop::default();
+    let asked = stop.clone();
+    runtime.spawn(async move {
+        let Some(code) = signalled().await else { return };
+        asked.ask(code);
+        tokio::time::sleep(SETTLES_WITHIN).await;
+        tui::restore();
+        app::stop_provider_processes();
+        std::process::exit(i32::from(code));
+    });
+    let start = tui::Start { cwd, model: args.model, mode: args.mode, agent };
+    tui::run(client, start, &stop).map_err(|error| error.to_string())?;
+    Ok(stop.asked().map_or(ExitCode::SUCCESS, ExitCode::from))
+}
+
+#[cfg(unix)]
+async fn signalled() -> Option<u8> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut terminate = signal(SignalKind::terminate()).ok()?;
+    let mut hung_up = signal(SignalKind::hangup()).ok()?;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => u8::try_from(INTERRUPTED).ok(),
+        _ = terminate.recv() => Some(TERMINATED),
+        _ = hung_up.recv() => Some(HUNG_UP),
+    }
+}
+
+#[cfg(not(unix))]
+async fn signalled() -> Option<u8> {
+    tokio::signal::ctrl_c().await.ok()?;
+    u8::try_from(INTERRUPTED).ok()
+}
+
+fn folder(cwd: Option<PathBuf>) -> Result<PathBuf, String> {
+    let cwd = match cwd {
+        Some(dir) => dir,
+        None => std::env::current_dir().map_err(|error| error.to_string())?,
+    };
+    std::fs::canonicalize(&cwd).map_err(|error| format!("{}: {error}", cwd.display()))
+}
+
+fn spec(cwd: &Path, agent: Option<&str>) -> Result<Option<domain::MainAgentSpec>, String> {
+    let Some(name) = agent else { return Ok(None) };
+    server::content_agent(cwd, name).map(Some).ok_or_else(|| format!("there is no agent called {name}"))
 }
 
 fn talk(args: Args) -> Result<ExitCode, String> {
@@ -67,17 +130,8 @@ fn talk(args: Args) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let model = chosen(&models, args.model.as_deref())?;
-    let cwd = match args.cwd {
-        Some(dir) => dir,
-        None => std::env::current_dir().map_err(|error| error.to_string())?,
-    };
-    let cwd = std::fs::canonicalize(&cwd).map_err(|error| format!("{}: {error}", cwd.display()))?;
-    let spec = match &args.agent {
-        Some(name) => {
-            Some(server::content_agent(&cwd, name).ok_or_else(|| format!("there is no agent called {name}"))?)
-        }
-        None => None,
-    };
+    let cwd = folder(args.cwd)?;
+    let spec = spec(&cwd, args.agent.as_deref())?;
     let label = format!("{} · {}", args.agent.as_deref().unwrap_or("agent"), model.label);
     let mut session = client.session(cwd, model).agent(spec);
     if let Some(mode) = args.mode {
@@ -127,6 +181,14 @@ mod tests {
 
     fn model(id: &str, label: &str) -> Model {
         Model::new(id, label).served_by(domain::ModelProvider::new("local"))
+    }
+
+    #[test]
+    fn the_screen_opens_only_on_a_terminal_without_a_prompt_or_a_listing() {
+        assert!(on_screen(&Args::default(), true));
+        assert!(!on_screen(&Args::default(), false));
+        assert!(!on_screen(&Args { prompt: Some("hi".into()), ..Args::default() }, true));
+        assert!(!on_screen(&Args { models: true, ..Args::default() }, true));
     }
 
     #[test]

@@ -20,10 +20,16 @@ domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 jiff.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "signal", "macros", "process", "io-util", "net", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "signal", "macros", "process", "io-util", "net", "sync", "time"] }
 axum.workspace = true
 futures-util.workspace = true
 reqwest = { workspace = true, features = ["stream", "json"] }
+crossbeam-channel.workspace = true
+ratatui = "0.30.2"
+unicode-width = "0.2.3"
+tui-markdown = "0.3.13"
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "plist-load", "regex-onig"] }
+tachyonfx = { version = "0.25.2", default-features = false, features = ["std", "std-duration"] }
 clap = { version = "4.6.7", features = ["derive", "string"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi", "chrono", "registry", "json"] }

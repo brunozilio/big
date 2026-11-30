@@ -15,6 +15,7 @@ mod runner;
 mod sdk;
 mod teammate;
 mod trace;
+mod tui;
 mod workflow;
 
 use std::ffi::OsString;

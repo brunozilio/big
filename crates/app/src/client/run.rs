@@ -53,6 +53,10 @@ impl Run {
         self
     }
 
+    pub fn id(&self) -> RunId {
+        self.id
+    }
+
     pub fn next_event(&mut self) -> Option<EngineEvent> {
         if self.done {
             return None;
@@ -100,6 +104,10 @@ pub struct RunControl {
 }
 
 impl RunControl {
+    pub fn id(&self) -> RunId {
+        self.id
+    }
+
     pub fn answer(&self, ask: AskId, decision: Decision) -> Result<(), Error> {
         self.dispatcher.send(ClientCommand::AnswerAsk { run: self.id, ask, decision })
     }
