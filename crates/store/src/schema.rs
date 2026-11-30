@@ -416,12 +416,24 @@ fn guarded_on_postgres(conn: &mut dyn database::Conn) -> database::Result<()> {
 
 const ORDERED: [&str; 4] = ["connections", "applications", "factory_findings", "items"];
 
+const APPLICATION_COLUMN: &str = "ALTER TABLE audit_trail ADD COLUMN application TEXT";
+
+const APPLICATION_COLUMN_ON_POSTGRES: &str = "ALTER TABLE audit_trail ADD COLUMN IF NOT EXISTS application TEXT";
+
+fn audit_application(conn: &mut dyn database::Conn) -> database::Result<()> {
+    let held: Option<i64> =
+        conn.one("SELECT COUNT(*) FROM pragma_table_info('audit_trail') WHERE name = 'application'", &[])?;
+    if held.unwrap_or(0) == 0 { conn.batch(APPLICATION_COLUMN) } else { Ok(()) }
+}
+
 pub fn migrate(database: &Database) -> database::Result<()> {
     database.migrate("store_schema", MIGRATIONS)?;
     database.write(crate::directory_pages::fold_what_was_written_before)?;
     if database.dialect() != Dialect::Sqlite {
+        database.write(|conn| conn.batch(APPLICATION_COLUMN_ON_POSTGRES))?;
         return database.write(guarded_on_postgres);
     }
+    database.write(audit_application)?;
     database.write(|conn| conn.batch(SQLITE_GUARD))?;
     database.write(|conn| {
         for table in ORDERED {
@@ -441,6 +453,63 @@ mod tests {
     use domain::principal::UserId;
 
     use super::MIGRATIONS;
+
+    const PUBLISHED: &[u64] = &[
+        0x4de6_ce09_360c_98ff,
+        0x654b_d751_298e_a176,
+        0x98f5_d1ec_cfd6_aa57,
+        0xfbb2_6223_eab4_44a3,
+        0x4e04_c25c_288f_cd80,
+        0x996f_685d_638a_caf7,
+        0x169e_a2c4_521a_c5a9,
+        0xeb03_a06e_7343_2ced,
+        0x5d13_677b_9392_0076,
+        0x7a52_a48f_ecdf_d99f,
+        0x514c_5bbd_cb93_4697,
+        0x1b40_d1a2_47b8_3597,
+        0xaf2c_a6b2_5612_620c,
+        0x4228_2c44_7d1a_a3eb,
+        0x3715_d8b1_3ed8_c9f9,
+        0xcc51_ba3d_eeac_12ba,
+        0x9f3e_e692_52a4_83ac,
+        0x1b9d_4e8f_607d_3351,
+        0x37ce_e27a_77cf_4cac,
+        0xe4b6_ea8e_f193_f6fd,
+        0x6cae_751a_c9f8_d89b,
+        0xb7f4_5a29_f7ae_56e3,
+        0xc7d5_255b_817c_edc3,
+        0x6b4a_4a4b_8965_c224,
+        0x9aca_92b1_3155_e481,
+        0x9c92_330b_fcba_7087,
+        0x8138_e29c_cb63_4a62,
+        0x48fa_9cd1_f964_451c,
+        0x2cb0_0961_5143_f147,
+    ];
+
+    #[test]
+    fn a_published_migration_is_never_edited() {
+        let written: Vec<u64> = MIGRATIONS.iter().map(|migration| database::fingerprint(migration)).collect();
+        assert_eq!(written, PUBLISHED, "add a migration at the end, with its fingerprint; the others stay as published");
+    }
+
+    #[test]
+    fn a_database_from_before_the_application_column_takes_audit_entries_again() {
+        let database = Database::sqlite_in_memory().expect("database");
+        let former: Vec<String> =
+            MIGRATIONS.iter().map(|step| step.replace(&format!("    {};\n", super::APPLICATION_COLUMN), "")).collect();
+        let former: Vec<&str> = former.iter().map(String::as_str).collect();
+        assert_ne!(former, MIGRATIONS, "the older schema has no such column");
+        database.migrate("store_schema", &former).expect("older schema");
+        let write = |conn: &mut dyn database::Conn| {
+            conn.batch(
+                "INSERT INTO audit_trail (at, action, detail, prev, hash, application) VALUES (1, 'a', '{}', '', 'h', 'x')",
+            )
+        };
+        assert!(database.write(write).is_err(), "the older schema refuses the entry");
+        super::migrate(&database).expect("repaired");
+        database.write(write).expect("written");
+        super::migrate(&database).expect("repaired once");
+    }
 
     #[test]
     fn people_and_nested_teams_become_people_and_flat_groups_with_their_direct_members() {
