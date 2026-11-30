@@ -204,7 +204,7 @@ impl ModelProviders {
         let _guard = self.lock.locked();
         let label = accounts::identity(config, &agent_engine::providers::name(provider))
             .unwrap_or_else(|| accounts::unnamed(config, label, self.store.load().accounts(provider).len()));
-        let id = self.store.load().slot_for(provider, &label, || uuid::Uuid::new_v4().to_string());
+        let (id, label) = self.place(provider, &label, config);
         self.secrets.set(slot(provider, &id), &account::secrets(config)?)?;
         let handle = uuid::Uuid::new_v4().to_string();
         let account =

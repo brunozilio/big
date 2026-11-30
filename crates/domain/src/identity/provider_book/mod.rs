@@ -83,6 +83,20 @@ impl ProviderBook {
         }
     }
 
+    pub fn named_apart(&self, provider: ModelProvider, label: &str, id: &str) -> String {
+        let taken = |wanted: &str| {
+            self.accounts(provider).iter().any(|kept| kept.id != id && kept.label.eq_ignore_ascii_case(wanted))
+        };
+        if !taken(label) {
+            return label.to_owned();
+        }
+        let mut number = 2_usize;
+        while taken(&format!("{label} #{number}")) {
+            number += 1;
+        }
+        format!("{label} #{number}")
+    }
+
     pub fn connect(&mut self, provider: ModelProvider, mut account: ProviderAccount) {
         let all = self.accounts.entry(provider).or_default();
         self.active.insert(provider, account.id.clone());

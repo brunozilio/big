@@ -27,6 +27,30 @@ pub(super) fn unnamed(config: &Config, label: String, kept: usize) -> String {
 }
 
 impl ModelProviders {
+    pub(super) fn place(&self, provider: ModelProvider, label: &str, config: &Config) -> (String, String) {
+        let book = self.store.load();
+        let fresh = || uuid::Uuid::new_v4().to_string();
+        let found = agent_engine::providers::find(provider);
+        let Some(key) = found.and_then(|found| found.account_key(config)) else {
+            return (book.slot_for(provider, label, fresh), label.to_owned());
+        };
+        let key_of = |account: &ProviderAccount| {
+            let kept = self.account_key(provider, &account.id).ok()?;
+            let kept = Config::parse(found?, kept.secret()).ok()?;
+            found?.account_key(&kept)
+        };
+        let keys: Vec<_> = book.accounts(provider).iter().map(|account| (account, key_of(account))).collect();
+        let same = keys.iter().find(|(_, kept)| kept.as_ref() == Some(&key));
+        let other = keys.iter().any(|(account, kept)| kept.is_some() && account.label.eq_ignore_ascii_case(label));
+        let id = match same {
+            Some((account, _)) => account.id.clone(),
+            None if other => fresh(),
+            None => book.slot_for(provider, label, fresh),
+        };
+        let label = book.named_apart(provider, label, &id);
+        (id, label)
+    }
+
     pub fn remove_account(&self, provider: ModelProvider, wanted: &str) -> Reply {
         let result = self.change(&mut |book| {
             let removed = book.remove(provider, wanted)?;

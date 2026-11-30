@@ -44,6 +44,10 @@ impl Provider for Stand {
     fn access(&self) -> Access {
         self.access
     }
+    fn account_key(&self, config: &Config) -> Option<String> {
+        let auth = config.auth.as_ref().filter(|_| std::ptr::eq(self, &DEVICE));
+        auth.and_then(|tokens| tokens.subject.clone())
+    }
     fn rank(&self) -> u8 {
         self.rank
     }

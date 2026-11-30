@@ -26,6 +26,17 @@ fn the_first_account_takes_the_provider_s_own_slot_and_others_a_fresh_one() {
 }
 
 #[test]
+fn an_account_is_named_apart_from_the_others_but_not_from_itself() {
+    let mut book = ProviderBook::default();
+    book.connect(ACME, account("shared", ""));
+    assert_eq!(book.named_apart(ACME, "shared", ""), "shared");
+    assert_eq!(book.named_apart(ACME, "SHARED", "b"), "SHARED #2");
+    book.connect(ACME, account("shared #2", "b"));
+    assert_eq!(book.named_apart(ACME, "shared", "b"), "shared #2");
+    assert_eq!(book.named_apart(ACME, "shared", "c"), "shared #3");
+}
+
+#[test]
 fn a_new_account_is_added_and_becomes_the_active_one() {
     let mut book = ProviderBook::default();
     book.connect(ACME, account("a@x.io", ""));

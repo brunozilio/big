@@ -43,6 +43,26 @@ export function accountName({ account }) {
 }
 
 #[test]
+fn a_provider_may_say_what_identifies_an_account() {
+    let declared = r#"export function provider() { return { id: "identified", name: "I", access: "browser" }; }
+export function accountKey({ config }) {
+  if (config.auth?.subject === "broken") throw new Error("no");
+  return config.auth?.subject ?? null;
+}"#;
+    let identified = fixture("identified", &[("index.ts", declared)]);
+    let key = |provider: &ScriptedProvider, subject: Option<&str>| {
+        let tokens = crate::oauth::Tokens { subject: subject.map(str::to_owned), ..crate::oauth::Tokens::bearer("a") };
+        provider.account_key(&crate::Config { auth: Some(tokens), ..crate::Config::default() })
+    };
+    assert_eq!(key(&identified, Some(" u-1 ")).as_deref(), Some("u-1"));
+    for none in [None, Some(" "), Some("broken")] {
+        assert_eq!(key(&identified, none), None);
+    }
+    let silent = fixture("keyless", &[("index.ts", r#"export function provider() { return { id: "keyless", name: "K" }; }"#)]);
+    assert_eq!(key(&silent, Some("u-1")), None);
+}
+
+#[test]
 fn a_provider_declares_the_discount_of_its_low_priority_mode_and_none_is_the_default() {
     let root = std::env::temp_dir().join(format!("later-discount-{}", uuid::Uuid::new_v4()));
     let folder = root.join("providers/cheap");

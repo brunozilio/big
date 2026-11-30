@@ -8,6 +8,7 @@ use crate::providers::InMemoryProviderStore;
 use crate::secrets::{InMemorySecretStore, SecretStore};
 
 const KEYED: ModelProvider = ModelProvider::new("keyed");
+const DEVICE: ModelProvider = ModelProvider::new("device-sub");
 const FIRST: &str = "sk-proj-0123456789aaaa";
 const SECOND: &str = "sk-proj-0123456789bbbb";
 
@@ -88,6 +89,46 @@ fn a_subscription_account_is_named_by_its_email() {
     let summary = listed.into_iter().find(|p| p.provider == provider).expect("device-sub");
     let labels: Vec<String> = summary.accounts.into_iter().map(|a| a.label).collect();
     assert_eq!(labels, ["a@x.io", "b@x.io"]);
+}
+
+fn device_accounts(reply: Reply) -> Vec<ProviderAccount> {
+    let Reply::Providers(ProviderEvent::Listed { providers: listed }) = reply else { panic!("listed") };
+    listed.into_iter().find(|p| p.provider == DEVICE).expect("device-sub").accounts
+}
+
+fn device(token: &str, named: &str, subject: Option<&str>) -> String {
+    let subject = subject.map(|subject| format!(r#","subject":"{subject}""#)).unwrap_or_default();
+    format!(r#"{{"access_token":"{token}","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"{named}"{subject}}}"#)
+}
+
+#[test]
+fn accounts_of_one_name_stay_apart_when_the_provider_tells_them_apart() {
+    let (providers, _) = rig();
+    let labels = |reply| device_accounts(reply).into_iter().map(|a| a.label).collect::<Vec<_>>();
+    providers.connect(DEVICE, &device("one", "shared", Some("u-1")));
+    assert_eq!(labels(providers.connect(DEVICE, &device("two", "shared", Some("u-2")))), ["shared", "shared #2"]);
+    assert_eq!(labels(providers.connect(DEVICE, &device("new", "shared", Some("u-2")))), ["shared", "shared #2"]);
+    let kept = device_accounts(providers.list());
+    let secret = |at: usize| providers.account_key(DEVICE, &kept[at].id).expect("key").secret().to_owned();
+    assert!(secret(0).contains("one"), "the other account keeps its own credential");
+    assert!(secret(1).contains("new"));
+}
+
+#[test]
+fn an_account_the_provider_recognizes_keeps_its_place_under_a_new_name() {
+    let (providers, _) = rig();
+    let before = device_accounts(providers.connect(DEVICE, &device("one", "old", Some("u-1"))));
+    let after = device_accounts(providers.connect(DEVICE, &device("two", "new@x.io", Some("u-1"))));
+    assert_eq!((after.len(), after[0].label.as_str()), (1, "new@x.io"));
+    assert_eq!(after[0].handle, before[0].handle, "what points at it still does");
+}
+
+#[test]
+fn an_account_kept_before_it_had_a_key_is_found_by_its_name() {
+    let (providers, _) = rig();
+    providers.connect(DEVICE, &device("one", "a@x.io", None));
+    assert_eq!(device_accounts(providers.connect(DEVICE, &device("two", "a@x.io", Some("u-1")))).len(), 1);
+    assert_eq!(device_accounts(providers.connect(DEVICE, &device("three", "a@x.io", Some("u-2")))).len(), 2);
 }
 
 fn order(providers: &ModelProviders) -> Vec<String> {

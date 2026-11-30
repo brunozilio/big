@@ -160,6 +160,10 @@ pub trait Provider: Sync {
         account.to_owned()
     }
 
+    fn account_key(&self, _config: &Config) -> Option<String> {
+        None
+    }
+
     fn price_date(&self) -> &'static str {
         ""
     }

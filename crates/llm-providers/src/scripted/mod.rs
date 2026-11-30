@@ -522,6 +522,10 @@ impl Provider for ScriptedProvider {
         let named: Option<String> = self.quiet("accountName", json!({ "account": account }));
         named.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| account.to_owned())
     }
+    fn account_key(&self, config: &Config) -> Option<String> {
+        let key: Option<String> = self.quiet("accountKey", json!({ "config": config }));
+        key.map(|key| key.trim().to_owned()).filter(|key| !key.is_empty())
+    }
     fn basis(&self) -> domain::billing::Basis {
         self.basis.unwrap_or_else(|| {
             if self.access.subscription() { domain::billing::Basis::Subscription } else { domain::billing::Basis::Api }
