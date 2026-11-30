@@ -80,6 +80,7 @@ pub use events::OrchestratorEvent;
 pub use factory::{Autonomy, ESCAPED as FACTORY_ESCAPED, Factory, RECURRING as FACTORY_RECURRING};
 pub use bindings::{Wanted, chosen as wanted_refs};
 pub use agent_engine::policy_gate::starting as starting_commands;
+pub use agent_engine::tools::traits::kind as tool_kind;
 pub use git::{is_repo, origin};
 pub use provenance::snapshot as application_snapshot;
 pub use resources::{Builtin, Origin, Resource, Resources};

@@ -37,6 +37,7 @@ pub fn tool(name: &str, data: &Value) -> Option<ScriptTool> {
         deferred: shape["deferred"].as_bool() == Some(true),
         top_level_only: shape["topLevelOnly"].as_bool() == Some(true),
         clearable: shape["clearable"].as_bool() == Some(true),
+        traits: super::traits::Traits::of(name, &shape, true),
         source,
         path: PathBuf::from(path),
         trusted: true,

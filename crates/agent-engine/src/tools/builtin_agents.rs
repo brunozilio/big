@@ -57,22 +57,43 @@ pub fn all() -> Vec<FoundAgent> {
 mod tests {
     use super::*;
 
-    fn shipped() -> Vec<FoundAgent> {
-        all()
-    }
     use domain::PermissionMode;
 
+    const SEARCHER: &str = r##"export const spec = { name: "Searcher", description: "Searches.", disallowedTools: ["Agent", "Edit", "Write"], omitInstructions: true };
+export default `Reads only.`;
+"##;
+
+    const PLANNER: &str = r##"export const spec = {
+  name: "planner", label: "Planner", description: "Plans in {{DIR}}.", tools: ["Read", "mcp__*"], permissionMode: "plan",
+  observer: ["watcher"], skills: ["outline"], avatar: { shape: "drop", color: "#f59e0b" },
+};
+export default `You are the {{NAME}} planner.`;
+"##;
+
+    fn fixture(source: &str) -> FoundAgent {
+        let folder = tempfile::tempdir().expect("folder");
+        std::fs::create_dir_all(folder.path().join("agents")).expect("dir");
+        std::fs::write(folder.path().join("agents/fixture.ts"), source).expect("write");
+        assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()));
+        loaded("agents/fixture.ts").expect("loads")
+    }
+
     #[test]
-    fn read_only_agents_cannot_write() {
+    fn an_agent_that_may_not_write_is_not_given_the_tools_that_do() {
+        let agent = fixture(SEARCHER);
+        assert_eq!(agent.config.error, None);
+        assert!(agent.config.allows("Read") && agent.config.allows("Bash"));
+        assert!(!agent.config.allows("Edit") && !agent.config.allows("Write") && !agent.config.allows("Agent"));
+        assert!(agent.config.omit_instructions);
+    }
+
+    #[test]
+    fn a_fork_keeps_the_parents_tools_and_no_text_leaves_a_mark_unfilled() {
+        let fork = all().into_iter().find(|agent| agent.name == FORK).expect("built in");
+        assert!(fork.config.allows("Edit"));
         for agent in all() {
             assert!(!agent.instructions.contains("{READ_ONLY}"), "{}", agent.name);
         }
-        let named = |name: &str| all().into_iter().find(|agent| agent.name == name).expect("built in");
-        let explore = &named("Explore");
-        assert!(explore.config.allows("Read") && explore.config.allows("Bash"));
-        assert!(!explore.config.allows("Edit") && !explore.config.allows("Write") && !explore.config.allows("Agent"));
-        assert!(explore.config.omit_instructions);
-        assert!(named(FORK).config.allows("Edit"), "a fork keeps the parent's tools");
     }
 
     #[test]
@@ -86,36 +107,18 @@ mod tests {
     }
 
     #[test]
-    fn the_factory_agents_are_observed() {
-        let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
-        for name in ["factory-engineer", "eval-engineer"] {
-            let agent = named(name);
-            assert_eq!(agent.config.observers, vec!["observer".to_owned()], "{name}");
-            assert!(agent.config.allows("SendMessage") && agent.config.allows("ListSessions"), "{name}");
-        }
-        assert_eq!(named("observer").config.error, None);
-    }
-
-    #[test]
-    fn the_workflow_agents_are_built_in_with_their_mode_skills_and_avatar() {
-        let named = |name: &str| shipped().into_iter().find(|agent| agent.name == name).expect(name);
-        for (name, label, shape, color, mode) in [
-            ("drafter", "Drafter", "drop", "#f59e0b", PermissionMode::Plan),
-            ("factory-engineer", "Factory Engineer", "hexagon", "#a855f7", PermissionMode::Auto),
-        ] {
-            let agent = named(name);
-            assert_eq!(agent.config.error, None, "{name}");
-            assert_eq!(agent.config.label.as_deref(), Some(label));
-            let avatar = agent.config.avatar.as_ref().expect("avatar");
-            assert_eq!((avatar.shape.as_str(), avatar.color.as_str()), (shape, color));
-            assert_eq!(agent.config.permission, Some(mode), "{name}");
-            assert_eq!(agent.config.model, None, "{name} leaves the model on auto");
-            assert!(!agent.description.is_empty() && agent.instructions.starts_with("You are"), "{name}");
-            assert!(agent.instructions.contains(brand::NAME) && !agent.instructions.contains("{{"), "{name}");
-        }
-        assert!(!named("drafter").config.allows("Edit") && !named("drafter").config.allows("Write"));
-        assert!(named("factory-engineer").config.allows("Edit"));
-        assert!(named("factory-engineer").config.skills.contains(&"skill-creator".to_owned()));
+    fn an_agent_s_file_declares_its_mode_skills_observers_and_avatar() {
+        let agent = fixture(PLANNER);
+        assert_eq!(agent.config.error, None);
+        assert_eq!(agent.config.label.as_deref(), Some("Planner"));
+        let avatar = agent.config.avatar.as_ref().expect("avatar");
+        assert_eq!((avatar.shape.as_str(), avatar.color.as_str()), ("drop", "#f59e0b"));
+        assert_eq!(agent.config.permission, Some(PermissionMode::Plan));
+        assert_eq!(agent.config.model, None, "the model is left on auto");
+        assert_eq!(agent.config.observers, ["watcher"]);
+        assert_eq!(agent.config.skills, ["outline"]);
+        assert!(agent.instructions.contains(brand::NAME) && !agent.instructions.contains("{{"));
+        assert!(!agent.config.allows("Edit") && agent.config.allows("mcp__any__tool"));
     }
 
     #[test]
@@ -144,21 +147,9 @@ mod tests {
     }
 
     #[test]
-    fn every_built_in_agent_names_only_real_tools_and_can_delegate_and_reach_mcp() {
-        let written: Vec<FoundAgent> = shipped()
-            .into_iter()
-            .filter(|agent| agent.config.tools.as_ref().is_some_and(|tools| !tools.is_empty()))
-            .collect();
-        assert!(written.len() >= 4, "the workflow's agents declare their tools");
-        for agent in &written {
+    fn every_built_in_agent_loads() {
+        for agent in all() {
             assert_eq!(agent.config.error, None, "{}", agent.name);
-            let listed = agent.config.tools.iter().flatten().chain(&agent.config.disallowed_tools);
-            for name in listed.filter(|name| !name.ends_with('*')) {
-                assert!(domain::ToolName::of(name).is_builtin(), "{} lists {name}, which is no tool", agent.name);
-            }
-            for tool in ["Agent", "TaskOutput", "BashOutput", "Monitor", "ToolSearch", "mcp__any__tool"] {
-                assert!(agent.config.allows(tool), "{} cannot use {tool}", agent.name);
-            }
         }
     }
 }

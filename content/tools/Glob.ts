@@ -2,6 +2,7 @@ const LIMIT = 100;
 
 export const spec = {
   name: "Glob",
+  kind: "search",
   clearable: true,
   input: {
     additionalProperties: false,

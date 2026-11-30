@@ -2,6 +2,8 @@ const SHOWN_LINES = 500;
 
 export const spec = {
   name: "Edit",
+  kind: "edit",
+  pathArgument: "file_path",
   input: {
     "additionalProperties": false,
     "properties": {

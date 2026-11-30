@@ -91,17 +91,6 @@ impl Shown {
     }
 }
 
-fn tool_kind(name: &str) -> &'static str {
-    match name {
-        "Bash" | "BashOutput" | "KillShell" => "command",
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => "edit",
-        "Read" => "read",
-        "Grep" | "Glob" | "LS" | "WebSearch" => "search",
-        "Agent" | "Task" => "subagent",
-        _ => "call",
-    }
-}
-
 fn tool_state(state: &ToolState) -> &'static str {
     match state {
         ToolState::Running => "running",
@@ -122,7 +111,7 @@ fn call(entry: &Entry, took: i64) -> Option<Value> {
     match entry {
         Entry::Tool { id, name, summary, state, output, input } => {
             let mut shown = json!({
-                "id": id, "kind": tool_kind(name), "title": if summary.is_empty() { name } else { summary },
+                "id": id, "kind": orchestrator::tool_kind(name), "title": if summary.is_empty() { name } else { summary },
                 "tag": name, "state": tool_state(state), "output": output, "input": input, "durationMs": took,
             });
             if let Some(job) = job_of(name, output.as_deref()) {

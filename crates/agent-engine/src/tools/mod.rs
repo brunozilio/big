@@ -40,6 +40,7 @@ pub mod structured;
 pub mod subagent;
 pub mod subagent_config;
 pub mod tool_search;
+pub mod traits;
 pub mod watch;
 mod workspace;
 

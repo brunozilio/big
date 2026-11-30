@@ -1,5 +1,7 @@
 export const spec = {
   name: "NotebookEdit",
+  kind: "edit",
+  pathArgument: "notebook_path",
   deferred: true,
   input: {
     "additionalProperties": false,

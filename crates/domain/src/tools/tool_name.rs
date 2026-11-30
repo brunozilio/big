@@ -16,16 +16,9 @@ pub enum ToolName {
     ExitPlanMode,
     Glob,
     Grep,
-    History,
-    KillShell,
-    ListMcpResources,
-    ListSessions,
     Monitor,
-    NotebookEdit,
     Repl,
     Read,
-    ReadMcpResource,
-    ScheduleWakeup,
     SendMessage,
     Skill,
     StructuredOutput,
@@ -36,17 +29,14 @@ pub enum ToolName {
     TaskStop,
     TaskUpdate,
     ToolSearch,
-    Watch,
     WebFetch,
-    WebSearch,
-    Worklog,
     Write,
     Mcp(String),
     Other(String),
 }
 
 impl ToolName {
-    pub const BUILTIN: [Self; 35] = [
+    pub const BUILTIN: [Self; 25] = [
         Self::AddRepository,
         Self::Agent,
         Self::Artifact,
@@ -57,16 +47,9 @@ impl ToolName {
         Self::ExitPlanMode,
         Self::Glob,
         Self::Grep,
-        Self::History,
-        Self::KillShell,
-        Self::ListMcpResources,
-        Self::ListSessions,
         Self::Monitor,
-        Self::NotebookEdit,
         Self::Repl,
         Self::Read,
-        Self::ReadMcpResource,
-        Self::ScheduleWakeup,
         Self::SendMessage,
         Self::Skill,
         Self::StructuredOutput,
@@ -77,10 +60,7 @@ impl ToolName {
         Self::TaskStop,
         Self::TaskUpdate,
         Self::ToolSearch,
-        Self::Watch,
         Self::WebFetch,
-        Self::WebSearch,
-        Self::Worklog,
         Self::Write,
     ];
 
@@ -103,16 +83,9 @@ impl ToolName {
             Self::ExitPlanMode => "ExitPlanMode",
             Self::Glob => "Glob",
             Self::Grep => "Grep",
-            Self::History => "History",
-            Self::KillShell => "KillShell",
-            Self::ListMcpResources => "ListMcpResources",
-            Self::ListSessions => "ListSessions",
             Self::Monitor => "Monitor",
-            Self::NotebookEdit => "NotebookEdit",
             Self::Repl => "REPL",
             Self::Read => "Read",
-            Self::ReadMcpResource => "ReadMcpResource",
-            Self::ScheduleWakeup => "ScheduleWakeup",
             Self::SendMessage => "SendMessage",
             Self::Skill => "Skill",
             Self::StructuredOutput => "StructuredOutput",
@@ -123,10 +96,7 @@ impl ToolName {
             Self::TaskStop => "TaskStop",
             Self::TaskUpdate => "TaskUpdate",
             Self::ToolSearch => "ToolSearch",
-            Self::Watch => "Watch",
             Self::WebFetch => "WebFetch",
-            Self::WebSearch => "WebSearch",
-            Self::Worklog => "Worklog",
             Self::Write => "Write",
             Self::Mcp(name) | Self::Other(name) => name.as_str(),
         }
@@ -164,14 +134,6 @@ impl ToolName {
 
     pub fn reads_files(&self) -> bool {
         matches!(self, Self::Read | Self::Glob | Self::Grep)
-    }
-
-    pub fn reads_mcp_resources(&self) -> bool {
-        matches!(self, Self::ReadMcpResource | Self::ListMcpResources)
-    }
-
-    pub fn reads_the_web(&self) -> bool {
-        matches!(self, Self::WebFetch | Self::WebSearch)
     }
 }
 

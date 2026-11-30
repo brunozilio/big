@@ -6,6 +6,10 @@ const NOTEBOOK_OUTPUT = 4000;
 
 export const spec = {
   name: "Read",
+  kind: "read",
+  keptWhole: true,
+  pathArgument: "file_path",
+  partialArguments: ["offset", "limit", "pages"],
   clearable: true,
   input: {
     "additionalProperties": false,

@@ -3,9 +3,10 @@ pub mod reach;
 
 use crate::model::{CancellationToken, ModelError};
 use crate::tools::field;
+use crate::tools::traits::Reader;
 
-pub fn read_by_a_reader(ran: &crate::tools::after::Ran<'_>, page: &str) -> String {
-    let (url, looking_for) = (field(ran.input, "url"), field(ran.input, "prompt"));
+pub fn read_by_a_reader(reader: &Reader, ran: &crate::tools::after::Ran<'_>, page: &str) -> String {
+    let (url, looking_for) = (field(ran.input, &reader.url), field(ran.input, &reader.looking_for));
     let (models, agent) = (&ran.workspace.models, ran.agent);
     let reader = guarded::reader(
         models.small_model.as_deref(),

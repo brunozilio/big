@@ -1,5 +1,6 @@
 export const spec = {
   name: "KillShell",
+  kind: "command",
   input: {
     additionalProperties: false,
     properties: {

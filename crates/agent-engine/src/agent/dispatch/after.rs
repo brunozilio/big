@@ -3,8 +3,9 @@ use serde_json::{Value, json};
 
 use super::Calling;
 use crate::agent::{Agent, SHOWN_OUTPUT};
-use crate::tools::after::{Ran, after, kept_whole};
+use crate::tools::after::{Ran, read};
 use crate::tools::names::ToolName;
+use crate::tools::traits;
 use crate::tools::{Consult, Outcome, clip};
 use crate::transcript::Block;
 
@@ -17,7 +18,7 @@ impl Agent<'_> {
         self.after_hook(calling, input, raw, outcome);
         self.made_safe_to_read(raw, outcome);
         self.read_as_its_tool_asks(calling, input, outcome);
-        if !kept_whole(calling.name) {
+        if !calling.tool.and_then(traits::of).is_some_and(|traits| traits.kept_whole) {
             let dir = crate::tools::persisted::results_dir(&self.workspace.session_id);
             if let Some(short) = crate::tools::persisted::persist(&outcome.content, &dir, calling.id) {
                 outcome.content = short;
@@ -69,14 +70,15 @@ impl Agent<'_> {
     }
 
     fn read_as_its_tool_asks(&self, calling: &Calling<'_, '_>, input: &Value, outcome: &mut Outcome) {
-        let Some(read) = after(calling.name).filter(|_| !outcome.is_error) else { return };
+        let declared = calling.tool.and_then(traits::of).and_then(|traits| traits.reader.as_ref());
+        let Some(reader) = declared.filter(|_| !outcome.is_error) else { return };
         let agent = Consult {
             api: self.api,
             request: &self.request,
             conversation: calling.parent,
             stop: self.control.stop_flag(),
         };
-        outcome.content = read(&Ran { input, workspace: self.workspace, agent: &agent }, &outcome.content);
+        outcome.content = read(reader, &Ran { input, workspace: self.workspace, agent: &agent }, &outcome.content);
     }
 
     pub(super) fn finished(&self, id: &str, mut outcome: Outcome) -> Block {

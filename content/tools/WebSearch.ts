@@ -6,6 +6,7 @@ const MOST_READ = 2 << 20;
 
 export const spec = {
   name: "WebSearch",
+  kind: "search",
   clearable: true,
   input: {
     "additionalProperties": false,
