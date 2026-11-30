@@ -110,10 +110,11 @@ fn url_in(direct: &str, file: &str) -> Result<String, String> {
     }
 }
 
-pub fn connect(providers: &[Arc<dyn Provider>]) -> Result<Database, String> {
+pub fn connect(providers: &[Arc<dyn Provider>], scope: &str) -> Result<Database, String> {
     let url = url_in(brand::database::URL.get(), brand::database::URL_FILE.get())?;
     let target = Target { url, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
-    opened(&target, password(providers)?)
+    let most = brand::database::CONNECTIONS.trim().parse().unwrap_or(database::CONNECTIONS);
+    opened(&target, password(providers)?).map(|opened| opened.scoped(scope, most))
 }
 
 pub fn copy_local(data: &Path, store: &Store) -> Result<(), String> {

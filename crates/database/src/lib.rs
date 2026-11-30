@@ -1,5 +1,8 @@
+mod claim;
 mod copy;
 mod lease;
+mod listen;
+mod pool;
 mod postgres_db;
 mod sql;
 mod sqlite_db;
@@ -7,9 +10,12 @@ mod value;
 
 use std::path::Path;
 
+pub use claim::{Claim, Held, now_ms};
 pub use copy::{Copied, copy_into};
 pub use lease::{Lease, Turn};
-pub use postgres_db::Password;
+pub use listen::{Heard, Listener, tell};
+pub use postgres_db::{CONNECTIONS, Password};
+use postgres_db::Work;
 pub use sql::{for_postgres, schema_for_postgres};
 pub use value::{FromValue, Param, Row, Value};
 
@@ -126,14 +132,39 @@ impl Database {
     pub fn read<R: Send>(&self, work: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {
         match &self.0 {
             Inner::Sqlite(sqlite) => sqlite.read(work),
-            Inner::Postgres(postgres) => postgres.run(false, work),
+            Inner::Postgres(postgres) => postgres.run(Work::Read, work),
         }
     }
 
     pub fn write<R: Send>(&self, work: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {
         match &self.0 {
             Inner::Sqlite(sqlite) => sqlite.write(work),
-            Inner::Postgres(postgres) => postgres.run(true, work),
+            Inner::Postgres(postgres) => postgres.run(Work::Write, work),
+        }
+    }
+
+    pub fn transact<R: Send>(&self, work: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {
+        match &self.0 {
+            Inner::Sqlite(sqlite) => sqlite.write(work),
+            Inner::Postgres(postgres) => postgres.run(Work::Transact, work),
+        }
+    }
+
+    pub fn scoped(self, scope: &str, connections: usize) -> Self {
+        match self.0 {
+            Inner::Sqlite(sqlite) => Self(Inner::Sqlite(sqlite)),
+            Inner::Postgres(postgres) => Self(Inner::Postgres(Box::new(postgres.scoped(scope, connections)))),
+        }
+    }
+
+    pub fn shared(&self) -> bool {
+        matches!(self.0, Inner::Postgres(_))
+    }
+
+    pub fn listen(&self, channel: &str, hear: std::sync::Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Option<Listener>> {
+        match &self.0 {
+            Inner::Sqlite(_) => Ok(None),
+            Inner::Postgres(postgres) => listen::listen(postgres.reach(), channel, hear).map(Some),
         }
     }
 

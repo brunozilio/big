@@ -31,7 +31,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let providers = connectors::providers::all();
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
     let store = if external {
-        let store = Store::with_database(crate::database_runtime::connect(&providers)?, every)
+        let store = Store::with_database(crate::database_runtime::connect(&providers, "store")?, every)
             .map_err(|error| error.to_string())?;
         if brand::database::MIGRATE_LOCAL.trim().eq_ignore_ascii_case("true") {
             crate::database_runtime::copy_local(data, &store)?;
@@ -41,7 +41,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
         Arc::new(Store::open(&data.join("app.db"), every).map_err(|error| error.to_string())?)
     };
     confined(data, &store)?;
-    let apps = if external { Some(crate::database_runtime::connect(&providers)?) } else { None };
+    let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
     let services = app::LocalServices::detect_redacting(apps, Arc::clone(&redactor));
     Ok(Base { store, services, redactor })
 }

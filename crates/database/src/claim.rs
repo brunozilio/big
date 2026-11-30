@@ -1,0 +1,127 @@
+use crate::{Conn, Database, Dialect, Result, args};
+
+const TABLE: &str = "CREATE TABLE IF NOT EXISTS claims (
+    name TEXT PRIMARY KEY,
+    holder TEXT NOT NULL,
+    epoch BIGINT NOT NULL,
+    until BIGINT NOT NULL
+)";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Claim {
+    pub name: String,
+    pub holder: String,
+    pub epoch: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub name: String,
+    pub holder: String,
+    pub epoch: i64,
+    pub live: bool,
+}
+
+pub fn now_ms(conn: &mut dyn Conn) -> Result<i64> {
+    let sql = match conn.dialect() {
+        Dialect::Sqlite => "SELECT CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)",
+        Dialect::Postgres => "SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000) AS BIGINT)",
+    };
+    conn.one::<i64>(sql, &[])?.ok_or_else(|| crate::Error::decode("the database has no clock"))
+}
+
+pub fn prepare(conn: &mut dyn Conn) -> Result<()> {
+    if conn.dialect() == Dialect::Postgres && conn.one::<bool>("SELECT to_regclass('claims') IS NOT NULL", &[])? == Some(true) {
+        return Ok(());
+    }
+    conn.batch(TABLE)
+}
+
+impl Claim {
+    pub fn take(db: &Database, name: &str, holder: &str, milliseconds: i64) -> Result<Option<Claim>> {
+        db.write(|conn| Claim::take_in(conn, name, holder, milliseconds))
+    }
+
+    pub fn take_in(conn: &mut dyn Conn, name: &str, holder: &str, milliseconds: i64) -> Result<Option<Claim>> {
+        prepare(conn)?;
+        let now = now_ms(conn)?;
+        let took = conn.execute(
+            "INSERT INTO claims (name, holder, epoch, until) VALUES (?1, ?2, 1, ?3)
+             ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, until = excluded.until,
+             epoch = CASE WHEN claims.holder = excluded.holder AND claims.until >= ?4 THEN claims.epoch ELSE claims.epoch + 1 END
+             WHERE claims.holder = excluded.holder OR claims.until < ?4",
+            args![name, holder, now + milliseconds, now],
+        )?;
+        if took == 0 {
+            return Ok(None);
+        }
+        let epoch = conn.one::<i64>("SELECT epoch FROM claims WHERE name = ?1", args![name])?.unwrap_or(0);
+        Ok(Some(Claim { name: name.to_owned(), holder: holder.to_owned(), epoch }))
+    }
+
+    pub fn renew(&self, db: &Database, milliseconds: i64) -> Result<bool> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            let renewed = conn.execute(
+                "UPDATE claims SET until = ?4 WHERE name = ?1 AND holder = ?2 AND epoch = ?3 AND until >= ?5",
+                args![self.name, self.holder, self.epoch, now + milliseconds, now],
+            )?;
+            Ok(renewed > 0)
+        })
+    }
+
+    pub fn stands(&self, conn: &mut dyn Conn) -> Result<bool> {
+        prepare(conn)?;
+        let now = now_ms(conn)?;
+        let held = conn.one::<i64>(
+            "SELECT COUNT(*) FROM claims WHERE name = ?1 AND holder = ?2 AND epoch = ?3 AND until >= ?4",
+            args![self.name, self.holder, self.epoch, now],
+        )?;
+        Ok(held.unwrap_or(0) > 0)
+    }
+
+    pub fn release(&self, db: &Database) -> Result<()> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            conn.execute(
+                "UPDATE claims SET until = ?4 WHERE name = ?1 AND holder = ?2 AND epoch = ?3 AND until >= ?4",
+                args![self.name, self.holder, self.epoch, now - 1],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn held(db: &Database, prefix: &str) -> Result<Vec<Held>> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            let rows = conn.query(
+                "SELECT name, holder, epoch, until FROM claims WHERE SUBSTR(name, 1, LENGTH(?1)) = ?1 ORDER BY name",
+                args![prefix],
+            )?;
+            rows.iter()
+                .map(|row| {
+                    Ok(Held {
+                        name: row.get(0)?,
+                        holder: row.get(1)?,
+                        epoch: row.get(2)?,
+                        live: row.get::<i64>(3)? >= now,
+                    })
+                })
+                .collect()
+        })
+    }
+
+    pub fn forget(db: &Database, prefix: &str, idle_ms: i64) -> Result<u64> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            conn.execute(
+                "DELETE FROM claims WHERE SUBSTR(name, 1, LENGTH(?1)) = ?1 AND until < ?2",
+                args![prefix, now - idle_ms],
+            )
+        })
+    }
+}

@@ -99,6 +99,7 @@ password_secret_file = ""
 password_connector = ""
 password_field = "password"
 password_blocked = ""
+connections = "8"
 
 [browser]
 call_seconds = "150"

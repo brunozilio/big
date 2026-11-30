@@ -144,3 +144,123 @@ fn the_password_is_asked_on_every_new_connection() {
     assert_eq!(db.read(|conn| conn.one::<i64>("SELECT 1::BIGINT", &[])).ok().flatten(), Some(1));
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+fn claimed(db: &Database) {
+    let first = Claim::take(db, "item/a", "one", 60_000).unwrap_or_else(|error| panic!("{error}"));
+    let first = first.unwrap_or_else(|| panic!("the claim is free"));
+    assert_eq!(first.epoch, 1);
+    assert_eq!(Claim::take(db, "item/a", "two", 60_000).ok(), Some(None));
+    assert_eq!(Claim::take(db, "item/a", "one", 60_000).ok().flatten().map(|claim| claim.epoch), Some(1));
+    assert_eq!(first.renew(db, 60_000).ok(), Some(true));
+    assert_eq!(db.write(|conn| first.stands(conn)).ok(), Some(true));
+    assert!(first.release(db).is_ok());
+    assert_eq!(first.renew(db, 60_000).ok(), Some(false));
+    let second = Claim::take(db, "item/a", "two", 1).ok().flatten().unwrap_or_else(|| panic!("it was released"));
+    assert_eq!(second.epoch, 2);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert_eq!(second.renew(db, 60_000).ok(), Some(false), "a lapsed claim is not renewed");
+    let third = Claim::take(db, "item/a", "two", 60_000).ok().flatten().unwrap_or_else(|| panic!("it lapsed"));
+    assert_eq!(third.epoch, 3, "taking it again after a lapse is another epoch");
+    assert_eq!(db.write(|conn| second.stands(conn)).ok(), Some(false));
+    let held = Claim::held(db, "item/").unwrap_or_default();
+    assert_eq!(held, [Held { name: "item/a".into(), holder: "two".into(), epoch: 3, live: true }]);
+    assert!(third.release(db).is_ok());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert_eq!(Claim::forget(db, "item/", 0).ok(), Some(1));
+}
+
+#[test]
+fn a_claim_has_one_holder_and_a_new_epoch_for_each_one() {
+    claimed(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+}
+
+fn on_schema(name: &str) -> Option<(Target, Database)> {
+    let url = std::env::var("DATABASE_TEST_URL").ok()?;
+    let admin = Database::postgres(&Target { url: url.clone(), ca_file: String::new() }).unwrap_or_else(|error| panic!("{error}"));
+    let schema = format!("db_{name}_{}", std::process::id());
+    admin
+        .write(|conn| conn.batch(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}")))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let joined = if url.contains('?') { '&' } else { '?' };
+    let target = Target { url: format!("{url}{joined}options=-csearch_path%3D{schema}"), ca_file: String::new() };
+    let db = Database::postgres(&target).unwrap_or_else(|error| panic!("{error}"));
+    Some((target, db))
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn a_claim_behaves_the_same_on_postgres() {
+    let Some((_, db)) = on_schema("claims") else { return };
+    claimed(&db);
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn writes_of_two_servers_run_one_after_the_other_and_one_claim_wins() {
+    let Some((target, first)) = on_schema("serial") else { return };
+    let second = Database::postgres(&target).unwrap_or_else(|error| panic!("{error}"));
+    first.write(|conn| conn.batch("CREATE TABLE n (value BIGINT NOT NULL); INSERT INTO n VALUES (0)")).unwrap_or_else(|error| panic!("{error}"));
+    let count = |db: &Database| {
+        for _ in 0..40 {
+            db.write(|conn| {
+                let now = conn.one::<i64>("SELECT value FROM n", &[])?.unwrap_or(0);
+                conn.execute("UPDATE n SET value = ?1", args![now + 1])
+            })
+            .unwrap_or_else(|error| panic!("{error}"));
+        }
+    };
+    let won = std::thread::scope(|scope| {
+        let workers: Vec<_> = [&first, &first, &second, &second].into_iter().map(|db| scope.spawn(move || count(db))).collect();
+        let racers: Vec<_> = (0..8)
+            .map(|at| {
+                let db = if at % 2 == 0 { &first } else { &second };
+                scope.spawn(move || Claim::take(db, "race", &at.to_string(), 60_000).unwrap_or_else(|error| panic!("{error}")).is_some())
+            })
+            .collect();
+        workers.into_iter().for_each(|worker| worker.join().unwrap_or_else(|_| panic!("a worker stopped")));
+        racers.into_iter().map(|racer| racer.join().unwrap_or(false)).filter(|won| *won).count()
+    });
+    assert_eq!(won, 1);
+    assert_eq!(first.read(|conn| conn.one::<i64>("SELECT value FROM n", &[])).ok().flatten(), Some(160));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn what_one_server_tells_another_hears_only_once_it_is_committed() {
+    let Some((target, first)) = on_schema("listen") else { return };
+    let second = Database::postgres(&target).unwrap_or_else(|error| panic!("{error}"));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let hear: std::sync::Arc<dyn Fn(Heard) + Send + Sync> = std::sync::Arc::new(move |heard| {
+        let _ = sender.send(heard);
+    });
+    let listening = second.listen("items", hear).unwrap_or_else(|error| panic!("{error}"));
+    assert!(listening.is_some());
+    let wait = std::time::Duration::from_secs(10);
+    assert_eq!(receiver.recv_timeout(wait).ok(), Some(Heard::Again));
+    let refused: Result<()> = first.write(|conn| {
+        tell(conn, "items", "lost")?;
+        Err(Error::Setup("rolled back".into()))
+    });
+    assert!(refused.is_err());
+    first.write(|conn| tell(conn, "items", "kept")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(receiver.recv_timeout(wait).ok(), Some(Heard::Told("kept".into())));
+    assert!(first.write(|conn| tell(conn, "items", &"x".repeat(9_000))).is_err());
+    assert!(second.listen("not a channel", std::sync::Arc::new(|_| {})).is_err());
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn a_slow_read_does_not_hold_the_others_and_an_error_leaves_the_connection_usable() {
+    let Some((_, db)) = on_schema("pool") else { return };
+    let started = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| db.read(|conn| conn.query("SELECT pg_sleep(1)::TEXT", &[]).map(drop)).unwrap_or_else(|error| panic!("{error}")));
+        }
+    });
+    assert!(started.elapsed() < std::time::Duration::from_millis(2_500), "{:?}", started.elapsed());
+    for _ in 0..20 {
+        assert!(db.write(|conn| conn.batch("SELECT nothing FROM nowhere")).is_err());
+    }
+    assert_eq!(db.read(|conn| conn.one::<i64>("SELECT 1::BIGINT", &[])).ok().flatten(), Some(1));
+}

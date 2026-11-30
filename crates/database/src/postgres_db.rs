@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::BytesMut;
 use postgres::types::{IsNull, ToSql, Type, to_sql_checked};
@@ -6,6 +7,7 @@ use postgres::{Client, GenericClient, NoTls};
 use rustls_pki_types::CertificateDer;
 use rustls_pki_types::pem::PemObject;
 
+use crate::pool::Pool;
 use crate::sql::for_postgres;
 use crate::{Conn, Dialect, Error, Result, Row, Target, Value};
 
@@ -13,18 +15,24 @@ type Boxed = Box<dyn std::error::Error + Sync + Send>;
 
 pub type Password = Arc<dyn Fn() -> std::result::Result<String, String> + Send + Sync>;
 
+pub const CONNECTIONS: usize = 8;
+
+const SESSION: &str = "SET lock_timeout = '30s'; SET idle_in_transaction_session_timeout = '120s'";
+const WRITING: i32 = 0x7772_6974;
+
 pub struct Postgres {
     target: Target,
     password: Option<Password>,
-    client: Mutex<Option<Client>>,
+    pool: Pool,
+    scope: String,
 }
 
 impl Drop for Postgres {
     fn drop(&mut self) {
-        let client = self.client.get_mut().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(client) = client {
+        let clients = self.pool.drain();
+        if !clients.is_empty() {
             std::thread::scope(|scope| {
-                let _ = scope.spawn(move || drop(client)).join();
+                let _ = scope.spawn(move || drop(clients)).join();
             });
         }
     }
@@ -36,11 +44,18 @@ impl std::fmt::Debug for Postgres {
     }
 }
 
-fn opened(target: &Target, password: Option<&Password>) -> Result<Client> {
+pub(crate) fn opened(target: &Target, password: Option<&Password>) -> Result<Client> {
     let mut config: postgres::Config = target.url.parse()?;
     if let Some(password) = password {
         config.password(password().map_err(Error::Setup)?);
     }
+    config.keepalives_idle(Duration::from_secs(30));
+    let mut client = connected(&mut config, target)?;
+    client.batch_execute(SESSION)?;
+    Ok(client)
+}
+
+fn connected(config: &mut postgres::Config, target: &Target) -> Result<Client> {
     if target.ca_file.trim().is_empty() {
         return Ok(config.connect(NoTls)?);
     }
@@ -61,40 +76,77 @@ fn opened(target: &Target, password: Option<&Password>) -> Result<Client> {
 
 impl Postgres {
     pub fn connect(target: &Target, password: Option<Password>) -> Result<Self> {
-        let made = Self { target: target.clone(), password, client: Mutex::new(None) };
-        let first = std::thread::scope(|scope| scope.spawn(|| opened(target, made.password.as_ref())).join());
-        let client = first.map_err(|_| Error::Setup("the database connection thread stopped".to_owned()))??;
-        *made.held() = Some(client);
+        let pool = Pool::new(CONNECTIONS);
+        let made = Self { target: target.clone(), password, pool, scope: String::new() };
+        made.run(Work::Read, |conn| conn.batch("SELECT 1"))?;
         Ok(made)
     }
 
-    fn held(&self) -> MutexGuard<'_, Option<Client>> {
-        self.client.lock().unwrap_or_else(PoisonError::into_inner)
+    pub fn scoped(mut self, scope: &str, connections: usize) -> Self {
+        self.scope = scope.to_owned();
+        self.pool.limit(connections);
+        self
     }
 
-    pub fn run<R: Send>(&self, transactional: bool, work: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {
-        let mut held = self.held();
-        let target = &self.target;
-        let password = self.password.as_ref();
-        let slot = &mut *held;
-        let answer = std::thread::scope(|scope| {
-            scope
-                .spawn(move || {
-                    if slot.as_ref().is_none_or(Client::is_closed) {
-                        *slot = Some(opened(target, password)?);
-                    }
-                    let client = slot.as_mut().ok_or_else(|| Error::Setup("no database connection".to_owned()))?;
-                    if !transactional {
-                        return work(&mut Pg(client));
-                    }
-                    let mut transaction = client.transaction()?;
-                    let done = work(&mut Pg(&mut transaction))?;
-                    transaction.commit()?;
-                    Ok(done)
-                })
-                .join()
-        });
+    pub fn reach(&self) -> Reach {
+        Reach { target: self.target.clone(), password: self.password.clone() }
+    }
+
+    pub fn run<R: Send>(&self, work: Work, body: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {
+        let answer = std::thread::scope(|scope| scope.spawn(move || self.ran(work, body)).join());
         answer.map_err(|_| Error::Setup("the database thread stopped".to_owned()))?
+    }
+
+    fn ran<R>(&self, work: Work, body: impl FnOnce(&mut dyn Conn) -> Result<R>) -> Result<R> {
+        let mut slot = self.pool.take()?;
+        let client = slot.ready(|| opened(&self.target, self.password.as_ref()))?;
+        let answer = match work {
+            Work::Read => body(&mut Pg(client)),
+            Work::Write | Work::Transact => transacted(client, work == Work::Write, &self.scope, body),
+        };
+        let usable = match &answer {
+            Ok(_) => true,
+            Err(_) => client.batch_execute("ROLLBACK").is_ok(),
+        };
+        if usable {
+            slot.keep();
+        }
+        answer
+    }
+}
+
+fn transacted<R>(
+    client: &mut Client,
+    alone: bool,
+    scope: &str,
+    body: impl FnOnce(&mut dyn Conn) -> Result<R>,
+) -> Result<R> {
+    let mut transaction = client.transaction()?;
+    if alone {
+        let key = format!("SELECT pg_advisory_xact_lock({WRITING}, hashtext(current_schema() || ':' || $1))");
+        transaction.execute(key.as_str(), &[&scope])?;
+    }
+    let done = body(&mut Pg(&mut transaction))?;
+    transaction.commit()?;
+    Ok(done)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    Read,
+    Write,
+    Transact,
+}
+
+#[derive(Clone)]
+pub struct Reach {
+    target: Target,
+    password: Option<Password>,
+}
+
+impl Reach {
+    pub fn open(&self) -> Result<Client> {
+        opened(&self.target, self.password.as_ref())
     }
 }
 
