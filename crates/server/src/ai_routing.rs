@@ -248,7 +248,7 @@ pub async fn values(
     Query(asked): Query<Asked>,
 ) -> ApiResult<Response> {
     admin(&ctx, &person)?;
-    let limit = limit_of(asked.limit, brand::directory::PAGE, brand::directory::MOST_PAGE);
+    let limit = limit_of(asked.limit, brand::directory::PAGE.get(), brand::directory::MOST_PAGE.get());
     let search = Search { text: asked.q, after: crate::directory::cursor_of(&asked.cursor)?, limit };
     let declared = orchestrator::ai_routing::declared();
     let page = match declared.iter().find(|field| field.key == asked.field) {

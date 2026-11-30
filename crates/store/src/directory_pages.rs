@@ -94,11 +94,11 @@ pub(crate) fn refold_group(conn: &mut dyn Conn, id: &str) -> database::Result<()
 }
 
 pub(crate) fn fold_what_was_written_before(conn: &mut dyn Conn) -> database::Result<()> {
-    let people: Vec<String> = conn.all("SELECT id FROM users WHERE search = ''", &[])?;
+    let people: Vec<String> = conn.all("SELECT id FROM users WHERE search = '' ORDER BY id", &[])?;
     for id in people {
         refold_user(conn, &id)?;
     }
-    let groups: Vec<String> = conn.all("SELECT id FROM directory_groups WHERE sort_key = ''", &[])?;
+    let groups: Vec<String> = conn.all("SELECT id FROM directory_groups WHERE sort_key = '' ORDER BY id", &[])?;
     for id in groups {
         refold_group(conn, &id)?;
     }
@@ -201,7 +201,3 @@ impl Store {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "directory_pages_tests.rs"]
-mod tests;

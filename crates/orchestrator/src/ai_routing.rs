@@ -125,13 +125,13 @@ fn named(catalog: &Catalog<'_>, path: &str, value: &str) -> store::Result<Vec<Va
         }
         _ => catalog.store.group(value)?.iter().map(group_item).collect::<Vec<_>>(),
     };
-    let search = Search { text: value.to_owned(), after: None, limit: limit_of(Some(usize::MAX), PAGE, MOST_PAGE) };
+    let search = Search { text: value.to_owned(), after: None, limit: limit_of(Some(usize::MAX), PAGE.get(), MOST_PAGE.get()) };
     let found = searched(catalog, path, &search)?.map(|page| page.items).unwrap_or_default();
     Ok(direct.into_iter().chain(found).collect())
 }
 
 fn first(catalog: &Catalog<'_>, path: &str) -> store::Result<Value> {
-    let search = Search { limit: limit_of(None, PAGE, MOST_PAGE), ..Search::default() };
+    let search = Search { limit: limit_of(None, PAGE.get(), MOST_PAGE.get()), ..Search::default() };
     Ok(Value::Array(searched(catalog, path, &search)?.map(|page| page.items).unwrap_or_default()))
 }
 

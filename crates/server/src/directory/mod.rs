@@ -89,7 +89,7 @@ pub struct Asked {
 
 impl Asked {
     fn search(&self) -> ApiResult<Search> {
-        let limit = limit_of(self.limit, brand::directory::PAGE, brand::directory::MOST_PAGE);
+        let limit = limit_of(self.limit, brand::directory::PAGE.get(), brand::directory::MOST_PAGE.get());
         Ok(Search { text: self.q.clone(), after: cursor_of(&self.cursor)?, limit })
     }
 

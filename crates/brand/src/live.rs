@@ -29,6 +29,7 @@ const AT_ONCE: &[(&str, &[&str])] = &[
             "sso_scopes",
         ],
     ),
+    ("directory", &["most_page", "page"]),
     ("log", &["filter", "terminal"]),
     ("server", &["public_url"]),
     ("web", &["user_agent"]),
