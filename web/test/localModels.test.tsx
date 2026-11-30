@@ -65,6 +65,24 @@ describe('local models', () => {
     await waitFor(() => expect(card('acme--Phi-4') === null).toBe(true), wait)
   })
 
+  test('a provider that keeps models shows them instead of its account, or that there are none', async () => {
+    const { view, card } = await opened()
+    expect(card('acme--Phi-4')).toBeTruthy()
+    expect(view.container.querySelector('[data-account="acct-local"]') === null).toBe(true)
+    cleanup()
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    setApi({ ...api, localModels: async () => ({ locals: [] }) })
+    const bare = render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <AiProvidersView onConnect={() => undefined} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(bare.getByText('Nenhum modelo.')).toBeTruthy(), wait)
+    expect(bare.container.querySelector('[data-account="acct-local"]') === null).toBe(true)
+  })
+
   test('the numbers are read as people read them', () => {
     expect(percentOf({ received: 33, total: 158 } as never)).toBe(20)
     expect(percentOf({ received: 33, total: null } as never)).toBe(0)

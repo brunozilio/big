@@ -162,10 +162,10 @@ function leave(start: RedirectStart, opened: { current: Window | null }) {
   else opened.current = openApart(start.url)
 }
 
-function primaryOf(signIn: ReturnType<typeof useSignIn>, way: Way, ready: boolean, held: Connection[], onClose: () => void, t: T): Primary {
+function primaryOf(signIn: ReturnType<typeof useSignIn>, way: Way, ready: boolean, held: Connection[], locals: boolean, onClose: () => void, t: T): Primary {
   const { step, busy } = signIn
   const lapsed = held.some((c) => c.status === 'error')
-  const start = lapsed ? t('settings.reconnect') : held.length > 0 ? t('settings.addAccount') : way.button
+  const start = lapsed ? t('settings.reconnect') : held.length > 0 ? t(locals ? 'settings.addModel' : 'settings.addAccount') : way.button
   if (step.kind === 'start') return { label: start, onClick: signIn.begin, disabled: !ready, loading: busy, icon: true }
   if (step.kind === 'browser' && step.start.paste) return { label: t('settings.signIn_finish'), onClick: () => signIn.send(step.start.flow, { code: signIn.pasted.trim() }), disabled: !signIn.pasted.trim(), loading: busy }
   if (step.kind === 'choose') return { label: t('settings.save'), onClick: () => signIn.choice && signIn.send(step.flow, { choice: signIn.choice }), disabled: !signIn.choice, loading: busy }
@@ -210,7 +210,7 @@ export function ConnectDialog({ provider: key, account: accountId, resume, onClo
     setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, account?.fields?.[f.name] ?? f.value ?? ''])))
   }, [way?.fields, account?.id])
   const ready = !way?.fields.some((f) => !f.optional && !fields[f.name]?.trim())
-  const primary = way ? primaryOf(signIn, way, ready, account ? [account] : listed, onClose, t) : null
+  const primary = way ? primaryOf(signIn, way, ready, account ? [account] : listed, provider?.locals ?? false, onClose, t) : null
   const held = account && signIn.step.kind === 'start' ? account : null
   const settled = held && held.status !== 'error'
   const leaveAccount = held && <Button variant="ghost" className="mr-auto" loading={signIn.busy} onClick={() => signIn.disconnect(held.id, onClose)}>{t('settings.signIn_disconnect')}</Button>

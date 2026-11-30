@@ -28,6 +28,20 @@ function useRouting() {
       alive = false
     }
   }, [connections])
+  const ready = loaded.state === 'ready'
+  useEffect(() => {
+    if (!ready) return
+    let alive = true
+    const refresh = async () => {
+      await api().usageLimits()
+      const { accounts } = await api().aiRouting()
+      if (alive) setLoaded((before) => (before.state === 'ready' ? { state: 'ready', routing: { ...before.routing, accounts } } : before))
+    }
+    refresh().catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [ready])
   return { loaded, saved: (routing: AiRouting) => setLoaded({ state: 'ready', routing }) }
 }
 

@@ -78,6 +78,7 @@ fn a_model_kept_here_is_listed_continued_and_removed(hosted: &crate::scripted::S
     hosted.remove_local("more").expect("removed");
     assert_eq!(names(), vec![tool]);
     let bare = fixture("bare", &[("index.ts", "export function provider() { return { id: 'bare', name: 'Bare', access: 'code' }; }")]);
+    assert!(hosted.keeps_locals() && !bare.keeps_locals());
     assert!(bare.locals(domain::Language::English).is_empty());
     assert!(bare.resume_local("x", &config, &host).is_err() && bare.remove_local("x").is_err());
 }

@@ -469,6 +469,7 @@ export interface Provider {
   method?: string
   label?: string
   ai?: boolean
+  locals?: boolean
   custom?: boolean
   accountDescription?: string | null
   bindings?: BindingSpec[]

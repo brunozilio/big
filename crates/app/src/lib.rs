@@ -55,6 +55,10 @@ pub mod team {
 pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
 pub use settings::{SettingsError, SettingsStore};
 
+pub fn keeps_locals(provider: ModelProvider) -> bool {
+    llm_providers::providers::find(provider).is_some_and(llm_providers::Provider::keeps_locals)
+}
+
 pub fn provider_fields(provider: ModelProvider, language: domain::Language) -> serde_json::Value {
     llm_providers::providers::find(provider).map_or(serde_json::Value::Null, |found| found.fields(language))
 }

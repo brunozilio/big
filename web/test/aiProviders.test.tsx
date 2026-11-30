@@ -132,6 +132,26 @@ describe('provedores de IA no modo mock', () => {
     expect(reached).toEqual([])
   })
 
+  test('o uso das contas é lido ao abrir a tela e entra sem mexer no que foi editado', async () => {
+    const api = await started()
+    const base = api.aiRouting
+    let read = false
+    setApi({
+      ...api,
+      usageLimits: async () => {
+        read = true
+        return api.usageLimits()
+      },
+      aiRouting: async () => {
+        const routing = await base()
+        return read ? routing : { ...routing, accounts: routing.accounts.map((a) => ({ ...a, usage: null, windows: [] })) }
+      },
+    })
+    const view = shown(<AiProvidersView onConnect={() => undefined} />)
+    await waitFor(() => expect(view.getByText('91% usado')).toBeTruthy(), wait)
+    expect(read).toBe(true)
+  })
+
   test('sem pool e sem regra as duas seções dizem isso do mesmo jeito', async () => {
     const api = await started()
     const base = api.aiRouting

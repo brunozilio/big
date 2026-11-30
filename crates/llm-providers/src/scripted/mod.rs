@@ -466,6 +466,9 @@ impl Provider for ScriptedProvider {
         let picked: Option<String> = self.quiet("tierModel", asked);
         picked.map(|picked| picked.trim().to_owned()).filter(|picked| !picked.is_empty())
     }
+    fn keeps_locals(&self) -> bool {
+        self.offers("locals")
+    }
     fn locals(&self, language: Language) -> Vec<crate::locals::Local> {
         self.quiet("locals", json!({ "language": language.code() }))
     }

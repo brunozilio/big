@@ -49,6 +49,9 @@ fn described(summary: &ProviderSummary, language: Language, ways: Vec<AiWay>) ->
         "logo": logo, "button": or(&first.button, button), "site": or(&first.site, site),
         "signIn": first.sign_in, "fields": first.fields, "multiple": true, "alternatives": alternatives, "ai": true,
     });
+    if app::keeps_locals(summary.provider) {
+        provider["locals"] = json!(true);
+    }
     if let Some(method) = first.method {
         provider["method"] = json!(method);
         provider["label"] = json!(first.label);

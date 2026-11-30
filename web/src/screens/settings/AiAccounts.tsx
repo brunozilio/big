@@ -47,6 +47,7 @@ interface CardProps {
 function ProviderCard({ provider: p, connections, accounts, locals, actions, onConnect }: CardProps) {
   const t = useT()
   const open = () => onConnect(p.key)
+  const shown = p.locals ? accounts.filter((a) => a.status !== 'ok') : accounts
   return (
     <div data-ai-provider={p.key} data-provider={p.key} className="rounded-card bg-surface p-2 shadow-card">
       <div className="flex h-10 items-center gap-3 pl-1 pr-1">
@@ -54,12 +55,13 @@ function ProviderCard({ provider: p, connections, accounts, locals, actions, onC
         <p className="min-w-0 flex-1 truncate text-base font-medium text-fg">{p.name}</p>
         <HeaderAction connections={connections} name={p.name} onOpen={open} />
       </div>
-      {accounts.length > 0 && (
+      {shown.length > 0 && (
         <ul aria-label={t('routing.accountsOf', { name: p.name })} className="mt-1">
-          {accounts.map((a) => <AccountRow key={a.id} account={a} onOpen={open} />)}
+          {shown.map((a) => <AccountRow key={a.id} account={a} onOpen={open} />)}
         </ul>
       )}
       <LocalRows provider={p} locals={locals} actions={actions} />
+      {p.locals && connections.length > 0 && locals.length === 0 && <p className="px-2 py-1.5 text-sm text-muted">{t('routing.local_none')}</p>}
     </div>
   )
 }

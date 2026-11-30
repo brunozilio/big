@@ -129,6 +129,10 @@ pub trait Provider: Sync {
         None
     }
 
+    fn keeps_locals(&self) -> bool {
+        false
+    }
+
     fn locals(&self, _language: domain::Language) -> Vec<locals::Local> {
         Vec::new()
     }

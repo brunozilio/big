@@ -104,7 +104,7 @@ export const providers = (): MockProvider[] => [
   },
   { key: 'kiro', name: 'Kiro', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Kiro' }), logo: drawn('kiro'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Kiro Pro · AWS IAM Identity Center'] },
   { key: 'antigravity', name: 'Antigravity', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Antigravity' }), logo: drawn('antigravity'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Google One AI Pro · ti@acme.com.br'] },
-  { key: 'local', name: 'Local', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Local' }), logo: drawn('local'), signIn: 'device', fields: [{ name: 'model', label: say('localModel'), kind: 'text', mono: true, placeholder: 'acme/Qwen3-8B' }], multiple: true, capabilities: ['ai'], accounts: ['ana'] },
+  { key: 'local', name: 'Local', locals: true, group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Local' }), logo: drawn('local'), signIn: 'device', fields: [{ name: 'model', label: say('localModel'), kind: 'text', mono: true, placeholder: 'acme/Qwen3-8B' }], multiple: true, capabilities: ['ai'], accounts: ['ana'] },
 ]
 
 export const initialConnections = (): ConnectionState[] => [

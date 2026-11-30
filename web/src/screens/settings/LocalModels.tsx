@@ -141,7 +141,7 @@ export function LocalRows({ provider, locals, actions }: { provider: Provider; l
   const t = useT()
   if (locals.length === 0) return null
   return (
-    <ul aria-label={t('routing.local_locals', { name: provider.name })} className="mt-1 border-t pt-1">
+    <ul aria-label={t('routing.local_locals', { name: provider.name })} className="mt-1">
       {locals.map((m) => <LocalRow key={m.key} model={m} actions={actions} />)}
     </ul>
   )
