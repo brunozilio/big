@@ -53,13 +53,11 @@ impl Provider for Stand {
     fn alias(&self, name: &str) -> Option<&'static str> {
         FAMILY_ALIASES.iter().find(|(short, _)| self.family() && *short == name).map(|(_, full)| *full)
     }
-    fn small_model(&self) -> Option<&'static str> {
-        self.alias("haiku")
-    }
     fn tier_model(&self, tier: &str) -> Option<&'static str> {
         match (self.id, tier) {
             ("keyed-too", "main") => Some("big-too"),
             ("keyed-too", "small") => Some("mini-too"),
+            (_, domain::model_roles::BACKGROUND) => self.alias("haiku"),
             _ => None,
         }
     }

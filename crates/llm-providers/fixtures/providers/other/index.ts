@@ -15,7 +15,7 @@ export function provider() {
     window: 400_000,
     owns: ["ot-"],
     makers: [["ot", LOGO]],
-    smallModel: "ot-small",
+    tierModels: { background: "ot-small", "side-question": "ot-mid" },
     priceDate: "2026-01-01",
     basis: "subscription",
     prices: {

@@ -20,6 +20,7 @@ const EXPORT: &str = "fields";
 pub const PERSON_ID: &str = "person.id";
 pub const PERSON_GROUPS: &str = "person.groups";
 pub const ROLE: &str = "role";
+pub const PURPOSE: &str = "purpose";
 const PEOPLE: &str = "people";
 const GROUPS: &str = "groups";
 
@@ -47,6 +48,10 @@ pub fn declared_in(folder: Option<&Path>) -> Vec<FieldSpec> {
 
 pub fn role_fields(fields: &[FieldSpec]) -> Vec<String> {
     reading(fields, ROLE)
+}
+
+pub fn purpose_fields(fields: &[FieldSpec]) -> Vec<String> {
+    reading(fields, PURPOSE)
 }
 
 fn target(fields: &[FieldSpec], path: &str, fallback: String) -> String {
@@ -198,6 +203,11 @@ fn tiers(language: Language) -> Value {
     listing(tiers.all().iter().map(|tier| (tier.name.clone(), tier.label_in(language))))
 }
 
+fn purposes(language: Language) -> Value {
+    let features = domain::model_roles::FEATURES.iter();
+    listing(features.map(|spec| (spec.name.to_owned(), spec.label_in(language).to_owned())))
+}
+
 fn providers() -> Value {
     listing(agent_engine::providers::all().into_iter().map(|provider| {
         let name = agent_engine::providers::name(domain::ModelProvider::named(provider.id()));
@@ -235,6 +245,7 @@ pub fn catalog_document(catalog: &Catalog<'_>) -> store::Result<Value> {
         "people": first(catalog, PEOPLE)?,
         "groups": first(catalog, GROUPS)?,
         "tiers": tiers(catalog.language),
+        "purposes": purposes(catalog.language),
         "applications": listing(applications.iter().map(|found| (found.id.clone(), found.name.clone()))),
         "workflows": listing(catalog.workflows.iter().map(|name| (name.clone(), name.clone()))),
         "providers": providers(),
@@ -339,6 +350,7 @@ pub fn document(store: &Store, run: Run<'_>) -> Value {
     let tiers = agent_engine::tiers::current();
     let role = run.role.map(|role| tiers.find(role).map_or(role, |spec| spec.name.as_str()));
     put(&mut document, ROLE, role);
+    put(&mut document, PURPOSE, run.purpose);
     put(&mut document, "provider", run.provider);
     put(&mut document, "agent", run.agent);
     if let Some(item) = &item {

@@ -206,3 +206,46 @@ fn an_older_list_that_declares_nothing_inherits_what_each_tier_is_for() {
     assert_eq!(roles(&[("small", "s")]).for_tier(&declared, "explore", "m", None), "s", "a removed tier still resolves");
     assert_eq!(ModelRoles::default().for_tier(&declared, "explore", "m", None), "m");
 }
+
+#[test]
+fn each_feature_is_named_once_and_a_purpose_not_mapped_is_served_by_the_group() {
+    for spec in &FEATURES {
+        assert_eq!(serde_json::to_value(spec.feature).expect("json"), spec.name);
+        assert_eq!((Feature::named(spec.name), spec.feature.name()), (Some(spec.feature), spec.name));
+        assert!(spec.label.iter().all(|label| !label.is_empty()));
+    }
+    let names: std::collections::BTreeSet<&str> = purposes().collect();
+    assert_eq!(names.len(), FEATURES.len() + 1);
+    let tiers = Tiers::read(&json!([
+        { "name": "main", "session": true, "purposes": ["recap"] },
+        { "name": "small", "purposes": ["background", "reading"] },
+        { "name": "quick", "purposes": "Title" },
+    ]));
+    let served = |feature| tiers.for_feature(feature).map(|spec| spec.name.as_str());
+    assert_eq!(served(Feature::Title), Some("quick"));
+    assert_eq!(served(Feature::Recap), Some("main"));
+    assert_eq!(served(Feature::Reading), Some("small"));
+    assert_eq!(served(Feature::DeviceTools), Some("small"));
+    assert_eq!((tiers.own(Feature::Reading), tiers.own(Feature::DeviceTools)), (None, None));
+    assert_eq!(Tiers::default().for_feature(Feature::Title), None);
+}
+
+#[test]
+fn a_purpose_that_does_not_exist_is_listed_and_the_others_still_hold() {
+    let tiers = Tiers::read(&json!([{ "name": "small", "purposes": ["background", "titels"] }, { "name": "x", "purposes": ["nothing"] }]));
+    assert_eq!(tiers.unknown_purposes(), [("small", "titels"), ("x", "nothing")]);
+    assert_eq!(tiers.background().map(|spec| spec.name.as_str()), Some("small"));
+}
+
+#[test]
+fn a_model_is_set_by_a_tier_s_name_before_a_purpose_s() {
+    let tiers = Tiers::read(&json!([
+        { "name": "main", "session": true }, { "name": "small", "purposes": ["background"] }, { "name": "title" },
+    ]));
+    assert_eq!(tiers.role_named("Small").as_deref(), Some("small"));
+    assert_eq!(tiers.role_named("background").as_deref(), Some("small"));
+    assert_eq!(tiers.role_named("title").as_deref(), Some("title"), "a tier of that name takes it");
+    assert_eq!(tiers.role_named("reading").as_deref(), Some("purpose:reading"));
+    assert_eq!((tiers.role_named("main"), tiers.role_named("nothing")), (None, None));
+    assert_eq!(Tiers::default().role_named("background").as_deref(), Some("purpose:background"));
+}

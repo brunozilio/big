@@ -94,7 +94,7 @@ impl Job {
             emit: &emit,
         };
         let answering = command == SessionCommand::Answer;
-        let small = if answering { None } else { self.small_model(&self.request.session.roles, None) };
+        let small = if answering { None } else { self.chore_model(command) };
         let template = TurnRequest {
             model: small.unwrap_or_else(|| self.request.session.model.id.clone()),
             system: crate::prompt::text("chores"),
@@ -117,6 +117,11 @@ impl Job {
             Err(error) => return Stop::Model(error),
         }
         Stop::completed(ledger.cost())
+    }
+
+    fn chore_model(&self, command: SessionCommand) -> Option<String> {
+        let roles = crate::engine::roles::of_chore(&crate::tiers::current(), &self.request);
+        self.small_model(&roles, command.feature(), &self.source.catalog(&self.request))
     }
 }
 

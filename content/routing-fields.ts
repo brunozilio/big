@@ -18,6 +18,12 @@ export const fields = [
     label: { en: "Role", es: "Rol", pt: "Papel" },
   },
   {
+    key: "purpose",
+    fact: "purpose",
+    values: "purposes",
+    label: { en: "Purpose", es: "Finalidad", pt: "Finalidade" },
+  },
+  {
     key: "application",
     fact: "application.id",
     values: "applications",

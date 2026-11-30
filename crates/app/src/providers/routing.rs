@@ -16,6 +16,9 @@ pub trait AiRouting: Send + Sync {
     fn role_fields(&self) -> Vec<String> {
         Vec::new()
     }
+    fn purpose_fields(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 static ROUTING: RwLock<Option<Arc<dyn AiRouting>>> = RwLock::new(None);

@@ -116,10 +116,6 @@ pub trait Provider: Sync {
         serves(self, model)
     }
 
-    fn small_model(&self) -> Option<&'static str> {
-        None
-    }
-
     fn tier_model(&self, _tier: &str) -> Option<&'static str> {
         None
     }

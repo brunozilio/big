@@ -14,6 +14,7 @@ mod memory_edits;
 mod model_roles;
 mod plugins;
 mod prompt_hooks;
+mod purposes;
 mod runs;
 mod scripts;
 mod session_hold;

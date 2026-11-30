@@ -41,7 +41,7 @@ impl Agent<'_> {
     fn ask_small_model(&self, system: String, prompt: String) -> Result<String, String> {
         let models = &self.workspace.models;
         let small = crate::tools::builtin::web::guarded::reader(
-            models.small_model.as_deref(),
+            models.for_feature(domain::model_roles::Feature::ScriptAdaptation),
             &self.request,
             models.model.provider,
             ORIGIN,

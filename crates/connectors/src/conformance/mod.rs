@@ -38,13 +38,21 @@ pub fn run(content: &Path) -> Report {
     crate::memory::install(Arc::new(crate::memory::MemoryValues::default()));
     let names = connectors(content);
     let checked = platform::parallel::ordered(&names, |name| checked_alone(content, name));
-    let mut report = Report::default();
+    let mut report = Report { findings: tiers(content), ..Report::default() };
     for (name, (findings, ids)) in names.iter().zip(checked) {
         let shown = format!("conformance {FOLDER}{name}");
         report.findings.extend(findings.into_iter().map(|why| format!("{shown}: {why}")));
         report.ids.insert(name.clone(), ids);
     }
     report
+}
+
+fn tiers(content: &Path) -> Vec<String> {
+    const FILE: &str = "model-tiers.ts";
+    let listed = content::value_in(Some(content), FILE, "tiers").unwrap_or_default();
+    let tiers = domain::model_roles::Tiers::read(&listed);
+    let unknown = tiers.unknown_purposes().into_iter();
+    unknown.map(|(tier, word)| format!("conformance {FILE}: the tier {tier} names the unknown purpose {word}")).collect()
 }
 
 fn checked_alone(content: &Path, name: &str) -> (Vec<String>, BTreeSet<String>) {

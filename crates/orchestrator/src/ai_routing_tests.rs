@@ -70,8 +70,8 @@ fn the_run_document_carries_the_person_the_application_and_its_owner_group_apart
 fn the_shipped_content_declares_each_field_over_the_run_and_the_catalog() {
     let fields = declared();
     let keys: Vec<&str> = fields.iter().map(|field| field.key.as_str()).collect();
-    assert_eq!(keys, ["person", "group", "role", "application", "workflow", "provider", "agent"]);
-    assert_eq!(role_fields(&fields), ["role"]);
+    assert_eq!(keys, ["person", "group", "role", "purpose", "application", "workflow", "provider", "agent"]);
+    assert_eq!((role_fields(&fields), purpose_fields(&fields)), (vec!["role".to_owned()], vec!["purpose".to_owned()]));
     let group = fields.iter().find(|field| field.key == "group").expect("group");
     assert_eq!(group.facts, ["person.groups", "group", "application.group"]);
     let store = Store::in_memory(100).expect("store");

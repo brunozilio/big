@@ -1,3 +1,4 @@
+use domain::model_roles::{Feature, ModelRoles, Tiers, role_key};
 use domain::credentials::{OtherProvider, PinnedModel, PoolAccount};
 use std::sync::Arc;
 
@@ -17,6 +18,12 @@ struct Asked<'a> {
     request: PromptRequest,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Asks<'a> {
+    role: Option<&'a str>,
+    purpose: Option<Feature>,
+}
+
 #[derive(Clone)]
 struct Wants {
     tier: Option<String>,
@@ -30,12 +37,13 @@ fn refusal(providers: &ModelProviders, routing: &Routing, request: &PromptReques
 }
 
 impl Asked<'_> {
-    fn facts(&self, role: Option<&str>, provider: ModelProvider) -> Facts {
+    fn facts(&self, asks: Asks<'_>, provider: ModelProvider) -> Facts {
         let agent = self.request.session.agent.as_ref().map(|agent| agent.name.as_str());
         let run = Run {
             owner: self.owner.as_deref(),
             item: self.item.as_deref(),
-            role,
+            role: asks.role,
+            purpose: asks.purpose.map(Feature::name),
             provider: Some(provider.id()),
             agent,
         };
@@ -55,10 +63,10 @@ impl Asked<'_> {
         }
     }
 
-    fn routed(&mut self, book: &RoutingBook, role: Option<&str>, wants: &Wants) -> Option<Routing> {
+    fn routed(&mut self, book: &RoutingBook, asks: Asks<'_>, wants: &Wants) -> Option<Routing> {
         let session = &self.request.session;
         let asked = wants.wanted.as_deref().unwrap_or(&session.model.id);
-        let facts = self.facts(role, served_by(asked, session.model.provider));
+        let facts = self.facts(asks, served_by(asked, session.model.provider));
         let target = |model: Option<&str>| self.target(model, wants);
         let routing = self.providers.route(book, &facts, &target)?;
         for rule in &routing.rotated {
@@ -85,14 +93,12 @@ impl Asked<'_> {
         routing.picks.iter().filter_map(|pick| self.account(pick, wants)).collect()
     }
 
-    fn names_role(&self, rule: Option<&str>) -> bool {
+    fn names(&self, rule: Option<&str>, fields: &[String]) -> bool {
         let Some(id) = rule else { return false };
-        let fields = self.routing.role_fields();
         self.book.rules.iter().any(|rule| rule.id == id && fields.iter().any(|field| rule.conditions_on(field)))
     }
 
-    fn role_book(&self) -> RoutingBook {
-        let fields = self.routing.role_fields();
+    fn book_for(&self, fields: &[String]) -> RoutingBook {
         let mut book = self.book.clone();
         for rule in &mut book.rules {
             if !fields.iter().any(|field| rule.conditions_on(field)) {
@@ -106,7 +112,7 @@ impl Asked<'_> {
         let session = self.request.session.model.id.clone();
         let wants = Wants { tier: role.map(str::to_owned), wanted: Some(session), last: None };
         let book = self.book.clone();
-        let Some(routing) = self.routed(&book, role, &wants) else { return false };
+        let Some(routing) = self.routed(&book, Asks { role, purpose: None }, &wants) else { return false };
         let pool = self.pool(&routing, &wants);
         let refused = pool.is_empty().then(|| refusal(self.providers, &routing, &self.request));
         if let Some(first) = pool.first() {
@@ -124,28 +130,59 @@ impl Asked<'_> {
         let configured = self.request.session.roles.get(role).map(str::to_owned);
         let session = self.request.session.model.clone();
         let wants = Wants { tier: Some(role.to_owned()), wanted: configured.clone(), last: Some(session.id.clone()) };
-        let book = self.role_book();
-        let Some(routing) = self.routed(&book, Some(role), &wants) else { return };
-        let own = self.names_role(routing.rule.as_deref());
+        let fields = self.routing.role_fields();
+        let book = self.book_for(&fields);
+        let Some(routing) = self.routed(&book, Asks { role: Some(role), purpose: None }, &wants) else { return };
+        let own = self.names(routing.rule.as_deref(), &fields);
         if !own && configured.is_none() {
             return;
         }
         let wants = if own { wants } else { Wants { tier: None, last: None, ..wants } };
         let pool = self.pool(&routing, &wants);
         let Some(model) = pool.first().map(|account| account.model.id.clone()).or(configured) else { return };
-        if model == session.id {
+        if model != session.id {
+            self.pin(role, model, &routing, pool);
+        }
+    }
+
+    fn purpose(&mut self, feature: Feature, tiers: &Tiers, roles: &ModelRoles) {
+        let fields = self.routing.purpose_fields();
+        if !self.book.rules.iter().any(|rule| fields.iter().any(|field| rule.conditions_on(field))) {
             return;
         }
+        let tier = tiers.for_feature(feature).map(|spec| spec.name.clone());
+        let configured = roles.feature(feature).or_else(|| roles.get(tier.as_deref()?)).map(str::to_owned);
+        let session = self.request.session.model.id.clone();
+        let wants = Wants { tier: tier.clone(), wanted: configured, last: Some(session.clone()) };
+        let both: Vec<String> = self.routing.role_fields().into_iter().chain(fields.iter().cloned()).collect();
+        let book = self.book_for(&both);
+        let asks = Asks { role: tier.as_deref(), purpose: Some(feature) };
+        let Some(routing) = self.routed(&book, asks, &wants) else { return };
+        if !self.names(routing.rule.as_deref(), &fields) {
+            return;
+        }
+        let pool = self.pool(&routing, &wants);
+        let Some(model) = pool.first().map(|account| account.model.id.clone()) else { return };
+        let key = role_key(feature.name());
+        if model == session {
+            self.request.session.roles.set(&key, Some(model));
+            return;
+        }
+        self.pin(&key, model, &routing, pool);
+    }
+
+    fn pin(&mut self, role: &str, model: String, routing: &Routing, pool: Vec<PoolAccount>) {
+        let session = self.request.session.model.provider;
         self.request.session.roles.set(role, Some(model.clone()));
-        let refused = pool.is_empty().then(|| refusal(self.providers, &routing, &self.request));
-        let provider = pool.first().map_or_else(|| served_by(&model, session.provider), |first| first.model.provider);
+        let refused = pool.is_empty().then(|| refusal(self.providers, routing, &self.request));
+        let provider = pool.first().map_or_else(|| served_by(&model, session), |first| first.model.provider);
         self.request.host.credentials.pinned.push(PinnedModel { model, provider, accounts: pool, refusal: refused });
     }
 
     fn other(&self, provider: ModelProvider) -> Option<OtherProvider> {
         let requires = &self.request.session.requires;
         let target = |_: Option<&str>| Target::only(requires, provider);
-        let Some(routing) = self.providers.route(&self.book, &self.facts(None, provider), &target) else {
+        let Some(routing) = self.providers.route(&self.book, &self.facts(Asks::default(), provider), &target) else {
             return self.providers.usable_key(provider).ok().map(|key| OtherProvider::new(provider, key));
         };
         routing.picks.iter().find_map(|pick| {
@@ -185,8 +222,12 @@ pub(crate) fn apply(providers: &ModelProviders, request: &mut PromptRequest) -> 
     asked.request.session.roles = request.session.roles.settled(&tiers);
     let session_tier = tiers.all().iter().find(|spec| spec.session).map(|spec| spec.name.clone());
     let main = asked.main(session_tier.as_deref());
+    let before = asked.request.session.roles.clone();
     for spec in tiers.roles() {
         asked.tier(&spec.name);
+    }
+    for spec in &domain::model_roles::FEATURES {
+        asked.purpose(spec.feature, &tiers, &before);
     }
     asked.request.host.credentials.other_models = asked.others();
     providers.advance(&asked.rotated);

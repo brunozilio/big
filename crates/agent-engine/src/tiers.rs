@@ -9,8 +9,18 @@ pub fn current() -> Arc<Tiers> {
     let listed = Tiers::read(&content::value(FILE, EXPORT).unwrap_or_default());
     let layers = content::layer_values(FILE, EXPORT);
     let tiers = Arc::new(listed.inheriting(layers.iter().map(Tiers::read)));
+    crate::config_schema::logged_once(&problems(&tiers));
     Tiers::declare(Arc::clone(&tiers));
     tiers
+}
+
+pub fn problems(tiers: &Tiers) -> Vec<String> {
+    tiers.unknown_purposes().into_iter().map(|(tier, word)| unknown(tier, word)).collect()
+}
+
+fn unknown(tier: &str, word: &str) -> String {
+    let known = domain::model_roles::purposes().collect::<Vec<_>>().join(", ");
+    format!("{FILE}: the tier {tier} names the purpose {word}, which does not exist, ignored; purposes: {known}")
 }
 
 #[cfg(any(test, feature = "test-support"))]

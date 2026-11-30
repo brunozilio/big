@@ -71,6 +71,10 @@ impl app::AiRouting for StoredRouting {
     fn role_fields(&self) -> Vec<String> {
         orchestrator::ai_routing::role_fields(&orchestrator::ai_routing::declared())
     }
+
+    fn purpose_fields(&self) -> Vec<String> {
+        orchestrator::ai_routing::purpose_fields(&orchestrator::ai_routing::declared())
+    }
 }
 
 pub fn install(shared: &Ctx) {

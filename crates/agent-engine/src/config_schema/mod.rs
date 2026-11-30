@@ -1,6 +1,7 @@
 mod check;
 mod mcp;
 mod settings;
+mod tiers;
 
 use std::sync::OnceLock;
 
@@ -10,6 +11,7 @@ pub use self::check::{Checked, logged_once};
 
 pub const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 pub const SETTINGS_FILE: &str = "schemas/settings.schema.json";
+pub const TIERS_FILE: &str = "sdk/tiers.ts";
 pub const MCP_FILE: &str = "schemas/mcp.schema.json";
 
 pub fn settings() -> Value {
@@ -26,6 +28,10 @@ fn with_plugins() -> Value {
 
 pub fn mcp() -> Value {
     mcp::schema()
+}
+
+pub fn tier_types() -> String {
+    tiers::types()
 }
 
 pub fn published() -> [(&'static str, Value); 2] {

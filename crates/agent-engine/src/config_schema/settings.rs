@@ -34,6 +34,11 @@ fn model(about: &str) -> Value {
     json!({ "type": ["string", "null"], "description": about })
 }
 
+fn deprecated(mut schema: Value) -> Value {
+    schema["deprecated"] = Value::Bool(true);
+    schema
+}
+
 fn names(about: &str) -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "description": about })
 }
@@ -54,7 +59,9 @@ fn properties() -> Value {
             "description": "Characters of a command's output the agent sees; past it, the start and the end are kept \
                             and the whole output is saved to a file the agent is pointed to."
         },
-        "smallModel": model("Model for background chores: titles, effort picks, web reading."),
+        "models": map_of(model("A model name."), "Model of each tier of model-tiers.ts or purpose of the app's own \
+                          background work (background is all of it), by name."),
+        "smallModel": deprecated(model("The same as models.background, except for session chores and device tools.")),
         "escalationModel": model("Where a call the agent keeps failing is sent. Read only from your own files."),
         "fallbackModel": {
             "type": ["string", "array", "null"],

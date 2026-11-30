@@ -94,6 +94,19 @@ impl SessionCommand {
         matches!(self, Self::Title | Self::Permissions | Self::Answer)
     }
 
+    pub const fn feature(self) -> Option<crate::model_roles::Feature> {
+        use crate::model_roles::Feature;
+        match self {
+            Self::Title => Some(Feature::Title),
+            Self::Suggest => Some(Feature::Suggestion),
+            Self::Recap => Some(Feature::Recap),
+            Self::Side => Some(Feature::SideQuestion),
+            Self::Learn => Some(Feature::Learning),
+            Self::Permissions => Some(Feature::PermissionSuggestions),
+            _ => None,
+        }
+    }
+
     pub const fn origin(self) -> crate::origin::Origin {
         use crate::origin::Origin;
         match self {

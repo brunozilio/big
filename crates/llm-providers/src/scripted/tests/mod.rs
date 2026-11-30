@@ -72,6 +72,11 @@ export function ways() { return [{ key: "sub", holder: "person" },
         (crate::price_date(&loaded, "api_key"), crate::price_date(&loaded, "sub")),
         ("2026-11-29".into(), "2026-01-01".into())
     );
+    assert_eq!(loaded.tier_model("background"), Some("m-0"), "the old field is the background model");
+    let newer = r#"export function provider() { return { id: "newer", name: "Newer", smallModel: "old", tierModels: { Background: "new", title: "t" } }; }"#;
+    let newer = fixture("newer", &[("index.ts", newer)]);
+    let named = ["background", "title", "recap"].map(|tier| newer.tier_model(tier));
+    assert_eq!(named, [Some("new"), Some("t"), None], "the new form wins over the old field");
     let tiers = ["main", "plan", "small", "explore"].map(|tier| loaded.tier_model(tier));
     assert_eq!(tiers, [Some("m-1"), Some("m-2"), None, None]);
     let listed = json!([{ "name": "main" }, { "name": "small", "purposes": ["background"] }]);

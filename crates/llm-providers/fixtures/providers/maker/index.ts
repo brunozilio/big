@@ -16,7 +16,7 @@ export function provider() {
     owns: ["mk-"],
     makers: [["mk", LOGO]],
     aliases: { small: "mk-small-2", large: "mk-large-2" },
-    smallModel: "mk-small-2",
+    tierModels: { background: "mk-small-2" },
     priceDate: "2026-01-01",
     basis: "subscription",
     prices: {

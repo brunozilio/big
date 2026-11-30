@@ -46,7 +46,7 @@ impl Review for FollowThrough {
 }
 
 fn judge_request(agent: &Agent<'_>, request: &str, answer: &str) -> TurnRequest {
-    let small = agent.workspace.models.small_model.as_deref();
+    let small = agent.workspace.models.for_feature(domain::model_roles::Feature::FollowThrough);
     let template =
         crate::tools::builtin::web::guarded::reader(
         small,

@@ -17,18 +17,20 @@ fn text_of(schema: &Value) -> String {
 #[test]
 fn the_published_schemas_are_what_the_loaders_check() {
     let folder = content_folder();
+    let mut texts: Vec<(&str, String)> = published().iter().map(|(name, schema)| (*name, text_of(schema))).collect();
+    texts.push((TIERS_FILE, tier_types()));
     if std::env::var_os(UPDATE).is_some() {
-        for (name, schema) in published() {
+        for (name, text) in texts {
             let path = folder.join(name);
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("the schemas folder");
-            std::fs::write(path, text_of(&schema)).expect("a schema");
+            std::fs::write(path, text).expect("a schema");
         }
         return;
     }
-    for (name, schema) in published() {
+    for (name, text) in texts {
         let committed = std::fs::read_to_string(folder.join(name)).unwrap_or_default();
         assert!(
-            committed == text_of(&schema),
+            committed == text,
             "content/{name} is not what the loaders check now: run `cargo run -p xtask -- schemas`"
         );
     }

@@ -18,7 +18,7 @@ pub struct Settings {
     #[serde(default)]
     pub fallbacks: Vec<String>,
     #[serde(default)]
-    pub small_model: Option<String>,
+    pub models: Vec<(ModelKey, Option<String>)>,
     #[serde(default)]
     pub mcp_approval: domain::mcp_config::McpApproval,
     #[serde(default)]
@@ -32,6 +32,20 @@ pub struct Settings {
     pub skipped_files: Vec<PathBuf>,
     #[serde(default)]
     pub bash_output: domain::output::OutputLimit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ModelKey {
+    SmallModel,
+    Named(String),
+}
+
+#[cfg(test)]
+impl Settings {
+    fn small_model(&self) -> Option<&str> {
+        let set = self.models.iter().rev().find(|(key, _)| *key == ModelKey::SmallModel);
+        set.and_then(|(_, model)| model.as_deref())
+    }
 }
 
 fn model_name(value: &Value, key: &str) -> Result<Option<String>, String> {
@@ -93,12 +107,27 @@ pub fn load(scope: &Scope) -> Result<Settings, String> {
             Err(error) => skipped.push((path, error)),
         }
     }
+    problems.extend(unknown_models(&merged.models));
+    problems.extend(crate::tiers::problems(&crate::tiers::current()));
     problems.extend(skipped.iter().map(|(path, error)| skipped_layer(path, error)));
     merged.skipped_files = skipped.into_iter().map(|(path, _)| path).collect();
     merged.notices = Vec::new();
     crate::config_schema::logged_once(&problems);
     merged.notices.extend(problems);
     Ok(merged)
+}
+
+fn unknown_models(models: &[(ModelKey, Option<String>)]) -> Vec<String> {
+    let tiers = crate::tiers::current();
+    let mut unknown = Vec::new();
+    for (key, _) in models {
+        let ModelKey::Named(name) = key else { continue };
+        if tiers.role_named(name).is_none() {
+            unknown.push(format!("models.{name}: not a model tier or a purpose, ignored"));
+        }
+    }
+    unknown.dedup();
+    unknown
 }
 
 fn roots(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
@@ -200,7 +229,11 @@ impl Layer<'_> {
             merged.fallbacks = model_names(value, "fallbackModel")?;
         }
         if let Some(value) = settings.get("smallModel") {
-            merged.small_model = model_name(value, "smallModel")?;
+            merged.models.push((ModelKey::SmallModel, model_name(value, "smallModel")?));
+        }
+        for (name, value) in settings.get("models").and_then(Value::as_object).into_iter().flatten() {
+            let model = model_name(value, &format!("models.{name}"))?;
+            merged.models.push((ModelKey::Named(name.clone()), model));
         }
         Ok(())
     }

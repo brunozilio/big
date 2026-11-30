@@ -1,6 +1,6 @@
 use domain::billing::Basis;
 use serde::Deserialize;
-use domain::model_roles::Tiers;
+use domain::model_roles::{BACKGROUND, Tiers};
 use serde_json::Value;
 
 use crate::{Config, Provider};
@@ -42,7 +42,7 @@ pub fn declared_tier(provider: &dyn Provider, method: &str, tiers: &Tiers, tier:
     let listed = tiers.known(tier);
     let names: Vec<&str> = listed.map_or_else(|| vec![tier], |spec| spec.names().collect());
     let own = names.into_iter().find_map(|name| tier_model(provider, method, name));
-    own.or_else(|| provider.small_model().filter(|_| tiers.is_background(tier)).map(str::to_owned))
+    own.or_else(|| tiers.is_background(tier).then(|| tier_model(provider, method, BACKGROUND)).flatten())
 }
 
 pub fn catalog_tiers(provider: &dyn Provider, method: &str) -> bool {

@@ -2,6 +2,14 @@ use serde_json::{Value, json};
 
 use super::*;
 
+#[test]
+fn a_tier_naming_a_purpose_that_does_not_exist_is_a_finding() {
+    let folder = tempfile::tempdir().expect("folder");
+    let source = r#"export const tiers = [{ name: "small", purposes: ["background", "title", "titels"] }];"#;
+    std::fs::write(folder.path().join("model-tiers.ts"), source).expect("tiers");
+    assert_eq!(tiers(folder.path()), ["conformance model-tiers.ts: the tier small names the unknown purpose titels"]);
+}
+
 const LISTS: &str = r#"import { fetchJson, text, unknownAction } from "sdk/connectors/index.ts";
 
 export function provider() {

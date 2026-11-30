@@ -55,8 +55,8 @@ fn short_names_and_the_small_model_are_what_each_provider_declares() {
     assert_eq!(maker.alias("small"), Some("mk-small-2"));
     assert_eq!(maker.alias("other"), None);
     assert_eq!(found("reseller-sub").alias("small"), None);
-    assert_eq!(maker.small_model(), Some("mk-small-2"));
-    assert_eq!(found("reseller-sub").small_model(), None);
+    assert_eq!(maker.tier_model("background"), Some("mk-small-2"));
+    assert_eq!(found("reseller-sub").tier_model("background"), None);
 }
 
 #[test]

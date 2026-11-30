@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::model_roles::ModelRoles;
+use domain::model_roles::{Feature, ModelRoles};
 
 use super::equip::{MainAgent, Toolbox};
 use super::load_session::LoadedSession;
@@ -36,7 +36,7 @@ impl Job {
         workspace.teammate = crate::team::Me::of(workspace.home.as_deref(), self.request.session.teammate.as_ref());
         workspace.models.fallbacks = roles::fallbacks(&self.request.session, &settings.fallbacks);
         workspace.models.requires = self.requires();
-        workspace.models.small_model = self.small_model(&roles, settings.small_model.as_deref());
+        self.settle_chores(&roles, &mut workspace.models);
         workspace.models.roles = roles;
         workspace.services.network = Some(tools::Network(Arc::clone(&self.mcp)));
         workspace.services.search = self.source.searcher(&self.request).map(tools::WebSearcher);
@@ -57,10 +57,28 @@ impl Job {
         Ok(Runtime { workspace, toolbox, main, worktree })
     }
 
-    pub(in crate::engine) fn small_model(&self, roles: &ModelRoles, set: Option<&str>) -> Option<String> {
+    fn settle_chores(&self, roles: &ModelRoles, models: &mut tools::Models) {
+        let catalog = self.source.catalog(&self.request);
+        let session = &self.request.session.model;
+        models.small_model = self.small_model(roles, None, &catalog);
+        models.features = small_model::separate(session, &models.tiers, roles, &catalog)
+            .into_iter()
+            .map(|(feature, choice)| (feature, self.usable(choice)))
+            .collect();
+    }
+
+    pub(in crate::engine) fn small_model(
+        &self,
+        roles: &ModelRoles,
+        feature: Option<Feature>,
+        catalog: &[domain::ModelOption],
+    ) -> Option<String> {
         let tiers = crate::tiers::current();
-        let asked = small_model::Background { tiers: &tiers, roles, set };
-        let small = small_model::pick(&self.request.session.model, &asked, &self.source.catalog(&self.request));
+        let asked = small_model::Chore { tiers: &tiers, roles, feature };
+        self.usable(small_model::pick(&self.request.session.model, &asked, catalog))
+    }
+
+    fn usable(&self, small: domain::small_model::SmallChoice) -> Option<String> {
         if let Some(why) = &small.ignored {
             tracing::warn!("{why}");
         }

@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use crate::approval::PermissionMode;
 
+mod feature;
 mod purpose;
+pub use feature::{BACKGROUND, FEATURES, Feature, FeatureSpec, purposes, role_key};
 pub use purpose::Purpose;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,6 +138,37 @@ impl Tiers {
         self.serving(Purpose::Background).filter(|spec| !spec.session)
     }
 
+    pub fn own(&self, feature: Feature) -> Option<&TierSpec> {
+        let group = self.background().map(|spec| spec.name.as_str());
+        self.serving(Purpose::Feature(feature)).filter(|spec| group != Some(spec.name.as_str()))
+    }
+
+    pub fn for_feature(&self, feature: Feature) -> Option<&TierSpec> {
+        self.own(feature).or_else(|| self.background())
+    }
+
+    pub fn unknown_purposes(&self) -> Vec<(&str, &str)> {
+        let known = |word: &str| purposes().any(|name| name.eq_ignore_ascii_case(word));
+        let listed = self.listed.iter().flat_map(|spec| {
+            spec.purposes.iter().flatten().map(|word| (spec.name.as_str(), word.as_str()))
+        });
+        listed.filter(|(_, word)| !known(word)).collect()
+    }
+
+    pub fn background_key(&self) -> String {
+        self.background().map_or_else(|| role_key(BACKGROUND), |spec| spec.name.clone())
+    }
+
+    pub fn role_named(&self, text: &str) -> Option<String> {
+        if let Some(spec) = self.known(text) {
+            return (!spec.session).then(|| spec.name.clone());
+        }
+        match Feature::named(text) {
+            Some(feature) => Some(role_key(feature.name())),
+            None => text.trim().eq_ignore_ascii_case(BACKGROUND).then(|| self.background_key()),
+        }
+    }
+
     pub fn is_background(&self, name: &str) -> bool {
         self.background().is_some_and(|spec| self.known(name).is_some_and(|asked| asked.name == spec.name))
     }
@@ -238,9 +271,20 @@ impl ModelRoles {
         self.first(tiers, tier, chores).unwrap_or(session)
     }
 
-    pub fn for_background<'a>(&'a self, tiers: &Tiers) -> Option<&'a str> {
-        let chain = tiers.chain(&tiers.background()?.name);
+    pub fn chained(&self, tiers: &Tiers, tier: &str) -> Option<&str> {
+        let chain = tiers.chain(tier);
         chain.into_iter().take_while(|spec| !spec.session).find_map(|spec| self.get(&spec.name))
+    }
+
+    pub fn for_background(&self, tiers: &Tiers) -> Option<&str> {
+        match tiers.background() {
+            Some(spec) => self.chained(tiers, &spec.name),
+            None => self.get(&role_key(BACKGROUND)),
+        }
+    }
+
+    pub fn feature(&self, feature: Feature) -> Option<&str> {
+        self.get(&role_key(feature.name()))
     }
 }
 

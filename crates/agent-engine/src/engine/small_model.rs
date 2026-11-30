@@ -1,5 +1,5 @@
 use domain::data_policy::{Requires, Rerouted, Skipped};
-use domain::model_roles::{ModelRoles, Tiers};
+use domain::model_roles::{BACKGROUND, FEATURES, Feature, ModelRoles, TierSpec, Tiers};
 use domain::small_model::{Offered, SmallChoice, choose};
 use domain::{EngineEvent, ModelOption, ModelProvider};
 
@@ -67,34 +67,96 @@ impl ModelApi for OrSession<'_> {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Background<'a> {
+pub struct Chore<'a> {
     pub tiers: &'a Tiers,
     pub roles: &'a ModelRoles,
-    pub set: Option<&'a str>,
+    pub feature: Option<Feature>,
 }
 
-pub fn pick(session: &ModelOption, asked: &Background<'_>, catalog: &[ModelOption]) -> SmallChoice {
-    let provider = session.provider;
-    let roles = asked.roles.settled(asked.tiers);
-    let configured = roles.for_background(asked.tiers).or(asked.set);
-    if let Some(elsewhere) = configured.filter(|name| super::roles::elsewhere(name, provider)) {
-        return SmallChoice { model: Some(elsewhere.to_owned()), ..SmallChoice::default() };
-    }
-    let found = crate::providers::find(provider);
-    let configured = configured.map(|name| found.and_then(|provider| provider.alias(name)).unwrap_or(name));
-    let Some(tier) = asked.tiers.background() else {
-        return choose(&session.id, configured, None, &offered_by(provider, catalog, |_| None));
+pub type Featured = std::collections::BTreeMap<Feature, SmallChoice>;
+
+pub fn separate(session: &ModelOption, tiers: &Tiers, roles: &ModelRoles, catalog: &[ModelOption]) -> Featured {
+    let provider = crate::providers::find(session.provider);
+    let apart = |feature: Feature| {
+        roles.feature(feature).is_some()
+            || tiers.own(feature).is_some()
+            || provider.is_some_and(|provider| provider.tier_model(feature.name()).is_some())
     };
-    let chain = asked.tiers.chain(&tier.name);
-    let declared = found.and_then(|provider| {
-        let own = chain.iter().take_while(|spec| !spec.session).find_map(|spec| {
-            spec.names().find_map(|name| provider.tier_model(name))
-        });
-        own.or_else(|| provider.small_model())
+    let features = FEATURES.iter().map(|listed| listed.feature).filter(|feature| apart(*feature));
+    features.map(|feature| (feature, pick(session, &Chore { tiers, roles, feature: Some(feature) }, catalog))).collect()
+}
+
+pub fn pick(session: &ModelOption, asked: &Chore<'_>, catalog: &[ModelOption]) -> SmallChoice {
+    let roles = asked.roles.settled(asked.tiers);
+    let named = asked.feature.and_then(|feature| roles.feature(feature));
+    let own = named.map(|name| configured(session, name, None, &offered_by(session.provider, catalog, |_| None)));
+    let refused = match own {
+        Some(choice) if choice.model.is_some() => return choice,
+        Some(choice) => choice.ignored,
+        None => None,
+    };
+    let mut choice = match asked.feature.and_then(|feature| asked.tiers.own(feature)) {
+        Some(spec) => of_tier(session, asked.tiers, spec, (&roles, None), catalog),
+        None => in_background(session, asked, &roles, catalog),
+    };
+    choice.ignored = refused.or(choice.ignored);
+    choice
+}
+
+fn in_background(
+    session: &ModelOption,
+    asked: &Chore<'_>,
+    roles: &ModelRoles,
+    catalog: &[ModelOption],
+) -> SmallChoice {
+    if let Some(spec) = asked.tiers.background() {
+        return of_tier(session, asked.tiers, spec, (roles, asked.feature), catalog);
+    }
+    let offered = offered_by(session.provider, catalog, |_| None);
+    let declared = declared_for(session.provider, asked.feature);
+    match roles.for_background(asked.tiers) {
+        Some(name) => configured(session, name, declared, &offered),
+        None => choose(&session.id, None, declared, &offered),
+    }
+}
+
+fn of_tier(
+    session: &ModelOption,
+    tiers: &Tiers,
+    tier: &TierSpec,
+    (roles, unmapped): (&ModelRoles, Option<Feature>),
+    catalog: &[ModelOption],
+) -> SmallChoice {
+    if tier.session {
+        return SmallChoice::default();
+    }
+    let provider = crate::providers::find(session.provider);
+    let chain = tiers.chain(&tier.name);
+    let own = || chain.iter().take_while(|spec| !spec.session);
+    let shared = own().any(|spec| tiers.is_background(&spec.name));
+    let declared = declared_for(session.provider, unmapped).or_else(|| {
+        let listed = own().find_map(|spec| spec.names().find_map(|name| provider?.tier_model(name)));
+        listed.or_else(|| provider.filter(|_| shared)?.tier_model(BACKGROUND))
     });
-    let cheaper = chain.iter().all(|spec| !spec.session);
-    let rate = |id: &str| if cheaper { input_rate(found, id) } else { None };
-    choose(&session.id, configured, declared, &offered_by(provider, catalog, rate))
+    let cheaper = shared && chain.iter().all(|spec| !spec.session);
+    let rate = |id: &str| if cheaper { input_rate(provider, id) } else { None };
+    let offered = offered_by(session.provider, catalog, rate);
+    match roles.chained(tiers, &tier.name) {
+        Some(name) => configured(session, name, declared, &offered),
+        None => choose(&session.id, None, declared, &offered),
+    }
+}
+
+fn declared_for(provider: ModelProvider, feature: Option<Feature>) -> Option<&'static str> {
+    crate::providers::find(provider)?.tier_model(feature?.name())
+}
+
+fn configured(session: &ModelOption, name: &str, declared: Option<&str>, offered: &[Offered<'_>]) -> SmallChoice {
+    if super::roles::elsewhere(name, session.provider) {
+        return SmallChoice { model: Some(name.to_owned()), ..SmallChoice::default() };
+    }
+    let alias = crate::providers::find(session.provider).and_then(|provider| provider.alias(name));
+    choose(&session.id, Some(alias.unwrap_or(name)), declared, offered)
 }
 
 fn offered_by<'a>(
@@ -225,8 +287,9 @@ mod tests {
 
     fn pick(provider: ModelProvider, session: &str, set: Option<&str>, catalog: &[ModelOption]) -> SmallChoice {
         let tiers = crate::tiers::current();
-        let asked = Background { tiers: &tiers, roles: &ModelRoles::default(), set };
-        super::pick(&offered(provider, session), &asked, catalog)
+        let mut roles = ModelRoles::default();
+        roles.set(&tiers.background_key(), set.map(str::to_owned));
+        super::pick(&offered(provider, session), &Chore { tiers: &tiers, roles: &roles, feature: None }, catalog)
     }
 
     const MAKER: ModelProvider = ModelProvider::new("maker-sub");
@@ -291,9 +354,60 @@ mod tests {
     }
 
     fn picked(tiers: &Tiers, roles: &ModelRoles, set: Option<&str>) -> Option<String> {
+        let mut roles = roles.clone();
+        if let Some(set) = set {
+            roles.set(&tiers.background_key(), Some(set.into()));
+        }
+        featured(tiers, &roles, None).model
+    }
+
+    fn featured(tiers: &Tiers, roles: &ModelRoles, feature: Option<Feature>) -> SmallChoice {
         crate::providers::install_fixtures();
         let catalog = [offered(OTHER, "ot-big"), offered(OTHER, "ot-mid"), offered(OTHER, "ot-small")];
-        super::pick(&catalog[0], &Background { tiers, roles, set }, &catalog).model
+        super::pick(&catalog[0], &Chore { tiers, roles, feature }, &catalog)
+    }
+
+    fn title(tiers: &Tiers, roles: &ModelRoles) -> Option<String> {
+        featured(tiers, roles, Some(Feature::Title)).model
+    }
+
+    #[test]
+    fn a_mapped_purpose_takes_its_tier_s_model_and_the_tier_s_fallback_before_the_session_s() {
+        let mapped = tiers(serde_json::json!([
+            { "name": "small", "purposes": ["background"] },
+            { "name": "quick", "purposes": ["title"], "fallback": "small" },
+            { "name": "alone", "purposes": ["recap"] },
+        ]));
+        let mut roles = ModelRoles::default();
+        assert_eq!(title(&mapped, &roles).as_deref(), Some("ot-small"), "the group's, through the fallback");
+        assert_eq!(featured(&mapped, &roles, Some(Feature::Recap)).model, None, "the session's model answers");
+        roles.set("quick", Some("ot-mid".into()));
+        assert_eq!(title(&mapped, &roles).as_deref(), Some("ot-mid"));
+        assert_eq!(featured(&mapped, &roles, Some(Feature::Suggestion)).model.as_deref(), Some("ot-small"));
+    }
+
+    #[test]
+    fn a_purpose_s_own_model_wins_over_its_tier_and_one_not_offered_is_left_out() {
+        let all = crate::tiers::current();
+        let mut roles = ModelRoles::default();
+        roles.set(&domain::model_roles::role_key("title"), Some("ot-mid".into()));
+        assert_eq!(title(&all, &roles).as_deref(), Some("ot-mid"));
+        roles.set(&domain::model_roles::role_key("title"), Some("unlisted".into()));
+        let choice = featured(&all, &roles, Some(Feature::Title));
+        assert_eq!(choice.model.as_deref(), Some("ot-small"));
+        assert!(choice.ignored.is_some_and(|why| why.contains("unlisted")));
+    }
+
+    #[test]
+    fn a_provider_names_a_model_for_one_purpose_by_its_name() {
+        let all = crate::tiers::current();
+        let mut roles = ModelRoles::default();
+        let side = |roles: &ModelRoles| featured(&all, roles, Some(Feature::SideQuestion)).model;
+        assert_eq!(side(&roles).as_deref(), Some("ot-mid"));
+        roles.set("small", Some("ot-big".into()));
+        assert_eq!(side(&roles).as_deref(), Some("ot-big"), "what the user set for the group wins");
+        let apart = separate(&offered(OTHER, "ot-big"), &all, &ModelRoles::default(), &[]);
+        assert_eq!(apart.keys().collect::<Vec<_>>(), [&Feature::SideQuestion], "only what differs is worked out");
     }
 
     #[test]

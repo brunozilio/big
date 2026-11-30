@@ -198,6 +198,7 @@ pub struct Run<'a> {
     pub owner: Option<&'a str>,
     pub item: Option<&'a str>,
     pub role: Option<&'a str>,
+    pub purpose: Option<&'a str>,
     pub provider: Option<&'a str>,
     pub agent: Option<&'a str>,
 }

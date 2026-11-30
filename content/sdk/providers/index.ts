@@ -1,3 +1,5 @@
+import type { TierPurpose } from "../tiers.ts";
+
 export type Tokens = {
   access_token: string;
   refresh_token?: string;
@@ -28,7 +30,7 @@ export type Price = Rates & { tiers: Tier[]; laterDiscount?: number; search?: nu
 export type Prices = Record<string, Price | Price[]>;
 export type Basis = "subscription" | "api";
 export type WayUsage = { name?: string; prices?: Prices; priceDate?: string };
-export type TierModels = Record<string, string>;
+export type TierModels = Record<string, string> & Partial<Record<TierPurpose, string>>;
 export type TierPick = { tier: string; weight: string | null; way: string; models: Model[] };
 export type Training = "yes" | "no" | "unknown";
 export type Retention = number | "none" | "unknown";

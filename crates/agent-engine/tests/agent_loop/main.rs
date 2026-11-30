@@ -15,6 +15,7 @@ mod native_search;
 mod observers;
 mod permissions;
 mod plan_mode;
+mod purposes;
 mod redaction;
 mod repeats;
 mod plugin_install;

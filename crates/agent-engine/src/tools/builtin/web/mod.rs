@@ -9,7 +9,7 @@ pub fn read_by_a_reader(reader: &Reader, ran: &crate::tools::after::Ran<'_>, pag
     let (url, looking_for) = (field(ran.input, &reader.url), field(ran.input, &reader.looking_for));
     let (models, agent) = (&ran.workspace.models, ran.agent);
     let reader = guarded::reader(
-        models.small_model.as_deref(),
+        models.for_feature(domain::model_roles::Feature::Reading),
         agent.request,
         models.model.provider,
         domain::origin::Origin::Filter,

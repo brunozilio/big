@@ -112,7 +112,6 @@ pub struct ScriptedProvider {
     slot: u128,
     window: u64,
     framing: &'static str,
-    small: Option<&'static str>,
     tiers: Vec<(String, &'static str)>,
     catalog_tiers: bool,
     way_name: Value,
@@ -170,6 +169,23 @@ fn logo_of(root: Option<&std::path::Path>, folder: &str, logo: &str) -> String {
         .unwrap_or_default()
 }
 
+fn tier_models(
+    declared: &std::collections::BTreeMap<String, String>,
+    small: Option<&str>,
+) -> Vec<(String, &'static str)> {
+    use domain::model_roles::BACKGROUND;
+    let named = |(tier, model): (&str, &str)| {
+        let (tier, model) = (tier.trim().to_ascii_lowercase(), model.trim());
+        (!tier.is_empty() && !model.is_empty()).then(|| (tier, intern(model)))
+    };
+    let mut listed: Vec<(String, &'static str)> =
+        declared.iter().filter_map(|(tier, model)| named((tier, model))).collect();
+    if listed.iter().all(|(tier, _)| tier != BACKGROUND) {
+        listed.extend(small.and_then(|model| named((BACKGROUND, model))));
+    }
+    listed
+}
+
 fn slot_of(text: &str) -> u128 {
     let digits: String = text.trim_start_matches("0x").chars().filter(|c| *c != '_').collect();
     u128::from_str_radix(&digits, 16).unwrap_or_default()
@@ -220,14 +236,7 @@ impl ScriptedProvider {
             slot: slot_of(&declared.slot),
             window: declared.window,
             framing: intern(&declared.framing),
-            small: declared.small_model.as_deref().map(intern),
-            tiers: declared
-                .tier_models
-                .iter()
-                .map(|(tier, model)| (tier.trim().to_ascii_lowercase(), model.trim()))
-                .filter(|(tier, model)| !tier.is_empty() && !model.is_empty())
-                .map(|(tier, model)| (tier, intern(model)))
-                .collect(),
+            tiers: tier_models(&declared.tier_models, declared.small_model.as_deref()),
             catalog_tiers: declared.catalog_tiers,
             billing: std::sync::OnceLock::new(),
             way_name: declared.way_name,
@@ -445,9 +454,6 @@ impl Provider for ScriptedProvider {
             return true;
         }
         crate::serves(self, model)
-    }
-    fn small_model(&self) -> Option<&'static str> {
-        self.small
     }
     fn tier_model(&self, tier: &str) -> Option<&'static str> {
         self.own_tier(&tier.trim().to_ascii_lowercase())

@@ -282,6 +282,17 @@
         "null"
       ]
     },
+    "models": {
+      "additionalProperties": {
+        "description": "A model name.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description": "Model of each tier of model-tiers.ts or purpose of the app's own background work (background is all of it), by name.",
+      "type": "object"
+    },
     "permissions": {
       "additionalProperties": false,
       "description": "Extra folders.",
@@ -316,7 +327,8 @@
       "type": "object"
     },
     "smallModel": {
-      "description": "Model for background chores: titles, effort picks, web reading.",
+      "deprecated": true,
+      "description": "The same as models.background, except for session chores and device tools.",
       "type": [
         "string",
         "null"

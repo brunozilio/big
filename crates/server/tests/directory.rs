@@ -117,7 +117,7 @@ async fn a_routing_rule_on_a_group_matches_its_direct_members() {
     let member = format!("{GROUPS}/{payments}/people/{caio}");
     world.send(Method::PUT, &member, Some(json!({ "role": "member" }))).await;
     let fields = read_fields(&json!([{ "key": "group", "fact": "person.groups", "values": "groups" }]));
-    let run = Run { owner: Some(&caio), item: None, role: None, provider: None, agent: None };
+    let run = Run { owner: Some(&caio), item: None, role: None, purpose: None, provider: None, agent: None };
     let facts = orchestrator::ai_routing::facts_by(&world.store, run, &fields);
     let rule = |wanted: &str| -> AiRule {
         serde_json::from_value(json!({ "when": [{ "field": "group", "values": [wanted] }] })).expect("rule")

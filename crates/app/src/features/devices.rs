@@ -5,6 +5,7 @@ use agent_engine::ApiSource;
 use agent_engine::mcp::devices::{Reach, declared, server};
 use agent_engine::model::{BlockingTurn, TurnRequest};
 use agent_engine::transcript::Message;
+use domain::model_roles::Feature;
 use domain::{Effort, PromptRequest, RunId};
 
 use crate::ModelAsk;
@@ -41,15 +42,15 @@ fn apis() -> &'static ProviderApis {
 fn asker(request: &PromptRequest) -> Option<ModelAsk> {
     request.host.credentials.model.as_ref()?;
     let request = request.clone();
-    Some(Arc::new(move |system: &str, prompt: &str| ask_small(&request, system, prompt)))
+    Some(Arc::new(move |system: &str, prompt: &str| ask_small(apis(), &request, system, prompt)))
 }
 
-fn ask_small(request: &PromptRequest, system: &str, prompt: &str) -> Option<String> {
-    let apis = apis();
+fn ask_small(apis: &ProviderApis, request: &PromptRequest, system: &str, prompt: &str) -> Option<String> {
     let api = apis.api(request).ok()?;
     let model = &request.session.model;
     let tiers = agent_engine::tiers::current();
-    let asked = agent_engine::Background { tiers: &tiers, roles: &request.session.roles, set: None };
+    let roles = agent_engine::chore_roles(&tiers, request);
+    let asked = agent_engine::Chore { tiers: &tiers, roles: &roles, feature: Some(Feature::DeviceTools) };
     let small = agent_engine::pick_small_model(model, &asked, &apis.catalog(request));
     let turn = TurnRequest {
         model: small.model.unwrap_or_else(|| model.id.clone()),
@@ -124,6 +125,38 @@ mod tests {
         let services = testing::services(None).with_device_mcp(DeviceMcp::new(Arc::new(Silent)));
         let (prepared, _) = prepare(&Context { services: &services }, RunId::new(), request());
         assert!(prepared.host.credentials.mcp.is_empty());
+    }
+
+    fn asked_model(settings: &str, roles: &[(&str, &str)]) -> String {
+        use agent_engine::model::http::ScriptedHttp;
+        llm_providers::testing::install();
+        let home = tempfile::tempdir().expect("home");
+        std::fs::create_dir_all(home.path().join(brand::DIR)).expect("folder");
+        std::fs::write(home.path().join(brand::DIR).join("settings.json"), settings).expect("settings");
+        let repo = tempfile::tempdir().expect("repo");
+        let session = domain::ModelOption::new("m", "M").served_by(domain::ModelProvider::new("keyed"));
+        let mut request = PromptRequest::plain(repo.path().into(), "Look", session);
+        request.host.credentials.model = Some(domain::provider::ProviderKey::new("k"));
+        request.host.extensions.get_or_insert_with(Default::default).home = Some(home.path().into());
+        for (role, model) in roles {
+            request.session.roles.set(role, Some((*model).to_owned()));
+        }
+        let listed = r#"{"data":[{"id":"m"},{"id":"group"},{"id":"apart"}]}"#.to_owned();
+        let http = Arc::new(ScriptedHttp::new([(200, listed), (400, "{}".to_owned())]));
+        ask_small(&ProviderApis::new(http.clone()), &request, "s", "p");
+        let sent = http.sent();
+        let body: Value = serde_json::from_str(&sent[1].body).expect("body");
+        body["model"].as_str().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn a_device_s_tools_ask_their_own_purpose_s_model_then_the_group_s_then_the_session_s() {
+        let settings = r#"{"models":{"device-tools":"apart","background":"group"}}"#;
+        assert_eq!(asked_model(settings, &[]), "apart");
+        assert_eq!(asked_model(r#"{"models":{"background":"group","title":"apart"}}"#, &[]), "group");
+        assert_eq!(asked_model("{}", &[("small", "group")]), "group");
+        assert_eq!(asked_model("{}", &[]), "m");
+        assert_eq!(asked_model(r#"{"smallModel":"group"}"#, &[]), "m", "the old key never reached a device's tools");
     }
 
     #[test]

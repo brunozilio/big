@@ -11,6 +11,7 @@ use crate::secrets::InMemorySecretStore;
 const KEYED: ModelProvider = ModelProvider::new("keyed");
 const KEYED_TOO: ModelProvider = ModelProvider::new("keyed-too");
 const ROLE: &str = "role";
+const PURPOSE: &str = "purpose";
 
 struct Fixed(RoutingBook);
 
@@ -23,11 +24,16 @@ impl crate::AiRouting for Fixed {
         let mut facts = Facts::default().with("team", &["a"]);
         facts.set("person", run.owner.map(str::to_owned).into_iter().collect());
         facts.set(ROLE, run.role.map(str::to_owned).into_iter().collect());
+        facts.set(PURPOSE, run.purpose.map(str::to_owned).into_iter().collect());
         facts
     }
 
     fn role_fields(&self) -> Vec<String> {
         vec![ROLE.to_owned()]
+    }
+
+    fn purpose_fields(&self) -> Vec<String> {
+        vec![PURPOSE.to_owned()]
     }
 }
 
@@ -227,4 +233,38 @@ fn a_renamed_tier_and_an_added_one_are_routed_by_their_own_names() {
     let mut fresh = run("ana");
     apply(&providers, &mut fresh);
     assert_eq!(fresh.session.roles.get("chores"), Some("keyed-too:mini-too"));
+}
+
+#[test]
+fn a_rule_on_one_purpose_routes_only_that_background_work() {
+    let (providers, first, _, other) = rig();
+    let titles = rule(&format!(
+        r#"{{"id":"titles","when":[{{"field":"purpose","values":["title"]}}],"use":[{{"account":"{other}"}}],"model":"keyed-too:mini"}}"#
+    ));
+    let recaps = rule(&format!(
+        r#"{{"id":"recaps","when":[{{"field":"purpose","values":["recap"]}}],"use":[{{"account":"{other}"}}]}}"#
+    ));
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![titles, recaps, team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    let roles: Vec<(&str, &str)> = request.session.roles.iter().collect();
+    assert_eq!(roles, [("purpose:recap", "keyed-too:mini-too"), ("purpose:title", "keyed-too:mini")]);
+    assert_eq!(pooled(&request.host.credentials.model_pool)[0], ("…aaaa", "m", "team"), "the session keeps its rule");
+    let pinned = request.host.credentials.pinned.iter().find(|pinned| pinned.model == "keyed-too:mini").expect("pinned");
+    assert_eq!(pooled(&pinned.accounts)[0], ("…cccc", "keyed-too:mini", "titles"));
+}
+
+#[test]
+fn a_purpose_rule_that_lands_on_the_session_s_model_pins_nothing_over_the_session() {
+    let (providers, first, second, _) = rig();
+    let titles = rule(&format!(
+        r#"{{"id":"titles","when":[{{"field":"purpose","values":["title"]}}],"use":[{{"account":"{second}"}}],"model":"m"}}"#
+    ));
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![titles, team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    assert_eq!(request.session.roles.iter().collect::<Vec<_>>(), [("purpose:title", "m")]);
+    assert!(request.host.credentials.pinned.is_empty());
 }

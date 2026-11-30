@@ -1,14 +1,13 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use super::TierSpec;
+use super::{BACKGROUND, Feature, TierSpec};
 use crate::approval::PermissionMode;
-
-const BACKGROUND: &str = "background";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose<'a> {
     Background,
+    Feature(Feature),
     Mode(PermissionMode),
     Agent(&'a str),
 }
@@ -21,6 +20,7 @@ impl TierSpec {
     pub fn serves(&self, purpose: Purpose<'_>) -> bool {
         match purpose {
             Purpose::Background => says(&self.purposes, |word| word.eq_ignore_ascii_case(BACKGROUND)),
+            Purpose::Feature(feature) => says(&self.purposes, |word| Feature::named(word) == Some(feature)),
             Purpose::Mode(mode) => says(&self.modes, |word| crate::command::mode_named(word) == Some(mode)),
             Purpose::Agent(name) => says(&self.agents, |word| word == name),
         }

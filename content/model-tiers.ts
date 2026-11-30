@@ -1,4 +1,6 @@
-export const tiers = [
+import type { ModelTier } from "./sdk/tiers.ts";
+
+export const tiers: ModelTier[] = [
   {
     name: "main",
     about: "the session's own model",

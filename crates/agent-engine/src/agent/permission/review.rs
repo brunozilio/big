@@ -48,7 +48,7 @@ impl Agent<'_> {
     fn review_request(&self, asking: &Asking<'_>, system: String) -> TurnRequest {
         let models = &self.workspace.models;
         let small = crate::tools::builtin::web::guarded::reader(
-            models.small_model.as_deref(),
+            models.for_feature(domain::model_roles::Feature::PermissionReview),
             &self.request,
             models.model.provider,
             ORIGIN,

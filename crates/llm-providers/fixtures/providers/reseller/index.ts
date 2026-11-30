@@ -13,7 +13,7 @@ export function provider() {
     rank: 212,
     slot: "0x6669_7874_7572_6500_0000_0000_0000_0003",
     window: 100_000,
-    smallModel: "mk-small-r",
+    tierModels: { background: "mk-small-r" },
     priceDate: "2026-01-01",
     basis: "subscription",
     prices: {

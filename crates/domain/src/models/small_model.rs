@@ -23,7 +23,7 @@ pub fn choose(session: &str, configured: Option<&str>, declared: Option<&str>, c
             return choice;
         }
         choice.ignored =
-            Some(format!("smallModel {configured} is not offered by this session's provider, so it is not used"));
+            Some(format!("the model {configured} set for this work is not offered by this session's provider, so it is not used"));
     }
     if let Some(declared) = declared.filter(|declared| offers(declared)) {
         choice.model = Some(declared.to_owned());

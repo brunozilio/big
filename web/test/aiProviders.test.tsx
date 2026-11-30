@@ -146,6 +146,21 @@ describe('provedores de IA no modo mock', () => {
     expect(reached).toEqual([])
   })
 
+  test('uma regra escolhe a conta de uma finalidade', async () => {
+    const { api, view } = await opened()
+    fireEvent.click(view.getByRole('button', { name: /^Loja planeja com Opus/ }))
+    const editor = rule(view, 'r-store-plans')
+    fireEvent.click(within(editor).getByRole('button', { name: 'Condição' }))
+    fireEvent.keyDown(within(editor).getAllByRole('combobox', { name: 'Campo' })[2] as HTMLElement, { key: 'Enter' })
+    fireEvent.keyDown(await view.findByRole('option', { name: 'Finalidade' }, wait), { key: 'Enter' })
+    await pick(view, editor, 'Finalidade', 'Títulos')
+    const still = view.queryAllByRole('option')[0]
+    if (still) fireEvent.keyDown(still, { key: 'Escape' })
+    await saved(view)
+    const when = (await api.aiRouting()).rules[0]?.when
+    expect(when).toContainEqual({ field: 'purpose', values: ['title'] })
+  })
+
   test('cria um pool e o usa numa regra com uma condição a mais', async () => {
     const { api, view } = await opened()
     fireEvent.click(view.getByRole('button', { name: 'Novo pool' }))
