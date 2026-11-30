@@ -100,8 +100,24 @@ pub fn run(running: Running<'_>, stop: Arc<AtomicBool>) -> Result<Value, String>
 mod tests {
     use super::*;
 
+    const COUNTS: &str = r##"export const spec = { name: "zz-counts", description: "Count.", input: { type: "object" }, tools: ["Grep"] };
+export async function run(input: { pattern: string; path?: string }) {
+  if (!input.pattern) throw new Error("input.pattern is required");
+  const found = await Grep({ pattern: input.pattern, path: input.path, output_mode: "count" });
+  return { total: Object.values(found.counts ?? {}).reduce((sum: number, count: number) => sum + count, 0) };
+}
+"##;
+
+    fn banked() {
+        let folder = tempfile::tempdir().map(tempfile::TempDir::keep).expect("folder");
+        std::fs::create_dir_all(folder.join("scripts")).expect("dir");
+        std::fs::write(folder.join("scripts/zz-counts.ts"), COUNTS).expect("counts");
+        assert_eq!(content::use_folder(folder), Ok(()));
+    }
+
     #[test]
     fn a_banked_script_runs_without_an_agent_on_the_tools_it_declares() {
+        banked();
         let folder = tempfile::tempdir().expect("folder");
         std::fs::create_dir_all(folder.path().join("src/b")).expect("dirs");
         std::fs::write(folder.path().join("src/a.rs"), "// TODO one\n// TODO two\n").expect("a");
@@ -111,21 +127,21 @@ mod tests {
 
         let running = |name, input| Running { host: "script", name, input, cwd: folder.path() };
 
-        let result = run(running("count-matches", &input), Arc::clone(&stop)).expect("ran");
+        let result = run(running("zz-counts", &input), Arc::clone(&stop)).expect("ran");
 
         assert_eq!(result["total"], 3, "{result}");
-        assert_eq!(result["folders"][0], json!({ "path": "src", "count": 3 }), "{result}");
         let empty = json!({});
-        assert!(run(running("count-matches", &empty), Arc::clone(&stop)).is_err_and(|why| why.contains("pattern")));
+        assert!(run(running("zz-counts", &empty), Arc::clone(&stop)).is_err_and(|why| why.contains("pattern")));
         assert!(run(running("nothing-like-this", &input), stop).is_err());
     }
 
     #[test]
     fn what_a_host_offers_comes_from_its_declaration_and_an_undeclared_host_offers_nothing() {
+        banked();
         let folder = tempfile::tempdir().expect("folder");
         let stop = Arc::new(AtomicBool::new(false));
         let input = json!({ "pattern": "TODO", "path": folder.path().display().to_string() });
-        let anywhere = Running { host: "nowhere-declared", name: "count-matches", input: &input, cwd: folder.path() };
+        let anywhere = Running { host: "nowhere-declared", name: "zz-counts", input: &input, cwd: folder.path() };
         assert_eq!(run(anywhere, stop).expect("needs nothing beyond tools")["total"], 0);
     }
 }

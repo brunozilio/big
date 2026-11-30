@@ -11,8 +11,6 @@ mod bundle;
 pub mod config;
 mod edit;
 #[cfg(test)]
-mod factory_tests;
-#[cfg(test)]
 mod graph_tests;
 mod graphs;
 pub mod homes;

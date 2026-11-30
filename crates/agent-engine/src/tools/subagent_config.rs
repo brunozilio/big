@@ -349,10 +349,10 @@ mod tests {
         assert_eq!(named("main").model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
         assert_eq!(named("plan").model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
         assert_eq!(AgentConfig::default().model_in("mk-large-2", &models).as_deref(), Ok("mk-large-2"));
-        let explore = ("agents/explore.ts", content::builtin_text("agents/explore.ts").expect("shipped"));
-        let planning = ("agents/architect.ts", "export const spec = { name: \"architect\", model: \"plan\" };\nexport default `Plan.`;".to_owned());
+        let explore = ("agents/searcher.ts", "export const spec = { name: \"searcher\", model: \"explore\" };\nexport default `Search.`;");
+        let planning = ("agents/architect.ts", "export const spec = { name: \"architect\", model: \"plan\" };\nexport default `Plan.`;");
         for (path, source) in [explore, planning] {
-            let spec = script::exported(path, &source, "spec").expect("spec");
+            let spec = script::exported(path, source, "spec").expect("spec");
             assert!(spec["model"].as_str().and_then(|model| models.tiers.find(model)).is_some(), "{path}");
         }
     }

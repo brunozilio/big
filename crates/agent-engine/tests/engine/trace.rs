@@ -157,7 +157,7 @@ fn a_sub_agents_model_calls_and_tokens_are_kept_as_its_own() {
         ScriptedModel::reply(vec![Block::ToolUse {
             id: "e1".into(),
             name: "Agent".into(),
-            input: json!({"description": "Find it", "subagent_type": "Explore", "prompt": "Where is main?"}),
+            input: json!({"description": "Find it", "subagent_type": "general-purpose", "prompt": "Where is main?"}),
         }]),
         ScriptedModel::reply(vec![Block::Text("src/main.rs".into())]),
         ScriptedModel::reply(vec![Block::Text("It is in src/main.rs.".into())]),

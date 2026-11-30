@@ -401,10 +401,29 @@ mod tests {
     }
 
     fn agent() -> (String, String) {
-        let path = "agents/drafter.ts".to_owned();
-        let source = String::from_utf8(crate::builtin(&path).expect("shipped").to_vec()).expect("text");
-        (path, source)
+        ("agents/drafter.ts".to_owned(), DRAFTER.to_owned())
     }
+
+    const DRAFTER: &str = r##"export const spec = {
+  name: "drafter",
+  label: "Drafter",
+  description: "Writes drafts.",
+  tools: ["Read", "Grep", "mcp__*"],
+  disallowedTools: ["Edit", "Write"],
+  permissionMode: "plan",
+  observer: ["observer"],
+  avatar: {
+    shape: "drop",
+    color: "#f59e0b",
+  },
+};
+
+export default `You are a drafter.`;
+"##;
+
+    const OBSERVER: &str = r##"export const spec = { name: "observer", invocation: ["observer"], label: "Observer", description: "Watches." };
+export default `You watch.`;
+"##;
 
     const WORKFLOW: &str = "import { workflow } from \"sdk\";\nimport { draft, verify, deliver } from \"sdk/steps/general.js\";\n\nexport default workflow({\n  name: \"drafted\",\n  steps: [\n    draft({ agent: \"drafter\" }),\n    verify({ id: \"checks\", agent: \"verifier\", onFail: \"draft\", retries: 3 }),\n    deliver(),\n  ],\n});\n";
 
@@ -474,6 +493,11 @@ mod tests {
     fn an_agent_is_offered_the_modes_by_name_the_observers_that_say_so_and_keeps_an_old_mode_untouched() {
         let (path, source) = agent();
         let mut about = about("agents", &path, &source, &["spec", "default"]);
+        let folder = tempfile::tempdir().expect("folder");
+        std::fs::create_dir_all(folder.path().join("agents")).expect("dir");
+        std::fs::write(folder.path().join("agents/drafter.ts"), DRAFTER).expect("drafter");
+        std::fs::write(folder.path().join("agents/observer.ts"), OBSERVER).expect("observer");
+        assert_eq!(crate::use_folder(folder.path().to_path_buf()), Ok(()));
         about["paths"] = json!(["agents/drafter.ts", "agents/observer.ts"]);
         let fields = run("open", about.clone())["fields"].clone();
         let field =

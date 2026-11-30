@@ -23,6 +23,13 @@ fn request(dir: &tempfile::TempDir, role: &str, chosen: &str) -> PromptRequest {
     request
 }
 
+fn searcher(dir: &tempfile::TempDir) {
+    let agents = dir.path().join(brand::DIR).join("agents");
+    std::fs::create_dir_all(&agents).expect("agents dir");
+    let source = "export const spec = { name: \"searcher\", description: \"Searches.\", model: \"explore\" };\nexport default `Search.`;";
+    std::fs::write(agents.join("searcher.ts"), source).expect("agent");
+}
+
 fn agent_call(kind: &str) -> Block {
     Block::ToolUse {
         id: "agent".into(),
@@ -51,10 +58,11 @@ fn outside_plan_mode_the_session_model_does_the_work() {
 }
 
 #[test]
-fn the_explore_agent_runs_on_the_explore_model() {
+fn an_agent_on_the_explore_tier_runs_on_the_explore_model() {
     let dir = tempfile::tempdir().expect("dir");
+    searcher(&dir);
     let scripted = Arc::new(ScriptedModel::new([
-        ScriptedModel::reply(vec![agent_call("Explore")]),
+        ScriptedModel::reply(vec![agent_call("searcher")]),
         ScriptedModel::reply(vec![Block::Text("It is main.rs.".into())]),
         ScriptedModel::reply(vec![Block::Text("Found it.".into())]),
     ]));

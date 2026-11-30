@@ -10,10 +10,29 @@ const DRAFTED: &str = r#"import { workflow } from "sdk";
 export default workflow({ schema_version: 1, name: "drafted", steps: [] });
 "#;
 
+const DRAFTER: &str = r##"export const spec = {
+  name: "drafter",
+  label: "Drafter",
+  description: "Writes drafts.",
+  tools: ["Read", "Grep", "mcp__*"],
+  disallowedTools: ["Edit", "Write"],
+  permissionMode: "plan",
+  observer: ["observer"],
+  avatar: {
+    shape: "drop",
+    color: "#f59e0b",
+  },
+};
+
+export default `You are a drafter.`;
+"##;
+
 fn with_a_drafted_workflow() {
     let folder = tempfile::tempdir().map(tempfile::TempDir::keep).expect("folder");
     std::fs::create_dir_all(folder.join("workflows")).expect("workflows");
     std::fs::write(folder.join("workflows/drafted.ts"), DRAFTED).expect("drafted");
+    std::fs::create_dir_all(folder.join("agents")).expect("agents");
+    std::fs::write(folder.join("agents/drafter.ts"), DRAFTER).expect("drafter");
     let _ = content::use_folder(folder);
 }
 
@@ -42,6 +61,7 @@ async fn the_library_lists_what_the_content_declares_and_opens_an_agent_as_a_for
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_request_streams_back_the_changes_that_fit_the_item() {
+    with_a_drafted_workflow();
     let world = World::new().await;
     let asked = json!({
         "path": "agents/drafter.ts", "values": {}, "body": null, "source": null,
@@ -62,6 +82,7 @@ async fn a_chat_request_streams_back_the_changes_that_fit_the_item() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_request_takes_files_and_items_and_refuses_what_it_cannot_find() {
+    with_a_drafted_workflow();
     let world = World::new().await;
     let ask = |extra: Value| {
         let mut asked = json!({

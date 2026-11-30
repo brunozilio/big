@@ -6,9 +6,13 @@ export type Reply = (command: Command) => unknown;
 
 const plain = (value: unknown): any => JSON.parse(JSON.stringify(value ?? null));
 
-async function activated(name: string, item: any, journal: unknown[]): Promise<any> {
+export type Target = { workflow: string } | { step: string; options?: unknown };
+
+const targetOf = (named: string | Target): Target => (typeof named === "string" ? { workflow: named } : named);
+
+async function activated(named: string | Target, item: any, journal: unknown[]): Promise<any> {
   const { host } = await import("../content/sdk/index.js");
-  return plain(await host.activate(plain({ item, journal, start: 1000, seed: item.id, target: { workflow: name } })));
+  return plain(await host.activate(plain({ item, journal, start: 1000, seed: item.id, target: targetOf(named) })));
 }
 
 export async function described(name: string): Promise<any> {
@@ -16,7 +20,7 @@ export async function described(name: string): Promise<any> {
   return plain(host.describe()).workflows.find((found: any) => found.name === name);
 }
 
-export async function drive(name: string, item: any, reply: Reply): Promise<{ result: any; asked: Command[] }> {
+export async function drive(name: string | Target, item: any, reply: Reply): Promise<{ result: any; asked: Command[] }> {
   const journal: unknown[] = [];
   const asked: Command[] = [];
   for (let round = 0; round < 200; round += 1) {

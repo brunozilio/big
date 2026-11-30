@@ -225,15 +225,38 @@ mod tests {
     const AGENT: &str = crate::tools::names::REPL;
     const WORKFLOW: &str = "script";
 
+    const COUNTS: &str = r##"export const spec = {
+  name: "zz-counts", description: "Count zzmatches per folder.",
+  input: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] }, tools: ["Grep"],
+};
+export async function run(input: { pattern: string }) {
+  const found = await Grep({ pattern: input.pattern, output_mode: "count" });
+  return { total: Object.values(found.counts).reduce((sum: number, count: number) => sum + count, 0) };
+}
+"##;
+
+    const CHANGES: &str = r##"export const spec = { name: "zz-changes", description: "Summarize what changed.", input: { type: "object" }, tools: ["Bash"] };
+export async function run(input: { base?: string }) { return await $`git log`; }
+"##;
+
+    fn banked() {
+        let folder = tempfile::tempdir().map(tempfile::TempDir::keep).expect("folder");
+        std::fs::create_dir_all(folder.join("scripts")).expect("dir");
+        std::fs::write(folder.join("scripts/zz-counts.ts"), COUNTS).expect("counts");
+        std::fs::write(folder.join("scripts/zz-changes.ts"), CHANGES).expect("changes");
+        assert_eq!(content::use_folder(folder), Ok(()));
+    }
+
     #[test]
     fn the_shipped_scripts_are_in_the_bank_and_each_one_compiles() {
+        banked();
         let all = listed();
-        assert!(all.iter().any(|script| script.name == "branch-changes"), "{all:?}");
+        assert!(all.iter().any(|script| script.name == "zz-changes"), "{all:?}");
         for script in &all {
             assert!(script.spec["description"].as_str().is_some_and(|text| !text.is_empty()), "{}", script.name);
             let loaded = load(&script.name, AGENT, |_| true).expect("loads");
             assert_eq!(loaded["entry"], "run");
-            assert!(loaded["code"].as_str().is_some_and(|code| code.contains("return {")), "{loaded}");
+            assert!(loaded["code"].as_str().is_some_and(|code| code.contains("return")), "{loaded}");
         }
         let format = Format::declared().expect("format");
         assert!(format.in_bank("scripts/x.ts") && !format.in_bank("scripts/proposed/x.ts"));
@@ -244,18 +267,19 @@ mod tests {
 
     #[test]
     fn a_search_finds_scripts_by_what_they_do_and_says_which_tools_are_missing() {
-        let found = search("count matches per folder", AGENT, |tool| tool != "Grep").expect("search");
+        banked();
+        let found = search("zzmatches per folder", AGENT, |tool| tool != "Grep").expect("search");
         let first = &found[0];
-        assert_eq!(first["name"], "count-matches");
+        assert_eq!(first["name"], "zz-counts");
         assert_eq!(first["missing"], json!(["Grep"]));
-        assert_eq!(search("select:branch-changes", AGENT, |_| true).expect("select")[0]["name"], "branch-changes");
-        assert!(load("count-matches", AGENT, |tool| tool != "Grep").is_err_and(|why| why.contains("Grep")));
+        assert_eq!(search("select:zz-changes", AGENT, |_| true).expect("select")[0]["name"], "zz-changes");
+        assert!(load("zz-counts", AGENT, |tool| tool != "Grep").is_err_and(|why| why.contains("Grep")));
         assert!(load("nothing-like-this", AGENT, |_| true).is_err());
     }
 
     #[test]
     fn a_script_that_requires_an_agent_is_refused_up_front_where_none_is_offered() {
-        let source = "export const spec = { name: \"tuned\", tools: [\"Bash\"], requires: [\"agent\"] };\nexport async function run() { return await adaptScript(\"branch-changes\", \"x\"); }\n";
+        let source = "export const spec = { name: \"tuned\", tools: [\"Bash\"], requires: [\"agent\"] };\nexport async function run() { return await adaptScript(\"zz-changes\", \"x\"); }\n";
         assert_eq!(compile(source, AGENT, |_| true).expect("an agent offers it")["name"], "tuned");
         let refused = compile(source, WORKFLOW, |_| true).expect_err("a workflow does not");
         assert!(refused.contains("requires: [\"agent\"]") && refused.contains("a workflow step run"), "{refused}");
@@ -263,7 +287,8 @@ mod tests {
 
     #[test]
     fn the_small_model_adapts_a_script_and_only_code_that_compiles_comes_back() {
-        let input = json!({ "name": "branch-changes", "goal": "only the commits", "input": { "base": "main" } });
+        banked();
+        let input = json!({ "name": "zz-changes", "goal": "only the commits", "input": { "base": "main" } });
         let tools = vec!["Bash".to_owned()];
         let mut seen = String::new();
         let adapted = adapt(&input, &tools, |system, prompt| {
@@ -281,14 +306,15 @@ mod tests {
         assert_eq!(compile(source, AGENT, |_| true).expect("compiles")["name"], "commits");
         assert!(compile(source, AGENT, |tool| tool != "Bash").is_err());
         assert!(adapt(&input, &tools, |_, _| Ok("I cannot.".into())).is_err());
-        assert!(adapt(&json!({ "name": "branch-changes" }), &tools, |_, _| Ok(String::new())).is_err());
+        assert!(adapt(&json!({ "name": "zz-changes" }), &tools, |_, _| Ok(String::new())).is_err());
     }
 
     #[test]
     fn a_cell_runs_a_banked_script_with_the_tools_it_was_given() {
+        banked();
         use script::session::{Evaluate, Limits, Message, Session};
         let session = Session::with_helpers(crate::tools::repl::helpers());
-        let code = "await scripts['count-matches']({ pattern: 'TODO' })".to_owned();
+        let code = "await scripts['zz-counts']({ pattern: 'TODO' })".to_owned();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let messages =
             session.evaluate(Evaluate { code, functions: vec!["Grep".into()], limits: Limits::default(), stop });
@@ -314,7 +340,6 @@ mod tests {
         assert_eq!(asked, [domain::code_mode::LOAD_SCRIPT, "Grep"]);
         let result: Value = serde_json::from_str(&done.outcome.expect("ran")).expect("json");
         assert_eq!(result["total"], 6);
-        assert_eq!(result["folders"], json!([{ "path": "src", "count": 5 }, { "path": ".", "count": 1 }]));
     }
 
     struct Nothing;

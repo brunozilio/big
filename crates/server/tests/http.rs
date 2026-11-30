@@ -808,9 +808,20 @@ async fn requested(world: &World, wanted: impl Fn(&domain::PromptRequest) -> boo
     panic!("the agent never got that request")
 }
 
+const BTW: &str = r#"
+import { workflow } from "sdk";
+import { aside } from "sdk/steps";
+export default workflow({
+  name: "btw", aside: true, accepts: [], triggers: [], statuses: ["Conversando", "Feito"],
+  steps: [aside({ agent: "aside", status: "Conversando", doneStatus: "Feito" })],
+});
+"#;
+
+const ASIDE: &str = "---\nname: aside\ndescription: Answers.\npermissionMode: plan\n---\n\nAnswer it.\n";
+
 #[tokio::test(flavor = "multi_thread")]
 async fn btw_becomes_an_item_that_talks_in_the_application_folder_until_it_is_closed() {
-    let world = World::new().await;
+    let world = World::with(&[("workflows/btw.ts", BTW), ("agents/aside.md", ASIDE)], support::script()).await;
     let (app, _) = application(&world, "acme/web").await;
     let body = json!({ "text": " o swagger está atualizado? ", "application": app, "model": "auto" });
     let (status, item) = world.send(Method::POST, "/api/btw", Some(body)).await;

@@ -28,6 +28,20 @@ const only = step({ name: "only", async run(ctx) { return ctx.fail({ error: "sem
 export default workflow({ name: "failing", steps: [only({ retries: 0 })] });
 "#;
 
+const LOOPS: [(&str, &str); 2] = [("factory-evals", FACTORY_ESCAPED), ("factory-tune", FACTORY_RECURRING)];
+
+fn loops(world: &World) {
+    for (name, kind) in LOOPS {
+        let source = format!(
+            r#"import {{ workflow, step, on }} from "sdk";
+const look = step({{ name: "look", async run(ctx) {{ await ctx.waitHuman([]); return ctx.pass({{}}); }} }});
+export default workflow({{ name: "{name}", triggers: [on("{kind}")], steps: [look()] }});
+"#
+        );
+        world.workflow(name, &source);
+    }
+}
+
 async fn factory_items(kernel: &Handle, workflow: &str) -> Vec<WorkItem> {
     eventually(|| {
         let found: Vec<WorkItem> = kernel
@@ -46,6 +60,7 @@ async fn factory_items(kernel: &Handle, workflow: &str) -> Vec<WorkItem> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_gate_that_lets_a_defect_through_opens_the_meta_loop_once() {
     let world = World::new();
+    loops(&world);
     world.workflow("escaping", ESCAPING);
     let kernel = world.start().await;
     let id = kernel.create_item("escaping", json!({ "title": "x" })).expect("item");
@@ -70,6 +85,7 @@ async fn a_gate_that_lets_a_defect_through_opens_the_meta_loop_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_that_keeps_failing_opens_the_outer_loop_at_the_threshold() {
     let world = World::new();
+    loops(&world);
     world.workflow("failing", FAILING);
     let kernel = world.start().await;
     for round in 0..3 {
@@ -92,6 +108,7 @@ async fn a_step_that_keeps_failing_opens_the_outer_loop_at_the_threshold() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_already_being_tuned_does_not_open_another_loop_at_the_next_multiple() {
     let world = World::new();
+    loops(&world);
     world.workflow("failing", FAILING);
     let kernel = world.start().await;
     for round in 0..6 {
@@ -160,17 +177,4 @@ fn a_generation_changes_when_any_factory_file_changes() {
     put(&user, "factories/acme/agents/a.md", "dois");
     let (second, _) = crate::factory::fingerprint(&resources);
     assert_ne!(first, second);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_built_in_loops_load_and_declare_their_triggers() {
-    let world = World::new();
-    let kernel = world.start().await;
-    for (workflow, kind) in [("factory-tune", FACTORY_RECURRING), ("factory-evals", FACTORY_ESCAPED)] {
-        let described = kernel.describe_within(workflow, &Value::Null);
-        let shape = &described["workflows"][0];
-        assert_eq!(shape["name"], workflow);
-        assert_eq!(shape["triggers"][0]["kind"], kind);
-        assert!(shape["steps"].as_array().is_some_and(|steps| steps.len() >= 4), "{described}");
-    }
 }

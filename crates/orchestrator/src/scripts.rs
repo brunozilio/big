@@ -146,17 +146,26 @@ mod tests {
 
     const KEEPING: Keeping = Keeping { age: Duration::from_secs(3600), bytes: 1 << 20 };
 
+    fn banked() {
+        let folder = tempfile::tempdir().map(tempfile::TempDir::keep).expect("folder");
+        std::fs::create_dir_all(folder.join("scripts")).expect("dir");
+        let source = "export const spec = { name: \"zz-counts\", description: \"Count.\", input: { type: \"object\" }, tools: [] };\nexport async function run() { return { total: 3 }; }\n";
+        std::fs::write(folder.join("scripts/zz-counts.ts"), source).expect("counts");
+        assert_eq!(content::use_folder(folder), Ok(()));
+    }
+
     #[test]
     fn a_pure_result_is_found_again_by_the_same_script_and_input_only() {
+        banked();
         let data = tempfile::tempdir().expect("data");
         let now = SystemTime::now();
-        let first = fingerprinted(data.path(), "count-matches", &json!({ "pattern": "TODO" })).expect("print");
+        let first = fingerprinted(data.path(), "zz-counts", &json!({ "pattern": "TODO" })).expect("print");
         assert_eq!(first.parent(), Some(data.path().join(brand::workflow::FINGERPRINT_FOLDER.get()).as_path()));
         assert_eq!(reused(&first, KEEPING, now), None);
         remember(&first, &json!({ "total": 3 }), KEEPING);
-        let again = fingerprinted(data.path(), "count-matches", &json!({ "pattern": "TODO" })).expect("print");
+        let again = fingerprinted(data.path(), "zz-counts", &json!({ "pattern": "TODO" })).expect("print");
         assert_eq!(reused(&again, KEEPING, now), Some(json!({ "total": 3 })));
-        let other = fingerprinted(data.path(), "count-matches", &json!({ "pattern": "FIXME" })).expect("print");
+        let other = fingerprinted(data.path(), "zz-counts", &json!({ "pattern": "FIXME" })).expect("print");
         assert_eq!(reused(&other, KEEPING, now), None);
         assert!(fingerprinted(data.path(), "nothing-like-this", &json!({})).is_err());
         let later = now + Duration::from_secs(7200);

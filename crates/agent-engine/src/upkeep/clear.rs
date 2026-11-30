@@ -54,9 +54,9 @@ mod tests {
 
     #[test]
     fn the_tools_that_declare_it_are_the_ones_whose_results_are_cleared() {
-        let mut names = clearable();
-        names.sort();
-        assert_eq!(names, ["Bash", "BashOutput", "Glob", "Grep", "Read", "WebFetch", "WebSearch"]);
+        let names = clearable();
+        assert!(["Bash", "Read"].iter().all(|name| names.iter().any(|known| known == name)), "{names:?}");
+        assert!(!names.iter().any(|name| name == "Agent" || name == "Edit"), "{names:?}");
     }
 
     fn contents(history: &[Message]) -> Vec<String> {

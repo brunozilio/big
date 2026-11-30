@@ -90,42 +90,6 @@ export default workflow({
     assert_eq!(result["state"], "completed", "{result}");
 }
 
-fn btw_workflow() -> String {
-    let text = super::builtin_text("workflows/btw.ts").expect("the side question workflow is built in");
-    source("workflows/btw.ts", &text)
-}
-
-#[test]
-fn a_side_question_talks_in_the_application_folder_until_the_person_closes_it() {
-    let described = call(&btw_workflow(), "host.describe", &[]);
-    assert_eq!(described["workflows"][0]["accepts"], json!([]), "only the side question route picks it");
-    assert_eq!(described["workflows"][0]["aside"], true, "it declares it answers side questions");
-    assert_eq!(described["workflows"][0]["statuses"], json!(["Conversando", "Feito"]));
-    let item = json!({ "id": "i9", "workflow": "pergunta", "title": "swagger", "labels": [], "branch": null,
-        "description": "o swagger está atualizado?", "input": null });
-    let mut waits = 0;
-    let (result, asked) = drive(&btw_workflow(), &item, |command| match command["kind"].as_str()? {
-        "agent" => Some(json!({ "session": "s9", "text": "sim" })),
-        "wait.human" => {
-            waits += 1;
-            Some(json!({ "action": if waits < 2 { "other" } else { "close" } }))
-        }
-        "status.set" => Some(Value::Null),
-        _ => None,
-    });
-    assert_eq!(result["state"], "completed", "{result}");
-    let ran = of_kind(&asked, "agent");
-    assert_eq!(ran.len(), 1);
-    assert_eq!(ran[0]["args"]["inPlace"], json!(true));
-    assert_eq!(ran[0]["args"]["mode"], "plan");
-    assert!(ran[0]["args"]["worktree"].is_null(), "no worktree");
-    assert_eq!(ran[0]["args"]["input"]["prompt"], "o swagger está atualizado?");
-    let statuses: Vec<&Value> =
-        of_kind(&asked, "status.set").into_iter().map(|command| &command["args"]["name"]).collect();
-    assert_eq!(statuses, [&json!("Conversando"), &json!("Feito")]);
-    assert!(of_kind(&asked, "call").is_empty(), "no desk, no proposal");
-}
-
 const ASKING: &str = r#"
 import { workflow } from "sdk";
 import { ask } from "sdk/steps";

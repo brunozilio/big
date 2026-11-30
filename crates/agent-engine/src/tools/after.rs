@@ -52,7 +52,7 @@ mod tests {
             let tool = crate::tools::named(name).expect("shipped");
             crate::tools::traits::of(tool.as_ref()).cloned().expect("traits")
         };
-        for name in ["Read", "Bash", "WebSearch"] {
+        for name in ["Read", "Bash", "Grep"] {
             assert!(traits(name).reader.is_none(), "{name}");
         }
         assert!(traits("Read").kept_whole && traits("Bash").kept_whole, "they cut their own output");

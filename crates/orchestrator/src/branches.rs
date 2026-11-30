@@ -97,10 +97,13 @@ mod tests {
 
     const FLOWING: &str = "import { workflow } from \"sdk\";\nimport { branches } from \"../branches.ts\";\nexport default workflow({ schema_version: 1, name: \"flowing\", branches });\n";
 
+    const PLAIN: &str = "import { workflow } from \"sdk\";\nexport default workflow({ schema_version: 1, name: \"plain\", steps: [] });\n";
+
     fn stamped(workflow: &str, kind: &str, git: Value) -> Value {
         let repo = tempfile::tempdir().expect("repo");
         std::fs::create_dir_all(repo.path().join("workflows")).expect("workflows");
         std::fs::write(repo.path().join("workflows/flowing.ts"), FLOWING).expect("workflow");
+        std::fs::write(repo.path().join("workflows/plain.ts"), PLAIN).expect("workflow");
         std::fs::write(repo.path().join("branches.ts"), crate::tests::BRANCHES).expect("branches");
         let resources = Resources::new(Some(repo.path().to_path_buf()), None, Arc::new(content::builtin_text));
         let script = Script::load(&resources, workflow).expect("workflow");
@@ -113,7 +116,8 @@ mod tests {
     fn whatever_the_workflow_s_rule_answers_is_kept_for_each_repository() {
         let git = stamped("flowing", "Bug", Value::Null);
         let steps = json!([{ "from": "next", "into": "main" }]);
-        let full = json!({ "head": "lane/OPS-7-corrigir-o-login-do-app", "base": "next", "label": "lane", "steps": steps });
+        let full =
+            json!({ "head": "lane/OPS-7-corrigir-o-login-do-app", "base": "next", "label": "lane", "steps": steps });
         assert_eq!(git["r1"], full);
         assert_eq!(git["r2"], json!({ "head": "lane/OPS-7-corrigir-o-login-do-app", "label": "lane" }));
     }
@@ -128,7 +132,7 @@ mod tests {
 
     #[test]
     fn a_workflow_without_a_branch_rule_leaves_the_git_choices_alone() {
-        let git = stamped("btw", "Bug", Value::Null);
+        let git = stamped("plain", "Bug", Value::Null);
         assert_eq!(git, Value::Null);
     }
 }

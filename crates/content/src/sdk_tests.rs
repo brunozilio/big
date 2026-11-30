@@ -113,24 +113,6 @@ fn every_sdk_file_is_built_in_and_names_no_provider() {
 }
 
 #[test]
-fn the_workflow_agents_are_built_in_with_a_header() {
-    for (name, color) in [
-        ("factory-engineer", "#a855f7"),
-        ("eval-engineer", "#f59e0b"),
-    ] {
-        let path = format!("agents/{name}.ts");
-        let text = super::builtin_text(&path).expect("built in");
-        let spec = script::exported(&path, &text, "spec").unwrap_or_else(|error| panic!("{name}: {error}"));
-        for key in ["name", "label", "description", "tools", "permissionMode", "skills", "avatar"] {
-            assert!(!spec[key].is_null(), "{name} lacks {key}");
-        }
-        assert!(script::exported(&path, &text, "default").expect("body").is_string(), "{name} has a body");
-        let header = spec.to_string();
-        assert!(header.contains(color), "{name} keeps its color");
-    }
-}
-
-#[test]
 fn the_runtime_loads_and_describes_what_it_registered() {
     let host: Arc<dyn script::Host> = Arc::new(NoHost);
     let stop = Arc::new(AtomicBool::new(false));

@@ -488,7 +488,7 @@ pub struct World {
     pub client: app::Client,
 }
 
-fn script() -> Vec<EngineEvent> {
+pub fn script() -> Vec<EngineEvent> {
     vec![
         EngineEvent::SessionStarted(SessionId(SESSION.into())),
         EngineEvent::TextDelta("feito".into()),

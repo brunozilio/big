@@ -3,12 +3,56 @@ use std::path::{Path, PathBuf};
 
 const FOLDERS: [&str; 2] = ["content/connectors", "content/providers"];
 
-const NOT_A_PROVIDER: [&str; 4] = ["mcp", "quick", "prices", "wires"];
+const NOT_A_PROVIDER: [&str; 2] = ["mcp", "quick"];
 
-const KNOWN: [&str; 24] = [
-    "anthropic", "antigravity", "bedrock", "chatgpt", "claude", "codex", "copilot", "datadog", "deepseek", "figma",
-    "gemini", "gpt", "grok", "kiro", "llamacpp", "mistral", "ollama", "openai", "openrouter", "qwen", "vertex",
-    "veracode", "xai", "zephyr",
+const KNOWN: [&str; 33] = [
+    "anthropic",
+    "antigravity",
+    "atlassian",
+    "aws",
+    "azure",
+    "bedrock",
+    "bitbucket",
+    "chatgpt",
+    "claude",
+    "codex",
+    "copilot",
+    "datadog",
+    "deepseek",
+    "duckduckgo",
+    "figma",
+    "gemini",
+    "github",
+    "gitlab",
+    "gpt",
+    "grok",
+    "jira",
+    "kiro",
+    "llamacpp",
+    "mistral",
+    "ollama",
+    "openai",
+    "openrouter",
+    "qwen",
+    "sonarqube",
+    "vertex",
+    "veracode",
+    "xai",
+    "zephyr",
+];
+
+const ANY: &str = "*";
+
+const EXCEPTIONS: [(&str, &str); 9] = [
+    ("config.toml", "claude"),
+    ("content/prompts/auto-mode.md", "aws"),
+    ("content/prompts/auto-mode.md", "azure"),
+    ("content/prompts/auto-mode.md", "codex"),
+    ("content/prompts/system.js", "github"),
+    ("content/tools/WebSearch.ts", "duckduckgo"),
+    ("crates/server/src/discover.rs", "github"),
+    ("web/src/api/mock/", ANY),
+    ("web/src/i18n/messages/mock.ts", ANY),
 ];
 
 pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -18,6 +62,9 @@ pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> 
     for folder in SPOKEN {
         text_files(&root.join(folder), &mut files);
     }
+    files.push(root.join(CONFIG));
+    files.retain(|file| file.is_file());
+    let mut used = BTreeSet::new();
     let mut found = BTreeSet::new();
     for file in files {
         let shown = shown(root, &file);
@@ -31,6 +78,10 @@ pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> 
         for line in code.lines() {
             let lowered = line.to_ascii_lowercase();
             for name in names.iter().filter(|name| mentions(&lowered, name)) {
+                if let Some(at) = excepted(&shown, name) {
+                    used.insert(at);
+                    continue;
+                }
                 let finding = format!("provider-name {shown}: {name}: {}", line.trim());
                 let count = seen.entry(finding.clone()).or_default();
                 *count += 1;
@@ -38,7 +89,20 @@ pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> 
             }
         }
     }
+    if root.join(CONFIG).is_file() {
+        let stale = EXCEPTIONS.iter().enumerate().filter(|(at, _)| !used.contains(at));
+        found.extend(
+            stale.map(|(_, (path, name))| format!("provider-name {path}: {name}: this exception is no longer used")),
+        );
+    }
     Ok(found.into_iter().collect())
+}
+
+fn excepted(shown: &str, name: &str) -> Option<usize> {
+    EXCEPTIONS.iter().position(|(path, allowed)| {
+        let here = if path.ends_with('/') { shown.starts_with(path) } else { shown == *path };
+        here && (*allowed == ANY || *allowed == name)
+    })
 }
 
 fn names(root: &Path) -> Vec<String> {
@@ -57,7 +121,29 @@ fn names(root: &Path) -> Vec<String> {
     names
 }
 
-const SPOKEN: [&str; 2] = ["content/agents", "content/skills"];
+const CONFIG: &str = "config.toml";
+
+const SPOKEN: [&str; 13] = [
+    "content/agents",
+    "content/output-styles",
+    "content/prompt-notes",
+    "content/prompts",
+    "content/repl",
+    "content/schemas",
+    "content/scripts",
+    "content/sdk",
+    "content/skills",
+    "content/tool-notes",
+    "content/tools",
+    "content/workflows",
+    "web/src",
+];
+
+const WRITTEN: [&str; 6] = ["css", "js", "json", "md", "ts", "tsx"];
+
+fn is_test(path: &Path) -> bool {
+    path.file_stem().is_some_and(|stem| stem.to_string_lossy().ends_with(".test"))
+}
 
 fn text_files(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -65,7 +151,7 @@ fn text_files(dir: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             text_files(&path, files);
-        } else if path.extension().is_some_and(|extension| extension == "md") {
+        } else if !is_test(&path) && path.extension().is_some_and(|ext| WRITTEN.iter().any(|known| ext == *known)) {
             files.push(path);
         }
     }
@@ -118,5 +204,39 @@ mod tests {
                 "provider-name crates/x/src/lib.rs: acme: fn after() { let _ = \"Acme\"; } (#2)",
             ]
         );
+    }
+
+    #[test]
+    fn every_text_the_product_speaks_is_read_but_not_a_plugin_s_folder_nor_a_test() {
+        let root = tempfile::tempdir().expect("root");
+        for (path, text) in [
+            ("content/agents/a.ts", "export default `Ask Jira.`;"),
+            ("content/tools/T.ts", "const at = \"github.test\";"),
+            ("content/connectors/own/index.ts", "const name = \"github\";"),
+            ("web/src/page.tsx", "const brand = 'Atlassian';"),
+            ("web/src/page.test.tsx", "const brand = 'jira';"),
+            ("web/src/api/mock/data.ts", "const sample = 'jira';"),
+            ("config.toml", "host = \"duckduckgo.test\""),
+        ] {
+            let file = root.path().join(path);
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+            std::fs::write(file, text).expect("write");
+        }
+        let found = findings(root.path()).expect("findings");
+        let named: Vec<String> = found
+            .iter()
+            .filter(|finding| !finding.ends_with("no longer used"))
+            .map(|finding| finding.split(": ").take(2).collect::<Vec<_>>().join(": "))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                "provider-name config.toml: duckduckgo",
+                "provider-name content/agents/a.ts: jira",
+                "provider-name content/tools/T.ts: github",
+                "provider-name web/src/page.tsx: atlassian",
+            ]
+        );
+        assert!(found.iter().any(|finding| finding.ends_with("this exception is no longer used")), "{found:?}");
     }
 }
