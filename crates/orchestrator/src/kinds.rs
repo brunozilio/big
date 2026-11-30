@@ -13,6 +13,8 @@ pub struct RepositoryKind {
     #[serde(default)]
     pub label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub describe: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub workspace: String,
 }
 
@@ -179,8 +181,8 @@ mod tests {
         }"#;
         std::fs::write(folder.path().join(FILE), source).expect("file");
         let found = listed_in(Some(folder.path()), Language::English);
-        let mobile = RepositoryKind { key: "mobile".into(), label: "Mobile app".into(), workspace: String::new() };
-        let docs = RepositoryKind { key: "docs".into(), label: "docs".into(), workspace: String::new() };
+        let mobile = RepositoryKind { key: "mobile".into(), label: "Mobile app".into(), describe: String::new(), workspace: String::new() };
+        let docs = RepositoryKind { key: "docs".into(), label: "docs".into(), describe: String::new(), workspace: String::new() };
         assert_eq!(found, [mobile, docs]);
         assert_eq!(serde_json::to_value(&found[0]).expect("json"), json!({ "key": "mobile", "label": "Mobile app" }));
     }

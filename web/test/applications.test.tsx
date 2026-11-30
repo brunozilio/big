@@ -568,21 +568,50 @@ describe('edição no lugar', () => {
     expect(view.getByRole('status', { name: 'Carregando aplicações' })).toBeTruthy()
   })
 
-  test('os comandos do repositório não são campos do formulário e seguem intactos ao salvar', async () => {
+  test('os campos declarados são editáveis e o que não mudou segue intacto ao salvar', async () => {
     const base = fresh()
     const sent: ApplicationDraft[] = []
     await started({ ...base, saveApplication: (draft) => (sent.push(draft), base.saveApplication(draft)) })
     const view = listed()
     fireEvent.click(view.getByRole('button', { name: 'Editar Checkout' }))
-    const name = await view.findByLabelText('Nome')
+    await view.findByLabelText('Nome')
     expandRepositories(view)
     const first = within(view.getByTestId('repository-0'))
-    expect(first.queryByLabelText('Rodar 1')).toBeNull()
-    expect(first.queryByLabelText('Pasta dos testes E2E')).toBeNull()
-    fireEvent.change(name, { target: { value: 'Checkout 2' } })
+    const run = first.getByRole('textbox', { name: 'Rodar' }) as HTMLTextAreaElement
+    expect(run.value).toBe('bun dev')
+    expect((first.getByRole('textbox', { name: 'Verificação' }) as HTMLTextAreaElement).value).toBe('bun test\nbun run lint')
+    fireEvent.change(run, { target: { value: 'bun api\nbun web' } })
     fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(sent.length).toBe(1))
-    expect(sent[0].repositories[0]).toMatchObject({ run: ['bun dev'], verify: ['bun test', 'bun run lint'], e2e: ['npx cypress run'], e2eDirectory: 'e2e' })
+    expect(sent[0].repositories[0]).toMatchObject({ run: ['bun api', 'bun web'], verify: ['bun test', 'bun run lint'], e2e: ['npx cypress run'], e2eDirectory: 'e2e' })
+  })
+
+  test('descobrir preenche só o que está vazio, oferece as variáveis e não salva nada sozinho', async () => {
+    const base = fresh()
+    const [first] = await base.applications()
+    const sent: ApplicationDraft[] = []
+    const asked: string[] = []
+    const repository = { id: 'r-x', directory: `${MOCK_HOME}/projetos/web`, kind: 'library', bindings: {}, verify: ['make check'] }
+    await started({
+      ...base,
+      applications: async () => [{ ...first, env: { KEEP: '' }, repositories: [repository] }],
+      discoverPlace: (directory) => (asked.push(directory), base.discoverPlace(directory)),
+      saveApplication: (draft) => (sent.push(draft), base.saveApplication(draft)),
+    })
+    const view = listed()
+    fireEvent.click(await view.findByRole('button', { name: 'Editar Checkout' }))
+    await view.findByLabelText('Nome')
+    expandRepositories(view)
+    const card = within(view.getByTestId('repository-0'))
+    fireEvent.click(card.getByRole('button', { name: 'Descobrir' }))
+    await waitFor(() => expect((card.getByRole('textbox', { name: 'Rodar' }) as HTMLTextAreaElement).value).toBe('bun dev'))
+    expect((card.getByRole('textbox', { name: 'Verificação' }) as HTMLTextAreaElement).value).toBe('make check')
+    expect(asked).toEqual([`${MOCK_HOME}/projetos/web`])
+    expect(sent).toEqual([])
+    fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(sent.length).toBe(1))
+    expect(sent[0].repositories[0]).toMatchObject({ kind: 'application', run: ['bun dev'], verify: ['make check'] })
+    expect(sent[0].env).toEqual({ KEEP: '' })
   })
 })
 
@@ -716,6 +745,30 @@ describe('lista de aplicações enxuta', () => {
       if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
       expect(view.queryByRole('button', { name: 'Diretório local' })).toBeNull()
       expect((await view.findByTestId('application-editor')).textContent).not.toContain('projetos/')
+    } finally {
+      setMe(null)
+    }
+  })
+
+  test('no servidor compartilhado adicionar abre a lista de repositórios e nunca as pastas do servidor', async () => {
+    const base = fresh()
+    const sent: ApplicationDraft[] = []
+    const opened: (string | null)[] = []
+    await started({ ...base, dirs: (path) => (opened.push(path), base.dirs(path)), saveApplication: (draft) => (sent.push(draft), base.saveApplication(draft)) })
+    setMe({ mode: 'shared', user: { user: 'u', email: 'a@b.co', name: 'Ana' }, admin: true })
+    try {
+      const view = listed()
+      fireEvent.click(await view.findByRole('button', { name: 'Editar Checkout' }))
+      await view.findByLabelText('Nome')
+      fireEvent.click(view.getByRole('button', { name: 'Adicionar aplicação' }))
+      const list = await view.findByRole('list', { name: 'Repositório' })
+      await within(list).findByRole('button', { name: /acme\/web/ })
+      expect(within(list).queryByRole('button', { name: /acme\/checkout/ })).toBeNull()
+      fireEvent.click(within(list).getByRole('button', { name: /acme\/web/ }))
+      const added = await view.findByTestId('repository-2')
+      expect(added.textContent).toContain('acme/web')
+      expect(view.queryByRole('list', { name: 'Pastas' })).toBeNull()
+      expect(opened).toEqual([])
     } finally {
       setMe(null)
     }

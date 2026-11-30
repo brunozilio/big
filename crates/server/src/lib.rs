@@ -54,6 +54,7 @@ mod marks;
 mod mcp;
 mod memories;
 mod models;
+mod place_discovery;
 mod onboarding;
 mod people;
 mod groups;

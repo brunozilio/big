@@ -177,7 +177,7 @@ function accountApi(wait: Wait): Pick<SettingsApi, 'authMethods' | 'me' | 'sendC
   }
   return {
     authMethods: () => wait(() => ({ mode: 'local', methods: ['password', 'email', 'passkey', 'sso'], ssoLabel: '' })),
-    me: () => wait(() => ME),
+    me: () => wait(() => (import.meta.env.VITE_MOCK_MODE === 'shared' ? { ...ME, mode: 'shared', admin: true } : ME)),
     sendCode: () => wait(() => undefined),
     verifyCode: () => wait(() => LOCAL),
     signInWithPassword: () => wait(() => LOCAL),

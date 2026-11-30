@@ -1,4 +1,4 @@
-import type { Application, ApplicationDraft, BindingOption, Bindings, DirListing, Grouping } from '../contract'
+import type { Application, ApplicationDraft, BindingOption, Bindings, DirListing, Grouping, PlaceFound } from '../contract'
 import { say } from './say'
 
 export const MOCK_HOME = '/Users/voce'
@@ -172,4 +172,10 @@ export function openPulls(repo: string) {
 
 export function codeBranches() {
   return ['main', 'develop', 'release/2.4', 'fix/frete', 'feat/checkout'].map((name) => ({ name, default: name === 'main' }))
+}
+
+export function discoveredPlace(directory: string): PlaceFound {
+  if (directory.endsWith('/infra')) return { kind: 'infrastructure', fields: { verify: ['terraform validate'] }, variables: ['AWS_REGION'] }
+  if (directory.endsWith('/rascunhos')) return { kind: null, fields: {}, variables: [] }
+  return { kind: 'application', fields: { run: ['bun dev'], verify: ['bun test', 'bun run lint'], e2e: ['npx cypress run'], e2eDirectory: 'e2e' }, variables: ['API_URL', 'CYPRESS_BASE_URL'] }
 }

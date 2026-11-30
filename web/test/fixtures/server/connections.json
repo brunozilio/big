@@ -372,6 +372,7 @@
   "repositoryFields": [],
   "repositoryKinds": [
     {
+      "describe": "a folder the agent works in directly",
       "key": "folder",
       "label": "Pasta",
       "workspace": "folder"

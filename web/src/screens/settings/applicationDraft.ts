@@ -43,6 +43,12 @@ export interface Editing {
   variables: Variable[]
 }
 
+const OWN = ['id', 'directory', 'kind', 'bindings', 'readOnly']
+
+function untouched(repository: ApplicationRepository): boolean {
+  return !repository.directory && Object.keys(repository.bindings ?? {}).length === 0 && Object.keys(repository).every((key) => OWN.includes(key) || !repository[key])
+}
+
 let serial = 0
 
 function rowOf(value: ApplicationRepository): Row {
@@ -58,8 +64,9 @@ export function editingOf(draft: ApplicationDraft): Editing {
   return { name: draft.name, bindings: draft.bindings ?? {}, repositories: draft.repositories.map((r) => rowOf(structuredClone(r))), variables: Object.entries(draft.env ?? {}) }
 }
 
-function envOf(rows: Variable[]): Record<string, string> {
-  return Object.fromEntries(rows.map(([name, value]): Variable => [name.trim(), value]).filter(([name]) => name))
+function envOf(rows: Variable[], before: Record<string, string>): Record<string, string> {
+  const kept = ([name, value]: Variable) => name !== '' && (value !== '' || name in before)
+  return Object.fromEntries(rows.map(([name, value]): Variable => [name.trim(), value]).filter(kept))
 }
 
 function cleanRepository(repository: ApplicationRepository): ApplicationRepository {
@@ -67,7 +74,7 @@ function cleanRepository(repository: ApplicationRepository): ApplicationReposito
 }
 
 export function cleanOf(editing: Editing, base: ApplicationDraft): ApplicationDraft {
-  return { ...base, name: editing.name.trim(), bindings: editing.bindings, repositories: editing.repositories.map((r) => cleanRepository(r.value)), env: envOf(editing.variables) }
+  return { ...base, name: editing.name.trim(), bindings: editing.bindings, repositories: editing.repositories.map((r) => cleanRepository(r.value)), env: envOf(editing.variables, base.env ?? {}) }
 }
 
 export function sameDraft(a: ApplicationDraft, b: ApplicationDraft): boolean {
@@ -83,6 +90,8 @@ export type Change =
   | { type: 'remove'; key: string }
   | { type: 'folders'; paths: string[]; kind?: string }
   | { type: 'blank'; kind?: string }
+  | { type: 'remote'; repository: ApplicationRepository; kind?: string }
+  | { type: 'found'; names: string[] }
   | { type: 'suggested'; path: string; bindings: Bindings }
   | { type: 'field'; path: string; key: string; value: string }
 
@@ -97,6 +106,16 @@ export function reduce(state: Editing, change: Change): Editing {
       return { ...state, name: change.name }
     case 'blank':
       return { ...state, repositories: [...state.repositories, rowOf(blankRepository('', change.kind))] }
+    case 'remote': {
+      const row = rowOf({ ...blankRepository('', change.kind), ...change.repository })
+      const only = state.repositories.length === 1 && untouched(state.repositories[0].value)
+      return { ...state, repositories: only ? [row] : [...state.repositories, row] }
+    }
+    case 'found': {
+      const known = new Set(state.variables.map(([name]) => name.trim()))
+      const fresh = change.names.filter((name) => !known.has(name)).map((name): Variable => [name, ''])
+      return { ...state, variables: [...state.variables, ...fresh] }
+    }
     case 'named':
       return state.name.trim() ? state : { ...state, name: folderName(change.path) }
     case 'bindings':

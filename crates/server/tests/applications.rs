@@ -224,3 +224,23 @@ async fn skipping_the_onboarding_is_kept_by_the_server() {
     let (status, _) = world.send(Method::PUT, "/api/onboarding", Some(json!({ "skipped": "yes" }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_is_discovered_through_one_model_call_and_nothing_is_saved() {
+    let world = World::new().await;
+    let place = folder(&world, "web");
+    let ask = |directory: &str| json!({ "directory": directory });
+    let (status, empty) = world.send(Method::POST, "/api/places/discover", Some(ask(&place))).await;
+    assert_eq!((status, &empty), (StatusCode::OK, &json!({ "kind": null, "fields": {}, "variables": [] })));
+    assert!(world.engine.requests().is_empty(), "with nothing to read no model is asked");
+    std::fs::write(std::path::Path::new(&place).join(brand::INSTRUCTIONS), "use make").expect("notes");
+    let (status, found) = world.send(Method::POST, "/api/places/discover", Some(ask(&place))).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found["fields"], json!({}), "what the content does not declare is left out");
+    let asked = world.engine.requests();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].prompt.text.contains("use make"));
+    assert_eq!(world.get("/api/applications").await, json!([]));
+    let gone = world.send(Method::POST, "/api/places/discover", Some(ask("/nowhere/at/all"))).await;
+    assert_eq!(gone.0, StatusCode::NOT_FOUND);
+}

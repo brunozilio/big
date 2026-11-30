@@ -280,7 +280,7 @@ async fn connections_list_sign_in_with_a_device_choose_an_account_and_disconnect
     let kinds: Vec<&str> =
         listed["repositoryKinds"].as_array().into_iter().flatten().filter_map(|kind| kind["key"].as_str()).collect();
     assert_eq!(kinds, ["folder"], "the platform only knows a folder; a package brings its own kinds");
-    assert_eq!(listed["repositoryKinds"][0], json!({ "key": "folder", "label": "Pasta", "workspace": "folder" }));
+    assert_eq!(listed["repositoryKinds"][0], json!({ "key": "folder", "label": "Pasta", "describe": "a folder the agent works in directly", "workspace": "folder" }));
     assert_eq!(listed["repositoryFields"], json!([]));
     fixture("connections", &listed);
     let (status, started) =

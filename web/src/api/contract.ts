@@ -727,6 +727,12 @@ export interface RepositoryKind {
 
 export type PlaceFieldType = 'lines' | 'text' | 'subfolder' | 'remote'
 
+export interface PlaceFound {
+  kind: string | null
+  fields: Record<string, string | string[]>
+  variables: string[]
+}
+
 export interface PlaceField {
   key: string
   type: PlaceFieldType | (string & {})
@@ -1004,6 +1010,7 @@ export interface Api extends SettingsApi {
   saveApplication(application: Application): Promise<Application>
   deleteApplication(id: string): Promise<void>
   dirs(path: string | null): Promise<DirListing>
+  discoverPlace(directory: string): Promise<PlaceFound>
   library(): Promise<Library>
   libraryItem(path: string): Promise<LibraryItem>
   saveLibraryItem(path: string, change: LibraryChange): Promise<LibraryItem>
@@ -1075,6 +1082,7 @@ export const ROUTES = {
   onboarding: '/api/onboarding',
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
+  discoverPlace: '/api/places/discover',
   dirs: (path: string | null) => (path ? `/api/fs/dirs?path=${encodeURIComponent(path)}` : '/api/fs/dirs'),
   library: '/api/library',
   libraryAssist: '/api/library/assist',

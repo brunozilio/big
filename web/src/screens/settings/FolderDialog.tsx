@@ -98,7 +98,6 @@ function FolderList({ folders, compact }: { folders: Folders; compact?: boolean 
         ))}
         {shown && shown.entries.length === 0 && <li className="px-2.5 py-3 text-base text-faint">{t('settings.folder_empty')}</li>}
       </ul>
-      {many && picked.length === 0 && <p className="mt-2 text-sm text-muted">{t('settings.folder_pickHint')}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-danger-fg">{error}</p>}
     </>
   )

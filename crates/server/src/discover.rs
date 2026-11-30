@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -7,7 +7,7 @@ use axum::response::Response;
 use domain::conversation::Entry;
 use domain::permission::{Allowed, Call, Effect, Grant, Suggested, allowed};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::error::{ApiError, ApiResult, json as reply};
 use crate::session_view::Shown;
@@ -15,7 +15,6 @@ use crate::state::{Ctx, Shared, held};
 
 const SESSIONS: usize = 25;
 const FOLDERS: usize = 4;
-const FILE_LIMIT: usize = 3000;
 const SEEN_LIMIT: usize = 80;
 
 type Ran = Vec<(String, Vec<Entry>)>;
@@ -64,59 +63,13 @@ fn tally(sessions: &[(String, Vec<Entry>)]) -> Vec<(Grant, Seen)> {
     seen
 }
 
-fn clipped(text: &str) -> String {
-    text.chars().take(FILE_LIMIT).collect()
-}
-
-fn read(folder: &Path, name: &str) -> Option<String> {
-    std::fs::read_to_string(folder.join(name)).ok().filter(|text| !text.trim().is_empty())
-}
-
-fn workflow_runs(folder: &Path) -> Option<String> {
-    let listed = std::fs::read_dir(folder.join(".github/workflows")).ok()?;
-    let runs: Vec<String> = listed
-        .flatten()
-        .filter_map(|file| std::fs::read_to_string(file.path()).ok())
-        .flat_map(|text| {
-            text.lines()
-                .filter(|line| line.trim_start().starts_with("run:"))
-                .map(str::trim)
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    (!runs.is_empty()).then(|| runs.join("\n"))
-}
-
-fn project(folder: &Path) -> String {
-    let scripts = read(folder, "package.json")
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .map(|package| package["scripts"].to_string())
-        .filter(|scripts| scripts != "null");
-    let notes = std::iter::once(brand::INSTRUCTIONS).chain(brand::agent::PROJECT_NOTES.split_whitespace());
-    let notes = notes.map(|name| (name, read(folder, name)));
-    let parts = [
-        ("package.json scripts", scripts),
-        ("Cargo.toml", read(folder, "Cargo.toml")),
-        (".cargo/config.toml", read(folder, ".cargo/config.toml")),
-        ("Makefile", read(folder, "Makefile")),
-        ("justfile", read(folder, "justfile")),
-        ("CI run steps", workflow_runs(folder)),
-    ];
-    let found: Vec<String> = parts
-        .into_iter()
-        .chain(notes)
-        .filter_map(|(label, text)| text.map(|text| format!("### {label}\n{}", clipped(&text))))
-        .collect();
-    if found.is_empty() { String::new() } else { format!("## Project {}\n{}", folder.display(), found.join("\n\n")) }
-}
-
 fn evidence(seen: &[(Grant, Seen)], folders: &[PathBuf], current: &Allowed) -> String {
     let ran: Vec<String> = seen
         .iter()
         .map(|(grant, count)| format!("- {} ({}× in {} sessions)", grant.rule(), count.times, count.sessions.len()))
         .collect();
-    let projects: Vec<String> = folders.iter().map(|folder| project(folder)).filter(|text| !text.is_empty()).collect();
+    let sources = orchestrator::evidence::sources();
+    let projects: Vec<String> = folders.iter().map(|folder| orchestrator::evidence::project(folder, &sources)).filter(|text| !text.is_empty()).collect();
     let listed: Vec<String> =
         current.rules().iter().map(|rule| format!("{} ({:?})", rule.grant.rule(), rule.behavior)).collect();
     format!(
@@ -222,6 +175,8 @@ pub async fn dismiss(State(ctx): State<Ctx>) -> ApiResult<Response> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     fn tool(name: &str, input: Value) -> Entry {
@@ -270,15 +225,5 @@ mod tests {
         ];
         let kept: Vec<String> = fresh(found, &current).iter().map(|s| s.grant.rule()).collect();
         assert_eq!(kept, ["Bash(bun test:*)", "Site(*.docs.rs)"]);
-    }
-
-    #[test]
-    fn a_project_shows_its_scripts_and_instructions() {
-        let folder = tempfile::tempdir().expect("dir");
-        std::fs::write(folder.path().join("package.json"), r#"{"scripts":{"test":"bun test"}}"#).expect("write");
-        std::fs::write(folder.path().join(brand::INSTRUCTIONS), "Rode cargo nextest").expect("write");
-        let text = project(folder.path());
-        assert!(text.contains("\"test\":\"bun test\"") && text.contains("Rode cargo nextest"), "{text}");
-        assert!(project(&folder.path().join("nada")).is_empty());
     }
 }

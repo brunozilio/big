@@ -14,7 +14,8 @@ import { useKinds, fieldText, useFields } from './applicationFacts'
 import { saveApplication, saveOptimistically } from './applicationSave'
 import { BindingFields, groupedBySection, missingOf, suggested, useBindingFields, type BindingField, type BindingProblem, type FieldGroup } from './bindings'
 import { FolderPopover } from './FolderDialog'
-import { useAdmin } from '@/api/me'
+import { useAdmin, useShared } from '@/api/me'
+import { RemotePopover, type RemoteChoice } from './RemotePopover'
 import { RepositoryCard } from './RepositoryEditor'
 
 const GENERAL = 'general'
@@ -146,7 +147,8 @@ function useSaving({ application, optimistic, onSaved, onSubmitted }: EditorProp
 }
 
 function useFolderActions(editing: Editing, own: BindingField[], kind: string | undefined, change: (change: Change) => void) {
-  const remote = useFields().find((f) => f.type === 'remote')?.key
+  const field = useFields().find((f) => f.type === 'remote')
+  const remote = field?.key
   const latest = useRef({ editing, own, kind })
   latest.current = { editing, own, kind }
   const suggest = useCallback((listing: DirListing, current: Bindings | undefined) => {
@@ -173,7 +175,15 @@ function useFolderActions(editing: Editing, own: BindingField[], kind: string | 
       void api().dirs(repository.directory).then((listing) => suggest(listing, repository.bindings)).catch(() => undefined)
     }
   }, [change, suggest, remote])
-  return { onFolder, onAdded }
+  const suggests = field?.suggests
+  const onRemote = useCallback(({ repo, connection }: RemoteChoice) => {
+    if (!remote) return
+    const now = latest.current
+    const bound: Bindings = suggests ? { [suggests]: { connection, value: repo.ref, label: repo.ref } } : {}
+    const add = (bindings: Bindings) => change({ type: 'remote', kind: now.kind, repository: { id: '', directory: '', bindings, [remote]: repo.url ?? '' } })
+    void suggested(repo.ref, now.own, bound, [repo.name, now.editing.name]).then(add, () => add(bound))
+  }, [change, remote, suggests])
+  return { onFolder, onAdded, onRemote }
 }
 
 function useReveal(root: RefObject<HTMLDivElement>, problem: Problem | null) {
@@ -261,12 +271,15 @@ interface RepositoriesProps {
   onToggle: (key: string) => void
   onFolder: (key: string, listing: DirListing) => void
   onAdded: (paths: string[]) => void
+  onRemote: (choice: RemoteChoice) => void
 }
 
-function Repositories({ rows, opened, fields, kinds, problem, change, onToggle, onFolder, onAdded }: RepositoriesProps) {
+function Repositories({ rows, opened, fields, kinds, problem, change, onToggle, onFolder, onAdded, onRemote }: RepositoriesProps) {
   const t = useT()
   const [adding, setAdding] = useState(false)
   const admin = useAdmin()
+  const shared = useShared()
+  const remote = useFields().find((f) => f.type === 'remote')
   const last = [...rows].reverse().find((r) => r.value.directory)?.value.directory
   const added = (paths: string[]) => {
     setAdding(false)
@@ -277,7 +290,9 @@ function Repositories({ rows, opened, fields, kinds, problem, change, onToggle, 
       {rows.map((row, i) => (
         <RepositoryCard key={row.key} row={row} index={i} removable={rows.length > 1} open={opened.has(row.key)} fields={fields} kinds={kinds} problem={problem?.row === row.key ? (problem.binding ?? null) : null} change={change} onToggle={onToggle} onFolder={onFolder} />
       ))}
-      {admin ? (
+      {shared && remote ? (
+        <RemotePopover field={remote} taken={rows.flatMap((r) => [fieldText(r.value, remote.key), r.value.bindings?.[remote.suggests ?? '']?.value ?? ''])} onChoose={onRemote} />
+      ) : admin && !shared ? (
         <FolderPopover open={adding} onOpenChange={setAdding} start={last ? parentOf(last) : null} trigger={<Button variant="ghost" size="sm" icon={<Icon name="plus" size={15} />}>{t('settings.app_addRepository')}</Button>} onChoose={(listing) => added([listing.path])} onChooseMany={added} />
       ) : (
         <Button variant="ghost" size="sm" icon={<Icon name="plus" size={15} />} onClick={() => change({ type: 'blank' })}>{t('settings.app_addRepository')}</Button>
@@ -360,7 +375,7 @@ function Sections({ editing, problem, focus, opening, change, folders }: Section
         </Section>
       ))}
       <Section id={REPOSITORIES} title={t('settings.app_sectionRepositories')} note={editing.repositories.length} open={sections.has(REPOSITORIES)} invalid={problem?.section === REPOSITORIES} onToggle={toggleSection}>
-        <Repositories rows={editing.repositories} opened={rows} fields={own} kinds={kinds} problem={problem} change={change} onToggle={toggleRow} onFolder={folders.onFolder} onAdded={folders.onAdded} />
+        <Repositories rows={editing.repositories} opened={rows} fields={own} kinds={kinds} problem={problem} change={change} onToggle={toggleRow} onFolder={folders.onFolder} onAdded={folders.onAdded} onRemote={folders.onRemote} />
       </Section>
       <Section id={ENVIRONMENT} title={t('settings.app_env')} note={filled > 0 ? filled : undefined} open={sections.has(ENVIRONMENT)} onToggle={toggleSection}>
         <EnvList value={editing.variables} onChange={variables} />

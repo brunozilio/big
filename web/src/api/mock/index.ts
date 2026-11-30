@@ -3,7 +3,7 @@ import { currentLanguage } from '@/i18n'
 import { ApiError } from '../http'
 import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { trackerProjects } from './calls'
-import { CODE_REPOS, checkedApplication, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
+import { CODE_REPOS, checkedApplication, discoveredPlace, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
 import { pickRows } from './picks'
@@ -370,6 +370,7 @@ export function mockApi(options: MockOptions = {}): Api {
       applications = applications.filter((x) => x.id !== id)
     }),
     dirs: (path) => wait(() => listDirs(path), 60),
+    discoverPlace: (directory) => wait(() => discoveredPlace(directory), 900),
     library: () => wait(() => library.list()),
     libraryItem: (path) => wait(() => library.shown(path)),
     saveLibraryItem: (path, change) => wait(() => library.save(path, change)),

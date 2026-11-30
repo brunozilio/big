@@ -86,6 +86,7 @@ fn api() -> Router<Ctx> {
         .route(branding::LOGO_ROUTE, get(branding::logo))
         .route(branding::FAVICON_ROUTE, get(branding::favicon))
         .route("/api/onboarding", get(crate::onboarding::get).put(crate::onboarding::put))
+        .route("/api/places/discover", post(crate::place_discovery::discover))
         .route("/api/applications", get(applications::list).post(applications::create))
         .route("/api/applications/{id}", put(applications::update).delete(applications::remove))
         .route(&lease::route(), get(lease::callback))
