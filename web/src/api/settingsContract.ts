@@ -348,6 +348,7 @@ export interface AiWindow {
 
 export interface AiAccount {
   id: string
+  connection: string
   provider: string
   providerName: string
   label: string

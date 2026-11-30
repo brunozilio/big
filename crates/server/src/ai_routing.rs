@@ -166,7 +166,7 @@ fn account_json(seen: &Seen, account: &app::RoutingAccount) -> Value {
         .map(|model| json!({ "id": model.id, "label": model.label }))
         .collect();
     let mut shown = json!({
-        "id": account.id, "provider": account.provider.id(), "providerName": name,
+        "id": account.id, "connection": format!("{}{}", crate::ai::PREFIX, account.former), "provider": account.provider.id(), "providerName": name,
         "label": app::account_shown(account.provider, &account.label),
         "way": way, "wayLabel": way_label, "status": status,
         "usage": routing_rules::used_in(&account.windows, None), "windows": windows, "models": models,

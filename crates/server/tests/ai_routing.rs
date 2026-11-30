@@ -125,6 +125,11 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let accounts = listed["accounts"].as_array().cloned().unwrap_or_default();
     let keyed = accounts.iter().find(|account| account["id"] == key.as_str()).expect("the key");
     assert_eq!(keyed["status"], json!("ok"), "{keyed}");
+    let (_, connected) = send(&world, &boss, Method::GET, "/api/connections", None).await;
+    let connections = connected["connections"].as_array().cloned().unwrap_or_default();
+    for account in &accounts {
+        assert!(connections.iter().any(|connection| connection["id"] == account["connection"]), "{account}");
+    }
     assert!(keyed["way"].is_string() && keyed["wayLabel"].is_string(), "{keyed}");
     assert_eq!((keyed.get("usageCap"), &keyed["usage"], keyed.get("window")), (None, &Value::Null, None), "{keyed}");
     assert_eq!((&keyed["windows"], keyed["models"].is_array()), (&json!([]), true), "{keyed}");

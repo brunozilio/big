@@ -152,6 +152,18 @@ describe('provedores de IA no modo mock', () => {
     expect(read).toBe(true)
   })
 
+  test('o menu da conta desconecta, depois de confirmar', async () => {
+    const { api, view } = await opened()
+    const row = () => view.container.querySelector('[data-account="acct-claude-dev"]') as HTMLElement
+    fireEvent.keyDown(within(row()).getByRole('button', { name: 'Mais de Claude Max · dev' }), { key: 'Enter' })
+    fireEvent.click(await view.findByRole('menuitem', { name: 'Desconectar' }, wait))
+    const dialog = within(await view.findByRole('dialog', { name: 'Desconectar Claude Max · dev' }, wait))
+    expect((await api.connections()).connections.some((c) => c.id === 'c-claude-dev')).toBe(true)
+    fireEvent.click(dialog.getByRole('button', { name: 'Desconectar' }))
+    await waitFor(() => expect(row() === null).toBe(true), wait)
+    expect((await api.connections()).connections.some((c) => c.id === 'c-claude-dev')).toBe(false)
+  })
+
   test('sem pool e sem regra as duas seções dizem isso do mesmo jeito', async () => {
     const api = await started()
     const base = api.aiRouting
@@ -292,7 +304,7 @@ describe('provedores de IA no modo mock', () => {
     expect(claude.querySelectorAll('[data-account]')).toHaveLength(3)
     expect(within(claude).getByText('91% usado')).toBeTruthy()
     expect(within(claude).queryByRole('spinbutton')).toBeNull()
-    fireEvent.click(within(claude).getByRole('button', { name: /Claude Max · ops/ }))
+    fireEvent.click(within(claude).getByRole('button', { name: /^Claude Max · ops/ }))
     expect(asked).toEqual(['claude'])
     const grok = view.container.querySelector('[data-account="acct-grok-api"]') as HTMLElement
     expect(within(grok).queryByText(/usado/)).toBeNull()

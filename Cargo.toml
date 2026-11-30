@@ -78,3 +78,11 @@ lto = false
 codegen-units = 16
 incremental = true
 
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
+
+[profile.dev.package.block-buffer]
+opt-level = 3

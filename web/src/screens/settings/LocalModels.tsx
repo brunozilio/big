@@ -6,9 +6,8 @@ import { errorText, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { ProgressBar } from '@/ui/display'
-import { Icon } from '@/ui/icon'
-import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { type T, useLanguage, useT } from '@/i18n'
+import { RowMenu } from './RowMenu'
 import { TroubleIcon } from './TroubleIcon'
 
 const REFRESH_MS = 1500
@@ -19,10 +18,20 @@ export interface LocalActions {
   remove: (model: LocalModel) => Promise<void>
 }
 
-export function useLocalModels(): { locals: LocalModel[]; actions: LocalActions } {
+export function useLocalModels(): { locals: LocalModel[]; read: boolean; actions: LocalActions } {
   const connections = useStore((s) => s.connections)
   const [locals, setLocals] = useState<LocalModel[]>([])
-  const load = useCallback(() => api().localModels().then((found) => setLocals(found.locals)), [])
+  const [read, setRead] = useState(false)
+  const load = useCallback(
+    () =>
+      api()
+        .localModels()
+        .then((found) => {
+          setLocals(found.locals)
+          setRead(true)
+        }),
+    [],
+  )
   useEffect(() => {
     load().catch(() => setLocals([]))
   }, [connections, load])
@@ -35,7 +44,7 @@ export function useLocalModels(): { locals: LocalModel[]; actions: LocalActions 
   }, [any, installing, load])
   const resume = (m: LocalModel) => api().resumeLocalModel(m.provider, m.key).then((found) => setLocals(found.locals))
   const remove = (m: LocalModel) => api().removeLocalModel(m.provider, m.key).then(load)
-  return { locals, actions: { resume, remove } }
+  return { locals, read, actions: { resume, remove } }
 }
 
 export function percentOf(m: LocalModel): number {
@@ -78,27 +87,10 @@ function State({ model: m, busy, onResume }: { model: LocalModel; busy: boolean;
   )
 }
 
-function RemoveDialog({ model: m, open, onOpen, onRemove }: { model: LocalModel; open: boolean; onOpen: (open: boolean) => void; onRemove: () => void }) {
-  const t = useT()
-  const installing = m.state === 'installing'
-  const footer = (
-    <>
-      <Button variant="ghost" onClick={() => onOpen(false)}>{t('settings.cancel')}</Button>
-      <Button variant="danger" onClick={onRemove}>{t('routing.remove')}</Button>
-    </>
-  )
-  return (
-    <Dialog open={open} onOpenChange={onOpen} size="sm" title={t(installing ? 'routing.local_cancelNamed' : 'routing.removeNamed', { name: m.name })} footer={footer}>
-      <p className="text-base text-muted">{t('routing.local_removeText')}</p>
-    </Dialog>
-  )
-}
-
 function LocalRow({ model: m, actions }: { model: LocalModel; actions: LocalActions }) {
   const t = useT()
   const language = useLanguage()
   const [busy, setBusy] = useState(false)
-  const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const run = (work: Promise<void>) => {
     setBusy(true)
@@ -117,22 +109,21 @@ function LocalRow({ model: m, actions }: { model: LocalModel; actions: LocalActi
         </div>
         {trouble && <TroubleIcon text={trouble} tone="error" />}
         <State model={m} busy={busy} onResume={() => run(actions.resume(m))} />
-        <Menu>
-          <MenuTrigger aria-label={t('routing.local_more', { name: m.name })} className="flex size-7 shrink-0 items-center justify-center rounded-control-sm text-muted hover:bg-active hover:text-fg"><Icon name="more" size={15} /></MenuTrigger>
-          <MenuContent align="end">
-            <MenuItem danger icon={<Icon name="trash" size={14} />} onSelect={() => setAsking(true)}>{t(installing ? 'routing.local_cancel' : 'routing.remove')}</MenuItem>
-          </MenuContent>
-        </Menu>
+        <RowMenu
+          name={m.name}
+          action={t(installing ? 'routing.local_cancel' : 'routing.remove')}
+          confirm={t('routing.remove')}
+          title={t(installing ? 'routing.local_cancelNamed' : 'routing.removeNamed', { name: m.name })}
+          text={t('routing.local_removeText')}
+          icon="trash"
+          onConfirm={() => run(actions.remove(m))}
+        />
       </div>
       {unfinished && (
         <div role="progressbar" aria-label={t('routing.local_progressOf', { name: m.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentOf(m)} className={cn('mt-2', !installing && 'opacity-60')}>
           <ProgressBar value={percentOf(m)} tone="info" />
         </div>
       )}
-      <RemoveDialog model={m} open={asking} onOpen={setAsking} onRemove={() => {
-        setAsking(false)
-        run(actions.remove(m))
-      }} />
     </li>
   )
 }

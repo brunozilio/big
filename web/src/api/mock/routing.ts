@@ -83,6 +83,7 @@ export function aiAccounts(): AiAccount[] {
       const windows = windowsOf(c.id)
       return {
         id,
+        connection: c.id,
         provider: c.provider,
         providerName: known.find((p) => p.key === c.provider)?.name ?? c.provider,
         label: c.label,

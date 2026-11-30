@@ -111,8 +111,8 @@ impl<'a> Partial<'a> {
             }
             hash.update(&chunk[..read]);
             length += read as u64;
+            watched.received.fetch_add(read as u64, Ordering::Relaxed);
         }
-        watched.received.fetch_add(length, Ordering::Relaxed);
         Ok(Self { path, file, hash, length })
     }
 
