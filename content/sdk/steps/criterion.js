@@ -51,6 +51,12 @@ function shown(s) {
   return [...(s.session ? [chat(s.session)] : []), logs(lines)];
 }
 
+export const example = `verify({
+  criterion: [{ name: "Has a title", check: (item) => Boolean(item.title) }],
+  onFail: "draft",
+  retries: 2,
+})`;
+
 export default step({
   name: "verify",
   label: "Verify",

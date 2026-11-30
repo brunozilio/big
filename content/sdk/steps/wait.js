@@ -20,6 +20,8 @@ async function waits(ctx, opts) {
   return found;
 }
 
+export const example = `wait({ id: "pause", human: "Check it and continue.", continueLabel: "Continue" })`;
+
 export default step({
   name: "wait",
   label: "Wait",

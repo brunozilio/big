@@ -859,12 +859,15 @@ export interface LibraryTool {
 export interface LibraryHintValue {
   value: string
   info?: string
+  example?: string
+  more?: LibraryHintField
 }
 
 export interface LibraryHintField {
   name: string
   type?: string
   info?: string
+  example?: string
   values?: LibraryHintValue[]
   fields?: LibraryHintField[]
 }

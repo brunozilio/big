@@ -221,6 +221,58 @@ describe('ajuda no código do workflow', () => {
     expect(await opened('workflow({ triggers: [', '\n] })')).toEqual(['on'])
   })
 
+  test('a lista aparece com o código pela metade e some onde não há o que completar', () => {
+    expect(labels('workflow({\n  tri|\n  steps: [],\n})')).toContain('triggers')
+    expect(labels('workflow({\n  tri|\n  steps: [],\n})')).not.toContain('steps')
+    expect(labels('workflow({ name: "a"\n  |\n})')).toContain('accepts')
+    expect(labels('workflow(|)')).toContain('steps')
+    expect(labels('workflow({ steps: [outline(|)] })')).toContain('agent')
+    expect(labels('workflow({ default: | })')).toEqual(['true', 'false'])
+    expect(labels('workflow({ accepts: ["record", |] })')).toEqual(['text'])
+    expect(labels('workflow({ triggers: [on("desk.record.created", { | })] })')).toEqual(['type', 'status'])
+    expect(labels('import { | } from "sdk/steps";')).toContain('outline')
+    expect(labels('import { workflow } from "|";')).toEqual(['sdk', 'sdk/steps'])
+    expect(labels('|')).toEqual(['workflow'])
+    for (const quiet of ['// wor|', '/* wor| */', 'workflow({ run: (ctx) => ctx.| })', 'workflow({ run(ctx) { st| } })', 'const x = `wor|`']) expect(labels(quiet)).toEqual([])
+  })
+
+  const chosen = (marked: string, label: string) => {
+    const pos = marked.indexOf('|')
+    const view = new EditorView({ parent: document.body, doc: marked.replace('|', ''), selection: { anchor: pos }, extensions: [javascript({ typescript: true }), codeHints(() => hints)] })
+    const found = completionsAt(hints, new CompletionContext(view.state, pos, true))!
+    const option = found.options.find((one) => one.label === label)!
+    if (typeof option.apply === 'function') option.apply(view, option, found.from, pos)
+    expect(found.to).toBeUndefined()
+    const { head } = view.state.selection.main
+    const doc = view.state.doc.toString()
+    view.destroy()
+    return `${doc.slice(0, head)}|${doc.slice(head)}`
+  }
+
+  test('aceitar a opção deixa o código certo e o cursor onde se continua a escrever', () => {
+    expect(chosen('workflow({ steps: [check({ agent: "|" })] })', 'editor')).toBe('workflow({ steps: [check({ agent: "editor"| })] })')
+    expect(chosen('workflow({ steps: [check({ agent: "|', 'editor')).toBe('workflow({ steps: [check({ agent: "editor"|')
+    expect(chosen('workflow({ steps: [check({ agent: | })] })', 'editor')).toBe('workflow({ steps: [check({ agent: "editor"| })] })')
+    expect(chosen('workflow({\n  tri|\n  steps: [],\n})', 'triggers')).toBe('workflow({\n  triggers: [|],\n  steps: [],\n})')
+    expect(chosen('workflow({\n  name: "a"\n  de|\n})', 'default')).toBe('workflow({\n  name: "a",\n  default: |\n})')
+    expect(chosen('workflow({ nam|e: "a" })', 'accepts')).toBe('workflow({ accepts|: "a" })')
+    expect(chosen('workflow(|)', 'name')).toBe('workflow({ name: "|" })')
+    expect(chosen('import { on } from "sdk";\nworkflow({ triggers: [|] })', 'on')).toBe('import { on } from "sdk";\nworkflow({ triggers: [on("|")] })')
+    expect(chosen('workflow({ accepts: | })', 'text')).toBe('workflow({ accepts: ["text"]| })')
+    expect(chosen('import { check } from "sdk/steps";\nworkflow({ steps: [che|] })', 'check')).toBe('import { check } from "sdk/steps";\nworkflow({ steps: [check({ | })] })')
+  })
+
+  test('o hover e a lista trazem um exemplo', () => {
+    const { state, pos } = at('workflow({ acc|epts: [] })')
+    expect(explainedAt(hints, state, pos, 1)?.example).toBe('accepts: ["record", "text"]')
+    const named = at('on("desk.re|cord.created")')
+    expect(explainedAt(hints, named.state, named.pos, 1)?.example).toContain('{ type: "…" }')
+    const inside = at('workflow({ | })')
+    const option = completionsAt(hints, new CompletionContext(inside.state, inside.pos, true))!.options.find((one) => one.label === 'default')!
+    const panel = typeof option.info === 'function' ? (option.info(option) as HTMLElement) : null
+    expect(panel?.querySelector('.cm-hint-example')?.textContent).toBe('default: true')
+  })
+
   test('escolher uma etapa que não foi importada acrescenta o import', () => {
     const deliver = hints.find((hint) => hint.name === 'deliver')!
     const added = (doc: string) => {

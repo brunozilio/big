@@ -7,6 +7,8 @@ function rejected(opts, text, result) {
   return false;
 }
 
+export const example = `agent({ id: "work", agent: "drafter", prompt: (ctx) => ctx.item.title })`;
+
 export default step({
   name: "agent",
   label: "Agent",

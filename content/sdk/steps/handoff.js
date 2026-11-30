@@ -11,6 +11,8 @@ function shown(s) {
   return parts;
 }
 
+export const example = `handoff({ text: (item) => item.title, doneLabel: "Done" })`;
+
 export default step({
   name: "hand-over",
   id: "handoff",

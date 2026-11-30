@@ -34,6 +34,8 @@ function sentBack(ctx, target, data) {
   return target ? ctx.goto(target, data) : ctx.fail({ ...data, error: "changes were requested" });
 }
 
+export const example = `review({ agent: "drafter", of: "draft", onChanges: "draft" })`;
+
 export default step({
   name: "assess",
   id: "review",

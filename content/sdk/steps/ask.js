@@ -19,6 +19,8 @@ function shown(s) {
   return [markdown(`${s.answer}${sources}`)];
 }
 
+export const example = `ask({ question: (item) => item.title })`;
+
 export default step({
   name: "ask",
   label: "Ask",

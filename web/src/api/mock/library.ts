@@ -120,7 +120,11 @@ export function stepsOf(source: string): LibraryStep[] {
   return found
 }
 
-const event = (name: string, alias: string, info: string): LibraryHintValue[] => [name, alias].map((value) => ({ value, info }))
+const event = (name: string, alias: string, info: string): LibraryHintValue[] => {
+  const filters = /\{ (.*) \}/.exec(info)?.[1].split(', ') ?? []
+  const more = filters.length > 0 ? { name, fields: filters.map((one) => ({ name: one, type: 'string' })) } : undefined
+  return [name, alias].map((value) => ({ value, info, example: filters.length > 0 ? `on("${value}", { ${filters[0]}: "…" })` : `on("${value}")`, more }))
+}
 
 const EVENTS: LibraryHintValue[] = [
   ...event('sample.record.created', 'desk.record.created', 'Sample · Registro criado · { type, status }'),
@@ -131,11 +135,24 @@ const EVENTS: LibraryHintValue[] = [
   { value: 'item.step.finished', info: 'Uma etapa de outro item terminou' },
   { value: 'factory.gate.escaped', info: 'Um defeito passou por uma verificação' },
   { value: 'factory.step.recurring', info: 'A mesma etapa falha repetidamente' },
-  { value: 'schedule', info: 'Em um horário definido' },
+  { value: 'schedule', info: 'Em um horário definido', example: 'on("schedule", { cron: "0 9 * * 1-5", zone: "America/Sao_Paulo", title: "Manhã" })', more: { name: 'schedule', fields: ['cron', 'zone', 'title'].map((name) => ({ name, type: 'string' })) } },
 ]
 
+const EXAMPLES: Record<string, string> = {
+  name: 'name: "entrega"', accepts: 'accepts: ["record", "text"]', triggers: 'triggers: [on("desk.record.created")]', steps: 'steps: [\n  outline({ agent: "editor" }),\n  deliver({ channel: "email" }),\n]',
+  default: 'default: true', schema_version: 'schema_version: 1', run: 'async run(ctx) {\n  const made = await ctx.agent("writer", { prompt: ctx.item.title });\n  return made.text;\n}',
+  branches: 'branches: ({ item }) => ({ head: `work/${item.id}`, base: "main" })', statuses: 'statuses: ["A fazer", "Fazendo", "Feito"]',
+  reconcile: 'reconcile: {\n  status: { on: "record", local: "status", remote: "/status", rule: "event", event: "desk.status.changed" },\n}',
+  groups: 'groups: true', aside: 'aside: true', output: 'output: {\n  schema_version: 1,\n  kind: "document",\n  url: "url",\n  done: { sent: true },\n}',
+  agent: 'agent: "editor"', status: 'status: { category: "doing" }', onFail: 'onFail: "write",\nretries: 3', retries: 'onFail: "write",\nretries: 3', onChanges: 'onChanges: "write"', channel: 'channel: "email"', id: 'id: "outline"', label: 'label: "Esboçar"',
+  workflow: 'export default workflow({\n  schema_version: 1,\n  name: "entrega",\n  accepts: ["record"],\n  triggers: [on("desk.record.created")],\n  steps: [\n    outline({ agent: "editor", status: { category: "todo" } }),\n    write({ agent: "writer" }),\n    deliver({ channel: "email" }),\n  ],\n});',
+  on: 'on("desk.record.created", { status: "A fazer" })', outline: 'outline({ agent: "editor", status: { category: "todo" } })', write: 'write({ agent: "writer" })', check: 'check({ agent: "reviewer", onFail: "write", retries: 3 })', present: 'present()', approve: 'approve({ agent: "reviewer", onChanges: "write" })', deliver: 'deliver({ channel: "email" })',
+}
+
+const exampled = <T extends LibraryHintField>(hint: T): T => ({ ...hint, example: hint.example ?? EXAMPLES[hint.name], fields: hint.fields?.map(exampled) })
+
 function hintsFor(source: string, agents: string[]): LibraryHint[] {
-  const steps = stepsOf(source).map((step) => ({ value: step.name }))
+  const steps = [...new Set(stepsOf(source).map((step) => step.name))].map((value) => ({ value }))
   const status = { name: 'status', type: 'string | { category }', info: 'Status do item quando a etapa começa', fields: [{ name: 'category', type: 'string', values: [{ value: 'todo', info: 'A fazer' }, { value: 'doing', info: 'Em andamento' }, { value: 'done', info: 'Feito' }] }] }
   const back = { name: 'onFail', type: 'string', info: 'Etapa para onde volta quando falha', values: steps }
   const retries = { name: 'retries', type: 'number', info: 'Quantas vezes volta antes de perguntar a uma pessoa' }
@@ -152,7 +169,7 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
         { name: 'default', type: 'boolean', info: 'Usado quando o item não escolhe outro' },
         { name: 'schema_version', type: 'number', info: 'Versão do formato do workflow' },
         { name: 'run', type: '(ctx) => Promise', info: 'Código que roda o item, no lugar das etapas' },
-        { name: 'branches', type: '(ctx) => string', info: 'Nome do branch de cada item' },
+        { name: 'branches', type: '(asked) => object', info: 'Branch de cada item e de onde ele parte' },
         { name: 'statuses', type: 'string[]', info: 'Status que o workflow usa' },
         { name: 'reconcile', type: 'object', info: 'Como o estado de fora é acompanhado' },
         { name: 'groups', type: 'boolean | object', info: 'Reúne itens em um só' },
@@ -257,7 +274,7 @@ export function mockLibrary() {
     throw new Error(`Não foi salvo: ${path} não tem a ação ${action}`)
   }
 
-  const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))) : [])
+  const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))).map(exampled) : [])
 
   return { tools: () => REMOTE, hints, list, shown, save, create, restore, assist, createFile, act }
 }

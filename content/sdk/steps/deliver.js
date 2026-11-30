@@ -2,6 +2,8 @@ import { step, markdown } from "sdk";
 import { performed, settled, shown } from "./act.js";
 import { draftOf } from "./given.js";
 
+export const example = `deliver({ capability: "desk", action: "send", args: (item) => ({ title: item.title }) })`;
+
 export default step({
   name: "deliver",
   label: "Deliver",

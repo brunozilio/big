@@ -386,6 +386,8 @@ function outlined(source: string): Step[] {
   return found;
 }
 
+const namedSteps = (source: string): string[] => [...new Set([...outlined(source).map((step) => step.name), ...[...source.matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1])])];
+
 const steps = (source: string): string => outlined(source).map((step) => step.name).join(" → ");
 
 const workflowSource = (slug: string, imports: string, accepts: string[], steps: string[]): string =>
@@ -431,7 +433,7 @@ const workflows: Kind = {
   save: ({ source }) => source,
   outline: outlined,
   roots: STEP_ROOTS,
-  hints: (asked) => workflowHints(STEP_ROOTS, asked, outlined(asked.source).map((step) => step.name)),
+  hints: (asked) => workflowHints(STEP_ROOTS, asked, namedSteps(asked.source)),
   templates: (language) => AREAS.map((area) => ({ key: area.key, label: area.label(language) })),
   create: (_name, slug, host) => {
     const area = AREAS.find((found) => found.key === host.template) ?? AREAS.find((found) => found.key === DEFAULT_AREA) ?? AREAS[0];

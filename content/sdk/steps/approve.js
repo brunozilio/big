@@ -23,6 +23,8 @@ function viewOf(opts, text) {
   ];
 }
 
+export const example = `approve({ text: (item) => item.title, assignTo: role("admin"), onReject: "draft" })`;
+
 export default step({
   name: "sign-off",
   id: "approve",

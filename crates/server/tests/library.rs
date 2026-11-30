@@ -126,7 +126,16 @@ async fn a_workflow_s_code_is_explained_and_the_tools_of_the_connections_are_lis
     for name in names {
         assert!(offered.contains(&name), "{name} is missing from {offered:?}");
     }
+    assert!(workflow["example"].as_str().is_some_and(|code| code.contains("steps: [")), "{workflow}");
+    assert!(triggers["example"].as_str().is_some_and(|code| code.starts_with("on(")), "{triggers}");
+    let told = calls.as_array().into_iter().flatten().filter(|call| call["within"] == "steps");
+    for call in told {
+        let name = call["name"].as_str().expect("name");
+        assert!(call["example"].as_str().is_some_and(|code| code.starts_with(&format!("{name}("))), "{call}");
+    }
     let draft = named("draft").expect("draft");
+    let when = draft["fields"].as_array().into_iter().flatten().find(|field| field["name"] == "when").expect("when");
+    assert_eq!(when["values"][0]["value"], "success");
     let agent = draft["fields"].as_array().into_iter().flatten().find(|field| field["name"] == "agent").expect("agent");
     let agents: Vec<&str> =
         agent["values"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str()).collect();

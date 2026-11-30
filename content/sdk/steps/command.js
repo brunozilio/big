@@ -7,6 +7,8 @@ async function chosen(ctx, value) {
   return typeof value === "function" ? value(ctx) : value;
 }
 
+export const example = `command({ id: "check", run: ["make test", "make lint"], onFail: "ask" })`;
+
 export default step({
   name: "command",
   label: "Command",

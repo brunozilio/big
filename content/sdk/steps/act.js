@@ -23,6 +23,12 @@ export async function settled(ctx, opts, result) {
   return ctx.pass(defined({ capability: opts.capability, action: opts.action, result, summary }));
 }
 
+export const example = `act({
+  id: "record",
+  run: async (item, ctx) => ({ at: ctx.now(), title: item.title }),
+  summary: (result) => result.title,
+})`;
+
 export default step({
   name: "act",
   label: "Act",

@@ -5,6 +5,8 @@ async function chosen(ctx, value) {
   return typeof value === "function" ? value(ctx) : value;
 }
 
+export const example = `script({ name: "report", input: (ctx) => ({ title: ctx.item.title }) })`;
+
 export default step({
   name: "script",
   label: "Script",

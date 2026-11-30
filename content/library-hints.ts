@@ -1,6 +1,8 @@
-export type Value = { value: string; info?: string };
+import { eventExample, eventMore, fieldExample, GROUP, reconcileExample, stepExample, USE, workflowExample } from "./library-examples.ts";
 
-export type Hinted = { name: string; type?: string; info?: string; values?: Value[]; fields?: Hinted[] };
+export type Value = { value: string; info?: string; example?: string; more?: Hinted };
+
+export type Hinted = { name: string; type?: string; info?: string; example?: string; values?: Value[]; fields?: Hinted[] };
 
 export type Call = Hinted & { from?: string; within?: string };
 
@@ -26,11 +28,13 @@ const COMMON: Record<string, { type: string; info: Text }> = {
   icon: { type: "string", info: t("Icon of the step", "Icono de la etapa", "Ícone da etapa") },
   doing: { type: "string", info: t("Text shown while the step runs", "Texto mientras la etapa se ejecuta", "Texto mostrado enquanto a etapa roda") },
   needs: { type: "string[]", info: t("Steps that must finish first", "Etapas que deben terminar antes", "Etapas que precisam terminar antes") },
-  when: { type: "(ctx) => boolean", info: t("Runs only when it is true", "Se ejecuta solo si es verdadero", "Só roda quando for verdadeiro") },
+  when: { type: "string", info: t("Whether it runs after a failure", "Si se ejecuta después de un fallo", "Se roda depois de uma falha") },
+  if: { type: "(ctx) => boolean", info: t("Runs only when it is true", "Se ejecuta solo si es verdadero", "Só roda quando for verdadeiro") },
   forEach: { type: "(ctx) => unknown[]", info: t("Runs once per entry of the list", "Se ejecuta una vez por elemento", "Roda uma vez por item da lista") },
   concurrency: { type: "number", info: t("How many entries run at the same time", "Cuántos elementos corren a la vez", "Quantos itens rodam ao mesmo tempo") },
   failFast: { type: "boolean", info: t("Stops at the first failure", "Se detiene en el primer fallo", "Para na primeira falha") },
-  onFail: { type: "string", info: t("Step it goes back to when it fails", "Etapa a la que vuelve si falla", "Etapa para onde volta quando falha") },
+  onFail: { type: "string", info: t("What happens, or the step it goes back to, when it fails", "Qué pasa, o a qué etapa vuelve, si falla", "O que acontece, ou para qual etapa volta, quando falha") },
+  rerun: { type: "number", info: t("How many times it runs again before failing", "Cuántas veces se repite antes de fallar", "Quantas vezes roda de novo antes de falhar") },
   retries: { type: "number", info: t("How many times it goes back before asking a person", "Cuántas veces vuelve antes de preguntar", "Quantas vezes volta antes de perguntar a uma pessoa") },
   status: { type: "string | { category }", info: t("Status the item takes when the step starts", "Estado del ítem al empezar la etapa", "Status do item quando a etapa começa") },
   doneStatus: { type: "string | { category }", info: t("Status the item takes when the step ends", "Estado del ítem al terminar la etapa", "Status do item quando a etapa termina") },
@@ -66,6 +70,24 @@ const MODES: [string, Text][] = [
   ["auto", t("Acts on its own", "Actúa solo", "Age sozinho")],
   ["ask", t("Asks before each action", "Pregunta antes de cada acción", "Pergunta antes de cada ação")],
   ["read", t("Only reads", "Solo lee", "Só lê")],
+];
+
+const WHENS: [string, Text][] = [
+  ["success", t("Only if all went well so far", "Solo si todo fue bien hasta aquí", "Só se tudo deu certo até aqui")],
+  ["failure", t("Only after a failure", "Solo después de un fallo", "Só depois de uma falha")],
+  ["always", t("In any case", "En cualquier caso", "Em qualquer caso")],
+];
+
+const FAILURES: [string, Text][] = [
+  ["ask", t("Asks a person", "Pregunta a una persona", "Pergunta a uma pessoa")],
+  ["fail", t("Ends the item with a failure", "Termina el ítem con fallo", "Encerra o item com falha")],
+  ["continue", t("Goes on", "Sigue adelante", "Segue adiante")],
+  ["skip", t("Skips the step", "Omite la etapa", "Pula a etapa")],
+];
+
+const BUDGETS: [string, Text][] = [
+  ["ask", t("Asks a person", "Pregunta a una persona", "Pergunta a uma pessoa")],
+  ["stop", t("Stops", "Se detiene", "Para")],
 ];
 
 const CATEGORIES: [string, Text][] = [
@@ -108,11 +130,15 @@ function borrowed(path: string, source: string, modules: Map<string, string>): s
 
 function values(name: string, facts: Facts, steps: Value[], speak: Say): Pick<Hinted, "values" | "fields"> {
   if (name === "agent") return { values: facts.agents ?? [] };
-  if (["onFail", "onChanges", "onReject", "needs"].includes(name)) return { values: steps };
-  if (name === "mode") return { values: MODES.map(([value, info]) => ({ value, info: speak(info) })) };
+  const told = (listed: [string, Text][]): Value[] => listed.map(([value, info]) => ({ value, info: speak(info) }));
+  if (name === "onFail") return { values: [...steps, ...told(FAILURES)] };
+  if (["onChanges", "onReject", "needs"].includes(name)) return { values: steps };
+  if (name === "mode") return { values: told(MODES) };
+  if (name === "when") return { values: told(WHENS) };
+  if (name === "onBudget") return { values: told(BUDGETS) };
   if (name === "event") return { values: events(facts, speak) };
   if (name === "status" || name === "doneStatus") {
-    return { fields: [{ name: "category", type: "string", values: CATEGORIES.map(([value, info]) => ({ value, info: speak(info) })) }] };
+    return { fields: [{ name: "category", type: "string", values: told(CATEGORIES) }] };
   }
   return {};
 }
@@ -124,6 +150,11 @@ const PLATFORM: Record<string, Text> = {
   schedule: t("At a set time", "En un horario definido", "Em um horário definido"),
 };
 
+function typesOf(schema: unknown): Record<string, unknown> {
+  const properties = schema !== null && typeof schema === "object" ? (schema as { properties?: unknown }).properties : undefined;
+  return properties !== null && typeof properties === "object" ? (properties as Record<string, unknown>) : {};
+}
+
 function events(facts: Facts, speak: Say): Value[] {
   const listed: Value[] = [];
   for (const connector of facts.catalog?.connectors ?? []) {
@@ -133,26 +164,28 @@ function events(facts: Facts, speak: Say): Value[] {
       const filters = Array.isArray(event.filters) ? event.filters.filter((filter) => typeof filter === "string") : [];
       const info = [connector.name ?? connector.connector ?? "", label, filters.length > 0 ? `{ ${filters.join(", ")} }` : ""].filter((text) => text !== "").join(" · ");
       for (const value of [name, ...(Array.isArray(event.aliases) ? event.aliases : [])]) {
-        if (typeof value === "string" && value !== "" && !listed.some((had) => had.value === value)) listed.push({ value, info });
+        if (typeof value === "string" && value !== "" && !listed.some((had) => had.value === value)) listed.push({ value, info, example: eventExample(value, filters), more: eventMore(value, filters, typesOf(event.schema)) });
       }
     }
   }
   for (const event of facts.catalog?.platform ?? []) {
     const told = PLATFORM[event.name];
-    listed.push({ value: event.name, info: told ? speak(told) : undefined });
+    listed.push({ value: event.name, info: told ? speak(told) : undefined, example: eventExample(event.name, []), more: eventMore(event.name, [], {}) });
   }
   return listed;
 }
 
-function optionsOf(declared: unknown): Record<string, { type?: string; info?: Text | string; values?: string[]; from?: "agents" | "steps" | "events" }> {
-  return declared !== null && typeof declared === "object" ? (declared as Record<string, { type?: string; info?: Text | string; values?: string[]; from?: "agents" | "steps" | "events" }>) : {};
+type Declared = { type?: string; info?: Text | string; example?: string; values?: string[]; from?: "agents" | "steps" | "events" };
+
+function optionsOf(declared: unknown): Record<string, Declared> {
+  return declared !== null && typeof declared === "object" ? (declared as Record<string, Declared>) : {};
 }
 
-function field(name: string, facts: Facts, steps: Value[], speak: Say, own: Record<string, { type?: string; info?: Text | string; values?: string[]; from?: "agents" | "steps" | "events" }>): Hinted {
+function field(name: string, facts: Facts, steps: Value[], speak: Say, own: Record<string, Declared>): Hinted {
   const known = COMMON[name] ?? KNOWN[name];
   const declared = own[name];
   const info = declared?.info ?? known?.info;
-  return {
+  const made: Hinted = {
     name,
     type: declared?.type ?? known?.type,
     info: typeof info === "string" ? info : info ? speak(info) : undefined,
@@ -160,6 +193,13 @@ function field(name: string, facts: Facts, steps: Value[], speak: Say, own: Reco
     ...(declared?.from ? { values: declared.from === "agents" ? (facts.agents ?? []) : declared.from === "steps" ? steps : events(facts, speak) } : {}),
     ...(declared?.values ? { values: declared.values.map((value) => ({ value })) } : {}),
   };
+  const shown = ["onFail", "retries"].includes(name) ? steps : made.values;
+  return { ...made, example: name === "run" || name === "event" ? eventOrRun(name, made, declared) : fieldExample(name, made.type, shown, declared?.example) };
+}
+
+function eventOrRun(name: string, made: Hinted, declared: Declared | undefined): string | undefined {
+  const first = made.values?.[0]?.value;
+  return declared?.example ?? (name === "event" && first ? `event: ${JSON.stringify(first)}` : undefined);
 }
 
 export type Root = { entry: string; from: string };
@@ -177,12 +217,14 @@ function stepCalls(roots: Root[], facts: Facts, steps: Value[], speak: Say): Cal
         if (imported !== "default" || !shown || DEFAULTED.has(shown) || !/\bstep\(\{/.test(source) || calls.some((had) => had.name === shown)) continue;
         const own = /export const options\b/.test(source) ? optionsOf(facts.call?.("value", { path, name: "options" })) : {};
         const names = unique([...Object.keys(own), ...optionsIn(source), ...borrowed(path, source, modules), ...Object.keys(COMMON)]);
+        const fields = names.map((name) => field(name, facts, steps, speak, own));
         calls.push({
           name: shown,
           from: root.from,
           within: "steps",
           info: /\blabel: "([^"]*)"/.exec(source)?.[1],
-          fields: names.map((name) => field(name, facts, steps, speak, own)),
+          example: stepExample(shown, source, fields, names.filter((name) => !(name in COMMON) || name in own || optionsIn(source).includes(name))),
+          fields,
         });
       }
     }
@@ -192,22 +234,24 @@ function stepCalls(roots: Root[], facts: Facts, steps: Value[], speak: Say): Cal
 
 function workflowCall(facts: Facts, speak: Say): Call {
   const kinds = (facts.kinds ?? []).map((value) => ({ value }));
-  const text = (name: string, type: string, info: Text, more: Partial<Hinted> = {}): Hinted => ({ name, type, info: speak(info), ...more });
+  const event = events(facts, speak)[0]?.value;
+  const text = (name: string, type: string, info: Text, more: Partial<Hinted> = {}): Hinted => ({ name, type, info: speak(info), example: fieldExample(name, type, more.values), ...more });
   return {
     name: "workflow",
     from: "sdk",
     info: speak(t("Declares the workflow", "Declara el workflow", "Declara o workflow")),
+    example: workflowExample(facts, event),
     fields: [
       text("schema_version", "number", t("Version of the workflow format", "Versión del formato del workflow", "Versão do formato do workflow")),
       text("name", "string", t("Name of the workflow, unique", "Nombre del workflow, único", "Nome do workflow, único")),
       text("default", "boolean", t("Used when the item does not choose another", "Se usa cuando el ítem no elige otro", "Usado quando o item não escolhe outro")),
       text("accepts", "string[]", t("Where an item may start from", "De dónde puede empezar un ítem", "De onde um item pode começar"), { values: kinds }),
-      text("triggers", "on(...)[]", t("Events that start an item by themselves", "Eventos que inician un ítem solos", "Eventos que iniciam um item sozinhos")),
-      text("steps", "step()[]", t("Steps the item goes through, in order", "Etapas que recorre el ítem, en orden", "Etapas que o item percorre, em ordem")),
+      text("triggers", "on(...)[]", t("Events that start an item by themselves", "Eventos que inician un ítem solos", "Eventos que iniciam um item sozinhos"), { example: `triggers: [${event ? eventExample(event, []) : ""}]` }),
+      text("steps", "step()[]", t("Steps the item goes through, in order", "Etapas que recorre el ítem, en orden", "Etapas que o item percorre, em ordem"), { example: `steps: [\n  draft({ agent: ${JSON.stringify(facts.agents?.[0]?.value ?? "drafter")} }),\n  review({ onChanges: "draft" }),\n  deliver(),\n]` }),
       text("run", "(ctx) => Promise", t("Code that runs the item, instead of steps", "Código que ejecuta el ítem, en vez de etapas", "Código que roda o item, no lugar das etapas")),
-      text("branches", "(ctx) => string", t("Name of the branch of each item", "Nombre del branch de cada ítem", "Nome do branch de cada item")),
+      text("branches", "(asked) => object", t("Branch of each item and where it starts", "Branch de cada ítem y de dónde parte", "Branch de cada item e de onde ele parte")),
       text("statuses", "string[]", t("Statuses the workflow uses", "Estados que usa el workflow", "Status que o workflow usa")),
-      text("reconcile", "object", t("How the outside state is followed", "Cómo se sigue el estado externo", "Como o estado de fora é acompanhado")),
+      text("reconcile", "object", t("How the outside state is followed", "Cómo se sigue el estado externo", "Como o estado de fora é acompanhado"), { example: reconcileExample(event) }),
       text("groups", "boolean | object", t("Gathers items in one", "Reúne ítems en uno", "Reúne itens em um só")),
       text("aside", "boolean", t("A side conversation, outside the board", "Conversación aparte, fuera del tablero", "Conversa à parte, fora do quadro")),
       text("output", "object", t("What the workflow delivers", "Lo que entrega el workflow", "O que o workflow entrega")),
@@ -218,13 +262,14 @@ function workflowCall(facts: Facts, speak: Say): Call {
 export function workflowHints(roots: Root[], facts: Facts & { source: string; language: string }, steps: string[]): Call[] {
   const speak = say(facts.language);
   const here = steps.map((value) => ({ value }));
+  const listened = events(facts, speak);
   const call = (name: string, info: Text, more: Partial<Call> = {}): Call => ({ name, from: "sdk", info: speak(info), ...more });
   const common = Object.keys(COMMON).map((name) => field(name, facts, here, speak, {}));
   return [
     workflowCall(facts, speak),
-    call("on", t("An event that starts an item: on(event, filter)", "Un evento que inicia un ítem: on(evento, filtro)", "Um evento que inicia um item: on(evento, filtro)"), { within: "triggers", values: events(facts, speak) }),
-    call("group", t("Steps gathered under one name", "Etapas reunidas bajo un nombre", "Etapas reunidas sob um nome"), { within: "steps", fields: [{ name: "steps", type: "step()[]" }, ...common] }),
-    call("use", t("Runs another workflow as a step", "Ejecuta otro workflow como etapa", "Roda outro workflow como etapa"), { within: "steps" }),
+    call("on", t("An event that starts an item: on(event, filter)", "Un evento que inicia un ítem: on(evento, filtro)", "Um evento que inicia um item: on(evento, filtro)"), { within: "triggers", values: listened, example: listened[0]?.example }),
+    call("group", t("Steps gathered under one name", "Etapas reunidas bajo un nombre", "Etapas reunidas sob um nome"), { within: "steps", example: GROUP, fields: [{ name: "steps", type: "step()[]" }, ...common] }),
+    call("use", t("Runs another workflow as a step", "Ejecuta otro workflow como etapa", "Roda outro workflow como etapa"), { within: "steps", example: USE }),
     ...stepCalls(roots, facts, here, speak),
   ];
 }

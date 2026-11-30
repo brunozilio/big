@@ -14,6 +14,8 @@ async function asked(ctx, opts) {
   return inLanguage(ctx, parts.join("\n\n"));
 }
 
+export const example = `draft({ agent: "drafter", status: { category: "doing" } })`;
+
 export default step({
   name: "draft",
   label: "Draft",

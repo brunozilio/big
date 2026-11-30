@@ -3,6 +3,8 @@ import { agentOptions, defined, object, waitOptions } from "./context.js";
 
 const CLOSE = "close";
 
+export const example = `aside({ agent: "aside" })`;
+
 export default step({
   name: "aside",
   label: "Aside",

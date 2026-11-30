@@ -17,6 +17,11 @@ function missing(fields, values) {
   return fields.filter((field) => field.required && empty(values[field.name]));
 }
 
+export const example = `requestInfo({
+  text: "What is missing?",
+  fields: [{ name: "answer", label: "Answer", kind: "textarea", required: true }],
+})`;
+
 export default step({
   name: "inquiry",
   id: "request-info",
