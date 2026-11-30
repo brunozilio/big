@@ -71,14 +71,13 @@ async fn the_command_line_runs_a_workflow_in_the_open_app_and_follows_it_to_the_
     let ended = matches!(told.last(), Some(Told::Kernel { event: server::OrchestratorEvent::ItemEnded { .. } }));
     assert!(ended && last_item.ending.is_some(), "the stream ends with the item: {told:?}");
     let (status, body) = sent(&world, Method::POST, "/api/cli/reload", &token, Some(json!({}))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(json_of(&body)["providers"].is_u64(), "{}", json_of(&body));
+    assert_eq!(status, StatusCode::NOT_FOUND, "{}", json_of(&body));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unknown_model_or_workflow_is_refused_with_its_reason() {
     let world = World::with(&[("workflows/hello.ts", HELLO)], Vec::new()).await;
-    let _ = sent(&world, Method::POST, "/api/cli/reload", "", Some(json!({}))).await;
+    let _ = sent(&world, Method::POST, "/api/cli/runs", "", Some(json!({ "workflow": "hello" }))).await;
     let file = world.dir.path().join("data").join(server::CLI_TOKEN_FILE);
     let token = std::fs::read_to_string(file).expect("token").trim().to_owned();
     let (status, body) =

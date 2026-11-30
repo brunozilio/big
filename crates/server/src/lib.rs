@@ -94,7 +94,7 @@ pub use auth::settings::{Mode as AuthMode, force as force_auth_mode, force_exter
 pub use backend::Backend;
 pub use boot::{Launch, run};
 pub use headless::{Headless, content_agent};
-pub use reload::{LINKS_FOLDER, Reloaded};
+pub use reload::LINKS_FOLDER;
 pub use cli::{TOKEN_FILE as CLI_TOKEN_FILE, token as cli_token, Told, followed};
 pub use orchestrator::{Orchestrator as Kernel, OrchestratorEvent, PendingAsk};
 pub use orchestrator::{Answer, question};

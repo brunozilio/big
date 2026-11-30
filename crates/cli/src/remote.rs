@@ -121,10 +121,6 @@ impl Remote {
         let mut body = reply.bytes_stream();
         while let Some(Ok(_)) = body.next().await {}
     }
-
-    pub async fn reload(&self) -> Result<Value, String> {
-        self.post("reload", json!({})).await
-    }
 }
 
 #[cfg(test)]

@@ -96,7 +96,6 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/cli/runs/{id}/cancel", post(cancel))
         .route("/api/cli/runs/{id}/steps/{step}", post(human))
         .route("/api/cli/asks/{ask}", post(answer))
-        .route("/api/cli/reload", post(reload))
         .route("/api/cli/processes/{provider}/{call}", post(process))
         .route("/api/cli/held/{port}", get(hold))
 }
@@ -309,15 +308,4 @@ async fn hold(State(ctx): State<Ctx>, headers: HeaderMap, Route(port): Route<u16
     });
     let every = KeepAlive::new().interval(HELD_CHECK);
     Sse::new(waiting).keep_alive(every).into_response()
-}
-
-async fn reload(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
-    }
-    let backend = ctx.backend.clone();
-    match tokio::task::spawn_blocking(move || crate::reload::reload(&backend)).await {
-        Ok(reloaded) => Json(reloaded).into_response(),
-        Err(error) => failed(StatusCode::INTERNAL_SERVER_ERROR, error),
-    }
 }

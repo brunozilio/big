@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -51,6 +52,7 @@ pub fn reload(backend: &Backend) -> Reloaded {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Fingerprint {
+    places: u64,
     files: u64,
     bytes: u64,
     newest: u128,
@@ -79,8 +81,14 @@ fn note(meta: &std::fs::Metadata, print: &mut Fingerprint) {
     print.newest = print.newest.max(changed.map_or(0, |since| since.as_nanos()));
 }
 
+fn placed(roots: &[PathBuf]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    roots.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub fn fingerprint(roots: &[PathBuf], files: &[PathBuf]) -> Fingerprint {
-    let mut print = Fingerprint::default();
+    let mut print = Fingerprint { places: placed(roots), ..Fingerprint::default() };
     for root in roots {
         walk(root, &mut print);
     }
@@ -147,5 +155,36 @@ mod tests {
         assert_ne!(edited, first);
         std::fs::write(&config, "[llm.local]\ntemperature = \"0.2\"\n").expect("write");
         assert_ne!(fingerprint(&roots, std::slice::from_ref(&config)), edited);
+    }
+
+    #[test]
+    fn an_sdk_that_is_installed_swapped_or_uninstalled_changes_the_fingerprint() {
+        let data = tempfile::tempdir().expect("folder");
+        let print = || {
+            let (roots, files) = watched(data.path(), None);
+            fingerprint(&roots, &files)
+        };
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        for version in ["one", "two"] {
+            let agents = data.path().join("sdks/flow").join(version).join("agents");
+            std::fs::create_dir_all(&agents).expect("dir");
+            let file = std::fs::File::create(agents.join("a.ts")).expect("file");
+            file.set_modified(at).expect("time");
+        }
+        let point = |version: &str| {
+            let (links, fresh) = (data.path().join(LINKS_FOLDER), data.path().join("fresh"));
+            std::fs::create_dir_all(&links).expect("links");
+            std::os::unix::fs::symlink(data.path().join("sdks/flow").join(version), &fresh).expect("link");
+            std::fs::rename(&fresh, links.join("flow")).expect("swap");
+        };
+        let before = print();
+        point("one");
+        let installed = print();
+        assert_ne!(installed, before, "the links folder did not exist");
+        point("two");
+        let swapped = print();
+        assert_ne!(swapped.places, installed.places, "the same files in another checkout");
+        std::fs::remove_file(data.path().join(LINKS_FOLDER).join("flow")).expect("uninstall");
+        assert_ne!(print(), swapped);
     }
 }

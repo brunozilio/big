@@ -89,21 +89,6 @@ pub fn workflow(run: Run<'_>) -> Result<ExitCode, String> {
     }
 }
 
-pub fn reload() -> Result<ExitCode, String> {
-    let data = crate::data_dir()?;
-    match crate::instance::claim(&data).map_err(|error| format!("{}: {error}", data.display()))? {
-        Instance::Running(Some(url)) => {
-            let reloaded = runtime()?.block_on(Remote::at(&url, &data)?.reload())?;
-            println!("{reloaded}");
-            Ok(ExitCode::SUCCESS)
-        }
-        _ => {
-            println!("{} is not running; it loads the content when it starts", brand::NAME);
-            Ok(ExitCode::SUCCESS)
-        }
-    }
-}
-
 async fn remotely(run: Run<'_>, remote: Remote, url: &str) -> Result<ExitCode, String> {
     let id = remote.start(run.name, run.item, run.model).await?;
     let mut out = Trace::new(std::io::stdout(), Style::Log, std::io::stdout().is_terminal());

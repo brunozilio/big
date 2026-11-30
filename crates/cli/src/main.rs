@@ -6,7 +6,6 @@ mod http;
 mod instance;
 mod lease;
 mod lent;
-mod link;
 mod live;
 mod remote;
 mod seen;
@@ -50,16 +49,12 @@ enum Internal {
         about = "Serve the MCP resources the content declares (browser, memory, connectors…) on stdin/stdout, for another agent to use"
     )]
     Mcp(mcp::Args),
-    #[command(about = "Install the workflow SDK as a local package, without publishing it")]
+    #[command(about = "Install, update, list and uninstall content on this computer, or package the workflow SDK")]
     Sdk(sdk::Args),
-    #[command(about = "Link a folder of agents, workflows and connectors so they load with the built-in content")]
-    Link(link::Args),
     #[command(about = "Run a workflow on this computer, for real or rehearsed with fixtures, showing its trace as it goes")]
     Workflow(workflow::Args),
     #[command(about = "Talk to an agent in the terminal with any connected model, showing its trace as it goes")]
     Agent(agent::Args),
-    #[command(about = "Load the content again in the running app: links, providers, connectors and their settings")]
-    Reload,
     #[command(
         hide = true,
         about = "Sign the browser logic with a key file and write the signature and public key to a folder"
@@ -73,7 +68,7 @@ fn main() -> ExitCode {
         eprintln!("{brand_command}: {error}", brand_command = brand::COMMAND);
     }
     if let Ok(data) = data_dir() {
-        link::load(&data);
+        sdk::load(&data);
     }
     let found = discovered::discover(&discovered::roots(brand::commands::DIRS.get(), &root));
     let matches = discovered::injected(Cli::command(), &found).get_matches();
@@ -98,13 +93,11 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::GitCredential(args)) => git_credential::run(args),
         Some(Internal::Mcp(args)) => data_dir().and_then(|data| mcp::run(args, data)),
         Some(Internal::Sdk(args)) => sdk::run(args),
-        Some(Internal::Link(args)) => link::run(args),
         Some(Internal::Workflow(args)) => workflow::run(args),
         Some(Internal::Agent(args)) => data_dir().and_then(|data| {
             lent::from_the_open_app(&data);
             agent::run(args)
         }),
-        Some(Internal::Reload) => live::reload(),
         Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
     }
@@ -241,13 +234,24 @@ mod tests {
         let plain = Cli::parse_from([brand::COMMAND]);
         assert_eq!((plain.port, plain.no_open), (None, false));
         assert!(Cli::try_parse_from([brand::COMMAND, "--print", "hi"]).is_err());
-        assert!(Cli::try_parse_from([brand::COMMAND, "login"]).is_err());
+        for gone in ["login", "link", "reload"] {
+            assert!(Cli::try_parse_from([brand::COMMAND, gone]).is_err(), "{gone}");
+        }
     }
 
     #[test]
     fn the_lease_command_takes_the_address_it_asks() {
         let cli = Cli::parse_from([brand::COMMAND, server::LEASE_FETCH_COMMAND, "http://127.0.0.1:1/x"]);
         assert!(matches!(cli.command, Some(Internal::Lease(_))));
+    }
+
+    #[test]
+    fn the_sdk_command_has_the_verbs_and_options_of_the_cloud_one() {
+        let parsed = |words: &[&str]| Cli::try_parse_from([&[brand::COMMAND, "sdk"], words].concat()).is_ok();
+        assert!(parsed(&["install", "https://h/x.git", "--ref", "main", "--name", "x", "--path", "sub"]));
+        assert!(parsed(&["list"]) && parsed(&["update"]) && parsed(&["update", "x"]) && parsed(&["uninstall", "x"]));
+        assert!(parsed(&["package", "node_modules/x"]) && parsed(&["init", "flow"]));
+        assert!(!parsed(&["install"]) && !parsed(&["uninstall"]) && !parsed(&["install", "--upload-pack=x"]));
     }
 
     #[test]

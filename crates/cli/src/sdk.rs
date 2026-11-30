@@ -1,7 +1,13 @@
+mod git;
+mod installed;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use serde_json::json;
+
+pub use installed::load;
+use installed::{Sdks, Wanted};
 
 const CONTENT: &str = "content";
 const ENTRY: &str = "sdk/index.js";
@@ -14,8 +20,28 @@ pub struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 enum Action {
+    #[command(about = "Install agents, workflows, connectors or providers from a Git URL, or read a folder live from disk")]
+    Install {
+        #[arg(help = "A Git URL, cloned with this machine's Git credentials, or a folder, read live from disk")]
+        source: String,
+        #[arg(long = "ref", help = "The branch, tag or commit of the Git URL (the default branch by default)")]
+        reference: Option<String>,
+        #[arg(long, help = "The name to install it under (the last part of the source by default)")]
+        name: Option<String>,
+        #[arg(long, help = "The subfolder that holds the content, when it is not the whole source")]
+        path: Option<String>,
+    },
+    #[command(about = "List the installed SDKs: name, commit, ref, path and source")]
+    List,
+    #[command(about = "Fetch the installed SDKs again and bring in what changed of commit")]
+    Update {
+        #[arg(help = "The SDK to update; all of them by default")]
+        name: Option<String>,
+    },
+    #[command(about = "Uninstall an SDK; a folder read live stays where it is")]
+    Uninstall { name: String },
     #[command(about = "Write the workflow SDK into a folder as a local package, to depend on it with `file:`")]
-    Install { folder: PathBuf },
+    Package { folder: PathBuf },
     #[command(
         about = "Create a workflow folder: the SDK in node_modules, a package.json, an example workflow and fixtures"
     )]
@@ -23,16 +49,35 @@ enum Action {
 }
 
 pub fn run(args: Args) -> Result<ExitCode, String> {
+    let sdks = || crate::data_dir().map(|data| Sdks::at(&data));
     match args.action {
-        Action::Install { folder } => install(&folder).map(|name| {
-            println!("installed {name} into {}", folder.display());
-            ExitCode::SUCCESS
-        }),
-        Action::Init { folder } => init(&folder).map(|()| {
-            println!("created the workflow folder {}", folder.display());
-            ExitCode::SUCCESS
-        }),
+        Action::Install { source, reference, name, path } => {
+            let (reference, path) = (reference.unwrap_or_default(), path.unwrap_or_default());
+            changed(sdks()?.install(&Wanted { source, reference, name, path }))
+        }
+        Action::List => said(Ok(sdks()?.list())),
+        Action::Update { name } => changed(sdks()?.update(name.as_deref())),
+        Action::Uninstall { name } => changed(sdks()?.uninstall(&name)),
+        Action::Package { folder } => {
+            said(package(&folder).map(|name| format!("installed {name} into {}", folder.display())))
+        }
+        Action::Init { folder } => {
+            said(init(&folder).map(|()| format!("created the workflow folder {}", folder.display())))
+        }
     }
+}
+
+fn said(told: Result<String, String>) -> Result<ExitCode, String> {
+    println!("{}", told?);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn changed(told: Result<String, String>) -> Result<ExitCode, String> {
+    said(told)?;
+    if brand::content::RELOAD_SECONDS.trim().parse().unwrap_or(0_u64) == 0 {
+        println!("[content] reload_seconds is off: an app that is open loads this when it starts again");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 pub fn package_name() -> String {
@@ -52,7 +97,7 @@ fn manifest() -> String {
     .to_string()
 }
 
-pub fn install(folder: &Path) -> Result<String, String> {
+pub fn package(folder: &Path) -> Result<String, String> {
     let files = content::shipped_files();
     if files.is_empty() || content::builtin(ENTRY).is_none() {
         return Err("the workflow SDK is not built into this binary".to_owned());
@@ -69,7 +114,7 @@ pub fn install(folder: &Path) -> Result<String, String> {
 }
 
 fn init(folder: &Path) -> Result<(), String> {
-    let name = install(&folder.join("node_modules").join(package_name()))?;
+    let name = package(&folder.join("node_modules").join(package_name()))?;
     let package =
         json!({ "name": "workflows", "private": true, "type": "module", "dependencies": { name.clone(): "*" } });
     write(&folder.join("package.json"), format!("{package:#}\n").as_bytes())?;
@@ -96,8 +141,8 @@ mod tests {
 
     #[test]
     fn the_package_is_named_after_the_company_and_holds_the_sdk_entry() {
-        let folder = std::env::temp_dir().join(format!("sdk-install-{}", std::process::id()));
-        let name = install(&folder).expect("install");
+        let folder = std::env::temp_dir().join(format!("sdk-package-{}", std::process::id()));
+        let name = package(&folder).expect("install");
         assert_eq!(name, package_name());
         assert!(folder.join(CONTENT).join(ENTRY).is_file());
         assert!(folder.join(CONTENT).join(content::declarations::STEPS).join("index.js").is_file());
@@ -115,7 +160,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("sdk-reinstall-{}", std::process::id()));
         let stale = folder.join(CONTENT).join("gone.ts");
         write(&stale, b"export const gone = 1;\n").expect("stale");
-        install(&folder).expect("install");
+        package(&folder).expect("install");
         assert!(!stale.exists());
         assert!(folder.join(CONTENT).join(ENTRY).is_file());
         let _ = std::fs::remove_dir_all(&folder);
