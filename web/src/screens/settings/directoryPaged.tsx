@@ -132,10 +132,10 @@ export function PagedList<T extends Entry>({ paged, label, none, className, row 
           <li key={item.id} className="[contain-intrinsic-size:auto_2rem] [content-visibility:auto]">{row(item)}</li>
         ))}
       </ul>
-      {items.length === 0 && loading && !failed && <p role="status" className="px-2 py-1 text-faint"><Spinner size={14} /></p>}
-      {items.length === 0 && !loading && !failed && <p role="status" className="px-2 text-sm text-faint">{none}</p>}
+      {items.length === 0 && loading && !failed && <p role="status" className="py-1 text-faint"><Spinner size={14} /></p>}
+      {items.length === 0 && !loading && !failed && <p role="status" className="text-sm text-faint">{none}</p>}
       {failed && (
-        <p role="alert" className="flex items-center gap-2 px-2 text-sm text-danger-fg">
+        <p role="alert" className="flex items-center gap-2 text-sm text-danger-fg">
           {t('directory.loadFailed')}
           <Button size="sm" variant="ghost" onClick={paged.retry}>{t('directory.retry')}</Button>
         </p>

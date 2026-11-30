@@ -82,7 +82,7 @@ function Heading({ group, ops }: { group: DirectoryGroup; ops: Ops }) {
     return <NameForm label={t('directory.name')} initial={group.name} submit={t('directory.save')} onCancel={() => setRenaming(false)} onSave={(name) => void ops.run(api().renameGroup(group.id, name)).then((next) => next && setRenaming(false))} />
   }
   return (
-    <div className="flex flex-wrap items-start gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <h3 className="min-w-0 flex-1 truncate text-md font-medium text-fg">{group.name}</h3>
       <Button size="sm" variant="ghost" icon={<Icon name="edit" size={13} />} onClick={() => setRenaming(true)}>{t('directory.rename')}</Button>
       <ConfirmRemove name={group.name} onRemove={() => void ops.run(api().removeGroup(group.id)).then((gone) => gone !== null && ops.pick(null))} />
