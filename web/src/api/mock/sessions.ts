@@ -2,7 +2,7 @@ import type { AskQuestion, Session, SessionEvent, ToolCall } from '../contract'
 import { AGENTS, PEOPLE } from './fixtures'
 import { say } from './say'
 import { IDX, REPO, STEPS, diffOf, fileOf, isPaused, isReviewWaiting, moduleOf, store, type Attempt, type SimItem } from './sim'
-import { iso } from './view'
+import { iso, mark } from './view'
 
 const you = PEOPLE['u-you']
 
@@ -14,14 +14,14 @@ function devCalls(it: SimItem, again: boolean): ToolCall[] {
     { id: 's', kind: 'search', title: say('searchedUses', { module: mod }), tag: 'search', state: 'ok', durationMs: 320 },
     { id: 'e', kind: 'edit', title: say('edited', { file: fileOf(it) }), tag: 'file', state: 'ok', durationMs: 30, diff: again ? '-  if (expired) return session\n+  if (expired) return refresh(session)' : `-  // TODO\n+  export function ${mod}() {\n+    return handle()\n+  }` },
     { id: 't', kind: 'command', title: say('ranTests', { module: mod }), tag: 'script', state: 'ok', durationMs: 6400, output: `${18 + (it.h % 30)} passed` },
-    { id: 'c', kind: 'command', title: say('committed'), tag: 'git', logo: 'github', state: 'ok', durationMs: 300, output: `${d.files} files changed, ${d.additions} insertions(+), ${d.deletions} deletions(-)` },
+    { id: 'c', kind: 'command', title: say('committed'), tag: 'git', logo: mark('github').logo, state: 'ok', durationMs: 300, output: `${d.files} files changed, ${d.additions} insertions(+), ${d.deletions} deletions(-)` },
   ]
 }
 
 function planCalls(it: SimItem): ToolCall[] {
   return [
     { id: 'pr', kind: 'search', title: say('explored', { repo: REPO }), tag: 'search', state: 'ok', durationMs: 900 },
-    { id: 'pj', kind: 'call', title: say('searchedIssues'), tag: 'tracker', logo: 'jira', state: 'ok', durationMs: 700, input: { query: it.title } },
+    { id: 'pj', kind: 'call', title: say('searchedIssues'), tag: 'tracker', logo: mark('jira').logo, state: 'ok', durationMs: 700, input: { query: it.title } },
     { id: 'pf', kind: 'read', title: say('readFile', { file: fileOf(it) }), tag: 'file', state: 'ok', durationMs: 40 },
   ]
 }

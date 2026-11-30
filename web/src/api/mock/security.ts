@@ -1,9 +1,5 @@
 import type { SimItem } from './sim'
 
-export const VERACODE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25" fill="none"><defs><linearGradient id="veracode-mark" x1="15.3969" y1="-6.31621" x2="15.3969" y2="41.625" gradientUnits="userSpaceOnUse"><stop stop-color="#00B9FF"/><stop offset="1" stop-color="#0065DD"/></linearGradient></defs><path d="M0 0.312256L8.47516 23.7648L10.9971 16.4219L5.4591 0.312256H0Z" fill="currentColor"/><path d="M18.8443 0.312256L12.3078 19.3316H12.2941L10.4687 24.6535H15.5092L24.3034 0.312256H18.8443Z" fill="url(#veracode-mark)"/></svg>'
-
-export const SONAR_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M4 18c3-8 9-12 16-12" stroke="#126ed3" stroke-width="2.4" stroke-linecap="round"/><path d="M7 20c2-5 6-8 12-9" stroke="#126ed3" stroke-width="2" stroke-linecap="round" opacity=".7"/><path d="M11 21c1-3 4-5 8-5.5" stroke="#126ed3" stroke-width="1.8" stroke-linecap="round" opacity=".45"/></svg>'
-
 export type Choice = 'fix' | 'task' | 'ignore'
 
 export type Triage = Record<string, { choice: Choice; reason: string | null }>

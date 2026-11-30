@@ -15,7 +15,7 @@ export function useRefLook(routing: AiRouting, pools: AiPool[]) {
     if ('pool' in use) return <Icon name="layers" size={15} className="text-muted" />
     const account = routing.accounts.find((a) => a.id === use.account)
     if (!account) return <Icon name="alert" size={15} className="text-danger-fg" />
-    return <ProviderLogo logo={logos.find((p) => p.key === account.provider)?.logo ?? account.provider} name={account.providerName} size={15} />
+    return <ProviderLogo logo={logos.find((p) => p.key === account.provider)?.logo ?? ''} name={account.providerName} size={15} />
   }
   const name = (use: AiUse) => refName(use, routing, pools, t)
   const option = (use: AiUse, label: string): SelectOption => ({ value: useKey(use), label, icon: icon(use) })

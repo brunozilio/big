@@ -75,7 +75,7 @@ export function ProviderLogo({ logo, name, size = 20, className, tile }: { logo:
     return <img src={logo} alt={name ?? ''} className={cn('shrink-0 object-contain', tile && 'rounded-[28%] bg-surface p-[18%] shadow-card', className)} style={{ width: size, height: size }} />
   }
   if (logo.trimStart().startsWith('<svg')) return <Logo name={name ?? ''} def={svgDef(logo)} size={size} className={className} tile={tile} />
-  return <Logo name={logo} size={size} className={className} tile={tile} />
+  return <Logo name={name || logo} size={size} className={className} tile={tile} />
 }
 
 export function LogoTile({ logo, name, size = 44, className }: { logo: string; name?: string; size?: number; className?: string }) {

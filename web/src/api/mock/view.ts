@@ -1,6 +1,7 @@
 import type { ItemReference, OriginRef, OutputRef, Application, Attempt as WireAttempt, Attention, Block, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
 import { declaredInSomeFolder, type DeclaredWorkflow } from './applications'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
+import { drawn } from './marks'
 import { say } from './say'
 import { autoTriage, findingsFor } from './security'
 import {
@@ -40,7 +41,7 @@ export function wireState(s: SimState): StepState {
 
 export function mark(provider: string): ProviderMark {
   const p = providers().find((x) => x.key === provider)
-  return { provider, name: p?.name ?? provider, logo: p?.logo ?? provider }
+  return { provider, name: p?.name ?? provider, logo: p?.logo ?? drawn(provider) }
 }
 
 const connectionOf = (provider: string) => store.connections.find((c) => c.provider === provider)?.id ?? `c-${provider}`
@@ -89,7 +90,7 @@ function sourcesOf(it: SimItem): ItemSource[] {
 }
 
 function steps(it: SimItem): ItemStep[] {
-  return STEPS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, logo: s.logo, requires: s.needs, provider: s.logo ? mark(s.logo).name : undefined, state: wireState(it.states[s.id]), attempts: it.attempts[s.id].length, seconds: it.attempts[s.id].reduce((n, a) => n + a.ticks, 0) * 60 }))
+  return STEPS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, logo: s.logo ? mark(s.logo).logo : undefined, requires: s.needs, provider: s.logo ? mark(s.logo).name : undefined, state: wireState(it.states[s.id]), attempts: it.attempts[s.id].length, seconds: it.attempts[s.id].reduce((n, a) => n + a.ticks, 0) * 60 }))
 }
 
 function needMark(s: Step): ProviderMark | null {
