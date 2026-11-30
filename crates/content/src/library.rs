@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 
-pub const ENTRY: &str = "library/library.ts";
+pub const ENTRY: &str = super::declarations::LIBRARY;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -42,7 +42,21 @@ struct Library {
 }
 
 fn ask(export: &str, data: &Value) -> Result<Value, Failure> {
-    super::call(ENTRY, export, data).ok_or_else(|| Failure::Failed(format!("{ENTRY} did not answer {export}")))
+    ask_of(ENTRY, export, data)
+}
+
+fn ask_of(entry: &str, export: &str, data: &Value) -> Result<Value, Failure> {
+    if super::source(entry).is_none() {
+        return Err(Failure::Missing);
+    }
+    super::call(entry, export, data).ok_or_else(|| Failure::Failed(format!("{entry} did not answer {export}")))
+}
+
+fn or_nothing(answer: Result<Value, Failure>) -> Result<Value, Failure> {
+    match answer {
+        Err(Failure::Missing) => Ok(json!([])),
+        answer => answer,
+    }
 }
 
 fn words(value: &Value) -> Vec<String> {
@@ -54,7 +68,7 @@ fn word(value: &Value) -> String {
 }
 
 fn sections(language: &str) -> Result<(Vec<Section>, Vec<String>), Failure> {
-    let declared = ask("sections", &json!({ "language": language }))?;
+    let declared = or_nothing(ask("sections", &json!({ "language": language })))?;
     let mut folders = BTreeSet::new();
     let mut found = Vec::new();
     for section in declared.as_array().into_iter().flatten() {
@@ -78,7 +92,7 @@ fn library(language: &str) -> Result<Library, Failure> {
     let (sections, folders) = sections(language)?;
     let paths: BTreeSet<String> = folders.iter().flat_map(|folder| super::listed(folder)).collect();
     let paths: Vec<String> = paths.into_iter().collect();
-    let listed = ask("listing", &json!({ "paths": paths }))?;
+    let listed = or_nothing(ask("listing", &json!({ "paths": paths })))?;
     let mut items = Vec::new();
     for item in listed.as_array().into_iter().flatten() {
         let Some(section) = sections.iter().position(|section| section.key == word(&item["section"])) else { continue };
@@ -399,6 +413,15 @@ mod tests {
 
     fn run(export: &str, data: Value) -> Value {
         ask(export, &data).expect(export)
+    }
+
+    #[test]
+    fn without_its_file_the_library_lists_nothing_and_one_that_breaks_still_fails() {
+        let gone = ask_of("library/zz-none.ts", "sections", &json!({}));
+        assert_eq!(gone, Err(Failure::Missing));
+        assert_eq!(or_nothing(gone), Ok(json!([])));
+        let broken = ask_of(ENTRY, "create", &json!({ "section": "prompts", "name": "x" }));
+        assert!(matches!(or_nothing(broken), Err(Failure::Failed(_))));
     }
 
     fn agent() -> (String, String) {

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::evidence;
 use crate::kinds::{self, RepositoryField};
 
-const FILE: &str = "prompts/repository-discovery.ts";
+const FILE: &str = content::declarations::REPOSITORY_DISCOVERY;
 const PROMPT: &str = "prompt";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
