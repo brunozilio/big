@@ -136,6 +136,10 @@ impl Folded {
         set(&mut self.usage.cache_read, "cache_read");
         set(&mut self.usage.cache_write, "cache_write");
         set(&mut self.usage.searches, "searches");
+        if let Some(by_lifetime) = event["cache_writes"].as_object() {
+            let read = |(name, tokens): (&String, &Value)| Some((name.trim().to_owned(), tokens.as_u64()?));
+            self.usage.cache_writes = by_lifetime.iter().filter_map(read).collect();
+        }
         if let Some(by_name) = event["modalities"].as_object() {
             let count = |tokens: &Value, key: &str| tokens[key].as_u64().unwrap_or_default();
             let read = |tokens: &Value| domain::billing::ModalityTokens {
@@ -180,12 +184,13 @@ mod tests {
     fn the_last_split_by_modality_is_the_one_kept_and_the_searches_stand_apart_from_it() {
         let (reply, _) = folded(json!([
             {"type": "usage", "input": 90, "modalities": {"AUDIO": {"input": 40}}},
-            {"type": "usage", "searches": 2},
+            {"type": "usage", "searches": 2, "cache_write": 7, "cache_writes": {"short": 3, "long": 4, "odd": "x"}},
             {"type": "usage", "input": 100, "modalities": {"audio": {"input": 60, "cache_read": 5}, "image": {"output": 3}}},
             {"type": "stop", "reason": "end_turn"}, {"type": "done"},
         ]));
         let usage = reply.unwrap_or_else(|error| panic!("{error}")).usage;
         assert_eq!((usage.input, usage.searches, usage.modalities.len()), (100, 2, 2));
+        assert_eq!(usage.cache_writes, [("short".to_owned(), 3), ("long".to_owned(), 4)].into());
         let audio = usage.modalities.get("audio").copied().unwrap_or_default();
         assert_eq!((audio.input, audio.output, audio.cache_read), (60, 0, 5));
         assert_eq!(usage.modalities.get("image").map(|tokens| tokens.output), Some(3));

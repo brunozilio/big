@@ -79,6 +79,7 @@ impl Metered {
             cache_read: u.cache_read,
             cache_write: u.cache_write,
             searches: u.searches,
+            cache_writes: (!u.cache_writes.is_empty()).then(|| Box::new(u.cache_writes.clone())),
             modalities: (!u.modalities.is_empty()).then(|| Box::new(u.modalities.clone())),
             ..ModelUsage::default()
         };
@@ -150,17 +151,29 @@ pub fn estimate_cached(provider: &str, usage: &ModelUsage, cache: Cache, on: llm
     let asked = llm_providers::Asked { prompt_tokens: prompt, cache, on };
     let text = llm_providers::priced_way(provider, way, &usage.model, asked)?;
     let of = |modality: &str| llm_providers::priced_modality(provider, way, (&usage.model, modality), asked);
-    Some(tokens_cost(usage, text, of) + searched)
+    let write = |lifetime: &str| llm_providers::priced_cache_write(provider, way, (&usage.model, lifetime), asked);
+    Some(tokens_cost(usage, text, of) + writes_cost(usage, text, write) + searched)
+}
+
+fn take(left: &mut u64, wanted: u64) -> u64 {
+    let taken = wanted.min(*left);
+    *left -= taken;
+    taken
+}
+
+fn writes_cost(usage: &ModelUsage, text: TokenRates, of: impl Fn(&str) -> Option<u64>) -> f64 {
+    let mut left = usage.cache_write;
+    let mut cost = 0.0;
+    for (lifetime, tokens) in usage.cache_writes.iter().flat_map(|found| found.iter()) {
+        let rate = of(lifetime).unwrap_or(text.cache_write);
+        cost += TokenRates { cache_write: rate, ..text }.estimate(0, 0, 0, take(&mut left, *tokens));
+    }
+    cost + text.estimate(0, 0, 0, left)
 }
 
 fn tokens_cost(usage: &ModelUsage, text: TokenRates, of: impl Fn(&str) -> Option<TokenRates>) -> f64 {
     let (mut input, mut output, mut cache_read) = (usage.input, usage.output, usage.cache_read);
     let mut cost = 0.0;
-    let take = |left: &mut u64, wanted: u64| {
-        let taken = wanted.min(*left);
-        *left -= taken;
-        taken
-    };
     for (name, tokens) in usage.modalities.iter().flat_map(|found| found.iter()) {
         let Some(rates) = of(name) else { continue };
         let own = [
@@ -170,7 +183,7 @@ fn tokens_cost(usage: &ModelUsage, text: TokenRates, of: impl Fn(&str) -> Option
         ];
         cost += rates.estimate(own[0], own[1], own[2], 0);
     }
-    cost + text.estimate(input, output, cache_read, usage.cache_write)
+    cost + text.estimate(input, output, cache_read, 0)
 }
 
 fn spent_by(agent: Option<usize>, usage: ModelUsage) -> EngineEvent {
@@ -368,6 +381,29 @@ mod tests {
             ModelUsage { modalities: Some(Box::new([("audio".to_owned(), more)].into())), ..usage(0, "audio") };
         let usd = estimate("keyed-too", &beyond, llm_providers::today()).expect("priced");
         assert!((usd - 3.0).abs() < 1e-9, "a modality never counts more than the call's own tokens: {usd}");
+    }
+
+    #[test]
+    fn cache_writes_are_charged_by_the_lifetime_reported_and_the_rest_by_the_one_asked_for() {
+        crate::providers::install_testing();
+        let wrote = |split: &[(&str, u64)]| ModelUsage {
+            model: "keyed-too:model-b".into(),
+            cache_write: 1_000_000,
+            way: domain::billing::UsageWay::of(llm_providers::testing::METERED_WAY, None),
+            cache_writes: (!split.is_empty())
+                .then(|| Box::new(split.iter().map(|(name, tokens)| ((*name).to_owned(), *tokens)).collect())),
+            ..ModelUsage::default()
+        };
+        let cost = |cache, split: &[(&str, u64)]| {
+            let usd = estimate_cached("keyed-too", &wrote(split), cache, llm_providers::today()).expect("priced");
+            (usd * 1000.0).round() as u64
+        };
+        assert_eq!((cost(Cache::Short, &[]), cost(Cache::Long, &[])), (1_250, 2_000));
+        assert_eq!(cost(Cache::Long, &[("short", 1_000_000)]), 1_250, "what was written decides, not what was asked");
+        assert_eq!(cost(Cache::Short, &[("short", 400_000), ("long", 600_000)]), 500 + 1_200);
+        assert_eq!(cost(Cache::Short, &[("long", 400_000)]), 800 + 750, "the rest keeps the price asked for");
+        assert_eq!(cost(Cache::Short, &[("odd", 1_000_000)]), 1_250, "a lifetime without a price too");
+        assert_eq!(cost(Cache::Short, &[("long", 9_000_000)]), 2_000, "never more than the call's own writes");
     }
 
     #[derive(Default)]

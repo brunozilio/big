@@ -147,6 +147,13 @@ impl Prices {
         Some(SearchPrice { micro: micro(usd), per: price.search_per })
     }
 
+    pub fn cache_write(&self, model: &str, lifetime: &str, prompt_tokens: u64, on: Day) -> Option<u64> {
+        match &self.price(model, on)?.due(prompt_tokens).cache_write {
+            CacheWrite::Every(_) => None,
+            CacheWrite::Lifetimes(by) => by.get(lifetime).copied().map(micro),
+        }
+    }
+
     pub fn modality(
         &self,
         model: &str,

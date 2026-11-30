@@ -143,6 +143,8 @@ pub struct Usage {
     pub searches: u64,
     #[serde(default, skip_serializing_if = "domain::billing::Modalities::is_empty")]
     pub modalities: domain::billing::Modalities,
+    #[serde(default, skip_serializing_if = "domain::billing::CacheWrites::is_empty")]
+    pub cache_writes: domain::billing::CacheWrites,
 }
 
 impl Usage {
@@ -157,6 +159,7 @@ impl Usage {
         self.cache_write += other.cache_write;
         self.searches += other.searches;
         domain::billing::add_modalities(&mut self.modalities, &other.modalities);
+        domain::billing::add_cache_writes(&mut self.cache_writes, &other.cache_writes);
     }
 }
 

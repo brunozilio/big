@@ -3,7 +3,7 @@ use domain::billing::TokenRates;
 
 use crate::Provider;
 use crate::model::Cache;
-use crate::prices::{Day, SearchPrice, SearchUnit};
+use crate::prices::{Day, Prices, SearchPrice, SearchUnit};
 
 pub fn owns<P: Provider + ?Sized>(provider: &P, model: &str) -> bool {
     let model = bare(model).to_ascii_lowercase();
@@ -63,19 +63,38 @@ pub fn priced_way(provider: &dyn Provider, way: &str, model: &str, asked: Asked)
     }
 }
 
+fn table_of<'a>(
+    provider: &'a dyn Provider,
+    way: &str,
+    model: &str,
+    prompt_tokens: u64,
+) -> Option<(&'a Prices, String)> {
+    let (section, prices, named) = match way_table(provider, way) {
+        Some(prices) => (format!("{}_{}", provider.id(), way.trim()), prices, model.to_owned()),
+        None => (provider.id().to_owned(), provider.prices(), provider.price_name(model)),
+    };
+    let overridden = crate::prices::overridden(&section, &named, prompt_tokens).is_some();
+    (!overridden).then_some((prices, named))
+}
+
 pub fn priced_modality(
     provider: &dyn Provider,
     way: &str,
     (model, modality): (&str, &str),
     asked: Asked,
 ) -> Option<TokenRates> {
-    let size = (asked.prompt_tokens, asked.cache);
-    let (section, prices, named) = match way_table(provider, way) {
-        Some(prices) => (format!("{}_{}", provider.id(), way.trim()), prices, model.to_owned()),
-        None => (provider.id().to_owned(), provider.prices(), provider.price_name(model)),
-    };
-    let overridden = crate::prices::overridden(&section, &named, asked.prompt_tokens).is_some();
-    if overridden { None } else { prices.modality(&named, modality, size, asked.on) }
+    let (prices, named) = table_of(provider, way, model, asked.prompt_tokens)?;
+    prices.modality(&named, modality, (asked.prompt_tokens, asked.cache), asked.on)
+}
+
+pub fn priced_cache_write(
+    provider: &dyn Provider,
+    way: &str,
+    (model, lifetime): (&str, &str),
+    asked: Asked,
+) -> Option<u64> {
+    let (prices, named) = table_of(provider, way, model, asked.prompt_tokens)?;
+    prices.cache_write(&named, lifetime, asked.prompt_tokens, asked.on)
 }
 
 pub fn search_price(provider: &dyn Provider, way: &str, model: &str, on: Day) -> Option<SearchPrice> {

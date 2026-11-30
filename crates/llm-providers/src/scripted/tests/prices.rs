@@ -31,6 +31,24 @@ export function provider() {
 }
 
 #[test]
+fn a_provider_made_for_a_newer_sdk_says_which_name_is_missing_from_which_module() {
+    let root = std::env::temp_dir().join(format!("newer-sdk-{}", uuid::Uuid::new_v4()));
+    let folder = root.join("providers/newer");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+    let prices = r#"import { usd, tomorrow } from "sdk/providers/index.ts";
+export const PRICES = { "m": tomorrow(usd(1, 2, 0, 0)) };"#;
+    let declared = r#"import { PRICES } from "./prices.ts";
+export function provider() { return { id: "newer", name: "Newer", prices: PRICES }; }"#;
+    for (path, text) in [("prices.ts", prices), ("index.ts", declared)] {
+        std::fs::write(folder.join(path), text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    let loaded = crate::scripted::ScriptedProvider::load_in(Some(&root), "providers/newer/index.ts");
+    let _ = std::fs::remove_dir_all(&root);
+    let said = loaded.err().map(|error| error.to_string()).unwrap_or_default();
+    assert!(said.contains("Could not find export 'tomorrow' in module 'sdk/providers/index.ts'"), "{said}");
+}
+
+#[test]
 fn the_sdk_declares_the_search_unit_and_the_prices_of_a_modality() {
     let declared = r#"import { modal, searched, usd } from "sdk/providers/index.ts";
 export function provider() {

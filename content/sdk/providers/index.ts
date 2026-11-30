@@ -21,7 +21,7 @@ export type Model = {
   window?: number | null;
   capabilities?: Record<string, unknown> | null;
 };
-export type CacheWrite = number | { long?: number; short?: number };
+export type CacheWrite = number | { long?: number; short?: number; [lifetime: string]: number | undefined };
 export type ModalityRates = { input?: number; output?: number; cacheRead?: number };
 export type Rates = { input: number; output: number; cacheRead: number; cacheWrite: CacheWrite; modalities?: Record<string, ModalityRates> };
 export type SearchUnit = "query" | "prompt";
@@ -381,7 +381,7 @@ export type TurnEvent =
   | { type: "tool_input"; name: string; piece: string }
   | { type: "searching"; id: string; query: string }
   | { type: "searched"; id: string; found: string }
-  | { type: "usage"; input?: number; output?: number; cache_read?: number; cache_write?: number; searches?: number; modalities?: Record<string, ModalityTokens> }
+  | { type: "usage"; input?: number; output?: number; cache_read?: number; cache_write?: number; searches?: number; cache_writes?: Record<string, number>; modalities?: Record<string, ModalityTokens> }
   | { type: "stop"; reason: Stop }
   | { type: "served"; model: string }
   | { type: "keep"; value: unknown }

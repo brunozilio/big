@@ -21,8 +21,8 @@ pub mod ways;
 pub mod web_search;
 
 pub use owners::{
-    Asked, EFFORTS, efforts, later_discount, logo, maker, owner, owns, price_date, priced, priced_modality, priced_way,
-    search_price, serves,
+    Asked, EFFORTS, efforts, later_discount, logo, maker, owner, owns, price_date, priced, priced_cache_write,
+    priced_modality, priced_way, search_price, serves,
 };
 pub use prices::{Day, day_at, today};
 

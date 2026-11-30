@@ -77,7 +77,7 @@ impl Provider for Stand {
     fn way_billing(&self, method: &str) -> Option<&crate::ways::WayBilling> {
         static METERED: std::sync::OnceLock<crate::ways::WayBilling> = std::sync::OnceLock::new();
         let declared = || {
-            let rates = serde_json::json!({ "input": 1.0, "output": 2.0, "cacheRead": 0.5, "cacheWrite": 0.0,
+            let rates = serde_json::json!({ "input": 1.0, "output": 2.0, "cacheRead": 0.5, "cacheWrite": { "short": 1.25, "long": 2.0 },
                 "search": 0.25, "searchPer": "prompt", "modalities": { "audio": { "input": 3.0 } } });
             let usage = serde_json::json!({ "name": "Keyed Too API", "prices": { "model-b": rates }, "priceDate": "2026-11-29" });
             serde_json::from_value(usage).unwrap_or_default()

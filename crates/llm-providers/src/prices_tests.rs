@@ -109,6 +109,9 @@ fn the_cache_write_can_be_priced_per_lifetime() {
     assert_eq!(write("m", Cache::Short), Some(1_250_000));
     assert_eq!(write("m", Cache::None), Some(1_250_000), "an unlisted lifetime takes the short one");
     assert_eq!(write("flat", Cache::Long), Some(1_250_000));
+    let of = |model: &str, lifetime: &str| prices.cache_write(model, lifetime, 0, day("2026-01-01"));
+    assert_eq!((of("m", "long"), of("m", "short")), (Some(2_000_000), Some(1_250_000)));
+    assert_eq!((of("m", "12h"), of("flat", "long"), of("none", "long")), (None, None, None));
     assert_eq!(prices.price("flat", day("2026-01-01")).and_then(|price| price.later_discount), Some(0.25));
 }
 

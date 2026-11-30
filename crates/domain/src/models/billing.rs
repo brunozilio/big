@@ -123,6 +123,13 @@ pub struct ModalityTokens {
 }
 
 pub type Modalities = BTreeMap<String, ModalityTokens>;
+pub type CacheWrites = BTreeMap<String, u64>;
+
+pub fn add_cache_writes(into: &mut CacheWrites, more: &CacheWrites) {
+    for (lifetime, tokens) in more {
+        *into.entry(lifetime.clone()).or_default() += tokens;
+    }
+}
 
 pub fn add_modalities(into: &mut Modalities, more: &Modalities) {
     for (name, tokens) in more {
@@ -144,6 +151,8 @@ pub struct ModelUsage {
     pub searches: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modalities: Option<Box<Modalities>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_writes: Option<Box<CacheWrites>>,
     pub estimated_cost_usd: Option<f64>,
     pub basis: String,
     pub price_date: String,
@@ -201,6 +210,9 @@ impl SessionUsage {
         if let Some(more) = &call.modalities {
             add_modalities(kept.modalities.get_or_insert_default(), more);
         }
+        if let Some(more) = &call.cache_writes {
+            add_cache_writes(kept.cache_writes.get_or_insert_default(), more);
+        }
         kept.estimated_cost_usd = match (kept.estimated_cost_usd, call.estimated_cost_usd) {
             (None, None) => None,
             (kept, call) => Some(kept.unwrap_or(0.0) + call.unwrap_or(0.0)),
@@ -257,6 +269,7 @@ mod tests {
             cache_write: 0,
             searches: 1,
             modalities: None,
+            cache_writes: None,
             estimated_cost_usd: cost,
             basis: String::new(),
             price_date: String::new(),
@@ -303,6 +316,23 @@ mod tests {
         let written = |usage: &ModelUsage| serde_json::to_value(usage).expect("json");
         assert!(written(&call("m", 1, 0, None)).get("modalities").is_none());
         assert_eq!(serde_json::from_value::<ModelUsage>(written(&heard(10))).expect("back"), heard(10));
+    }
+
+    #[test]
+    fn the_cache_writes_of_each_lifetime_add_up_and_stay_out_of_the_record_when_there_are_none() {
+        let wrote = |long: u64| ModelUsage {
+            cache_writes: Some(Box::new([("short".to_owned(), 1), ("long".to_owned(), long)].into())),
+            ..call("m", 100, 0, None)
+        };
+        let mut session = SessionUsage::default();
+        session.add(&call("m", 1, 0, None));
+        session.add(&wrote(10));
+        session.add(&wrote(20));
+        let kept = session.models[0].cache_writes.as_deref().cloned().unwrap_or_default();
+        assert_eq!(kept, [("short".to_owned(), 2), ("long".to_owned(), 30)].into());
+        let written = |usage: &ModelUsage| serde_json::to_value(usage).expect("json");
+        assert!(written(&call("m", 1, 0, None)).get("cache_writes").is_none());
+        assert_eq!(serde_json::from_value::<ModelUsage>(written(&wrote(10))).expect("back"), wrote(10));
     }
 
     #[test]
