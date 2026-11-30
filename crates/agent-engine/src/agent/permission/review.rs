@@ -35,7 +35,7 @@ impl Agent<'_> {
     }
 
     fn judged_by_the_model(&self, asking: &Asking<'_>) -> Result<Option<String>, String> {
-        let request = self.review_request(asking);
+        let request = self.review_request(asking, ruled(&content::text(RULES))?);
         let mut reply = self.api.turn_blocking(&request, &mut |_| {}, self.control.token());
         if reply.is_err() && request.model != self.request.model {
             let again = TurnRequest { model: self.request.model.clone(), ..request };
@@ -45,7 +45,7 @@ impl Agent<'_> {
         judged(&reply.message.text())
     }
 
-    fn review_request(&self, asking: &Asking<'_>) -> TurnRequest {
+    fn review_request(&self, asking: &Asking<'_>, system: String) -> TurnRequest {
         let models = &self.workspace.models;
         let small = crate::tools::builtin::web::guarded::reader(
             models.small_model.as_deref(),
@@ -54,10 +54,9 @@ impl Agent<'_> {
             ORIGIN,
         );
         let instructions = self.workspace.prompt_context.as_ref().map(|context| context.instructions.as_slice());
-        crate::prompt::present(RULES);
         let action = transcript(asking.parent, asking.called.name, asking.called.input);
         TurnRequest {
-            system: content::noted(&content::text(RULES), NOTES),
+            system,
             messages: vec![Message::user(format!("{}{action}", instruction_files(instructions.unwrap_or_default())))],
             tools: Vec::new(),
             effort: Effort::Low,
@@ -93,6 +92,14 @@ fn read_only_commands(json: &str) -> Result<ReadOnlyCommands, String> {
     content::schema::read(content::schema::Contract::Policy, &mut policy, READ_ONLY_COMMANDS)
         .map_err(|error| error.to_string())?;
     ReadOnlyCommands::read(&policy.to_string())
+}
+
+fn ruled(text: &str) -> Result<String, String> {
+    if text.replace(content::NOTES, "").trim().is_empty() {
+        tracing::error!(path = RULES, "the reviewer's rules are missing; every action it would judge is asked about");
+        return Err(format!("its rules ({RULES}) are missing"));
+    }
+    Ok(content::noted(text, NOTES))
 }
 
 fn flagged(why: String) -> Verdict {
@@ -187,6 +194,14 @@ mod tests {
         }
         assert!(!clearly_read_only(&[]));
         assert!(!clearly_read_only(&[Effect::exec("ls"), Effect::Net { host: None }]));
+    }
+
+    #[test]
+    fn without_its_rules_the_reviewer_judges_nothing() {
+        for missing in ["", " \n\t", "{{NOTES}}", "\n{{NOTES}}\n"] {
+            assert!(ruled(missing).is_err_and(|why| why.contains(RULES)), "{missing:?}");
+        }
+        assert!(ruled("Block what cannot be undone.\n{{NOTES}}").is_ok_and(|rules| rules.starts_with("Block what")));
     }
 
     #[test]

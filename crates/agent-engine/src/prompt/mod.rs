@@ -107,7 +107,7 @@ impl Environment {
     }
 }
 
-pub(crate) fn present(path: &str) {
+fn present(path: &str) {
     if content::source(path).is_none() {
         tracing::error!(path, "a prompt the engine asks for is missing; the model goes without it");
     }
