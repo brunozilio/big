@@ -520,7 +520,7 @@ export interface Connections {
   providers: Provider[]
   connections: Connection[]
   repositoryKinds?: RepositoryKind[]
-  repositoryFields?: PlaceField[]
+  repositoryFields?: RepositoryField[]
 }
 
 export type UsageDays = 7 | 30 | 90
@@ -754,17 +754,17 @@ export interface RepositoryKind {
   label: string
 }
 
-export type PlaceFieldType = 'lines' | 'text' | 'subfolder' | 'remote'
+export type RepositoryFieldType = 'lines' | 'text' | 'subfolder' | 'remote'
 
-export interface PlaceFound {
+export interface RepositoryFound {
   kind: string | null
   fields: Record<string, string | string[]>
   variables: string[]
 }
 
-export interface PlaceField {
+export interface RepositoryField {
   key: string
-  type: PlaceFieldType | (string & {})
+  type: RepositoryFieldType | (string & {})
   label: string
   placeholder?: string
   icon?: string
@@ -1071,7 +1071,7 @@ export interface Api extends SettingsApi {
   interpretRoutine(text: string): Promise<{ interpreted: Interpreted; confirm: boolean }>
   routineStart(): Promise<RoutineStart>
   dirs(path: string | null): Promise<DirListing>
-  discoverPlace(directory: string): Promise<PlaceFound>
+  discoverRepository(directory: string): Promise<RepositoryFound>
   library(): Promise<Library>
   libraryItem(path: string): Promise<LibraryItem>
   saveLibraryItem(path: string, change: LibraryChange): Promise<LibraryItem>
@@ -1145,7 +1145,7 @@ export const ROUTES = {
   onboarding: '/api/onboarding',
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
-  discoverPlace: '/api/places/discover',
+  discoverRepository: '/api/repositories/discover',
   routines: '/api/routines',
   routine: (id: string) => `/api/routines/${encodeURIComponent(id)}`,
   routineInterpret: '/api/routines/interpret',

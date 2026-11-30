@@ -665,7 +665,7 @@ fn kept(world: &World, item: &Value) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_item_needs_no_issue_and_keeps_the_base_branch_chosen_per_repository() {
-    support::declare_places();
+    support::declare_repositories();
     let world = World::new().await;
     let (app, repository) = application(&world, "acme/web").await;
     let body = json!({

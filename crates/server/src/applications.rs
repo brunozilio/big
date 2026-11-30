@@ -16,7 +16,7 @@ fn trimmed(text: &str) -> String {
     text.trim().to_owned()
 }
 
-fn repository(found: Repository, declared: &[orchestrator::kinds::PlaceField]) -> ApiResult<Repository> {
+fn repository(found: Repository, declared: &[orchestrator::kinds::RepositoryField]) -> ApiResult<Repository> {
     let directory = trimmed(&found.directory);
     if directory.is_empty() {
         return Err(ApiError::bad(said(
@@ -110,7 +110,7 @@ const UNSAVED: &str = "unsaved";
 pub struct Known {
     pub workflows: Vec<String>,
     pub skills: Vec<String>,
-    pub fields: Vec<orchestrator::kinds::PlaceField>,
+    pub fields: Vec<orchestrator::kinds::RepositoryField>,
 }
 
 impl Known {

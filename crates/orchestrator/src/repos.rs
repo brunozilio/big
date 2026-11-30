@@ -143,7 +143,7 @@ pub fn described(worktrees: &[Worktree]) -> Option<String> {
     Some(text)
 }
 
-fn brief(checkout: &Checkout, field: &crate::kinds::PlaceField) -> String {
+fn brief(checkout: &Checkout, field: &crate::kinds::RepositoryField) -> String {
     let shown = if field.kind == crate::kinds::LINES {
         quoted(&checkout.lines(&field.key))
     } else {

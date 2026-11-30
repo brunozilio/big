@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PlaceField } from '@/api/contract'
+import type { RepositoryField } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { SearchInput } from '@/ui/form'
 import { Icon } from '@/ui/icon'
@@ -7,7 +7,7 @@ import { Popover } from '@/ui/overlay'
 import { useT } from '@/i18n'
 import { useRemoteChoices, type RemoteChoice } from './remotes'
 
-export function RemotePopover({ field, taken, onChoose }: { field: PlaceField; taken: string[]; onChoose: (choice: RemoteChoice) => void }) {
+export function RemotePopover({ field, taken, onChoose }: { field: RepositoryField; taken: string[]; onChoose: (choice: RemoteChoice) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')

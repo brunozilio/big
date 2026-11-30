@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import { api } from '@/api'
-import type { ApplicationRepository, PlaceField, PlaceFound } from '@/api/contract'
+import type { ApplicationRepository, RepositoryField, RepositoryFound } from '@/api/contract'
 import { errorText } from '@/api/store'
 import { Button, IconButton } from '@/ui/button'
 import { Field, Input } from '@/ui/form'
@@ -19,7 +19,7 @@ export function linesOf(repository: ApplicationRepository, key: string): string[
   return fieldText(repository, key).split('\n').filter(Boolean)
 }
 
-function LinesField({ field, value, onChange }: { field: PlaceField; value: string[]; onChange: (next: string[]) => void }) {
+function LinesField({ field, value, onChange }: { field: RepositoryField; value: string[]; onChange: (next: string[]) => void }) {
   const t = useT()
   const rows = value.length > 0 ? value : ['']
   const box = useRef<HTMLDivElement>(null)
@@ -70,12 +70,12 @@ function blank(value: unknown): boolean {
   return typeof value === 'string' ? value.trim() === '' : value === undefined || value === null
 }
 
-export function filledWith(repository: ApplicationRepository, found: PlaceFound): ApplicationRepository {
+export function filledWith(repository: ApplicationRepository, found: RepositoryFound): ApplicationRepository {
   const fresh = Object.entries(found.fields).filter(([key]) => blank(repository[key]))
   return { ...repository, ...Object.fromEntries(fresh), ...(found.kind ? { kind: found.kind } : {}) }
 }
 
-export function DeclaredInputs({ value, fields, edit }: { value: ApplicationRepository; fields: PlaceField[]; edit: Edit }) {
+export function DeclaredInputs({ value, fields, edit }: { value: ApplicationRepository; fields: RepositoryField[]; edit: Edit }) {
   const set = (key: string, next: unknown) => edit((r) => ({ ...r, [key]: next }))
   const shown = fields.filter((field) => EDITABLE.includes(field.type))
   if (shown.length === 0) return null
@@ -94,13 +94,13 @@ export function DeclaredInputs({ value, fields, edit }: { value: ApplicationRepo
   )
 }
 
-export function DiscoverButton({ directory, onFound }: { directory: string; onFound: (found: PlaceFound) => void }) {
+export function DiscoverButton({ directory, onFound }: { directory: string; onFound: (found: RepositoryFound) => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const run = () => {
     setBusy(true)
     api()
-      .discoverPlace(directory)
+      .discoverRepository(directory)
       .then((found) => {
         const nothing = !found.kind && Object.keys(found.fields).length === 0 && found.variables.length === 0
         if (nothing) toast.success(t('settings.app_discoverNothing'))

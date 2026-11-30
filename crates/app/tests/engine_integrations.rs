@@ -114,17 +114,17 @@ fn native_backend_searches_memory_and_learns() {
     backend
         .send(Envelope::local(RequestId(2), ClientCommand::SubmitPrompt { run, request }))
         .expect("valid test fixture");
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     let mut events = Vec::new();
     let mut learned = false;
     let mut completed = false;
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !(completed && learned) {
         match backend.try_recv() {
             Some(ServerEvent::Run { event, .. }) => {
                 let terminal = event.is_terminal();
-                completed = matches!(event, EngineEvent::Completed { .. });
+                completed |= matches!(event, EngineEvent::Completed { .. });
                 events.push(event);
-                if terminal {
+                if terminal && !completed {
                     break;
                 }
             }

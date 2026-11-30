@@ -6,9 +6,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::evidence;
-use crate::kinds::{self, PlaceField};
+use crate::kinds::{self, RepositoryField};
 
-const FILE: &str = "prompts/place-discovery.ts";
+const FILE: &str = "prompts/repository-discovery.ts";
 const PROMPT: &str = "prompt";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -24,7 +24,7 @@ pub struct Asked {
     pub variables: Vec<String>,
 }
 
-fn wanted() -> Vec<PlaceField> {
+fn wanted() -> Vec<RepositoryField> {
     kinds::fields(Language::English).into_iter().filter(|field| !field.describe.is_empty()).collect()
 }
 

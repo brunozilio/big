@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '@/api'
-import type { PlaceField, RemoteOption } from '@/api/contract'
+import type { RepositoryField, RemoteOption } from '@/api/contract'
 import { useStore } from '@/api/store'
 import { ProviderLogo } from '@/ui/domain'
 
@@ -25,13 +25,13 @@ export function RemoteLogo({ capability, connection }: { capability: string | un
   return provider ? <ProviderLogo logo={provider.logo} name={provider.name} size={15} /> : null
 }
 
-function optionsOf(found: unknown, row: PlaceField['row']): RemoteOption[] {
+function optionsOf(found: unknown, row: RepositoryField['row']): RemoteOption[] {
   if (!row || !Array.isArray(found)) return []
   const text = (entry: Record<string, unknown>, key: string | undefined) => String((key && entry[key]) ?? '')
   return found.map((entry) => ({ value: text(entry, row.value), name: text(entry, row.name ?? row.value), url: text(entry, row.url) })).filter((option) => option.url)
 }
 
-export function useRemoteChoices(field: PlaceField, active = true): ShownRemote[] {
+export function useRemoteChoices(field: RepositoryField, active = true): ShownRemote[] {
   const { suggests: capability, action } = field
   const value = field.row?.value ?? ''
   const name = field.row?.name ?? ''

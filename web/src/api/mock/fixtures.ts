@@ -1,5 +1,5 @@
 import { usageRunsFixture } from './usageRuns'
-import type { Agent, Model, Person, Provider, PlaceField, RepositoryKind, Usage, UsageDays, UsageLimits } from '../contract'
+import type { Agent, Model, Person, Provider, RepositoryField, RepositoryKind, Usage, UsageDays, UsageLimits } from '../contract'
 import { drawn } from './marks'
 import { codePicks, trackerPicks } from './picks'
 import { named, say } from './say'
@@ -11,7 +11,7 @@ export const MCP_TOOLS = [{ name: 'search' }, { name: 'fetch' }]
 
 export type MockProvider = Provider & { capabilities: string[]; accounts: string[]; paste?: boolean; hidden?: boolean; choose?: { title: string; options: { id: string; label: string; detail: string }[] } }
 
-export const repositoryFields = (): PlaceField[] => [
+export const repositoryFields = (): RepositoryField[] => [
   { key: 'remote', type: 'remote', label: say('fieldRemote'), placeholder: say('fieldRemotePlaceholder'), suggests: 'code', action: 'code.repos', row: { value: 'ref', name: 'name', url: 'url' } },
   { key: 'run', type: 'lines', label: say('fieldRun'), icon: 'play', brief: 'To run' },
   { key: 'verify', type: 'lines', label: say('fieldVerify'), icon: 'check', brief: 'To verify' },

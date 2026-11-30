@@ -1,4 +1,4 @@
-import type { Application, ApplicationDraft, ApplicationRepository, Bindings, PlaceField } from '@/api/contract'
+import type { Application, ApplicationDraft, ApplicationRepository, Bindings, RepositoryField } from '@/api/contract'
 import type { RemoteChoice } from './remotes'
 
 export function folderName(directory: string): string {
@@ -30,7 +30,7 @@ export function withAccess(repository: ApplicationRepository, readOnly: boolean)
   return readOnly ? { ...rest, readOnly: true } : rest
 }
 
-export function withRemote(repository: ApplicationRepository, field: PlaceField, { remote, connection }: RemoteChoice): ApplicationRepository {
+export function withRemote(repository: ApplicationRepository, field: RepositoryField, { remote, connection }: RemoteChoice): ApplicationRepository {
   const bound = field.suggests ? { [field.suggests]: { connection, value: remote.value, label: remote.value } } : {}
   return { ...repository, [field.key]: remote.url, bindings: { ...repository.bindings, ...bound } }
 }

@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import type { ApplicationRepository, Binding, BindingScope, Bindings, PlaceField, RepositoryKind } from '@/api/contract'
+import type { ApplicationRepository, Binding, BindingScope, Bindings, RepositoryField, RepositoryKind } from '@/api/contract'
 import { useShared } from '@/api/me'
 import { useStore } from '@/api/store'
 import { ProviderLogo } from '@/ui/domain'
@@ -51,9 +51,9 @@ export function LeadFact({ scope, bindings }: { scope: BindingScope; bindings: B
   return lead && binding ? <BoundFacts bindings={{ [lead]: binding }} /> : null
 }
 
-const NO_FIELDS: PlaceField[] = []
+const NO_FIELDS: RepositoryField[] = []
 
-export function useFields(): PlaceField[] {
+export function useFields(): RepositoryField[] {
   return useStore((s) => s.connections?.repositoryFields) ?? NO_FIELDS
 }
 

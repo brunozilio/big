@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
-import type { ApplicationRepository, Binding, Bindings, DirListing, PlaceField, PlaceFound, RepositoryKind } from '@/api/contract'
+import type { ApplicationRepository, Binding, Bindings, DirListing, RepositoryField, RepositoryFound, RepositoryKind } from '@/api/contract'
 import { IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Field, Select, Switch } from '@/ui/form'
@@ -12,7 +12,7 @@ import { folderName, withAccess, withRemote, type Change, type Row } from './app
 import { fieldText, kindLabel, useFields, usePlaceName } from './applicationFacts'
 import { BindingFields, groupedBySection, useBoundLook, type BindingField, type BindingProblem } from './bindings'
 import { FolderPopover } from './FolderDialog'
-import { DeclaredInputs, DiscoverButton, filledWith } from './PlaceFields'
+import { DeclaredInputs, DiscoverButton, filledWith } from './RepositoryFields'
 import { RemoteLogo, refOf, useRemoteChoices, type RemoteChoice } from './remotes'
 
 type Edit = (change: (repository: ApplicationRepository) => ApplicationRepository) => void
@@ -70,7 +70,7 @@ function BoundSource({ capability, binding }: { capability: string; binding: Bin
   )
 }
 
-export function RemoteField({ field, value, bound, onChange }: { field: PlaceField; value: string; bound: Binding | undefined; onChange: (choice: RemoteChoice) => void }) {
+export function RemoteField({ field, value, bound, onChange }: { field: RepositoryField; value: string; bound: Binding | undefined; onChange: (choice: RemoteChoice) => void }) {
   const choices = useRemoteChoices(field)
   const options = choices.map((choice) => ({ value: choice.remote.url, label: choice.remote.value, icon: choice.icon }))
   const current = value || choices.find(({ remote, connection }) => connection === bound?.connection && remote.value === bound.value)?.remote.url || bound?.value || ''
@@ -144,7 +144,7 @@ export const RepositoryCard = memo(function RepositoryCard({ row, index, removab
   const { key, value } = row
   const nameOf = usePlaceName()
   const edit = useCallback<Edit>((next) => change({ type: 'repository', key, change: next }), [change, key])
-  const found = (next: PlaceFound) => {
+  const found = (next: RepositoryFound) => {
     edit((r) => filledWith(r, next))
     change({ type: 'found', names: next.variables })
     if (!open) onToggle(key)

@@ -43,7 +43,7 @@ fn declared(found: Value) -> Vec<RepositoryKind> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PlaceField {
+pub struct RepositoryField {
     pub key: String,
     #[serde(rename = "type")]
     pub kind: String,
@@ -75,11 +75,11 @@ const FIELDS: &str = "fields";
 const CLOSING: &str = "closing";
 const NAMED: &str = "named";
 
-fn declared_fields(found: Value) -> Vec<PlaceField> {
+fn declared_fields(found: Value) -> Vec<RepositoryField> {
     let listed = found.as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut kept: Vec<PlaceField> = Vec::new();
+    let mut kept: Vec<RepositoryField> = Vec::new();
     for entry in listed {
-        let Ok(mut field) = serde_json::from_value::<PlaceField>(entry.clone()) else { continue };
+        let Ok(mut field) = serde_json::from_value::<RepositoryField>(entry.clone()) else { continue };
         field.key = field.key.trim().to_owned();
         let known = TYPES.contains(&field.kind.as_str());
         if field.key.is_empty() || !known || kept.iter().any(|had| had.key == field.key) {
@@ -93,12 +93,12 @@ fn declared_fields(found: Value) -> Vec<PlaceField> {
     kept
 }
 
-pub fn fields_in(root: Option<&Path>, language: Language) -> Vec<PlaceField> {
+pub fn fields_in(root: Option<&Path>, language: Language) -> Vec<RepositoryField> {
     let asked = json!({ "language": language.code() });
     declared_fields(content::call_in(root, FILE, FIELDS, &asked).unwrap_or_default())
 }
 
-pub fn fields(language: Language) -> Vec<PlaceField> {
+pub fn fields(language: Language) -> Vec<RepositoryField> {
     fields_in(content::folder().as_deref(), language)
 }
 
@@ -126,10 +126,10 @@ fn subfolder(value: &Value, label: &str) -> Result<Option<Value>, String> {
         return Ok(None);
     }
     let normal = Path::new(&folder).components().all(|part| matches!(part, std::path::Component::Normal(_)));
-    if normal { Ok(Some(Value::String(folder))) } else { Err(format!("{label}: {folder} must be a folder inside the place.")) }
+    if normal { Ok(Some(Value::String(folder))) } else { Err(format!("{label}: {folder} must be a folder inside the repository.")) }
 }
 
-pub fn normalized(fields: &[PlaceField], name: &str, value: &Value) -> Result<Option<Value>, String> {
+pub fn normalized(fields: &[RepositoryField], name: &str, value: &Value) -> Result<Option<Value>, String> {
     let declared = fields.iter().find(|field| field.key == name);
     match (declared.map(|field| field.kind.as_str()), value) {
         (_, Value::Null) => Ok(None),
@@ -153,7 +153,7 @@ pub fn listed(language: Language) -> Vec<RepositoryKind> {
 #[cfg(test)]
 pub(crate) fn declared_for_tests() {
     let Ok(folder) = tempfile::tempdir().map(tempfile::TempDir::keep) else { return };
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places").join(FILE);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/repositories").join(FILE);
     let file = folder.join(FILE);
     let made = file.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok());
     if made && std::fs::copy(fixture, file).is_ok() {
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_package_declares_the_fields_of_a_place_and_what_cannot_be_read_is_skipped() {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/repositories");
         let found = fields_in(Some(&fixture), Language::Portuguese);
         let keys: Vec<&str> = found.iter().map(|field| field.key.as_str()).collect();
         assert_eq!(keys, ["remote", "run", "verify", "suite", "suiteFolder"]);
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn each_field_is_cleaned_by_the_type_it_declares() {
-        let fields = fields_in(Some(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places")), Language::English);
+        let fields = fields_in(Some(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/repositories")), Language::English);
         let clean = |name: &str, value: Value| normalized(&fields, name, &value);
         assert_eq!(clean("run", json!(" bun dev ")), Ok(Some(json!(["bun dev"]))));
         assert_eq!(clean("verify", json!(["bun test", " ", " lint "])), Ok(Some(json!(["bun test", "lint"]))));
@@ -244,7 +244,7 @@ mod tests {
         placed(folder.path(), source);
         let found = listed_in(Some(folder.path()), Language::English);
         assert_eq!(found[0].workspace, IN_PLACE);
-        assert!(found[1].workspace.is_empty(), "with nothing declared the place keeps its own git worktree");
+        assert!(found[1].workspace.is_empty(), "with nothing declared the repository keeps its own git worktree");
         assert!(!in_place("application"), "the shipped kinds keep a worktree");
         assert!(!in_place(""));
     }

@@ -27,10 +27,6 @@ pub fn callback_of(capability: &str) -> String {
 
 pub const GIT_CREDENTIALS: &str = "git_credentials";
 
-pub fn git_credentials_of(capability: &str) -> String {
-    format!("{capability}.{GIT_CREDENTIALS}")
-}
-
 pub fn credential_action(actions: &[ActionSpec]) -> Option<&str> {
     actions.iter().map(|action| action.name.as_str()).find(|name| is_git_credentials(name))
 }
@@ -99,7 +95,6 @@ mod checks {
 
     #[test]
     fn git_credentials_are_asked_of_any_capability_that_declares_them() {
-        assert_eq!(git_credentials_of("host"), "host.git_credentials");
         assert!(is_git_credentials("host.git_credentials"));
         assert!(!is_git_credentials(".git_credentials"));
         assert!(!is_git_credentials("host.other"));

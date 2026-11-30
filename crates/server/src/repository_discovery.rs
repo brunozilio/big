@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::response::Response;
 use axum::{Extension, Json};
 use domain::principal::Principal;
-use orchestrator::place_discovery::{Found, asked, understood};
+use orchestrator::repository_discovery::{Found, asked, understood};
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult, json as reply, said};

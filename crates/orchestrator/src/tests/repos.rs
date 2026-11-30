@@ -85,6 +85,48 @@ async fn an_item_of_an_application_gets_a_worktree_per_repository_and_its_own_wo
     assert_eq!(output(&replayed), done);
 }
 
+const PLACED: &str = r#"
+import { workflow } from "sdk";
+
+export default workflow({
+  name: "placed",
+  async run(ctx, item) {
+    const done = await ctx.agent("worker", "faça");
+    const ran = await ctx.exec("ls", { repository: item.application.repositories[0].id });
+    return { places: done.repositories, ls: ran.stdout.trim(), worktree: done.worktree };
+  },
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_folder_is_worked_on_directly_without_git() {
+    let world = World::new();
+    let notes = world.dir.path().join("notas");
+    let write = |name: &str, text: &str| {
+        let file = notes.join(name);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+        std::fs::write(file, text).expect("write");
+    };
+    write("NOTAS.txt", "oi");
+    write(&format!("{}/workflows/placed.ts", brand::DIR), PLACED);
+    write(&format!("{}/agents/worker.md", brand::DIR), WORKER);
+    *world.engine.state.write.lock().expect("lock") = Some("feito.txt".into());
+    let kernel = world.start().await;
+
+    let place = json!({ "id": "n", "directory": notes.to_string_lossy(), "kind": "folder" });
+    let application = json!({ "id": "app", "name": "Notas", "repositories": [place] });
+    let id = kernel.create_item("placed", json!({ "title": "x", "application": application })).expect("item");
+    let item = ended(&kernel, &id).await;
+    let done = output(&item);
+    let path = notes.to_string_lossy();
+    assert_eq!(done["places"], json!([{ "id": "n", "name": "notas", "worktree": path, "inPlace": true }]), "{done}");
+    assert_eq!(done["worktree"], json!(path));
+    assert!(done["ls"].as_str().is_some_and(|text| text.contains("NOTAS.txt") && text.contains("feito.txt")), "{done}");
+    assert!(notes.join("feito.txt").exists(), "the agent wrote in the folder itself");
+    assert!(!notes.join(".git").exists(), "the folder never becomes a git repository");
+    assert_eq!(world.engine.requests()[0].session.cwd, notes);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_only_repository_is_consulted_in_a_detached_copy_the_agent_cannot_write() {
     let mut world = World::new();

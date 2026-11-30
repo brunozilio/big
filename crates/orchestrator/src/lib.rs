@@ -34,7 +34,7 @@ mod kill;
 mod lease;
 pub mod evidence;
 pub mod kinds;
-pub mod place_discovery;
+pub mod repository_discovery;
 pub mod mcp_resources;
 mod ledger;
 pub mod library;

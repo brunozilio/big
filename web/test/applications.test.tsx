@@ -608,7 +608,7 @@ describe('edição no lugar', () => {
     await started({
       ...base,
       applications: async () => [{ ...first, env: { KEEP: '' }, repositories: [repository] }],
-      discoverPlace: (directory) => (asked.push(directory), base.discoverPlace(directory)),
+      discoverRepository: (directory) => (asked.push(directory), base.discoverRepository(directory)),
       saveApplication: (draft) => (sent.push(draft), base.saveApplication(draft)),
     })
     const view = listed()
