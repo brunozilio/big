@@ -102,11 +102,11 @@ async fn a_group_connection_is_seen_by_its_members_and_hidden_from_the_others() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_was_entered_to_connect_is_told_to_its_owner_and_not_to_the_other_members() {
-    let world = team_world().await;
+    let world = group_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
-    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
-    world.store.set_member("a", &UserId("ana".into()), TeamRole::Member).expect("member");
-    for (id, owner) in [("own", "ana"), ("shared", "team:a")] {
+    send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Member).expect("member");
+    for (id, owner) in [("own", "ana"), ("shared", "group:a")] {
         let settings = json!({ "site": "eu.test", "token": "k1" });
         let record = ConnectionRecord { provider: "web".to_owned(), settings, ..connection(id) };
         world.store.save_connection(&record).expect("saved");
