@@ -43,14 +43,13 @@ const KNOWN: [&str; 33] = [
 
 const ANY: &str = "*";
 
-const EXCEPTIONS: [(&str, &str); 9] = [
+const EXCEPTIONS: [(&str, &str); 8] = [
     ("config.toml", "claude"),
     ("content/prompts/auto-mode.md", "aws"),
     ("content/prompts/auto-mode.md", "azure"),
     ("content/prompts/auto-mode.md", "codex"),
     ("content/prompts/system.js", "github"),
     ("content/tools/WebSearch.ts", "duckduckgo"),
-    ("crates/server/src/discover.rs", "github"),
     ("web/src/api/mock/", ANY),
     ("web/src/i18n/messages/mock.ts", ANY),
 ];
