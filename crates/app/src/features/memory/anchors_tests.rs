@@ -42,19 +42,10 @@ fn a_run_is_handed_the_memories_about_files_that_its_prompt_did_not_recall() {
 }
 
 #[test]
-fn the_context_features_follow_the_config_whatever_the_project_s_settings_say() {
+fn the_context_features_follow_the_config() {
     use brand::features as flags;
     use domain::features::on;
     let project = tempfile::tempdir().expect("project");
-    let settings = project.path().join(brand::DIR);
-    std::fs::create_dir_all(&settings).expect("settings folder");
-    let off = serde_json::json!({ "features": {
-        "experimental-memory-anchors": false,
-        "experimental-structured-learnings": false,
-        "experimental-learning-check": false,
-        "experimental-memory-seed": false,
-    } });
-    std::fs::write(settings.join("settings.json"), off.to_string()).expect("settings");
     let memories = Memories::new(Arc::new(InMemoryStore::default()));
     let by = Provenance { author: Author::User, now: 1, origin: None, lineage: None, owner: None };
     memories.edit(project.path(), &[remember("Keep retries at 4", &["client.go"])], by).expect("edit");

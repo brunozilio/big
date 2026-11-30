@@ -25,7 +25,7 @@ use domain::PromptRequest;
 use domain::client::ClientIdentity;
 use serde_json::{Value, json};
 
-pub use self::configured::{McpSources, list, listing, project_config, sources};
+pub use self::configured::McpSources;
 pub use self::error::McpError;
 pub use self::http::{HttpTransport, parse};
 pub use self::local::LocalTransport;

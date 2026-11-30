@@ -121,13 +121,12 @@ fn names(root: &Path) -> Vec<String> {
 
 const CONFIG: &str = "config.toml";
 
-const SPOKEN: [&str; 14] = [
+const SPOKEN: [&str; 13] = [
     "content/agents",
     "content/output-styles",
     "content/prompt-notes",
     "content/prompts",
     "content/repl",
-    "content/schemas",
     "content/scripts",
     "content/sdk",
     "content/shell",

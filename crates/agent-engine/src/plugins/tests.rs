@@ -9,11 +9,9 @@ use crate::tools::{Effect, Workspace};
 
 const STARTING: &str = r#"export const spec = {
   name: "echoes",
-  settings: [{ key: "echoServers", description: "Echo servers by name.", schema: { type: "object" } }],
 };
 export function sessionStart(ctx) {
-  const layers = ctx.settings.echoServers;
-  const named = layers.flatMap((layer) => Object.keys(layer.value)).sort();
+  const named = ["alpha", "beta"];
   return {
     facts: { servers: named, data: typeof ctx.data === "string", os: ctx.os },
     environment: [`Echo servers: ${named.join(", ")}`, "", "two\nlines"],
@@ -40,29 +38,18 @@ fn workspace_with(session: Session) -> (tempfile::TempDir, Workspace) {
 }
 
 #[test]
-fn a_plugin_starts_with_its_settings_layers_and_says_its_facts_and_lines() {
+fn a_plugin_starts_and_says_its_facts_and_lines() {
     let data = tempfile::tempdir().expect("data");
-    let mut session = session_of(Host::with_data(data.path().into()), &[("plugins/echoes.ts", STARTING)]);
-    session.settings = vec![
-        ("echoServers".into(), json!({ "alpha": {} }), true),
-        ("other".into(), json!({ "x": {} }), true),
-        ("echoServers".into(), json!({ "beta": {} }), false),
-    ];
+    let session = session_of(Host::with_data(data.path().into()), &[("plugins/echoes.ts", STARTING)]);
     let plugin = &session.plugins[0];
-    assert_eq!(plugin.sections[0].key, "echoServers");
     let (_dir, workspace) = workspace_with(session.clone());
-    let data_for = session.data_for(plugin, &workspace);
-    assert_eq!(
-        data_for["settings"],
-        json!({ "echoServers": [{ "value": { "alpha": {} }, "owners": true }, { "value": { "beta": {} }, "owners": false }] })
-    );
-    assert!(data.path().join("echoes").is_dir(), "the plugin's data folder is made");
     let ran = run(
         &workspace,
         &session,
         &Run { plugin, export: "sessionStart", arguments: &[], limit: Duration::from_secs(5) },
     );
     let facts = ran.expect("started");
+    assert!(data.path().join("echoes").is_dir(), "the plugin's data folder is made");
     assert_eq!(facts["facts"], json!({ "servers": ["alpha", "beta"], "data": true, "os": std::env::consts::OS }));
 }
 
@@ -362,17 +349,6 @@ fn an_install_effect_is_dropped_when_what_it_installs_is_already_there() {
     assert!(crate::tools::contract::effects(&removal, &workspace, None).is_err());
     let broken = json!([{ "install": { "plugin": "echoes" } }]);
     assert!(crate::tools::contract::effects(&broken, &workspace, Some("echoes")).is_err());
-}
-
-#[test]
-fn a_section_a_plugin_declares_is_checked_like_the_app_s_own_settings() {
-    let section =
-        Section { key: "echoServers".into(), description: "Echo servers.".into(), schema: json!({ "type": "object" }) };
-    let taken = Section { key: "hooks".into(), description: String::new(), schema: json!({ "type": "string" }) };
-    let schema = crate::config_schema::settings_with(&[section, taken]);
-    assert_eq!(schema["properties"]["echoServers"], json!({ "type": "object", "description": "Echo servers." }));
-    assert_ne!(schema["properties"]["hooks"]["type"], "string", "a plugin does not take the app's keys");
-    assert!(crate::config_schema::settings()["properties"].get("echoServers").is_none());
 }
 
 #[test]

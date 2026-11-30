@@ -37,6 +37,7 @@ pub struct Stage {
     known: Mutex<Vec<SessionId>>,
     logged: Mutex<HashMap<SessionId, usize>>,
     transcript: Mutex<Vec<String>>,
+    main: Mutex<Option<domain::MainAgentSpec>>,
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +69,7 @@ impl Stage {
             known: Mutex::default(),
             logged: Mutex::default(),
             transcript: Mutex::default(),
+            main: Mutex::default(),
         }
     }
 
@@ -85,6 +87,7 @@ impl Stage {
         let mut request =
             PromptRequest::plain(self.project.clone(), prompt, ModelOption::new("acme-opus-5-5", "Opus 5.5"));
         request.host.extensions = Some(Extensions { home: Some(self.home.clone()), ..Extensions::default() });
+        request.session.agent.clone_from(&self.main.lock().expect("main agent"));
         request
     }
 
@@ -94,10 +97,12 @@ impl Stage {
         request
     }
 
-    pub fn settings(&self, settings: &serde_json::Value) {
-        let dir = self.home.join(brand::DIR);
-        std::fs::create_dir_all(&dir).expect("settings folder");
-        std::fs::write(dir.join("settings.json"), settings.to_string()).expect("settings");
+    pub fn main_agent(&self, config: &serde_json::Value) {
+        let fields = config.as_object().expect("an agent's fields");
+        let front: String = fields.iter().map(|(key, value)| format!("{key}: {value}\n")).collect();
+        let definition = format!("---\nname: main\n{front}---\n");
+        *self.main.lock().expect("main agent") =
+            Some(domain::MainAgentSpec { name: "main".into(), definition: Some(definition) });
     }
 
     pub fn file(&self, name: &str, content: &str) -> PathBuf {

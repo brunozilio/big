@@ -52,10 +52,3 @@ path = "fuzz_targets/mcp_messages.rs"
 test = false
 doc = false
 bench = false
-
-[[bin]]
-name = "config_schema"
-path = "fuzz_targets/config_schema.rs"
-test = false
-doc = false
-bench = false

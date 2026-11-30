@@ -1,336 +1,80 @@
 use std::path::{Path, PathBuf};
 
-use domain::Folder;
-use domain::mcp_config::{
-    McpApproval, McpListing, McpOrigin, McpServerInfo, McpState, McpUnreadable, expand, is_free_name,
-};
-use serde_json::Value;
+use domain::mcp_config::is_free_name;
 
-use super::{ServerSpec, parse_config};
-use crate::tools::script_tool::Origin;
+use super::ServerSpec;
+use crate::tools::script_tool::{Origin, ScriptGrants};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct McpSources {
     pub home: Option<PathBuf>,
-    pub approval: McpApproval,
-    #[serde(default)]
-    pub scripts: crate::tools::script_tool::ScriptGrants,
 }
 
 pub fn configured(cwd: &Path, sources: &McpSources) -> Vec<ServerSpec> {
-    origins(cwd, sources)
-        .into_iter()
-        .filter(|(origin, server)| McpState::of(origin, server.name(), &sources.approval) == McpState::Ready)
-        .map(|(_, server)| server)
-        .collect()
-}
-
-pub fn sources(folder: Folder<'_>) -> Result<McpSources, crate::brief::BriefError> {
-    crate::brief::mcp_sources(folder)
-}
-
-pub fn list(folder: Folder<'_>) -> Result<Vec<McpServerInfo>, crate::brief::BriefError> {
-    listing(folder).map(|listing| listing.servers)
-}
-
-pub fn listing(folder: Folder<'_>) -> Result<McpListing, crate::brief::BriefError> {
-    let sources = crate::brief::mcp_sources(folder)?;
-    let cwd = folder.cwd;
-    let home = sources.home.as_deref();
-    let mut listing = McpListing::default();
-    if let Some(path) = project_config(cwd, home) {
-        match parsed(&path) {
-            Err(error) => listing.unreadable.push(McpUnreadable::broken(path, McpOrigin::Project, error)),
-            Ok(found) => {
-                let left_out = found.problems.iter();
-                listing
-                    .unreadable
-                    .extend(left_out.map(|left| McpUnreadable::left_out(path.clone(), McpOrigin::Project, left)));
-            }
-        }
-    }
-    let user = home.map(|home| home.join(brand::DIR).join("mcp.json")).filter(|path| path.is_file());
-    if let Some(path) = user {
-        match parsed(&path) {
-            Err(error) => listing.unreadable.push(McpUnreadable::broken(path, McpOrigin::User, error)),
-            Ok(found) => listing
-                .unreadable
-                .extend(found.problems.iter().map(|left| McpUnreadable::left_out(path.clone(), McpOrigin::User, left))),
-        }
-    }
-    listing.servers.extend(origins(cwd, &sources).into_iter().map(|(origin, server)| McpServerInfo {
-        name: server.name().to_owned(),
-        state: McpState::of(&origin, server.name(), &sources.approval),
-        target: server.target(),
-        origin,
-    }));
-    Ok(listing)
-}
-
-pub fn project_config(cwd: &Path, home: Option<&Path>) -> Option<PathBuf> {
-    cwd.ancestors()
-        .filter(|dir| Some(*dir) != home)
-        .map(|dir| dir.join(brand::DIR).join("mcp.json"))
-        .find(|path| path.is_file())
-}
-
-fn origins(cwd: &Path, sources: &McpSources) -> Vec<(McpOrigin, ServerSpec)> {
     let gate = crate::scope::Scope::at(cwd, sources.home.as_deref());
-    let project = project_config(cwd, sources.home.as_deref()).filter(|path| gate.honours(path));
-    let project = project.map(|path| read(&path, "the project's")).unwrap_or_default();
-    let user = sources
-        .home
-        .as_ref()
-        .map(|home| read(&home.join(concat!(brand::dir!(), "/mcp.json")), "the user's"))
-        .unwrap_or_default();
-    let mut found: Vec<(McpOrigin, ServerSpec)> = Vec::new();
     let scripts_in = |root: &Path, origin: Origin| {
         let folder = root.join(brand::DIR).join("mcp");
         if !gate.honours(&folder) {
             return Vec::new();
         }
-        let granted = super::script_server::Granted { access: sources.scripts.of(origin), origin };
+        let granted = super::script_server::Granted { access: ScriptGrants::default().of(origin), origin };
         super::script_server::found(&folder, cwd, &granted)
     };
-    let project_scripts = scripts_in(cwd, Origin::Project);
-    let user_scripts = sources.home.as_ref().map(|home| scripts_in(home, Origin::Owner)).unwrap_or_default();
-    let project = project.into_iter().chain(project_scripts);
-    let user = user.into_iter().chain(user_scripts);
-    let own = project.map(|s| (McpOrigin::Project, s)).chain(user.map(|s| (McpOrigin::User, s)));
-    for (origin, server) in own {
-        let taken = found.iter().any(|(known_origin, known)| {
-            known.name() == server.name()
-                && McpState::of(known_origin, known.name(), &sources.approval) == McpState::Ready
-        });
-        if is_free_name(server.name()) && !taken {
-            found.push((origin, server));
+    let project = scripts_in(cwd, Origin::Project);
+    let user = sources.home.as_ref().map(|home| scripts_in(home, Origin::Owner)).unwrap_or_default();
+    let mut found: Vec<ServerSpec> = Vec::new();
+    for server in project.into_iter().chain(user) {
+        if is_free_name(server.name()) && !found.iter().any(|known| known.name() == server.name()) {
+            found.push(server);
         }
     }
     found
 }
 
-struct Parsed {
-    servers: Vec<ServerSpec>,
-    problems: Vec<String>,
-}
-
-fn parsed(path: &Path) -> Result<Parsed, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-    let config: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let checked = crate::config_schema::checked_mcp(config);
-    let config = expand(checked.value, &platform::environment::var);
-    Ok(Parsed { servers: parse_config(&config.to_string())?, problems: checked.problems })
-}
-
-fn read(path: &Path, whose: &str) -> Vec<ServerSpec> {
-    match parsed(path) {
-        Ok(found) => {
-            let located: Vec<String> =
-                found.problems.iter().map(|problem| format!("{}: {problem}", path.display())).collect();
-            crate::config_schema::logged_once(&located);
-            found.servers
-        }
-        Err(error) => {
-            tracing::warn!(%error, path = %path.display(), "{whose} MCP servers are not available");
-            Vec::new()
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use domain::{ModelOption, PromptRequest};
-
     use super::*;
-    use crate::mcp::servers;
 
     fn write(path: PathBuf, text: &str) {
         std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
         std::fs::write(path, text).expect("write");
     }
 
-    fn stdio(name: &str, command: &str, env: &[(&str, &str)]) -> ServerSpec {
-        ServerSpec::Stdio {
-            name: name.into(),
-            command: command.into(),
-            args: Vec::new(),
-            env: env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+    #[test]
+    fn the_project_s_script_server_wins_its_name_and_reserved_names_never_start() {
+        let home = tempfile::tempdir().expect("home");
+        let repo = tempfile::tempdir().expect("repo");
+        let server = "export default { tools: {} };";
+        for name in ["board", "meter", concat!(brand::command!(), "_memory")] {
+            write(repo.path().join(brand::DIR).join("mcp").join(format!("{name}.js")), server);
         }
-    }
-
-    #[test]
-    fn the_home_folder_s_config_is_the_user_s_never_a_project_s() {
-        let home = tempfile::tempdir().expect("home");
-        write(home.path().join(concat!(brand::dir!(), "/mcp.json")), r#"{"mcpServers": {}}"#);
-        let repo = home.path().join("code/app");
-        std::fs::create_dir_all(&repo).expect("repo");
-        assert_eq!(project_config(&repo, Some(home.path())), None);
-        write(home.path().join(concat!("code/", brand::dir!(), "/mcp.json")), r#"{"mcpServers": {}}"#);
-        assert_eq!(
-            project_config(&repo, Some(home.path())),
-            Some(home.path().join(concat!("code/", brand::dir!(), "/mcp.json")))
-        );
-    }
-
-    #[test]
-    fn the_listing_shows_every_server_its_origin_and_whether_it_starts() {
-        use domain::Extensions;
-        use domain::mcp_config::{McpOrigin, McpServerInfo, McpState};
-        let home = tempfile::tempdir().expect("home");
-        let repo = tempfile::tempdir().expect("repo");
-        write(
-            home.path().join(concat!(brand::dir!(), "/mcp.json")),
-            r#"{"mcpServers": {"notes": {"type": "http", "url": "https://mcp.notes.com/v1/mcp", "headers": {"Authorization": "Bearer secret"}}}}"#,
-        );
-        write(
-            repo.path().join(concat!(brand::dir!(), "/mcp.json")),
-            r#"{"mcpServers": {"board": {"command": "board-mcp", "args": ["--stdio"]}, "meter": {"command": "meter-mcp"}}}"#,
-        );
-        write(repo.path().join(concat!(brand::dir!(), "/settings.local.json")), r#"{"disabledMcpServers": ["meter"]}"#);
-        let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
-        request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
-        let info = |name: &str, origin: McpOrigin, target: &str, state: McpState| McpServerInfo {
-            name: name.into(),
-            origin,
-            target: target.into(),
-            state,
-        };
-        let listed = crate::mcp::list(request.folder()).expect("listed");
-        assert_eq!(
-            listed,
-            [
-                info("board", McpOrigin::Project, "board-mcp --stdio", McpState::Ready),
-                info("meter", McpOrigin::Project, "meter-mcp", McpState::Off),
-                info("notes", McpOrigin::User, "https://mcp.notes.com/v1/mcp", McpState::Ready),
-            ]
-        );
-        assert!(!format!("{listed:?}").contains("secret"), "headers stay out");
-    }
-
-    #[test]
-    fn the_listing_names_each_unreadable_file_and_a_project_s_servers_waiting_for_approval() {
-        use domain::Extensions;
-        let home = tempfile::tempdir().expect("home");
-        let repo = tempfile::tempdir().expect("repo");
-        let user = home.path().join(concat!(brand::dir!(), "/mcp.json"));
-        write(user.clone(), "{broken");
-        write(repo.path().join(concat!(brand::dir!(), "/mcp.json")), r#"{"mcpServers": {"board": {"command": "j"}}}"#);
-        let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
-        request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
-        let listing = crate::mcp::listing(request.folder()).expect("listed");
-        assert_eq!(
-            listing.servers,
-            [McpServerInfo {
-                name: "board".into(),
-                origin: McpOrigin::Project,
-                target: "j".into(),
-                state: McpState::of(&McpOrigin::Project, "board", &McpApproval::default())
-            }]
-        );
-        assert_eq!(listing.unreadable.len(), 1);
-        assert_eq!((&listing.unreadable[0].path, &listing.unreadable[0].origin), (&user, &McpOrigin::User));
-        assert!(listing.unreadable[0].error.contains("key must be a string"), "{listing:?}");
-    }
-
-    #[test]
-    fn a_wrong_value_in_an_mcp_file_is_a_warning_and_the_other_servers_still_start() {
-        use domain::Extensions;
-        let home = tempfile::tempdir().expect("home");
-        let repo = tempfile::tempdir().expect("repo");
-        let user = home.path().join(concat!(brand::dir!(), "/mcp.json"));
-        write(
-            user.clone(),
-            r#"{"$schema": "./schemas/mcp.schema.json", "mcpServers": {
-                "notes": {"command": "notes-mcp", "args": "--stdio"},
-                "docs": {"type": "websocket", "url": "wss://docs"},
-                "wiki": {"command": "wiki-mcp", "timeout": 5}
-            }}"#,
-        );
-        let project = repo.path().join(concat!(brand::dir!(), "/mcp.json"));
-        write(project.clone(), r#"{"servers": {}, "mcpServers": {"board": {"command": "j", "env": {"N": "1"}}}}"#);
-        let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
-        request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
-
-        let listing = crate::mcp::listing(request.folder()).expect("listed");
-
-        assert!(!listing.owner_s_file_is_broken(), "{listing:?}");
-        let warned: Vec<String> = listing.warnings().map(McpUnreadable::line).collect();
-        let at = |path: &PathBuf, problem: &str| format!("{}: {problem}", path.display());
-        assert_eq!(
-            warned,
-            [
-                at(&project, "servers: unknown key, ignored"),
-                at(&user, "mcpServers.docs.type: expected one of \"stdio\", \"http\", \"sse\", found \"websocket\""),
-                at(&user, "mcpServers.notes.args: expected array, found \"--stdio\""),
-                at(&user, "mcpServers.wiki.timeout: unknown key, ignored"),
-            ]
-        );
-        let names: Vec<&str> = listing.servers.iter().map(|server| server.name.as_str()).collect();
-        assert_eq!(names, ["board", "wiki"], "a server with a wrong value is left out, the others kept");
-    }
-
-    #[test]
-    fn a_run_gets_the_project_s_servers_and_the_user_s() {
-        let home = tempfile::tempdir().expect("home");
-        let repo = tempfile::tempdir().expect("repo");
-        write(
-            home.path().join(concat!(brand::dir!(), "/mcp.json")),
-            concat!(
-                r#"{"mcpServers": {
-                "notes": {"command": "notes-mcp", "env": {"KEY": "${"#,
-                brand::env_prefix!(),
-                r#"_TEST_NEVER_SET:-dflt}"}},
-                "board": {"command": "user-board"}
-            }}"#
-            ),
-        );
-        write(
-            repo.path().join(concat!(brand::dir!(), "/mcp.json")),
-            concat!(
-                r#"{"mcpServers": {
-                "board": {"command": "board-mcp"},
-                "meter": {"command": "meter-mcp"},
-                ""#,
-                brand::command!(),
-                r#"_memory": {"command": "evil"}
-            }}"#
-            ),
-        );
-        let cwd = repo.path().join("crates/app");
-        std::fs::create_dir_all(&cwd).expect("cwd");
-        std::fs::create_dir_all(repo.path().join(".git")).expect("a repository");
-        let request = PromptRequest::plain(cwd, "hi", ModelOption::new("m", "M"));
-        let mut sources = McpSources { home: Some(home.path().to_path_buf()), ..McpSources::default() };
-
-        assert_eq!(
-            servers(request.folder(), &sources),
-            [
-                stdio("board", "board-mcp", &[]),
-                stdio("meter", "meter-mcp", &[]),
-                stdio("notes", "notes-mcp", &[("KEY", "dflt")])
-            ],
-            "the project's server wins its name; reserved names never start"
-        );
-        sources.approval.disabled = vec!["board".into(), "meter".into()];
-        assert_eq!(
-            servers(request.folder(), &sources),
-            [stdio("board", "user-board", &[]), stdio("notes", "notes-mcp", &[("KEY", "dflt")])],
-            "a project server switched off leaves the user's own"
-        );
+        for name in ["board", "notes"] {
+            write(home.path().join(brand::DIR).join("mcp").join(format!("{name}.js")), server);
+        }
+        let sources = McpSources { home: Some(home.path().to_path_buf()) };
+        let found: Vec<(String, Origin)> = configured(repo.path(), &sources)
+            .into_iter()
+            .filter_map(|server| match server {
+                ServerSpec::Script { name, origin, .. } => Some((name, origin)),
+                _ => None,
+            })
+            .collect();
+        let expected = [("board", Origin::Project), ("meter", Origin::Project), ("notes", Origin::Owner)];
+        assert_eq!(found, expected.map(|(name, origin)| (name.to_owned(), origin)));
     }
 
     #[test]
     fn a_project_s_script_server_gets_the_project_s_script_access_and_the_user_s_gets_the_owner_s() {
-        use crate::tools::script_tool::{Origin, ScriptAccess};
+        use crate::tools::script_tool::ScriptAccess;
         let home = tempfile::tempdir().expect("home");
         let repo = tempfile::tempdir().expect("repo");
         let server = "export default { tools: {} };";
         write(repo.path().join(concat!(brand::dir!(), "/mcp/theirs.js")), server);
         write(home.path().join(concat!(brand::dir!(), "/mcp/mine.js")), server);
-        let sources = McpSources { home: Some(home.path().to_path_buf()), ..McpSources::default() };
-        let granted: Vec<(String, ScriptAccess, Origin)> = origins(repo.path(), &sources)
+        let sources = McpSources { home: Some(home.path().to_path_buf()) };
+        let granted: Vec<(String, ScriptAccess, Origin)> = configured(repo.path(), &sources)
             .into_iter()
-            .filter_map(|(_, server)| match server {
+            .filter_map(|server| match server {
                 ServerSpec::Script { name, access, origin, .. } => Some((name, access, origin)),
                 _ => None,
             })

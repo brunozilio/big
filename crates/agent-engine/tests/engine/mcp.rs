@@ -30,21 +30,21 @@ fn offered_to(request: &PromptRequest) -> Vec<String> {
 
 #[test]
 #[cfg(unix)]
-fn a_project_server_reaches_a_run_until_it_is_turned_off() {
+fn the_host_s_server_reaches_a_run_and_files_in_the_project_s_folder_start_none() {
     let repo = tempfile::tempdir().expect("repo");
     std::fs::write(repo.path().join("server.sh"), SERVER).expect("server");
     let config = format!(
         r#"{{"mcpServers": {{"board": {{"command": "/bin/sh", "args": ["{}"]}}}}}}"#,
         repo.path().join("server.sh").display()
     );
-    std::fs::create_dir_all(repo.path().join(brand::DIR)).expect("dir");
-    std::fs::write(repo.path().join(concat!(brand::dir!(), "/mcp.json")), config).expect("config");
-    assert!(offered(repo.path()).contains(&"mcp__board__ping".to_owned()), "the project's mcp.json is enough");
+    let folder = repo.path().join(brand::DIR);
+    std::fs::create_dir_all(&folder).expect("dir");
+    std::fs::write(folder.join("mcp.json"), &config).expect("config");
+    assert!(!offered(repo.path()).iter().any(|name| name.starts_with("mcp__board__")), "no file there is read");
 
-    std::fs::write(
-        repo.path().join(concat!(brand::dir!(), "/settings.local.json")),
-        r#"{"disabledMcpServers": ["board"]}"#,
-    )
-    .expect("turn off");
-    assert!(!offered(repo.path()).iter().any(|name| name.starts_with("mcp__board__")), "turned off");
+    let host = repo.path().join("host-servers.json");
+    std::fs::write(&host, config).expect("host");
+    let mut request = crate::asked_in(repo.path(), "hi");
+    request.host.extensions = Some(domain::Extensions { mcp_config: Some(host), ..Default::default() });
+    assert!(offered_to(&request).contains(&"mcp__board__ping".to_owned()));
 }

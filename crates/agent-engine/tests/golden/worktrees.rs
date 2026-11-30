@@ -16,7 +16,6 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
     let agents = stage.project.join(brand::DIR).join("agents");
     std::fs::create_dir_all(&agents).expect("agents");
     std::fs::write(agents.join("builder.md"), "---\nname: builder\nisolation: worktree\n---\nBuild.").expect("agent");
-    std::fs::write(stage.project.join(brand::DIR).join("settings.json"), r#"{"agent":"builder"}"#).expect("settings");
     git(&stage, &["add", "."]);
     git(&stage, &["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base"]);
     stage.script([
@@ -24,6 +23,7 @@ fn a_main_agent_isolated_in_a_worktree_writes_there_and_the_worktree_is_retained
         says("Created."),
     ]);
     let mut request = stage.request("Create the work file");
+    request.session.agent = Some(domain::MainAgentSpec { name: "builder".into(), definition: None });
     request.policy.reviewer = domain::Reviewer::Nobody;
 
     stage.play("prompt", &request);

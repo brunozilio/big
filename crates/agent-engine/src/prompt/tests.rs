@@ -24,7 +24,7 @@ fn speaks_as_brand_and_never_as_another_product() {
 #[test]
 fn knows_that_configuring_means_its_own_files() {
     let prompt = system(&environment());
-    for file in ["settings.json", "mcp.json", "hooks/", "skills/"] {
+    for file in ["hooks/", "mcp/", "skills/"] {
         assert!(prompt.contains(&format!("~/{}/", brand::DIR)), "names the user's folder");
         assert!(prompt.contains(file), "names {file}");
     }

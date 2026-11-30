@@ -9,7 +9,7 @@ fn a_stop_hook_that_blocks_once_sends_the_model_back_to_work_then_lets_it_finish
     let stage = Stage::new();
     let once = "input=$(cat); case \"$input\" in *'\"stop_hook_active\":false'*) \
                 echo '{\"decision\":\"block\",\"reason\":\"Verify once before finishing\"}';; *) echo '{}';; esac";
-    stage.settings(&json!({"hooks": {"Stop": command(once)}}));
+    stage.main_agent(&json!({"hooks": {"Stop": command(once)}}));
     stage.script([says("Finished."), says("Verified, finished.")]);
 
     stage.play("prompt", &stage.request("Do the work"));
@@ -57,7 +57,7 @@ fn a_stop_hook_that_blocks_once_sends_the_model_back_to_work_then_lets_it_finish
 #[test]
 fn a_stop_hook_that_always_blocks_is_overruled_after_three_blocks_with_a_notice() {
     let stage = Stage::new();
-    stage.settings(&json!({"hooks": {"Stop": command("echo 'never done' >&2; exit 2")}}));
+    stage.main_agent(&json!({"hooks": {"Stop": command("echo 'never done' >&2; exit 2")}}));
     let model = stage.script([says("One."), says("Two."), says("Three."), says("Four."), says("never asked")]);
 
     stage.play("prompt", &stage.request("Do the work"));

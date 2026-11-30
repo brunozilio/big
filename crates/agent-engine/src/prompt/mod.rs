@@ -2,9 +2,7 @@ mod git;
 mod instruction_files;
 pub(crate) mod markdown;
 pub mod output_style;
-pub mod permissions;
 pub mod rules;
-pub mod settings;
 mod top_level;
 pub const CONTRACT_VERSION: &str = "agent-engine/1";
 

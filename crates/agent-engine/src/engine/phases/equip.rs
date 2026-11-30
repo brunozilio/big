@@ -23,10 +23,7 @@ impl MainAgent {
     pub(in crate::engine) fn chosen(brief: &Brief, asked: Option<&MainAgentSpec>) -> Result<Self, String> {
         let found = match asked {
             Some(spec) => Some(Self::asked(&brief.agents, spec)?),
-            None => match &brief.settings.agent {
-                Some(name) => subagent::chosen(&brief.agents, &serde_json::json!({"subagent_type":name}))?.cloned(),
-                None => None,
-            },
+            None => None,
         };
         let config = found.as_ref().map(|agent| agent.config.clone()).unwrap_or_default();
         Ok(Self { found, config })

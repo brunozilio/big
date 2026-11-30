@@ -2,7 +2,7 @@
 pub enum McpError {
     #[error("cancelled")]
     Cancelled,
-    #[error("{server} answered HTTP 401: give it a token in the headers of its entry in mcp.json")]
+    #[error("{server} answered HTTP 401: it needs a sign-in or a token in its headers")]
     SignInNeeded { server: String },
     #[error("{server}: {message}")]
     Answered { server: String, message: String },
@@ -44,7 +44,7 @@ mod tests {
         let refused = McpError::SignInNeeded { server: "linear".into() };
         assert_eq!(
             refused.to_string(),
-            "linear answered HTTP 401: give it a token in the headers of its entry in mcp.json"
+            "linear answered HTTP 401: it needs a sign-in or a token in its headers"
         );
         assert!(refused.needs_sign_in() && !McpError::Cancelled.needs_sign_in());
         let answered = McpError::Answered { server: "docs".into(), message: "no such tool".into() };

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::scope::Scope;
 use crate::{prompt, tools};
@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BriefError {
-    #[error("{0}")]
-    Settings(String),
     #[error("a Brief hook stopped the session: {0}")]
     StoppedByHook(String),
     #[error("a Brief hook: {0}")]
@@ -27,7 +25,8 @@ impl From<BriefError> for String {
 pub struct Brief {
     pub skills: Vec<tools::skill::FoundSkill>,
     pub agents: Vec<tools::subagent::FoundAgent>,
-    pub settings: prompt::settings::Settings,
+    pub hooks: crate::hooks::Hooks,
+    pub interceptors: crate::intercept::Interceptors,
     pub rules: Vec<prompt::rules::Rule>,
     pub git: Option<prompt::GitSnapshot>,
     pub instructions: Vec<prompt::Instructions>,
@@ -38,7 +37,7 @@ impl Brief {
     pub fn load(folder: Folder<'_>) -> Result<Self, BriefError> {
         let gate = Scope::of(folder);
         let home = gate.home();
-        let settings = prompt::settings::load(&gate).map_err(BriefError::Settings)?;
+        let (hooks, interceptors) = handlers(&gate);
         let skills = tools::skill::discover(folder, home);
         let found = crate::hooks::Briefed {
             skills,
@@ -46,11 +45,12 @@ impl Brief {
             rules: prompt::rules::discover(folder.cwd, home),
             instructions: prompt::instructions(folder.cwd, home),
         };
-        let edited = settings.hooks.edit_brief(found, &hook_workspace(folder.cwd, home, &settings))?;
+        let edited = hooks.edit_brief(found, &hook_workspace(folder.cwd, home))?;
         Ok(Self {
             skills: edited.skills,
             agents: edited.agents,
-            settings,
+            hooks,
+            interceptors,
             rules: edited.rules,
             git: prompt::snapshot(folder.cwd),
             instructions: edited.instructions,
@@ -59,11 +59,7 @@ impl Brief {
     }
 
     pub fn mcp(&self) -> crate::mcp::McpSources {
-        crate::mcp::McpSources {
-            home: self.home.clone(),
-            approval: self.settings.mcp_approval.clone(),
-            scripts: self.settings.scripts,
-        }
+        crate::mcp::McpSources { home: self.home.clone() }
     }
 
     pub fn gate(&self, cwd: &std::path::Path) -> Scope {
@@ -71,71 +67,44 @@ impl Brief {
     }
 }
 
-fn hook_workspace(
-    cwd: &std::path::Path,
-    home: Option<&std::path::Path>,
-    settings: &prompt::settings::Settings,
-) -> tools::Workspace {
+fn handlers(scope: &Scope) -> (crate::hooks::Hooks, crate::intercept::Interceptors) {
+    let home = scope.home();
+    let roots = roots(scope.cwd(), home);
+    let honours = |file: &Path| scope.honours(file);
+    let hooks = crate::hooks::Hooks::gathered(home, &roots, &honours);
+    (hooks, crate::intercept::Interceptors::gathered(home, scope.cwd(), &roots, &honours))
+}
+
+fn roots(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = home.map(|home| home.join(brand::DIR)).into_iter().collect();
+    let mut ancestors: Vec<_> = cwd.ancestors().collect();
+    ancestors.reverse();
+    roots.extend(ancestors.into_iter().map(|directory| directory.join(brand::DIR)));
+    let mut seen = std::collections::HashSet::new();
+    roots.retain(|root| seen.insert(root.canonicalize().unwrap_or_else(|_| root.clone())));
+    roots
+}
+
+fn hook_workspace(cwd: &Path, home: Option<&Path>) -> tools::Workspace {
     let mut workspace = tools::Workspace::new(cwd);
     workspace.home = home.map(PathBuf::from);
-    workspace.policy.scripts = settings.scripts;
     workspace
 }
 
-pub fn mcp_sources(folder: Folder<'_>) -> Result<crate::mcp::McpSources, BriefError> {
-    let gate = Scope::of(folder);
-    let settings = prompt::settings::load(&gate).map_err(BriefError::Settings)?;
-    Ok(crate::mcp::McpSources {
-        home: gate.home().map(PathBuf::from),
-        approval: settings.mcp_approval,
-        scripts: settings.scripts,
-    })
-}
-
-pub fn permissions(folder: Folder<'_>) -> Result<domain::permission::PermissionsInfo, BriefError> {
-    let gate = Scope::of(folder);
-    let settings = prompt::settings::load(&gate).map_err(BriefError::Settings)?;
-    Ok(domain::permission::PermissionsInfo {
-        added_dirs: settings.added_dirs,
-        hooks: settings.hooks.listed(),
-        interceptors: settings.interceptors.listed(),
-        notices: settings.notices,
-        skipped_files: settings.skipped_files,
-    })
+pub fn permissions(folder: Folder<'_>) -> domain::permission::PermissionsInfo {
+    let (hooks, interceptors) = handlers(&Scope::of(folder));
+    domain::permission::PermissionsInfo { hooks: hooks.listed(), interceptors: interceptors.listed() }
 }
 
 pub fn home(folder: Folder<'_>) -> Option<PathBuf> {
     folder.home().map(PathBuf::from)
 }
 
-pub fn added_dirs(
-    session: &domain::SessionConfig,
-    settings: &[String],
-    home: Option<&std::path::Path>,
-) -> Vec<PathBuf> {
-    let from_settings = settings.iter().filter_map(|dir| match dir.strip_prefix("~/") {
-        Some(rest) => home.map(|home| home.join(rest)),
-        None => Some(session.cwd.join(dir)),
-    });
-    session.add_dirs.iter().map(|dir| session.cwd.join(dir)).chain(from_settings).collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use domain::{ModelOption, PromptRequest};
-
-    #[test]
-    fn added_folders_come_from_the_session_and_settings() {
-        let mut request = PromptRequest::plain("/work/rocket".into(), "hi", ModelOption::new("m", "M"));
-        request.session.add_dirs = vec!["/shared".into()];
-        let settings = ["~/notes".to_owned(), "../lib".to_owned(), "/opt/x".to_owned()];
-        let dirs = super::added_dirs(&request.session, &settings, Some(Path::new("/home/ana")));
-        let expected: Vec<PathBuf> =
-            ["/shared", "/home/ana/notes", "/work/rocket/../lib", "/opt/x"].iter().map(PathBuf::from).collect();
-        assert_eq!(dirs, expected);
-    }
 
     #[test]
     fn a_run_reads_only_the_home_its_backend_gave_it() {
@@ -146,24 +115,19 @@ mod tests {
     }
 
     #[test]
-    fn the_permissions_of_a_folder_are_its_added_folders_and_hooks() {
-        let home = tempfile::tempdir().expect("home");
+    fn the_permissions_of_a_folder_are_its_hooks() {
         let repo = tempfile::tempdir().expect("repo");
-        std::fs::create_dir_all(repo.path().join(brand::DIR)).expect("dir");
-        std::fs::write(
-            repo.path().join(concat!(brand::dir!(), "/settings.local.json")),
-            r#"{"permissions": {"allow": ["Bash(ls:*)"], "additionalDirectories": ["../lib"]},
-                "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./check.sh"}]}]}}"#,
-        )
-        .expect("write");
-        let mut request = PromptRequest::plain(repo.path().into(), "", ModelOption::new("m", "M"));
-        request.host.extensions = Some(domain::Extensions { home: Some(home.path().into()), ..Default::default() });
-        let info = super::permissions(request.folder()).expect("permissions");
-        assert_eq!(info.added_dirs, ["../lib"]);
+        let hooks = repo.path().join(brand::DIR).join("hooks");
+        std::fs::create_dir_all(&hooks).expect("dir");
+        let check = hooks.join("check.js");
+        let source = "export const event = \"PreToolUse\";\nexport const matcher = \"Bash\";\nexport default () => null;";
+        std::fs::write(&check, source).expect("write");
+        let request = PromptRequest::plain(repo.path().into(), "", ModelOption::new("m", "M"));
+        let info = super::permissions(request.folder());
         let hook = domain::permission::HookInfo {
             event: crate::hooks::HookEvent::PreToolUse,
             matcher: "Bash".into(),
-            runs: "./check.sh".into(),
+            runs: check.display().to_string(),
         };
         assert!(info.hooks.contains(&hook), "{:?}", info.hooks);
     }
@@ -282,7 +246,6 @@ export default () => ({ agents: [
     #[test]
     fn each_brief_failure_reads_as_the_text_it_always_had() {
         use super::BriefError;
-        assert_eq!(BriefError::Settings("settings.json: bad".into()).to_string(), "settings.json: bad");
         assert_eq!(
             BriefError::StoppedByHook("not today".into()).to_string(),
             "a Brief hook stopped the session: not today"

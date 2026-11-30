@@ -67,14 +67,3 @@ fn reading_a_file_a_memory_is_about_shows_that_memory_once() {
 fn without_anchors_the_file_is_read_alone() {
     assert!(!run(false).contains("Keep defaultRetryMax"));
 }
-
-#[test]
-fn a_project_s_settings_cannot_turn_anchors_off() {
-    let dir = tempfile::tempdir().expect("dir");
-    std::fs::create_dir_all(dir.path().join(brand::DIR)).expect("settings folder");
-    let off = json!({ "features": { "experimental-memory-anchors": false } });
-    std::fs::write(dir.path().join(concat!(brand::dir!(), "/settings.json")), off.to_string()).expect("settings");
-
-    let configured = domain::features::on(brand::features::MEMORY_ANCHORS.get());
-    assert_eq!(run_in(dir, true).contains("Keep defaultRetryMax"), configured);
-}

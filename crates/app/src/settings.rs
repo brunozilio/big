@@ -13,8 +13,6 @@ pub enum SettingsError {
     TooLarge,
     #[error("{0}")]
     Unwritten(String),
-    #[error("{0}")]
-    Unreadable(String),
 }
 
 impl From<SettingsError> for String {

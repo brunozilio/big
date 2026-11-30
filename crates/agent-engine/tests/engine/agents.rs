@@ -14,7 +14,6 @@ fn configured_main_agent_applies_initial_prompt_once_and_blocks_unadvertised_too
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reviewer"}"#).expect("settings");
     std::fs::write(root.join("agents/reviewer.md"),"---\nname: reviewer\ntools: [Read]\ninitialPrompt: Start with a review.\neffort: low\npermissionMode: dontAsk\n---\nYou review carefully.").expect("agent");
     let first = Arc::new(ScriptedModel::new([
         ScriptedModel::reply(vec![Block::ToolUse {
@@ -29,30 +28,28 @@ fn configured_main_agent_applies_initial_prompt_once_and_blocks_unadvertised_too
         Arc::new(Source(Mutex::new(vec![first.clone(), second.clone()]))),
         Arc::new(InMemorySessions::default()),
     );
-    let request = crate::asked_in(dir.path(), "Check this project");
+    let request = crate::led_by("reviewer", crate::asked_in(dir.path(), "Check this project"));
     let events = finish(&start(&engine, &request));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
     assert!(!dir.path().join("forbidden").exists());
     let asked = first.asked();
     assert!(asked[0].system.contains("You review carefully."));
     assert!(asked[0].messages.last().expect("first user").text().starts_with("Start with a review."));
-    assert_eq!(asked[0].effort, domain::Effort::Low);
     let session = events
         .iter()
         .find_map(|event| if let EngineEvent::SessionStarted(id) = event { Some(id.clone()) } else { None })
         .expect("session");
-    let mut follow = crate::asked_in(dir.path(), "Continue");
+    let mut follow = crate::led_by("reviewer", crate::asked_in(dir.path(), "Continue"));
     follow.session.resume = Some(session);
     assert!(matches!(finish(&start(&engine, &follow)).last(), Some(EngineEvent::Completed { .. })));
     assert_eq!(second.asked()[0].messages.last().expect("follow-up").text(), "Continue");
 }
 
 #[test]
-fn a_leftover_auto_memory_switch_leaves_agent_memory_on() {
+fn an_agent_s_memory_is_on_for_the_agent_that_declares_it() {
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reviewer","autoMemoryEnabled":false}"#).expect("settings");
     std::fs::write(
         root.join("agents/reviewer.md"),
         "---\nname: reviewer\ntools: [Read]\nmemory: project\n---\nReview.",
@@ -62,7 +59,7 @@ fn a_leftover_auto_memory_switch_leaves_agent_memory_on() {
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
     assert!(matches!(
-        finish(&start(&engine, &PromptRequest::plain(dir.path().into(), "Review", model()))).last(),
+        finish(&start(&engine, &crate::led_by("reviewer", PromptRequest::plain(dir.path().into(), "Review", model())))).last(),
         Some(EngineEvent::Completed { .. })
     ));
     assert!(root.join("agent-memory").exists());
@@ -76,7 +73,6 @@ fn initial_prompt_expands_an_explicit_skill_before_the_first_model_call_through_
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
     std::fs::create_dir_all(root.join("skills/start")).expect("skill");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reviewer"}"#).expect("settings");
     std::fs::write(
         root.join("agents/reviewer.md"),
         "---\nname: reviewer\ninitialPrompt: /start project-A\n---\nReview.",
@@ -90,7 +86,7 @@ fn initial_prompt_expands_an_explicit_skill_before_the_first_model_call_through_
     let model_api = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Reviewed".into())])]));
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
-    let events = finish(&start(&engine, &crate::asked_in(dir.path(), "Review this")));
+    let events = finish(&start(&engine, &crate::led_by("reviewer", crate::asked_in(dir.path(), "Review this"))));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
     let first = model_api.asked()[0].messages.last().expect("first user").text();
     assert!(first.contains("INITIAL_SKILL_BODY_SENTINEL project-A"));
@@ -103,7 +99,6 @@ fn a_skill_the_agent_preloads_loads_even_when_only_the_user_may_invoke_it() {
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
     std::fs::create_dir_all(root.join("skills/check")).expect("skill");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"builder"}"#).expect("settings");
     std::fs::write(root.join("agents/builder.md"), "---\nname: builder\nskills: [check]\n---\nBuild.").expect("agent");
     std::fs::write(
         root.join("skills/check/SKILL.md"),
@@ -113,7 +108,7 @@ fn a_skill_the_agent_preloads_loads_even_when_only_the_user_may_invoke_it() {
     let model_api = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Built".into())])]));
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
-    let events = finish(&start(&engine, &crate::asked_in(dir.path(), "Build it")));
+    let events = finish(&start(&engine, &crate::led_by("builder", crate::asked_in(dir.path(), "Build it"))));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
     assert!(model_api.asked()[0].system.contains("PRELOADED_SKILL_SENTINEL"));
 }
@@ -131,12 +126,11 @@ fn a_skill_the_request_requires_loads_once_beside_the_ones_the_agent_preloads() 
         )
         .expect("skill");
     }
-    std::fs::write(root.join("settings.json"), r#"{"agent":"builder"}"#).expect("settings");
     std::fs::write(root.join("agents/builder.md"), "---\nname: builder\nskills: [check]\n---\nBuild.").expect("agent");
     let model_api = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Built".into())])]));
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
-    let mut request = crate::asked_in(dir.path(), "Build it");
+    let mut request = crate::led_by("builder", crate::asked_in(dir.path(), "Build it"));
     request.session.skills = vec!["ledger".into(), "check".into()];
     let events = finish(&start(&engine, &request));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
@@ -155,12 +149,11 @@ fn required_by_an_agent_without_the_skill_tool(skills: &[&str]) -> (Vec<EngineEv
         "---\nname: ledger\ndescription: Books.\n---\nREQUIRED_SKILL_SENTINEL",
     )
     .expect("skill");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reader"}"#).expect("settings");
     std::fs::write(root.join("agents/reader.md"), "---\nname: reader\ntools: [Read]\n---\nRead.").expect("agent");
     let model_api = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Read".into())])]));
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
-    let mut request = crate::asked_in(dir.path(), "Read it");
+    let mut request = crate::led_by("reader", crate::asked_in(dir.path(), "Read it"));
     request.session.skills = skills.iter().map(|skill| (*skill).to_owned()).collect();
     let events = finish(&start(&engine, &request));
     let system = model_api.asked().first().map(|asked| asked.system.clone()).unwrap_or_default();
@@ -187,7 +180,6 @@ fn initial_prompt_expands_a_custom_command() {
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
     std::fs::create_dir_all(root.join("commands")).expect("commands");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reviewer"}"#).expect("settings");
     std::fs::write(
         root.join("agents/reviewer.md"),
         "---\nname: reviewer\ninitialPrompt: /audit project-B\n---\nReview.",
@@ -201,7 +193,7 @@ fn initial_prompt_expands_a_custom_command() {
     let model_api = Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("Reviewed".into())])]));
     let engine =
         Engine::new(Arc::new(Source(Mutex::new(vec![model_api.clone()]))), Arc::new(InMemorySessions::default()));
-    let events = finish(&start(&engine, &crate::asked_in(dir.path(), "Review this")));
+    let events = finish(&start(&engine, &crate::led_by("reviewer", crate::asked_in(dir.path(), "Review this"))));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
     assert!(
         model_api.asked()[0].messages.last().expect("first user").text().contains("INITIAL_COMMAND_SENTINEL project-B")

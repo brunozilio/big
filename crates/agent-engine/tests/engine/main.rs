@@ -97,6 +97,11 @@ fn model() -> ModelOption {
     ModelOption::new("acme-opus-5-5", "Opus 5.5")
 }
 
+fn led_by(agent: &str, mut request: PromptRequest) -> PromptRequest {
+    request.session.agent = Some(domain::MainAgentSpec { name: agent.into(), definition: None });
+    request
+}
+
 fn asked_in(dir: &std::path::Path, prompt: &str) -> PromptRequest {
     PromptRequest::plain(dir.into(), prompt, model())
 }

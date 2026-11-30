@@ -1,4 +1,8 @@
-use std::sync::Arc;
+#[cfg(test)]
+mod types;
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use domain::model_roles::Tiers;
 
@@ -9,7 +13,7 @@ pub fn current() -> Arc<Tiers> {
     let listed = Tiers::read(&content::value(FILE, EXPORT).unwrap_or_default());
     let layers = content::layer_values(FILE, EXPORT);
     let tiers = Arc::new(listed.inheriting(layers.iter().map(Tiers::read)));
-    crate::config_schema::logged_once(&problems(&tiers));
+    logged_once(&problems(&tiers));
     Tiers::declare(Arc::clone(&tiers));
     tiers
 }
@@ -21,6 +25,16 @@ pub fn problems(tiers: &Tiers) -> Vec<String> {
 fn unknown(tier: &str, word: &str) -> String {
     let known = domain::model_roles::purposes().collect::<Vec<_>>().join(", ");
     format!("{FILE}: the tier {tier} names the purpose {word}, which does not exist, ignored; purposes: {known}")
+}
+
+fn logged_once(problems: &[String]) -> usize {
+    static TOLD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let Ok(mut told) = TOLD.get_or_init(Mutex::default).lock() else { return 0 };
+    let fresh: Vec<&String> = problems.iter().filter(|problem| told.insert((*problem).clone())).collect();
+    for problem in &fresh {
+        tracing::warn!(%problem, "a configuration value is left out");
+    }
+    fresh.len()
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -38,6 +52,13 @@ mod tests {
         std::fs::write(folder.path().join(super::FILE), source).expect("tiers");
         assert_eq!(super::read_from(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
         super::current()
+    }
+
+    #[test]
+    fn a_problem_is_logged_once() {
+        let problem = "a tier names a purpose that does not exist (logged once)".to_owned();
+        assert_eq!(super::logged_once(std::slice::from_ref(&problem)), 1);
+        assert_eq!(super::logged_once(&[problem]), 0, "told already");
     }
 
     #[test]

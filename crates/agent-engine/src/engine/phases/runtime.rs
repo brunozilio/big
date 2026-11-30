@@ -9,7 +9,6 @@ use crate::agent_runtime::{self, WorktreeLease};
 use crate::engine::job::Job;
 use crate::engine::stop::Stop;
 use crate::engine::{roles, small_model};
-use crate::prompt::settings::Settings;
 use crate::tools::{self, Workspace};
 
 pub(in crate::engine) struct SessionWorktree {
@@ -28,20 +27,19 @@ impl Job {
     pub(in crate::engine) fn prepare_runtime(
         &mut self,
         governed: Governed,
-        settings: &Settings,
         session: &LoadedSession,
     ) -> Result<Runtime, Stop> {
         let Governed { mut workspace, mut toolbox, main, roles } = governed;
         workspace.home = crate::brief::home(self.request.folder());
         workspace.teammate = crate::team::Me::of(workspace.home.as_deref(), self.request.session.teammate.as_ref());
-        workspace.models.fallbacks = roles::fallbacks(&self.request.session, &settings.fallbacks);
+        workspace.models.fallbacks = roles::fallbacks(&self.request.session);
         workspace.models.requires = self.requires();
         self.settle_chores(&roles, &mut workspace.models);
         workspace.models.roles = roles;
         workspace.services.network = Some(tools::Network(Arc::clone(&self.mcp)));
         workspace.services.search = self.source.searcher(&self.request).map(tools::WebSearcher);
-        workspace.added_dirs =
-            crate::brief::added_dirs(&self.request.session, &settings.added_dirs, workspace.home.as_deref());
+        let folders = &self.request.session;
+        workspace.added_dirs = folders.add_dirs.iter().map(|dir| folders.cwd.join(dir)).collect();
         workspace.read_dirs = self.request.session.read_dirs.clone();
         workspace.hooks.extend(&main.config.hooks);
         workspace.interceptors.extend(&main.config.intercept);
@@ -49,8 +47,8 @@ impl Job {
             workspace.interceptors.tool.extend(script.interceptors.iter().cloned());
         }
         let worktree = self.session_worktree(&main, &mut workspace, session)?;
-        self.settle_model(&main, &mut workspace)?;
-        if let Some(schema) = settings.schema.clone().or_else(|| main.config.output_schema()) {
+        self.settle_model(&mut workspace);
+        if let Some(schema) = main.config.output_schema() {
             let structured = tools::structured::offer(schema, &mut workspace).map_err(Stop::failed)?;
             toolbox.tools.push(structured);
         }
@@ -134,19 +132,17 @@ impl Job {
         Ok(())
     }
 
-    fn settle_model(&mut self, main: &MainAgent, workspace: &mut Workspace) -> Result<(), Stop> {
-        self.request.session.effort = main.config.effort.unwrap_or(self.request.session.effort);
+    fn settle_model(&mut self, workspace: &mut Workspace) {
         let asked = &self.request.session.model;
         let models = &workspace.models;
         let tiered = |tier: &str| models.roles.for_tier(&models.tiers, tier, &asked.id, models.small_model.as_deref());
-        let chosen = match (self.request.session.tier.as_deref(), &main.config.model) {
-            (Some(tier), _) => {
+        let chosen = match self.request.session.tier.as_deref() {
+            Some(tier) => {
                 tools::subagent_config::AgentConfig { model: Some(tiered(tier).to_owned()), ..Default::default() }
                     .model(&asked.id, asked.provider)
                     .unwrap_or_else(|_| asked.id.clone())
             }
-            (None, Some(_)) => main.config.model_in(&asked.id, &workspace.models).map_err(Stop::failed)?,
-            (None, None) => {
+            None => {
                 let (mode, small) = (self.request.policy.permission, models.small_model.as_deref());
                 models.roles.for_turn(&models.tiers, &asked.id, mode, small).to_owned()
             }
@@ -155,6 +151,5 @@ impl Job {
             self.request.session.model.id.clone_from(&chosen);
             workspace.models.switch_to(chosen);
         }
-        Ok(())
     }
 }

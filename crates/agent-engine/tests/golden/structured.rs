@@ -4,7 +4,7 @@ use crate::models::{call, says};
 use crate::stage::Stage;
 
 fn contract(stage: &Stage) {
-    stage.settings(&json!({"jsonSchema": {
+    stage.main_agent(&json!({"outputSchema": {
         "type": "object",
         "properties": {"answer": {"type": "string"}},
         "required": ["answer"],

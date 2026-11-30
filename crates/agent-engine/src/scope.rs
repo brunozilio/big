@@ -94,8 +94,8 @@ mod tests {
         std::fs::create_dir_all(home.join(brand::DIR)).expect("user folder");
         let scope = Scope::at(&project.join("src"), Some(&home));
         assert_eq!(scope.root(), canonical(&project));
-        assert!(scope.honours(&project.join(brand::DIR).join("settings.json")));
-        assert!(scope.honours(&home.join(brand::DIR).join("settings.json")));
+        assert!(scope.honours(&project.join(brand::DIR).join("hooks")));
+        assert!(scope.honours(&home.join(brand::DIR).join("hooks")));
         assert!(!scope.honours(&home.join("elsewhere.json")));
         assert_eq!(scope.project_folders().len(), 2);
     }

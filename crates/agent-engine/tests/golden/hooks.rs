@@ -25,7 +25,7 @@ fn journal(stage: &Stage, events: &[&str]) -> PathBuf {
             ((*event).to_owned(), command(&line))
         })
         .collect();
-    stage.settings(&json!({ "hooks": hooks }));
+    stage.main_agent(&json!({ "hooks": hooks }));
     journal
 }
 
@@ -33,7 +33,7 @@ fn journal(stage: &Stage, events: &[&str]) -> PathBuf {
 fn a_pre_tool_use_hook_that_exits_2_blocks_the_call_and_the_model_reads_why() {
     let stage = Stage::new();
     stage.file("notes.txt", "alpha\n");
-    stage.settings(&json!({"hooks": {"PreToolUse": [
+    stage.main_agent(&json!({"hooks": {"PreToolUse": [
         {"matcher": "Read", "hooks": [{"type": "command", "command": "echo 'reading is off today' >&2; exit 2"}]}
     ]}}));
     stage.script([call("r1", "Read", json!({"file_path": "notes.txt"})), says("I could not read it.")]);
@@ -87,7 +87,7 @@ fn a_pre_tool_use_hook_that_exits_2_blocks_the_call_and_the_model_reads_why() {
 #[test]
 fn a_user_prompt_submit_hook_adds_its_output_to_the_prompt_as_context() {
     let stage = Stage::new();
-    stage.settings(&json!({"hooks": {"UserPromptSubmit": command("echo 'Team convention: tabs.'")}}));
+    stage.main_agent(&json!({"hooks": {"UserPromptSubmit": command("echo 'Team convention: tabs.'")}}));
     let model = stage.script([says("Noted.")]);
 
     stage.play("prompt", &stage.request("Format the file"));

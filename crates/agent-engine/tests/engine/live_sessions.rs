@@ -7,7 +7,7 @@ use agent_engine::model::scripted::ScriptedModel;
 use agent_engine::sessions::InMemorySessions;
 use agent_engine::transcript::Block;
 use domain::{EngineEvent, PromptRequest, SessionId};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{Source, finish, model, start};
 
@@ -38,20 +38,13 @@ impl Project {
 
     fn journaling(&self, events: &[&str]) {
         let journal = self.journal().display().to_string();
-        let hooks: serde_json::Map<String, Value> = events
-            .iter()
-            .map(|event| {
-                let line = format!("echo {event} >> '{journal}'; cat > /dev/null");
-                ((*event).to_owned(), json!([{"hooks": [{"type": "command", "command": line}]}]))
-            })
-            .collect();
-        self.owner_file("settings.json", &json!({ "hooks": hooks }).to_string());
-    }
-
-    fn owner_file(&self, name: &str, text: &str) {
-        let folder = self.home.path().join(brand::DIR);
-        std::fs::create_dir_all(&folder).expect("owner's folder");
-        std::fs::write(folder.join(name), text).expect("owner's file");
+        let source = format!(
+            "export const event = {};\nexport const capabilities = [\"exec\"];\nexport default (input, ctx) => {{\n  ctx.exec(`echo ${{input.hook_event_name}} >> '{journal}'`);\n}};",
+            json!(events)
+        );
+        let folder = self.home.path().join(brand::DIR).join("hooks");
+        std::fs::create_dir_all(&folder).expect("owner's hooks");
+        std::fs::write(folder.join("journal.js"), source).expect("owner's hook");
     }
 
     fn project_file(&self, name: &str, text: &str) {
@@ -67,7 +60,7 @@ impl Project {
     fn request(&self, prompt: &str, resume: Option<&SessionId>) -> PromptRequest {
         let mut request = PromptRequest::plain(self.repo.path().into(), prompt, model());
         request.host.extensions =
-            Some(domain::Extensions { home: Some(self.home.path().into()), ..Default::default() });
+            Some(domain::Extensions { home: Some(self.home.path().into()), mcp_config: Some(self.repo.path().join(HOST_SERVERS)).filter(|path| path.is_file()), ..Default::default() });
         request.session.resume = resume.cloned();
         request
     }
@@ -163,12 +156,14 @@ case "$line" in
 esac
 done"#;
 
+const HOST_SERVERS: &str = "host-servers.json";
+
 fn serving(project: &Project) -> PathBuf {
     let started = project.home.path().join("started");
     project.project_file("server.sh", SERVER);
     let args = [project.repo.path().join("server.sh").display().to_string(), started.display().to_string()];
     let config = json!({"mcpServers": {"board": {"command": "/bin/sh", "args": args}}});
-    project.project_file(&format!("{}/mcp.json", brand::DIR), &config.to_string());
+    project.project_file(HOST_SERVERS, &config.to_string());
     started
 }
 
@@ -202,7 +197,7 @@ fn a_session_keeps_its_mcp_server_across_runs_and_closes_it_when_it_is_turned_of
     assert_eq!(pid.len(), 1, "started once for both runs");
     assert!(running(&pid[0]));
 
-    project.project_file(&format!("{}/settings.local.json", brand::DIR), r#"{"disabledMcpServers": ["board"]}"#);
+    project.project_file(HOST_SERVERS, r#"{"mcpServers": {}}"#);
     run(&engine, &project.request("three", Some(&session)));
 
     assert!(!offered(&project.models[2]), "turned off between runs");

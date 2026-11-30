@@ -24,19 +24,11 @@ pub(crate) use ties::owner_of;
 const FOLDER: &str = "plugins/";
 const MOST_AFTER: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Section {
-    pub key: String,
-    pub description: String,
-    pub schema: Value,
-}
-
 #[derive(Debug, Clone)]
 pub struct Plugin {
     pub name: String,
     pub path: String,
     pub source: String,
-    pub sections: Vec<Section>,
     pub after_write: Option<Duration>,
     pub starts: bool,
     pub tools: Vec<String>,
@@ -72,20 +64,11 @@ pub struct Session {
     pub plugins: Vec<Plugin>,
     pub facts: BTreeMap<String, Value>,
     pub lines: Vec<String>,
-    pub settings: Vec<(String, Value, bool)>,
 }
 
 impl Session {
     pub fn facts(&self) -> Value {
         Value::Object(self.facts.iter().map(|(name, facts)| (name.clone(), facts.clone())).collect())
-    }
-
-    fn settings_of(&self, plugin: &Plugin) -> Value {
-        let layers = |key: &str| -> Value {
-            let of_key = self.settings.iter().filter(|(found, _, _)| found == key);
-            Value::Array(of_key.map(|(_, value, owners)| json!({ "value": value, "owners": owners })).collect())
-        };
-        Value::Object(plugin.sections.iter().map(|section| (section.key.clone(), layers(&section.key))).collect())
     }
 
     pub(crate) fn data_for(&self, plugin: &Plugin, workspace: &Workspace) -> Value {
@@ -94,7 +77,6 @@ impl Session {
             "session": workspace.session_id,
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
-            "settings": self.settings_of(plugin),
             "data": self.host.data(&plugin.name).map(|folder| folder.display().to_string()),
             "plugins": self.facts(),
         });
@@ -105,28 +87,17 @@ impl Session {
     }
 }
 
-fn section_of(path: &str, value: &Value) -> Option<Section> {
-    let key = value["key"].as_str().filter(|key| !key.is_empty())?;
-    let schema = value.get("schema").cloned().filter(Value::is_object);
-    if schema.is_none() {
-        tracing::warn!(path, key, "a plugin's settings section has no schema");
-    }
-    let description = value["description"].as_str().unwrap_or_default().to_owned();
-    Some(Section { key: key.to_owned(), description, schema: schema? })
-}
-
 fn read(path: &str, source: String) -> Result<Plugin, String> {
     let loaded = crate::tools::script_modules::given(path, &source)?;
     let spec = loaded.value("spec")?;
     let name = spec["name"].as_str().filter(|name| processes::plain(name)).ok_or("spec.name must be a plain name")?;
-    let sections = spec["settings"].as_array().into_iter().flatten().filter_map(|value| section_of(path, value)).collect();
     let after_write = loaded.exports("afterWrite").then(|| {
         let seconds = spec["afterWrite"]["timeoutSeconds"].as_f64().filter(|seconds| *seconds > 0.0).unwrap_or(5.0);
         Duration::from_secs_f64(seconds).min(MOST_AFTER)
     });
     let listed = spec["tools"].as_array().into_iter().flatten().filter_map(Value::as_str);
     let (tools, starts) = (listed.map(str::to_owned).collect(), loaded.exports("sessionStart"));
-    Ok(Plugin { name: name.to_owned(), path: path.to_owned(), sections, after_write, starts, tools, source })
+    Ok(Plugin { name: name.to_owned(), path: path.to_owned(), after_write, starts, tools, source })
 }
 
 fn top_level(path: &str) -> bool {
@@ -165,10 +136,6 @@ pub fn declared() -> Vec<Plugin> {
 pub(crate) fn session_of(host: Host, sources: &[(&str, &str)]) -> Session {
     let plugins = sources.iter().filter_map(|(path, source)| read(path, (*source).to_owned()).ok()).collect();
     Session { host, plugins, ..Session::default() }
-}
-
-pub fn sections() -> Vec<Section> {
-    declared().into_iter().flat_map(|plugin| plugin.sections).collect()
 }
 
 pub(crate) struct Run<'a> {

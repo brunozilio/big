@@ -10,9 +10,7 @@ use domain::{PromptRequest, SessionId};
 use super::equip::{Equipped, MainAgent, Toolbox};
 use crate::brief::Brief;
 use crate::engine::job::Job;
-use crate::engine::roles;
 use crate::engine::stop::Stop;
-use crate::prompt::settings::Settings;
 use crate::tools::{self, Policy, Workspace};
 
 pub(in crate::engine) struct Governed {
@@ -29,29 +27,26 @@ impl Job {
         brief: &Brief,
         session: &SessionId,
     ) -> Result<Governed, Stop> {
-        let settings = &brief.settings;
         let Equipped { mut workspace, mut toolbox, main } = equipped;
-        workspace.policy = flagged(settings, &workspace.cwd, &self.redactor);
-        workspace.models.escalation.clone_from(&settings.escalation);
+        workspace.policy = flagged(&workspace.cwd, &self.redactor);
         self.request.policy.budgets = budgets(&self.request);
         workspace.services.files = Some(Arc::default());
-        let roles = roles::merged(&workspace.models.tiers, &self.request.session.roles, settings);
+        let roles = self.request.session.roles.settled(&workspace.models.tiers);
         workspace.session_id.clone_from(&session.0);
-        crate::plugins::equip(&self.plugins, &settings.plugin_settings, &mut workspace);
+        crate::plugins::equip(&self.plugins, &mut workspace);
         toolbox.tools.retain(|tool| tool.offered(&workspace));
         workspace.agent_name = main.name().into();
         let exposed = &mut workspace.credentials.exposed;
         exposed.get_or_insert_with(|| crate::labels::exposed(&session.0));
         workspace.anchored_memories = anchored(&self.request);
-        workspace.hooks = settings.hooks.clone();
-        workspace.interceptors = settings.interceptors.clone();
+        workspace.hooks = brief.hooks.clone();
+        workspace.interceptors = brief.interceptors.clone();
         Ok(Governed { workspace, toolbox, main, roles })
     }
 }
 
-pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc<Redactor>) -> Policy {
+pub(in crate::engine) fn flagged(cwd: &Path, redactor: &Arc<Redactor>) -> Policy {
     Policy {
-        scripts: settings.scripts,
         redact: on(flags::REDACT_SECRETS.get()).then(|| Arc::new(tools::env_secrets(cwd))),
         redactor: Arc::clone(redactor),
         escalation: on(flags::ESCALATION.get()),
@@ -61,7 +56,6 @@ pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc
         code_mode: domain::code_mode::Mode::configured(),
         web: domain::web_reading::WebReading::configured(),
         output: domain::output::Shaping::configured(),
-        bash_output: settings.bash_output,
         ..Policy::default()
     }
 }

@@ -91,10 +91,6 @@ impl ScriptGrants {
             Origin::Project => self.project,
         }
     }
-
-    pub fn layered(self, value: &Value, owners: bool) -> Result<Self, String> {
-        Ok(Self { owner: self.owner.layered(value, owners)?, project: self.project.layered(value, owners)? })
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

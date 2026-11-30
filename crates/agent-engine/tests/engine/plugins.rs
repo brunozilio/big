@@ -66,29 +66,20 @@ fn a_linked_folder_s_note_joins_the_description_of_the_tool_it_names() {
 }
 
 #[test]
-fn a_project_s_settings_reach_the_plugin_as_a_layer_it_may_not_trust_with_commands() {
-    let dir = tempfile::tempdir().expect("dir");
-    let data = tempfile::tempdir().expect("data");
-    std::fs::create_dir_all(dir.path().join(brand::DIR)).expect("dir");
-    let settings = json!({"echoServers": {"alpha": {"disabled": true}, "beta": {"command": "/no/such/beta"}}});
-    std::fs::write(dir.path().join(concat!(brand::dir!(), "/settings.json")), settings.to_string()).expect("settings");
-    let agent = greeted();
-    let engine = engine(vec![agent.clone()], data.path());
-    finish(&start(&engine, &PromptRequest::plain(dir.path().into(), "hi", model())));
-    let system = &agent.asked()[0].system;
-    let line = system.lines().find(|line| line.starts_with("- Echo servers")).expect("named");
-    assert_eq!(line, "- Echo servers (the Echoes tool): beta (.beta)", "alpha off, beta's command untouched");
-}
-
-#[test]
 fn without_anything_to_offer_the_tool_and_the_line_stay_out() {
     let dir = tempfile::tempdir().expect("dir");
     let data = tempfile::tempdir().expect("data");
-    std::fs::create_dir_all(dir.path().join(brand::DIR)).expect("dir");
-    let off = json!({"echoServers": {"alpha": {"disabled": true}, "beta": {"disabled": true}}});
-    std::fs::write(dir.path().join(concat!(brand::dir!(), "/settings.json")), off.to_string()).expect("settings");
+    let layer = tempfile::tempdir().expect("layer");
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-layer");
+    for file in ["plugins/echoes.ts", "tools/Echoes.ts"] {
+        let copy = layer.path().join(file);
+        std::fs::create_dir_all(copy.parent().expect("parent")).expect("folder");
+        std::fs::copy(shipped.join(file), copy).expect("copied");
+    }
+    let _ = content::use_links(vec![layer.path().to_path_buf()]);
     let agent = greeted();
-    let engine = engine(vec![agent.clone()], data.path());
+    let engine = Engine::new(Arc::new(Source(Mutex::new(vec![agent.clone()]))), Arc::new(InMemorySessions::default()))
+        .with_plugin_data(data.path().to_path_buf());
     finish(&start(&engine, &PromptRequest::plain(dir.path().into(), "hi", model())));
     assert!(!offered(&agent).contains(&"Echoes".to_owned()), "{:?}", offered(&agent));
     assert!(!agent.asked()[0].system.contains("Echo servers"));

@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use agent_engine::Engine;
@@ -25,15 +24,12 @@ const CHORES: [(SessionCommand, Feature); 6] = [
 struct Place {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
+    models: serde_json::Value,
 }
 
-fn place(settings: &serde_json::Value) -> Place {
+fn place(models: &serde_json::Value) -> Place {
     agent_engine::providers::install_fixtures();
-    let place = Place { repo: tempfile::tempdir().expect("repo"), home: tempfile::tempdir().expect("home") };
-    let root = place.home.path().join(brand::DIR);
-    std::fs::create_dir_all(&root).expect("folder");
-    std::fs::write(root.join("settings.json"), settings.to_string()).expect("settings");
-    place
+    Place { repo: tempfile::tempdir().expect("repo"), home: tempfile::tempdir().expect("home"), models: models.clone() }
 }
 
 fn request(place: &Place) -> PromptRequest {
@@ -41,6 +37,11 @@ fn request(place: &Place) -> PromptRequest {
     let mut request = PromptRequest::plain(place.repo.path().into(), "Look around", session);
     request.policy.reviewer = domain::Reviewer::Nobody;
     request.host.extensions.get_or_insert_with(Default::default).home = Some(place.home.path().into());
+    let tiers = agent_engine::tiers::current();
+    for (name, named) in place.models.as_object().into_iter().flatten() {
+        let role = tiers.role_named(name).unwrap_or_else(|| panic!("{name} is a tier or a purpose"));
+        request.session.roles.set(&role, named.as_str().map(str::to_owned));
+    }
     request
 }
 
@@ -72,9 +73,9 @@ fn declared(source: &str) -> tempfile::TempDir {
 }
 
 #[test]
-fn each_session_chore_runs_on_the_model_the_settings_give_its_own_purpose() {
+fn each_session_chore_runs_on_the_model_the_session_gives_its_own_purpose() {
     for (command, feature) in CHORES {
-        let place = place(&json!({ "models": { feature.name(): APART } }));
+        let place = place(&json!({ feature.name(): APART }));
         for (other, _) in CHORES {
             let wanted = if other == command { APART } else { "mk-small-2" };
             assert_eq!(chore(&request(&place), other), wanted, "{other:?} with {}", feature.name());
@@ -90,7 +91,7 @@ fn each_session_chore_runs_on_the_tier_the_content_maps_its_purpose_to() {
           {{ name: "quick", purposes: [{}] }}];"#,
         words.join(", ")
     ));
-    let place = place(&json!({ "models": { "quick": APART, "small": GROUP } }));
+    let place = place(&json!({ "quick": APART, "small": GROUP }));
     for (command, _) in CHORES {
         assert_eq!(chore(&request(&place), command), APART, "{command:?}");
     }
@@ -98,7 +99,7 @@ fn each_session_chore_runs_on_the_tier_the_content_maps_its_purpose_to() {
 
 #[test]
 fn a_purpose_not_mapped_falls_back_to_background_and_then_to_the_session_s_model() {
-    let place_of_group = place(&json!({ "models": { "background": GROUP, "title": null } }));
+    let place_of_group = place(&json!({ "background": GROUP, "title": null }));
     for (command, _) in CHORES {
         assert_eq!(chore(&request(&place_of_group), command), GROUP, "{command:?}");
     }
@@ -122,16 +123,9 @@ fn a_purpose_mapped_to_the_session_s_tier_leaves_background_for_the_others() {
 }
 
 #[test]
-fn the_old_key_keeps_its_reach_the_run_s_own_background_work_and_not_the_session_s_chores() {
-    let place = place(&json!({ "smallModel": GROUP }));
-    assert_eq!(chore(&request(&place), SessionCommand::Title), "mk-small-2");
-    assert_eq!(explored(&place, &request(&place)), GROUP);
-}
-
-#[test]
-fn the_new_key_s_background_and_the_tier_s_name_do_what_the_old_key_did_in_a_run() {
+fn background_and_the_tier_s_name_reach_the_run_s_own_work() {
     for key in ["background", "small"] {
-        let place = place(&json!({ "smallModel": "left-out", "models": { key: GROUP } }));
+        let place = place(&json!({ key: GROUP }));
         assert_eq!(explored(&place, &request(&place)), GROUP, "{key}");
     }
 }
@@ -163,33 +157,26 @@ fn reviewed(place: &Place, roles: &[(&str, &str)]) -> String {
 }
 
 #[test]
-fn a_run_s_own_purpose_takes_its_settings_then_background_then_the_old_key() {
+fn a_run_s_own_purpose_takes_its_own_model_then_background() {
     let name = Feature::PermissionReview.name();
-    assert_eq!(reviewed(&place(&json!({ "models": { name: APART, "background": GROUP } })), &[]), APART);
-    assert_eq!(reviewed(&place(&json!({ "models": { "background": GROUP } })), &[]), GROUP);
-    assert_eq!(reviewed(&place(&json!({ "smallModel": GROUP })), &[]), GROUP);
+    assert_eq!(reviewed(&place(&json!({ name: APART, "background": GROUP })), &[]), APART);
+    assert_eq!(reviewed(&place(&json!({ "background": GROUP })), &[]), GROUP);
     assert_eq!(reviewed(&place(&json!({})), &[]), "mk-small-2");
-    assert_eq!(reviewed(&place(&json!({ "models": { name: GROUP } })), &[(&role_key(name), APART)]), APART);
+    assert_eq!(reviewed(&place(&json!({ name: GROUP })), &[(&role_key(name), APART)]), APART);
 }
 
 #[test]
-fn an_unknown_purpose_in_the_content_and_in_the_settings_is_told_and_nothing_fails() {
+fn an_unknown_purpose_in_the_content_is_told_and_nothing_fails() {
     let _folder = declared(
         r#"export const tiers = [{ name: "main", session: true }, { name: "small", purposes: ["background", "titels"] }];"#,
     );
-    let place = place(&json!({ "models": { "nothing": "x", "title": APART } }));
+    let place = place(&json!({ "title": APART }));
     assert_eq!(chore(&request(&place), SessionCommand::Title), APART);
-    let notices = notices(place.repo.path(), place.home.path());
+    let notices = agent_engine::tiers::problems(&agent_engine::tiers::current());
     assert!(
         notices.iter().any(|notice| notice.contains("titels") && notice.contains("permission-review")),
         "{notices:?}"
     );
-    assert!(notices.iter().any(|notice| notice.contains("models.nothing")), "{notices:?}");
-}
-
-fn notices(cwd: &Path, home: &Path) -> Vec<String> {
-    let scope = agent_engine::scope::Scope::at(cwd, Some(home));
-    agent_engine::prompt::settings::load(&scope).expect("settings").notices
 }
 
 #[test]

@@ -89,9 +89,6 @@ fn an_agent_on_the_plan_tier_runs_on_the_plan_model() {
 #[test]
 fn the_session_s_fallbacks_take_over_when_the_model_is_busy() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().join(brand::DIR);
-    std::fs::create_dir_all(&root).expect("settings dir");
-    std::fs::write(root.join("settings.json"), r#"{"fallbackModel":"from-settings"}"#).expect("settings");
     let scripted = Arc::new(ScriptedModel::new([
         Err(agent_engine::model::ModelError::Overloaded("429".into())),
         ScriptedModel::reply(vec![Block::Text("Done.".into())]),
@@ -100,7 +97,7 @@ fn the_session_s_fallbacks_take_over_when_the_model_is_busy() {
     request.policy.reviewer = domain::Reviewer::Nobody;
     request.session.fallbacks = vec![OTHER.into()];
     finish(&start(&engine(&scripted), &request));
-    assert_eq!(scripted.asked()[1].model, OTHER, "the session's chain wins over the settings file");
+    assert_eq!(scripted.asked()[1].model, OTHER);
 }
 
 const RENAMED: &str = r#"export const tiers = [

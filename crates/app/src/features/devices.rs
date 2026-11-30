@@ -127,12 +127,10 @@ mod tests {
         assert!(prepared.host.credentials.mcp.is_empty());
     }
 
-    fn asked_model(settings: &str, roles: &[(&str, &str)]) -> String {
+    fn asked_model(roles: &[(&str, &str)]) -> String {
         use agent_engine::model::http::ScriptedHttp;
         llm_providers::testing::install();
         let home = tempfile::tempdir().expect("home");
-        std::fs::create_dir_all(home.path().join(brand::DIR)).expect("folder");
-        std::fs::write(home.path().join(brand::DIR).join("settings.json"), settings).expect("settings");
         let repo = tempfile::tempdir().expect("repo");
         let session = domain::ModelOption::new("m", "M").served_by(domain::ModelProvider::new("keyed"));
         let mut request = PromptRequest::plain(repo.path().into(), "Look", session);
@@ -151,12 +149,11 @@ mod tests {
 
     #[test]
     fn a_device_s_tools_ask_their_own_purpose_s_model_then_the_group_s_then_the_session_s() {
-        let settings = r#"{"models":{"device-tools":"apart","background":"group"}}"#;
-        assert_eq!(asked_model(settings, &[]), "apart");
-        assert_eq!(asked_model(r#"{"models":{"background":"group","title":"apart"}}"#, &[]), "group");
-        assert_eq!(asked_model("{}", &[("small", "group")]), "group");
-        assert_eq!(asked_model("{}", &[]), "m");
-        assert_eq!(asked_model(r#"{"smallModel":"group"}"#, &[]), "m", "the old key never reached a device's tools");
+        let purpose = domain::model_roles::role_key;
+        assert_eq!(asked_model(&[(&purpose("device-tools"), "apart"), ("small", "group")]), "apart");
+        assert_eq!(asked_model(&[("small", "group"), (&purpose("title"), "apart")]), "group");
+        assert_eq!(asked_model(&[("small", "group")]), "group");
+        assert_eq!(asked_model(&[]), "m");
     }
 
     #[test]

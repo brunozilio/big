@@ -30,6 +30,8 @@ impl ApiSource for One {
     }
 }
 
+const HOST_SERVERS: &str = "host-servers.json";
+
 struct Project {
     home: tempfile::TempDir,
     repo: tempfile::TempDir,
@@ -44,22 +46,24 @@ impl Project {
     }
 
     fn servers(&self, servers: &[(&str, String)]) {
-        let folder = self.repo.path().join(brand::DIR);
-        std::fs::create_dir_all(&folder).expect("project folder");
         let mut config = serde_json::Map::new();
         for (name, script) in servers {
             let path = self.repo.path().join(format!("{name}.sh"));
             std::fs::write(&path, script).expect("server script");
             config.insert((*name).to_owned(), json!({"command": "/bin/sh", "args": [path.display().to_string()]}));
         }
-        std::fs::write(folder.join("mcp.json"), json!({ "mcpServers": config }).to_string()).expect("mcp.json");
+        self.host_servers(&json!({ "mcpServers": config }));
+    }
+
+    fn host_servers(&self, config: &serde_json::Value) {
+        std::fs::write(self.repo.path().join(HOST_SERVERS), config.to_string()).expect("host servers");
     }
 
     fn request(&self) -> PromptRequest {
         let mut request = PromptRequest::plain(self.repo.path().into(), "go", ModelOption::new("m", "M"));
         request.policy.reviewer = domain::Reviewer::Nobody;
         request.host.extensions =
-            Some(domain::Extensions { home: Some(self.home.path().into()), ..Default::default() });
+            Some(domain::Extensions { home: Some(self.home.path().into()), mcp_config: Some(self.repo.path().join(HOST_SERVERS)).filter(|path| path.is_file()), ..Default::default() });
         request
     }
 }
@@ -277,10 +281,7 @@ fn cancelling_a_run_whose_mcp_call_over_http_has_stalled_ends_it_at_once() {
     let project = Project::new();
     let (started, called) = unbounded();
     let url = http_mcp(started);
-    let folder = project.repo.path().join(brand::DIR);
-    std::fs::create_dir_all(&folder).expect("project folder");
-    let config = json!({"mcpServers": {"remote": {"type": "http", "url": url}}});
-    std::fs::write(folder.join("mcp.json"), config.to_string()).expect("mcp.json");
+    project.host_servers(&json!({"mcpServers": {"remote": {"type": "http", "url": url}}}));
     let model: Arc<dyn ModelApi> = Arc::new(CallsTool { asked: AtomicUsize::new(0), tool: "mcp__remote__wait" });
     let engine = Engine::new(Arc::new(One(model)), Arc::new(InMemorySessions::default()));
     let (events, mut handle) = start(&engine, &project.request());
@@ -300,14 +301,14 @@ fn cancelling_a_run_whose_command_hook_is_still_running_ends_it_and_the_hook_at_
     let project = Project::new();
     let started = project.home.path().join("hook-started");
     let hook = format!("echo $$ > '{path}.pid'; touch '{path}'; exec sleep 30", path = started.display());
-    let settings = json!({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook}]}]}});
-    let folder = project.home.path().join(brand::DIR);
-    std::fs::create_dir_all(&folder).expect("settings folder");
-    std::fs::write(folder.join("settings.json"), settings.to_string()).expect("settings");
+    let hooks = json!({"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook}]}]});
+    let definition = format!("---\nname: main\nhooks: {hooks}\n---\n");
+    let mut request = project.request();
+    request.session.agent = Some(domain::MainAgentSpec { name: "main".into(), definition: Some(definition) });
     let model: Arc<dyn ModelApi> =
         Arc::new(ScriptedModel::new([ScriptedModel::reply(vec![Block::Text("done".into())])]));
     let engine = Engine::new(Arc::new(One(model)), Arc::new(InMemorySessions::default()));
-    let (events, mut handle) = start(&engine, &project.request());
+    let (events, mut handle) = start(&engine, &request);
     wait_for(&started);
     std::thread::sleep(Duration::from_millis(100));
     let cancelled = Instant::now();

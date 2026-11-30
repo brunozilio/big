@@ -8,13 +8,12 @@ use crate::tools::Workspace;
 
 const START: Duration = Duration::from_secs(5);
 
-pub fn equip(host: &Host, settings: &[(String, Value, bool)], workspace: &mut Workspace) {
+pub fn equip(host: &Host, workspace: &mut Workspace) {
     let plugins = super::declared();
     if plugins.is_empty() {
         return;
     }
-    let mut session =
-        Session { host: host.clone(), plugins, settings: settings.to_vec(), ..Session::default() };
+    let mut session = Session { host: host.clone(), plugins, ..Session::default() };
     let starting: Vec<Plugin> = session.plugins.iter().filter(|plugin| plugin.starts).cloned().collect();
     for plugin in &starting {
         workspace.services.plugins = Some(Arc::new(session.clone()));

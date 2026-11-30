@@ -119,8 +119,10 @@ fn the_fingerprint_follows_what_the_brief_reads_and_nothing_else() {
     let skilled = print();
     assert_ne!(skilled, nested, "a new skill of the owner's");
 
-    std::fs::write(repo.path().join(brand::DIR).join("settings.local.json"), "{}").expect("settings");
-    assert_ne!(print(), skilled, "a new settings file");
+    let hooks = home.path().join(brand::DIR).join("hooks");
+    std::fs::create_dir_all(&hooks).expect("hooks");
+    std::fs::write(hooks.join("check.js"), "export const event = \"Stop\";\nexport default () => null;").expect("hook");
+    assert_ne!(print(), skilled, "a new hook");
 }
 
 #[test]

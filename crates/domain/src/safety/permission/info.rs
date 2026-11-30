@@ -1,14 +1,9 @@
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PermissionsInfo {
-    pub added_dirs: Vec<String>,
     #[serde(default)]
     pub hooks: Vec<HookInfo>,
     #[serde(default)]
     pub interceptors: Vec<InterceptorInfo>,
-    #[serde(default)]
-    pub notices: Vec<String>,
-    #[serde(default)]
-    pub skipped_files: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

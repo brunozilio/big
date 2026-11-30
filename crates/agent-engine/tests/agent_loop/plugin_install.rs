@@ -21,7 +21,7 @@ fn rig(mut rig: Rig, installed: bool) -> (Rig, tempfile::TempDir) {
         std::fs::write(bin.join("alpha-echo-server-not-installed"), "").expect("program");
     }
     std::fs::write(rig.dir.path().join("main.alpha"), "hi\n").expect("source");
-    agent_engine::plugins::equip(&Host::with_data(data.path().into()), &[], &mut rig.workspace);
+    agent_engine::plugins::equip(&Host::with_data(data.path().into()), &mut rig.workspace);
     (rig, data)
 }
 

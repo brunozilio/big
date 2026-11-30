@@ -144,7 +144,6 @@ fn a_main_worktree_and_its_uncommitted_files_survive_resume_after_engine_restart
     git(&["init", "-b", "main"]);
     let root = dir.path().join(brand::DIR);
     std::fs::create_dir_all(root.join("agents")).expect("agents");
-    std::fs::write(root.join("settings.json"), r#"{"agent":"reviewer"}"#).expect("settings");
     std::fs::write(root.join("agents/reviewer.md"), "---\nname: reviewer\nisolation: worktree\n---\nReview.")
         .expect("agent");
     git(&["add", brand::DIR]);
@@ -162,7 +161,7 @@ fn a_main_worktree_and_its_uncommitted_files_survive_resume_after_engine_restart
         Arc::new(Source(Mutex::new(vec![first.clone()]))),
         Arc::new(agent_engine::sessions::FileSessions::new(&store)),
     );
-    let mut request = PromptRequest::plain(dir.path().into(), "Create work", model());
+    let mut request = crate::led_by("reviewer", PromptRequest::plain(dir.path().into(), "Create work", model()));
     request.policy.reviewer = domain::Reviewer::Nobody;
     let events = finish(&start(&engine, &request));
     assert!(matches!(events.last(), Some(EngineEvent::Completed { .. })), "{events:?}");
