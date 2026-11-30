@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     fn layer(root: &Path) -> content::Layer {
-        content::Layer { name: "flow".into(), root: root.to_path_buf(), ignore: vec!["ui/hidden.tsx".into()] }
+        content::Layer { name: "flow".into(), root: root.to_path_buf(), ignore: vec!["ui/hidden.tsx".into()], base: false }
     }
 
     #[test]

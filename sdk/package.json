@@ -1,5 +1,8 @@
 {
   "name": "sdk",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "big": {
+    "base": true
+  }
 }

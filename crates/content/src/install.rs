@@ -94,33 +94,35 @@ pub fn branded(bytes: &[u8]) -> Vec<u8> {
 
 pub fn install_once() {
     static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(install);
+}
+
+pub(crate) fn install() {
     if super::mode() != super::Mode::Installed {
         return;
     }
-    DONE.call_once(|| {
-        let Some(folder) = super::folder() else { return };
-        let branded: Vec<(&str, Vec<u8>)> =
-            super::embedded::FILES.iter().map(|(path, bytes)| (*path, branded(bytes))).collect();
-        let files: Vec<(&str, &[u8])> = branded.iter().map(|(path, bytes)| (*path, bytes.as_slice())).collect();
-        match install_files(&folder, &files) {
-            Ok(installed) if !installed.kept.is_empty() => {
-                tracing::info!(kept = ?installed.kept, "edited copies in the user's folder are kept")
-            }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, folder = %folder.display(), "the built-in content was not copied"),
+    let Some(folder) = super::folder() else { return };
+    let branded: Vec<(&str, Vec<u8>)> =
+        super::base::files().iter().map(|(path, bytes)| (*path, branded(bytes))).collect();
+    let files: Vec<(&str, &[u8])> = branded.iter().map(|(path, bytes)| (*path, bytes.as_slice())).collect();
+    match install_files(&folder, &files) {
+        Ok(installed) if !installed.kept.is_empty() => {
+            tracing::info!(kept = ?installed.kept, "edited copies in the user's folder are kept")
         }
-    });
+        Ok(_) => {}
+        Err(error) => tracing::warn!(%error, folder = %folder.display(), "the content was not copied"),
+    }
 }
 
 pub fn extract(root: &Path, prefix: &str) -> std::io::Result<()> {
-    let shipped: Vec<&str> =
-        super::embedded::FILES.iter().map(|(path, _)| *path).filter(|path| path.starts_with(prefix)).collect();
+    let files = super::base::files();
+    let shipped: Vec<&str> = files.keys().copied().filter(|path| path.starts_with(prefix)).collect();
     for stale in super::listed_in(Some(root), prefix).iter().filter(|path| !shipped.contains(&path.as_str())) {
         if let Some(file) = super::override_path(root, stale) {
             std::fs::remove_file(file)?;
         }
     }
-    for (path, bytes) in super::embedded::FILES.iter().filter(|(path, _)| path.starts_with(prefix)) {
+    for (path, bytes) in files.iter().filter(|(path, _)| path.starts_with(prefix)) {
         let Some(file) = super::override_path(root, path) else { continue };
         let bytes = branded(bytes);
         if std::fs::read(&file).ok().as_deref() != Some(bytes.as_slice()) {
@@ -207,7 +209,8 @@ mod tests {
     #[test]
     fn unpacking_restores_the_shipped_files_and_drops_everything_else() {
         let root = tempfile::tempdir().expect("root");
-        let (path, bytes) = super::super::embedded::FILES
+        let files = crate::base::files();
+        let (path, bytes) = files
             .iter()
             .find(|(path, _)| path.contains('/'))
             .expect("a shipped file");

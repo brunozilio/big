@@ -98,20 +98,17 @@ fn manifest() -> String {
 }
 
 pub fn package(folder: &Path) -> Result<String, String> {
-    let sdk = content::sdk_files();
-    if !sdk.iter().any(|(path, _)| *path == ENTRY) {
-        let (command, path) = (brand::COMMAND, content::SDK);
-        return Err(format!("the SDK is not installed (`{command} sdk install <repository> --path {path}`)"));
+    for (part, installed) in [(content::SDK, content::sdk_installed()), (content::CONTENT, content::content_installed())] {
+        if !installed {
+            return Err(content::missing(part));
+        }
     }
     let target = folder.join(CONTENT);
     if target.exists() {
         std::fs::remove_dir_all(&target).map_err(|error| format!("{}: {error}", target.display()))?;
     }
     write(&folder.join("package.json"), manifest().as_bytes())?;
-    for (path, bytes) in content::shipped_files() {
-        write(&target.join(path), bytes)?;
-    }
-    for (path, bytes) in sdk {
+    for (path, bytes) in content::base_files() {
         write(&target.join(path), &bytes)?;
     }
     Ok(package_name())

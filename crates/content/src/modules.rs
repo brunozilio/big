@@ -77,7 +77,7 @@ fn missing(spec: &str, from: &str, installed: bool) -> String {
     if installed || sdk_path(spec).is_none() {
         return unfound;
     }
-    format!("{unfound}: the SDK is not installed (`{} sdk install <repository> --path {}`)", brand::COMMAND, super::SDK)
+    format!("{unfound}: {}", super::missing(super::SDK))
 }
 
 pub struct Walk<'a> {
@@ -197,7 +197,7 @@ pub fn modules_in(folder: Option<&Path>, entry: &str) -> Result<Vec<(String, Str
 
 fn layer_roots(folder: Option<&Path>) -> Vec<PathBuf> {
     let live = (super::mode() == super::Mode::Live).then(|| super::live_root().to_path_buf());
-    folder.map(Path::to_path_buf).into_iter().chain(super::links().iter().cloned()).chain(live).chain(super::repository_root().map(Path::to_path_buf)).collect()
+    folder.map(Path::to_path_buf).into_iter().chain(super::links().iter().cloned()).chain(live).chain(super::base_layers().iter().map(|layer| layer.root.clone())).chain(super::repository_roots()).collect()
 }
 
 fn content_path(folder: Option<&Path>, file: &Path) -> Option<String> {

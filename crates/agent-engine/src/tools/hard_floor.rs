@@ -61,7 +61,7 @@ pub(crate) fn sources() -> Vec<(String, String)> {
     let text = |bytes: &[u8]| brand::text(&String::from_utf8_lossy(bytes));
     let mut found = Vec::new();
     for name in shipped_names() {
-        found.extend(content::builtin(&name).map(|bytes| (name.clone(), text(bytes))));
+        found.extend(content::builtin(&name).map(|bytes| (name.clone(), text(&bytes))));
         found.extend(content::shipped(&name).map(|bytes| (name.clone(), text(&bytes))));
     }
     if let Some(folder) = content::folder() {

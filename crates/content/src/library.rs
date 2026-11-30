@@ -496,7 +496,7 @@ export default `You watch.`;
     #[test]
     fn every_shipped_agent_opens_as_a_form_and_saves_back_to_the_same_meaning() {
         for path in crate::paths().into_iter().filter(|path| path.starts_with("agents/")) {
-            let source = String::from_utf8(crate::builtin(path).expect("shipped").to_vec()).expect("text");
+            let source = String::from_utf8(crate::builtin(path).expect("shipped").into_owned()).expect("text");
             let about = about("agents", path, &source, &["spec", "default"]);
             let shape = run("open", about.clone());
             assert_eq!(shape["mode"], "form", "{path}");
@@ -668,7 +668,7 @@ export default `You watch.`;
     #[test]
     fn a_script_of_the_bank_shows_its_spec_and_a_new_one_is_valid() {
         for path in crate::paths().into_iter().filter(|path| path.starts_with("scripts/")) {
-            let source = String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
+            let source = String::from_utf8_lossy(&crate::builtin(path).expect("shipped")).into_owned();
             let card = run("card", about("scripts", path, &source, &["spec"]));
             assert_eq!(card["title"].as_str(), path.strip_prefix("scripts/").and_then(|name| name.strip_suffix(".ts")));
             assert!(card["description"].as_str().is_some_and(|text| !text.is_empty()), "{path}");
@@ -810,7 +810,7 @@ export default `You watch.`;
 
     #[test]
     fn a_workflow_gives_its_steps_with_the_agent() {
-        let shipped = |path: &str| String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
+        let shipped = |path: &str| String::from_utf8_lossy(&crate::builtin(path).expect("shipped")).into_owned();
         let source = WORKFLOW;
         let steps = run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source }))["steps"].clone();
         assert_eq!((&steps[0]["name"], &steps[0]["agent"]), (&json!("draft"), &json!("drafter")));

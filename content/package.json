@@ -1,0 +1,8 @@
+{
+  "name": "content",
+  "private": true,
+  "type": "module",
+  "big": {
+    "base": true
+  }
+}

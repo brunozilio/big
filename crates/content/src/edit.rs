@@ -35,7 +35,7 @@ fn base(path: &str, live: bool) -> Option<Vec<u8>> {
         return None;
     }
     let bytes = super::builtin(path)?;
-    Some(if live { bytes.to_vec() } else { super::install::branded(bytes) })
+    Some(if live { bytes.into_owned() } else { super::install::branded(&bytes) })
 }
 
 fn on_disk(root: &Path, path: &str) -> Option<Vec<u8>> {

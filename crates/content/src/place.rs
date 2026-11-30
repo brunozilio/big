@@ -10,7 +10,13 @@ pub enum Mode {
 
 static FOLDER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-type Linked = &'static (Vec<Layer>, Vec<PathBuf>);
+struct Links {
+    layers: Vec<Layer>,
+    roots: Vec<PathBuf>,
+    base: Vec<Layer>,
+}
+
+type Linked = &'static Links;
 
 static LINKS: std::sync::RwLock<Option<Linked>> = std::sync::RwLock::new(None);
 
@@ -19,8 +25,9 @@ fn held_links() -> Option<Linked> {
 }
 
 fn leaked(layers: Vec<Layer>) -> Linked {
+    let (base, layers): (Vec<Layer>, Vec<Layer>) = layers.into_iter().partition(|layer| layer.base);
     let roots = layers.iter().map(|layer| layer.root.clone()).collect();
-    Box::leak(Box::new((layers, roots)))
+    Box::leak(Box::new(Links { layers, roots, base }))
 }
 
 const MANIFEST: &str = "package.json";
@@ -32,6 +39,7 @@ pub struct Layer {
     pub name: String,
     pub root: PathBuf,
     pub ignore: Vec<String>,
+    pub base: bool,
 }
 
 fn name_of(folder: &Path) -> String {
@@ -40,7 +48,7 @@ fn name_of(folder: &Path) -> String {
 
 impl From<PathBuf> for Layer {
     fn from(folder: PathBuf) -> Self {
-        Layer::of(&folder).unwrap_or_else(|_| Layer { name: name_of(&folder), root: folder, ignore: Vec::new() })
+        Layer::of(&folder).unwrap_or_else(|_| Layer { name: name_of(&folder), root: folder, ignore: Vec::new(), base: false })
     }
 }
 
@@ -71,7 +79,8 @@ impl Layer {
         }
         let ignore = declared["ignore"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str);
         let ignore = ignore.filter_map(relative).filter(|path| !path.is_empty()).collect();
-        Ok(Layer { name: name_of(folder), root, ignore })
+        let base = declared["base"].as_bool().unwrap_or(false);
+        Ok(Layer { name: name_of(folder), root, ignore, base })
     }
 
     fn skips(&self, path: &str) -> bool {
@@ -94,6 +103,8 @@ pub fn use_links<T: Into<Layer>>(layers: Vec<T>) -> Result<(), Vec<Layer>> {
         return Err(layers);
     }
     *held = Some(leaked(layers));
+    drop(held);
+    super::base::forget();
     Ok(())
 }
 
@@ -101,15 +112,21 @@ pub fn relink<T: Into<Layer>>(layers: Vec<T>) -> usize {
     let fresh = leaked(layers.into_iter().map(Into::into).collect());
     *LINKS.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fresh);
     *LINKED.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    fresh.0.len()
+    super::base::forget();
+    super::install::install();
+    fresh.layers.len() + fresh.base.len()
 }
 
 pub fn linked_layers() -> &'static [Layer] {
-    held_links().map_or(&[], |(layers, _)| layers.as_slice())
+    held_links().map_or(&[], |links| links.layers.as_slice())
 }
 
 pub fn links() -> &'static [PathBuf] {
-    held_links().map_or(&[], |(_, roots)| roots.as_slice())
+    held_links().map_or(&[], |links| links.roots.as_slice())
+}
+
+pub fn base_layers() -> &'static [Layer] {
+    held_links().map_or(&[], |links| links.base.as_slice())
 }
 
 pub fn linked_roots(folder: &Path) -> Vec<Layer> {
@@ -243,29 +260,7 @@ pub(crate) fn platform(path: &str) -> Option<Cow<'static, [u8]>> {
     {
         return Some(Cow::Owned(bytes));
     }
-    super::builtin(path).map(Cow::Borrowed).or_else(|| repository(path).map(Cow::Owned))
-}
-
-pub fn repository_root() -> Option<&'static Path> {
-    let root = Path::new(super::embedded::SDK);
-    (cfg!(debug_assertions) && root.is_dir()).then_some(root)
-}
-
-fn repository(path: &str) -> Option<Vec<u8>> {
-    let owned = path.strip_prefix(super::SDK).is_some_and(|rest| rest.starts_with('/'));
-    let file = super::override_path(repository_root().filter(|_| owned)?, path)?;
-    std::fs::read(file).ok()
-}
-
-pub fn repository_files() -> &'static [&'static str] {
-    static FILES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    FILES.get_or_init(|| {
-        let Some(root) = repository_root() else { return Vec::new() };
-        let mut found = Vec::new();
-        super::modules::walk(root, &root.join(super::SDK), &mut found);
-        found.sort();
-        found.into_iter().map(|path| &*Box::leak(path.into_boxed_str())).collect()
-    })
+    super::base::repository(path).map(Cow::Owned).or_else(|| super::builtin(path))
 }
 
 pub fn live_paths(prefix: &str) -> Vec<String> {

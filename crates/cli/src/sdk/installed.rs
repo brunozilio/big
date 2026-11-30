@@ -124,8 +124,8 @@ fn name_from(source: &str) -> String {
 }
 
 fn layer(folder: &Path) -> Result<(), String> {
-    let shipped = content::shipped_files();
-    recognized(folder, shipped.iter().filter_map(|(path, _)| path.split('/').next()))
+    let shipped = content::builtin_paths();
+    recognized(folder, shipped.iter().filter_map(|path| path.split('/').next()))
 }
 
 fn recognized<'a>(folder: &Path, shipped: impl Iterator<Item = &'a str>) -> Result<(), String> {

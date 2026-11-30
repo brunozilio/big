@@ -11,7 +11,7 @@ pub fn configure() -> Result<brand::live::Changed, String> {
 pub fn watched(links: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut roots: Vec<PathBuf> = content::linked_roots(links).into_iter().map(|layer| layer.root).collect();
     roots.extend(content::folder());
-    roots.extend(content::repository_root().map(std::path::Path::to_path_buf));
+    roots.extend(content::repository_roots());
     if content::mode() == content::Mode::Live {
         roots.push(content::live_root().to_path_buf());
     }

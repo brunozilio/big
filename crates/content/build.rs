@@ -1,6 +1,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+const FLOOR: &str = "safety/";
+
 fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
@@ -57,7 +59,7 @@ fn main() {
     for file in &files {
         let Ok(relative) = file.strip_prefix(&root) else { continue };
         let relative = relative.to_string_lossy().replace('\\', "/");
-        if off(&relative, &disabled) {
+        if !relative.starts_with(FLOOR) || off(&relative, &disabled) {
             continue;
         }
         relative.hash(&mut hasher);

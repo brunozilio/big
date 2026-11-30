@@ -4,6 +4,7 @@ mod embedded {
     include!(concat!(env!("OUT_DIR"), "/content.rs"));
 }
 
+mod base;
 #[cfg(test)]
 mod bridge_tests;
 #[cfg(test)]
@@ -45,8 +46,9 @@ pub use modules::{
     Source, Walk, bytes_in, exported_with, exports_with, listed, listed_in, modules, modules_at, modules_in,
     modules_with, normalized, package, sdk_path, shared_path,
 };
+pub use base::repository_roots;
 pub use place::{
-    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, repository_root, shipped, skills, use_folder, use_links,
+    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, base_layers, shipped, skills, use_folder, use_links,
 };
 
 pub use render::{LIMIT, call, call_in, exports, layer_results, layer_values, render, render_export, render_export_in, render_in, value, value_in};
@@ -75,37 +77,37 @@ pub fn hash() -> u64 {
     embedded::HASH
 }
 
-pub fn builtin(path: &str) -> Option<&'static [u8]> {
-    embedded::FILES.iter().find(|(file, _)| *file == path).map(|(_, bytes)| *bytes)
+pub fn builtin(path: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+    base::files().get(path).cloned()
 }
 
-pub fn shipped_files() -> Vec<(&'static str, &'static [u8])> {
-    embedded::FILES.iter().map(|(file, bytes)| (*file, *bytes)).collect()
+pub fn builtin_paths() -> Vec<&'static str> {
+    base::files().keys().copied().collect()
 }
 
 pub fn builtin_files(prefix: &str) -> Vec<(&'static str, std::borrow::Cow<'static, [u8]>)> {
-    let embedded = embedded::FILES
-        .iter()
-        .filter(|(file, _)| file.starts_with(prefix))
-        .map(|(file, bytes)| (*file, shipped(file).unwrap_or(std::borrow::Cow::Borrowed(*bytes))));
-    let linked = place::linked_files()
-        .iter()
-        .filter(|file| file.starts_with(prefix))
-        .filter_map(|file| shipped(file).map(|bytes| (*file, bytes)));
-    let repository = place::repository_files()
-        .iter()
-        .filter(|file| file.starts_with(prefix) && !place::linked_files().contains(file))
-        .filter_map(|file| shipped(file).map(|bytes| (*file, bytes)));
-    embedded.chain(linked).chain(repository).collect()
+    let named = paths().into_iter().filter(|file| file.starts_with(prefix));
+    named.filter_map(|file| shipped(file).map(|bytes| (file, bytes))).collect()
 }
 
-pub fn sdk_files() -> Vec<(&'static str, std::borrow::Cow<'static, [u8]>)> {
-    builtin_files(&format!("{SDK}/"))
+pub fn base_files() -> Vec<(&'static str, std::borrow::Cow<'static, [u8]>)> {
+    let named = builtin_paths().into_iter();
+    named.filter_map(|file| place::platform(file).map(|bytes| (file, bytes))).collect()
 }
 
 pub fn sdk_installed() -> bool {
-    !sdk_files().is_empty()
+    builtin("sdk/index.js").is_some() || shipped("sdk/index.js").is_some()
 }
+
+pub fn content_installed() -> bool {
+    paths().iter().any(|path| path.starts_with("tools/"))
+}
+
+pub fn missing(part: &str) -> String {
+    format!("{part} is not installed (`{} sdk install <repository> --path {part} --name {part}`)", brand::COMMAND)
+}
+
+pub const CONTENT: &str = "content";
 
 pub fn override_path(folder: &Path, path: &str) -> Option<PathBuf> {
     let relative = Path::new(path);
@@ -178,9 +180,7 @@ pub(crate) fn is_test(path: &Path) -> bool {
 }
 
 pub fn paths() -> Vec<&'static str> {
-    let repository = place::repository_files().iter().filter(|file| !place::linked_files().contains(file));
-    let shipped = embedded::FILES.iter().map(|(file, _)| *file);
-    shipped.chain(place::linked_files().iter().copied()).chain(repository.copied()).collect()
+    base::files().keys().copied().chain(place::linked_files().iter().copied()).collect()
 }
 
 #[cfg(test)]
@@ -256,12 +256,10 @@ mod tests {
     }
 
     #[test]
-    fn the_sdk_is_not_built_into_the_binary_and_a_debug_build_reads_it_from_the_repository() {
-        assert!(embedded::FILES.iter().all(|(path, _)| !path.starts_with("sdk/")));
-        assert!(builtin("sdk/index.js").is_none());
-        assert_eq!(sdk_installed(), cfg!(debug_assertions));
-        assert_eq!(shipped("sdk/index.js").is_some(), cfg!(debug_assertions));
-        assert!(shipped("package.json").is_none(), "only the sdk folder is read from there");
+    fn a_debug_build_reads_the_sdk_and_the_content_from_the_repository() {
+        assert_eq!((sdk_installed(), content_installed()), (cfg!(debug_assertions), cfg!(debug_assertions)));
+        assert!(paths().iter().all(|path| *path != "package.json"), "only what is inside the folders is content");
+        assert!(missing(SDK).contains("sdk install <repository> --path sdk"));
     }
 
     #[test]
