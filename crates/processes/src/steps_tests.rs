@@ -351,3 +351,19 @@ fn an_install_another_program_runs_reads_as_installing_and_removing_a_paused_one
     installs.remove("tools", "tool").expect("removed");
     assert!(installs.list("tools").expect("list").is_empty() && !kept.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn what_a_plugin_keeps_in_private_is_closed_to_others_and_leaves_with_its_install() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = tempfile::tempdir().expect("data");
+    let installs = Installs::new(data.path().into(), Arc::new(served(b"x")));
+    let folder = installs.private("models", "small").expect("private");
+    let mode = |at: &Path| std::fs::metadata(at).expect("meta").permissions().mode() & 0o777;
+    assert_eq!((mode(&folder), mode(&data.path().join(".private"))), (0o700, 0o700));
+    std::fs::write(folder.join("context"), "said").expect("kept");
+    assert!(installs.list("models").expect("list").is_empty(), "it is not an install");
+    assert!(installs.private("models", "../x").is_err() && installs.folder(".private").is_err());
+    installs.remove("models", "small").expect("removed");
+    assert!(!folder.exists());
+}

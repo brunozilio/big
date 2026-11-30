@@ -11,6 +11,7 @@ use super::keep::{self, Held, Kept};
 use super::launch::RETRY;
 use super::steps;
 
+const PRIVATE: &str = ".private";
 const CHECK: Duration = Duration::from_millis(100);
 
 pub trait Fetch: Send + Sync {
@@ -122,6 +123,9 @@ pub fn stated(state: &State) -> serde_json::Value {
 }
 
 pub fn plain(name: &str) -> bool {
+    if name == PRIVATE {
+        return false;
+    }
     let mut parts = Path::new(name).components();
     matches!(parts.next(), Some(std::path::Component::Normal(_)))
         && parts.next().is_none()
@@ -163,6 +167,23 @@ impl Installs {
             tracing::warn!(%error, "a plugin's data stays closed to the agents");
         }
         Ok(folder)
+    }
+
+    pub fn private(&self, plugin: &str, name: &str) -> Result<PathBuf, String> {
+        let folder = self.private_home(plugin, name)?;
+        let failed = |error: std::io::Error| format!("cannot create {}: {error}", folder.display());
+        std::fs::create_dir_all(&folder).map_err(failed)?;
+        for at in [&self.root.join(PRIVATE), &folder] {
+            platform::make_private_dir(at).map_err(failed)?;
+        }
+        Ok(folder)
+    }
+
+    fn private_home(&self, plugin: &str, name: &str) -> Result<PathBuf, String> {
+        if !plain(plugin) || !plain(name) {
+            return Err(format!("{plugin}/{name} is not an install's name"));
+        }
+        Ok(self.root.join(PRIVATE).join(plugin).join(name))
     }
 
     fn home(&self, wanted: &Wanted<'_>) -> Result<(PathBuf, PathBuf), String> {
@@ -266,6 +287,7 @@ impl Installs {
         } else {
             keep::discard(&keep::folder(&home))?;
         }
+        keep::discard(&self.private_home(plugin, name)?)?;
         match std::fs::remove_dir_all(&home) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("cannot remove {}: {error}", home.display()))

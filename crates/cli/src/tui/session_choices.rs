@@ -76,8 +76,9 @@ impl App {
     pub fn set_model(&mut self, model: Model) {
         self.chosen(&format!("Model: {}", model.label));
         if !self.session.set_model(model.clone()) {
-            self.start_session(model);
+            return self.start_session(model);
         }
+        super::warming::begin(self);
     }
 
     pub(super) fn effort_picker(&mut self) {

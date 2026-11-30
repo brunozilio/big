@@ -10,6 +10,7 @@ pub mod file_lock;
 pub mod git;
 pub mod guard;
 pub mod keychain;
+pub mod memory;
 pub mod named;
 pub mod network;
 pub mod parallel;

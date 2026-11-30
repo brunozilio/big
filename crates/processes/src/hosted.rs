@@ -34,7 +34,7 @@ pub fn which_asked(arguments: &Value) -> Value {
     super::process::which(command).map_or(Value::Null, |found| json!(found))
 }
 
-pub const INSTALL_CALLS: [&str; 5] = ["folder", "list", "status", "run", "remove"];
+pub const INSTALL_CALLS: [&str; 6] = ["folder", "private", "list", "status", "run", "remove"];
 
 pub fn listed_processes(pool: &Pool, prefixes: &[&str]) -> Value {
     let found = prefixes.iter().flat_map(|prefix| pool.list_under(prefix).into_iter().map(|found| process_shown(&found, prefix)));
@@ -80,6 +80,7 @@ pub fn install_call(installs: &Installs, call: &str, arguments: &Value, asked: &
     };
     match call {
         "folder" => Ok(json!(installs.folder(plugin)?)),
+        "private" => Ok(json!(installs.private(plugin, text(arguments, "name")?)?)),
         "list" => Ok(Value::Array(installs.list(plugin)?.iter().map(listed).collect())),
         "status" => installs.status(&wanted()?).map(|status| shown(&status)),
         "remove" => {

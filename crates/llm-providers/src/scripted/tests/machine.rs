@@ -27,6 +27,10 @@ export function resumeLocal({ key, config }, ctx) {
   const steps = [{ run: { command: "/bin/sh", args: ["-c", `echo ${asked.status} > more`] } }];
   ctx.install.run({ name: key, program: "more", steps });
 }
+export function warm({ model, config }, ctx) {
+  const reached = ctx.http.post({ url: `http://127.0.0.1:1/${model}`, headers: [], body: config.auth.access_token });
+  if (reached.status !== 200) throw new Error(`answered ${reached.status}`);
+}
 export function removeLocal({ key }, ctx) { ctx.install.remove({ name: key }); }
 export function signIn(_, ctx) {
   const ran = ctx.install.run({ name: "tool", program: "tool", steps: [{ run: { command: "/bin/sh", args: ["-c", "echo hi > tool"] } }] });
@@ -75,10 +79,14 @@ fn a_model_kept_here_is_listed_continued_and_removed(hosted: &crate::scripted::S
     let host = crate::testing::ScriptedHost::new([(200, "{}".to_owned())], []);
     hosted.resume_local("more", &config, &host).expect("continued with the signed-in account, without a new sign-in");
     assert_eq!(names(), vec![("more en".to_owned(), "installed".to_owned()), tool.clone()]);
+    let host = crate::testing::ScriptedHost::new([(200, "{}".to_owned()), (503, String::new())], []);
+    hosted.warm("m", &config, &host).expect("loaded ahead");
+    assert!(hosted.warm("m", &config, &host).expect_err("refused").to_string().contains("503"));
     hosted.remove_local("more").expect("removed");
     assert_eq!(names(), vec![tool]);
     let bare = fixture("bare", &[("index.ts", "export function provider() { return { id: 'bare', name: 'Bare', access: 'code' }; }")]);
     assert!(hosted.keeps_locals() && !bare.keeps_locals());
+    assert!(hosted.warms() && !bare.warms());
     assert!(bare.locals(domain::Language::English).is_empty());
     assert!(bare.resume_local("x", &config, &host).is_err() && bare.remove_local("x").is_err());
 }

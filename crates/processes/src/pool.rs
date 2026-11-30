@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use platform::memory::Pressure;
 use serde_json::Value;
 
 use super::launch::Launch;
@@ -10,13 +11,16 @@ use super::process::{Process, Started, which};
 
 const TICK: Duration = Duration::from_millis(25);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
+const PRESSURE_EVERY: Duration = Duration::from_secs(10);
+const SPARED: Duration = Duration::from_secs(60);
+const SPARED_AT_WORST: Duration = Duration::from_secs(5);
 
 static POOLS: Mutex<Vec<Weak<Inner>>> = Mutex::new(Vec::new());
 
 enum State {
     Empty,
     Starting,
-    Running { process: Arc<Process>, opened: Vec<Value>, used: Instant, idle: Duration },
+    Running { process: Arc<Process>, opened: Vec<Value>, used: Instant, idle: Duration, cools: bool },
     Failed { reason: String, at: Instant, retry: Duration },
 }
 
@@ -144,9 +148,9 @@ impl Pool {
         let mut state = slot.state.lock().map_err(|_| format!("{} is unavailable", spoken(key)))?;
         loop {
             match state.take().unwrap_or(State::Empty) {
-                State::Running { process, opened, idle, .. } if process.is_alive() => {
+                State::Running { process, opened, idle, cools, .. } if process.is_alive() => {
                     let ready = Opened::Ready { process: Arc::clone(&process), started, opened: opened.clone() };
-                    *state = Some(State::Running { process, opened, used: Instant::now(), idle });
+                    *state = Some(State::Running { process, opened, used: Instant::now(), idle, cools });
                     return Ok(ready);
                 }
                 State::Failed { reason, at, retry } if at.elapsed() < retry => {
@@ -288,6 +292,11 @@ impl Pool {
         self.inner.sweep(now);
     }
 
+    #[cfg(test)]
+    pub(crate) fn cool(&self, pressure: Pressure, now: Instant) -> Option<String> {
+        self.inner.cool(pressure, now)
+    }
+
     fn keep_sweeping(&self) {
         if self.sweeping.swap(true, Ordering::Relaxed) {
             return;
@@ -298,10 +307,17 @@ impl Pool {
             pools.push(Weak::clone(&inner));
         }
         let spawned = std::thread::Builder::new().name(format!("{}-process-sweep", brand::COMMAND)).spawn(move || {
+            let mut swept = Instant::now();
             loop {
-                std::thread::sleep(SWEEP_EVERY);
+                std::thread::sleep(PRESSURE_EVERY);
                 let Some(inner) = inner.upgrade() else { return };
-                inner.sweep(Instant::now());
+                if swept.elapsed() >= SWEEP_EVERY {
+                    inner.sweep(Instant::now());
+                    swept = Instant::now();
+                }
+                if inner.may_cool() {
+                    inner.cool(platform::memory::pressure(), Instant::now());
+                }
             }
         });
         if let Err(error) = spawned {
@@ -333,6 +349,34 @@ pub fn lease_url(url: &str) -> Option<Lease> {
 impl Inner {
     fn lease_port(&self, port: u16) -> Option<Lease> {
         leased_port(self.slots.lock().ok()?.values().cloned().collect(), port)
+    }
+
+    fn may_cool(&self) -> bool {
+        let Ok(slots) = self.slots.lock() else { return false };
+        slots.values().any(|slot| slot.state.try_lock().is_ok_and(|state| matches!(state.as_ref(), Some(State::Running { cools: true, .. }))))
+    }
+
+    fn cool(&self, pressure: Pressure, now: Instant) -> Option<String> {
+        let spared = match pressure {
+            Pressure::Normal => return None,
+            Pressure::Warning => SPARED,
+            Pressure::Critical => SPARED_AT_WORST,
+        };
+        let mut slots = self.slots.lock().ok()?;
+        let unused = |slot: &Arc<Slot>| {
+            let state = slot.state.try_lock().ok()?;
+            let Some(State::Running { process, used, cools: true, .. }) = state.as_ref() else { return None };
+            let free = slot.busy.load(Ordering::SeqCst) == 0 && Arc::strong_count(process) == 1 && Arc::strong_count(slot) == 1;
+            let unused = now.saturating_duration_since(*used);
+            (free && unused >= spared).then_some(unused)
+        };
+        let longest = slots.iter().filter_map(|(key, slot)| Some((unused(slot)?, key.clone()))).max()?;
+        let removed = slots.remove(&longest.1)?;
+        drop(slots);
+        let ending = removed.state.lock().ok().and_then(|mut state| state.take());
+        drop(ending);
+        tracing::info!(process = spoken(&longest.1), unused_seconds = longest.0.as_secs(), ?pressure, "a process nobody uses was stopped because memory is short");
+        Some(longest.1)
     }
 
     fn sweep(&self, now: Instant) {
@@ -414,7 +458,8 @@ fn start(key: &str, launch: Launch, slot: Arc<Slot>) {
             .and_then(|program| Process::spawn(&name, &launch, &program, &never));
         let state = match begun {
             Ok(Started { process, opened }) => {
-                State::Running { process: Arc::new(process), opened, used: Instant::now(), idle: launch.idle() }
+                let (idle, cools) = (launch.idle(), launch.cools_under_pressure);
+                State::Running { process: Arc::new(process), opened, used: Instant::now(), idle, cools }
             }
             Err(reason) => State::Failed { reason, at: Instant::now(), retry: launch.retry() },
         };

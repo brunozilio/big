@@ -14,6 +14,7 @@ export type InstallListed = InstallState & { name: string; received: number; tot
 
 export type Install = {
   folder(): string;
+  private(asked: { name: string }): string;
   list(): InstallListed[];
   status(asked: { name: string; program: string }): InstallStatus;
   run(asked: { name: string; program: string; steps: InstallStep[]; waitMs?: number }): InstallStatus;
@@ -39,6 +40,7 @@ export type Launch = {
   answers?: Record<string, Answer>;
   keep?: Keep[];
   idleSeconds?: number;
+  coolsUnderPressure?: boolean;
   retrySeconds?: number;
   port?: boolean;
   ready?: Ready;
@@ -103,7 +105,7 @@ type Names<T> = Record<keyof T, true>;
 type Every<T> = T extends unknown ? keyof T : never;
 
 export const surface = {
-  install: { folder: true, list: true, status: true, run: true, remove: true } satisfies Names<Install>,
+  install: { folder: true, private: true, list: true, status: true, run: true, remove: true } satisfies Names<Install>,
   providerProcess: { which: true, start: true, status: true, stop: true, output: true, list: true } satisfies Names<ProviderProcess>,
   agentProcess: {
     which: true,
@@ -136,6 +138,7 @@ export const surface = {
     answers: true,
     keep: true,
     idleSeconds: true,
+    coolsUnderPressure: true,
     retrySeconds: true,
     port: true,
     ready: true,

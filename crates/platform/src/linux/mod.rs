@@ -6,6 +6,10 @@ pub use crate::unix::*;
 
 pub const NAME: &str = "Linux";
 
+pub(crate) fn memory_pressure() -> crate::memory::Pressure {
+    std::fs::read_to_string("/proc/pressure/memory").map_or(crate::memory::Pressure::Normal, |text| crate::memory::stalled(&text))
+}
+
 pub fn release_target() -> Option<&'static str> {
     match std::env::consts::ARCH {
         "x86_64" => Some("x86_64-unknown-linux-musl"),

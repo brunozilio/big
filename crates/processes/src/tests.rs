@@ -410,3 +410,29 @@ fn a_raw_process_gets_a_free_port_and_takes_no_messages() {
     pool.stop_all();
     assert_eq!(pool.status("raw"), Status::Absent);
 }
+
+fn cooling(fake: &Fake, cools: bool) -> Launch {
+    Launch { cools_under_pressure: cools, ..served(fake) }
+}
+
+#[test]
+fn short_memory_stops_the_longest_unused_process_that_may_cool_and_never_one_in_use() {
+    use platform::memory::Pressure;
+    let fake = Fake::new();
+    let pool = Pool::default();
+    drop(ready(&pool, "older", &cooling(&fake, true)));
+    std::thread::sleep(Duration::from_millis(30));
+    drop(ready(&pool, "newer", &cooling(&fake, true)));
+    drop(ready(&pool, "stays", &cooling(&fake, false)));
+    let after = |seconds: u64| Instant::now() + Duration::from_secs(seconds);
+    assert_eq!(pool.cool(Pressure::Normal, after(3600)), None, "nothing is short");
+    assert_eq!(pool.cool(Pressure::Warning, after(30)), None, "used a moment ago");
+    let lease = pool.lease("older").expect("leased");
+    assert_eq!(pool.cool(Pressure::Critical, after(3600)).as_deref(), Some("newer"), "the other one answers");
+    assert_eq!(pool.status("newer"), Status::Absent);
+    assert_eq!(pool.cool(Pressure::Critical, after(3600)), None);
+    assert!(lease.is_alive());
+    drop(lease);
+    assert_eq!(pool.cool(Pressure::Critical, after(10)).as_deref(), Some("older"), "at worst a shorter rest is enough");
+    assert_eq!((pool.status("older"), pool.status("stays")), (Status::Absent, Status::Running));
+}

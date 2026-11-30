@@ -469,6 +469,14 @@ impl Provider for ScriptedProvider {
         let picked: Option<String> = self.quiet("tierModel", asked);
         picked.map(|picked| picked.trim().to_owned()).filter(|picked| !picked.is_empty())
     }
+    fn warms(&self) -> bool {
+        self.offers("warm")
+    }
+    fn warm(&self, model: &str, config: &Config, host: &dyn Host) -> Result<(), ProviderError> {
+        let local = Local { provider: self.id, signing_in: false };
+        let asked = sign_in::Asked { function: "warm", input: json!({ "model": model, "config": config }) };
+        sign_in::run(&self.script, local, asked, host).map(|_| ())
+    }
     fn keeps_locals(&self) -> bool {
         self.offers("locals")
     }

@@ -250,6 +250,9 @@ fn status(app: &App, width: usize) -> Line<'static> {
     if !app.busy() && failed_last(app) {
         parts.push("✗ last run failed".fg(Color::Red));
     }
+    if let Some(warming) = super::warming::shown(app) {
+        parts.push(warming.fg(Color::Yellow));
+    }
     if let Some(context) = context_shown(app) {
         parts.push(context.dim());
     }

@@ -8,6 +8,7 @@ pub enum Msg {
     Event(domain::RunId, Box<EngineEvent>),
     Clipboard(Result<Option<domain::Image>, String>),
     Background(Option<Vec<String>>),
+    Warmed(String),
     Error(String),
     Nothing,
 }
@@ -26,6 +27,7 @@ impl super::app::App {
             Msg::Event(run, event) => self.event(run, &event),
             Msg::Clipboard(found) => super::attach::clipboard_read(self, found),
             Msg::Background(running) => super::background::arrived(self, running),
+            Msg::Warmed(model) => super::warming::ended(self, &model),
             Msg::Error(text) => self.transcript.error(text),
             Msg::Nothing => {}
         }

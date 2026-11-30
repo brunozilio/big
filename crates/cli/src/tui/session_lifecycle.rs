@@ -46,6 +46,7 @@ impl App {
     pub(super) fn start_session(&mut self, model: Model) {
         let session = self.client.session(self.cwd.clone(), model);
         self.session.adopt(session);
+        super::warming::begin(self);
     }
 
     pub(super) fn new_session(&mut self) {

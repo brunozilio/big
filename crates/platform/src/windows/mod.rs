@@ -12,6 +12,10 @@ pub use tree::alive;
 pub(crate) use tree::{Tree, lost};
 
 pub const NAME: &str = "Windows";
+
+pub(crate) fn memory_pressure() -> crate::memory::Pressure {
+    crate::memory::Pressure::Normal
+}
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub fn release_target() -> Option<&'static str> {

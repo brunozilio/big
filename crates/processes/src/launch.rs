@@ -85,6 +85,8 @@ pub struct Launch {
     #[serde(default)]
     pub idle_seconds: Option<u64>,
     #[serde(default)]
+    pub cools_under_pressure: bool,
+    #[serde(default)]
     pub retry_seconds: Option<u64>,
     #[serde(default)]
     pub port: bool,

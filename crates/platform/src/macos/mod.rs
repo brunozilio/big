@@ -6,6 +6,12 @@ pub use crate::unix::*;
 
 pub const NAME: &str = "macOS";
 
+pub(crate) fn memory_pressure() -> crate::memory::Pressure {
+    let told = capture("/usr/sbin/sysctl", &["-n", "kern.memorystatus_vm_pressure_level"]);
+    let level = told.and_then(|bytes| String::from_utf8_lossy(&bytes).trim().parse().ok());
+    crate::memory::levelled(level.unwrap_or_default())
+}
+
 pub fn release_target() -> Option<&'static str> {
     (std::env::consts::ARCH == "aarch64").then_some("aarch64-apple-darwin")
 }

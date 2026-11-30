@@ -129,6 +129,14 @@ pub trait Provider: Sync {
         None
     }
 
+    fn warms(&self) -> bool {
+        false
+    }
+
+    fn warm(&self, _model: &str, _config: &Config, _host: &dyn Host) -> Result<(), ProviderError> {
+        Ok(())
+    }
+
     fn keeps_locals(&self) -> bool {
         false
     }
