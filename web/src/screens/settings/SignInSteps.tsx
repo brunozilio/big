@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
-import type { Connection, FormField, McpTool, SignInPoll, SignInStart } from '@/api/contract'
-import { isMcpTool } from '@/api/guards'
+import type { Connection, FormField, SignInPoll, SignInStart } from '@/api/contract'
 import { errorText } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -9,7 +8,7 @@ import { Spinner } from '@/ui/display'
 import { LogoTile } from '@/ui/domain'
 import { Field, Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
-import { type T, useT } from '@/i18n'
+import { useT } from '@/i18n'
 
 export type DeviceStart = Extract<SignInStart, { kind: 'device' }>
 export type RedirectStart = Extract<SignInStart, { kind: 'redirect' }>
@@ -77,29 +76,6 @@ export function ConnectHeader({ logo, name, description }: { logo: string; name:
   )
 }
 
-function toolsText(tools: McpTool[], t: T) {
-  if (tools.length === 0) return t('settings.signIn_noTools')
-  const names = tools.slice(0, 3).map((t) => t.name).join(', ')
-  return tools.length > 3 ? t('settings.signIn_moreTools', { names, n: tools.length - 3 }) : names
-}
-
-function McpTools({ connection }: { connection: string }) {
-  const t = useT()
-  const [text, setText] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
-    api()
-      .call(connection, 'mcp.tools', {})
-      .then((tools) => live && setText(Array.isArray(tools) && tools.every(isMcpTool) ? toolsText(tools, t) : null))
-      .catch(() => live && setText(null))
-    return () => {
-      live = false
-    }
-  }, [connection, t])
-  if (!text) return null
-  return <span className="ml-2 text-sm text-muted">· {text}</span>
-}
-
 export function ConnectedAccounts({ accounts, onDisconnect }: { accounts: Connection[]; onDisconnect: (id: string) => void }) {
   const t = useT()
   if (accounts.length === 0) return null
@@ -115,7 +91,6 @@ export function ConnectedAccounts({ accounts, onDisconnect }: { accounts: Connec
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base text-fg">
                 {c.account || c.label}
-                {c.capabilities.includes('mcp') && <McpTools connection={c.id} />}
               </span>
               {c.status === 'blocked' && c.reason && <span className="block text-sm text-muted">{c.reason}</span>}
             </span>

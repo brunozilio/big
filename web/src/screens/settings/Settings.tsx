@@ -12,7 +12,7 @@ import { Icon } from '@/ui/icon'
 import { FadeIn } from '@/ui/motion'
 import { LANGUAGES, useLanguage, useT } from '@/i18n'
 import { groupName, styleDescription, styleName } from '@/i18n/server'
-import { providerCards } from './ConnectionCard'
+import { providerCards, type OnConnect } from './ConnectionCard'
 import { AccountPanel } from '../login/Account'
 
 export type { SettingsTab } from '@/app/settingsNav'
@@ -26,7 +26,7 @@ const LibraryView = lazy(() => import('./Library').then((m) => ({ default: m.Lib
 const AiProvidersView = lazy(() => import('./AiProviders').then((m) => ({ default: m.AiProvidersView })))
 const PeopleView = lazy(() => import('./People').then((m) => ({ default: m.PeopleView })))
 
-export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onConnect: (provider: string) => void }) {
+export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onConnect: OnConnect }) {
   return (
     <div className="md:grid md:grid-cols-[184px_minmax(0,1fr)] md:gap-10">
       <SettingsNav tab={tab} onTab={onTab} />
@@ -143,7 +143,7 @@ function OutputStyleSection({ brand, styles, value, onChange }: { brand: string;
   )
 }
 
-function ConnectionsView({ onConnect }: { onConnect: (provider: string) => void }) {
+function ConnectionsView({ onConnect }: { onConnect: OnConnect }) {
   const t = useT()
   const data = useStore((s) => s.connections)
   const [search] = useSearchParams()

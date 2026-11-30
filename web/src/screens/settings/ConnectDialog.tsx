@@ -5,6 +5,7 @@ import type { Connection, FormField, Provider, SignInPoll, WayOffers } from '@/a
 import { askRelay } from '@/api/relay'
 import { errorText, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
+import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { tweenClose } from '@/ui/motion'
 import { Dialog } from '@/ui/overlay'
@@ -132,9 +133,9 @@ function useSignIn(provider: Provider | null, way: Way | null, fields: Record<st
     setError(null)
     run(api().pollSignIn({ flow: flowId, ...extra }).then(answered(flowId)))
   }
-  const disconnect = (id: string) => {
+  const disconnect = (id: string, after?: () => void) => {
     setError(null)
-    api().disconnect(id).catch((e: unknown) => setError(errorText(e)))
+    run(api().disconnect(id).then(() => after?.()))
   }
   return { step, busy, error, choice, setChoice, pasted, setPasted, begin, send, disconnect }
 }
@@ -171,6 +172,12 @@ function primaryOf(signIn: ReturnType<typeof useSignIn>, way: Way, ready: boolea
   return { label: t('settings.signIn_waiting'), loading: true }
 }
 
+function customDialog(accounts: Connection[], id: string | null | undefined, custom: boolean | undefined) {
+  if (!custom) return { account: null, gone: false, listed: accounts }
+  const account = accounts.find((c) => c.id === id) ?? null
+  return { account, gone: !!id && !account, listed: [] }
+}
+
 function Body({ signIn, way, accounts, fields, onField, toggle }: { signIn: ReturnType<typeof useSignIn>; way: Way; accounts: Connection[]; fields: Record<string, string>; onField: (name: string, value: string) => void; toggle: ReactNode }) {
   const { step } = signIn
   if (step.kind === 'resume') return <Resuming />
@@ -180,30 +187,40 @@ function Body({ signIn, way, accounts, fields, onField, toggle }: { signIn: Retu
   if (step.kind === 'done') return <SignedIn connection={step.connection} />
   return (
     <div className="space-y-4">
-      <ConnectedAccounts accounts={accounts} onDisconnect={signIn.disconnect} />
+      <ConnectedAccounts accounts={accounts} onDisconnect={(id) => signIn.disconnect(id)} />
       <SignInFields fields={way.fields} values={fields} onChange={onField} />
       {toggle}
     </div>
   )
 }
 
-export function ConnectDialog({ provider: key, resume, onClose }: { provider: string | null; resume?: string | null; onClose: () => void }) {
+export function ConnectDialog({ provider: key, account: accountId, resume, onClose }: { provider: string | null; account?: string | null; resume?: string | null; onClose: () => void }) {
   const t = useT()
   const provider = useStore((s) => s.connections?.providers.find((p) => p.key === key) ?? null)
   const all = useStore((s) => s.connections?.connections)
   const accounts = (all ?? []).filter((c) => c.provider === key)
+  const { account, gone, listed } = customDialog(accounts, accountId, provider?.custom)
   const [method, setMethod] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const way = provider ? wayOf(provider, method, t) : null
   const signIn = useSignIn(provider, way, fields, resume ?? null, onClose)
   useEffect(() => setMethod(null), [key])
   useEffect(() => {
-    setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, f.value ?? ''])))
-  }, [way?.fields])
+    setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, f.value ?? (f.name === 'label' ? account?.label : undefined) ?? ''])))
+  }, [way?.fields, account?.label])
   const ready = !way?.fields.some((f) => !f.optional && !fields[f.name]?.trim())
-  const primary = way ? primaryOf(signIn, way, ready, accounts, onClose, t) : null
-  const footer = primary && (
+  const primary = way ? primaryOf(signIn, way, ready, account ? [account] : listed, onClose, t) : null
+  const held = account && signIn.step.kind === 'start' ? account : null
+  const settled = held && held.status !== 'error'
+  const leaveAccount = held && <Button variant="ghost" className="mr-auto" loading={signIn.busy} onClick={() => signIn.disconnect(held.id, onClose)}>{t('settings.signIn_disconnect')}</Button>
+  const footer = settled ? (
     <>
+      {leaveAccount}
+      <Button variant="primary" onClick={onClose}>{t('settings.close')}</Button>
+    </>
+  ) : primary && (
+    <>
+      {leaveAccount}
       {signIn.step.kind !== 'done' && <Button variant="ghost" onClick={onClose}>{t('settings.cancel')}</Button>}
       <Button variant="primary" className="min-w-[132px]" loading={primary.loading} disabled={primary.disabled} onClick={primary.onClick}>
         {primary.label}
@@ -231,15 +248,15 @@ export function ConnectDialog({ provider: key, resume, onClose }: { provider: st
     </div>
   )
   return (
-    <Dialog open={!!provider} onOpenChange={(o) => !o && !signIn.busy && onClose()} title={provider ? t('settings.signIn_title', { name: provider.name }) : ''} footer={footer}>
+    <Dialog open={!!provider && !gone} onOpenChange={(o) => !o && !signIn.busy && onClose()} title={settled ? t('settings.connected') : provider ? t('settings.signIn_title', { name: account?.label ?? provider.name }) : ''} footer={footer}>
       {provider && way && (
-        <div className="flex min-h-[242px] flex-col gap-4">
-          <ConnectHeader logo={provider.logo} name={provider.name} description={provider.description} />
-          <>
+        <div className={cn('flex flex-col gap-4', !settled && 'min-h-[242px]')}>
+          <ConnectHeader logo={provider.logo} name={account?.label ?? provider.name} description={account ? t('settings.custom') : provider.description} />
+          {settled ? held.reason && <p className="text-sm text-muted">{held.reason}</p> : (
             <motion.div key={`${signIn.step.kind}-${method ?? ''}`} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={tweenClose}>
-              <Body signIn={signIn} way={way} accounts={accounts} fields={fields} onField={(name, value) => setFields((v) => ({ ...v, [name]: value }))} toggle={toggle} />
+              <Body signIn={signIn} way={way} accounts={listed} fields={fields} onField={(name, value) => setFields((v) => ({ ...v, [name]: value }))} toggle={toggle} />
             </motion.div>
-          </>
+          )}
           <SignInError message={signIn.error} />
         </div>
       )}

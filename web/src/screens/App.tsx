@@ -217,7 +217,11 @@ function DeliveryPage() {
       {settings && (
         <FadeIn key="settings">
           <Suspense fallback={<GridSkeleton />}>
-            <SettingsView tab={settingsTab(params.tab)} onTab={(next) => navigate(`/settings/${next}`)} onConnect={(p) => patchSearch((s) => s.set('connect', p))} />
+            <SettingsView tab={settingsTab(params.tab)} onTab={(next) => navigate(`/settings/${next}`)} onConnect={(p, account) => patchSearch((s) => {
+              s.set('connect', p)
+              if (account) s.set('account', account)
+              else s.delete('account')
+            })} />
           </Suspense>
         </FadeIn>
       )}
@@ -244,9 +248,13 @@ function DeliveryPage() {
         </FadeIn>
       )}
       {wanted.current && (
-        <Suspense fallback={connecting ? <ConnectDialogSkeleton onClose={() => patchSearch((s) => s.delete('connect'))} /> : null}>
-          <ConnectDialog provider={connecting} resume={search.get('flow')} onClose={() => patchSearch((s) => {
+        <Suspense fallback={connecting ? <ConnectDialogSkeleton onClose={() => patchSearch((s) => {
+          s.delete('connect')
+          s.delete('account')
+        })} /> : null}>
+          <ConnectDialog provider={connecting} account={search.get('account')} resume={search.get('flow')} onClose={() => patchSearch((s) => {
             s.delete('connect')
+            s.delete('account')
             s.delete('flow')
           })} />
         </Suspense>
