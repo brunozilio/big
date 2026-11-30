@@ -84,9 +84,9 @@ pub fn only(offered: Vec<ToolSpec>, more_to_find: bool) -> Vec<ToolSpec> {
         .map(|spec| Declared { name: &spec.name, description: &spec.description, schema: &spec.schema })
         .collect();
     let catalog = format!("{}\n\n{}", domain::code_mode::RESULT_TYPES, domain::code_mode::declarations(&declared));
-    let introduction = content::render("repl/only.ts", &content::with_brand(&Value::Null));
+    let introduction = crate::prompt::render("prompts/repl-only.js", &Value::Null);
     let finding = if more_to_find {
-        format!("\n\n{}", content::render("repl/search.ts", &content::with_brand(&Value::Null)))
+        format!("\n\n{}", crate::prompt::render("prompts/repl-search.js", &Value::Null))
     } else {
         String::new()
     };
