@@ -12,8 +12,8 @@ export default workflow({
   steps: [
     draft({ agent: "worker" }),
     review({ onChanges: "draft" }),
-    act({ capability: "changes", action: "get", args: { change: "GMUD-1" } }),
-    deliver({ capability: "tracker", action: "comment", args: (item, ctx) => ({ issue: "SAC-12", body: ctx.output("draft").draft }) }),
+    act({ capability: "window", action: "get", args: { change: "GMUD-1" } }),
+    deliver({ capability: "desk", action: "comment", args: (item, ctx) => ({ issue: "SAC-12", body: ctx.output("draft").draft }) }),
   ],
 });
 "#;
@@ -29,7 +29,7 @@ async fn a_draft_is_reviewed_acted_on_and_delivered_with_no_code_connector() {
     let kernel = world.start().await;
     let id = kernel.create_item("resposta", json!({ "title": "Pedido 881 chegou incompleto" })).expect("item");
     until(&kernel, &id, |item| item.waiting_human()).await;
-    kernel.human_input(&id, "review", "submit", json!({ "body": "Cite o prazo" })).expect("changes");
+    kernel.human_input(&id, "review", "submit", json!({ "body": "Cite o prazo" })).expect("window");
     until(&kernel, &id, |item| item.waiting_human() && world.engine.runs() == 2).await;
     assert!(world.engine.requests()[1].prompt.text.contains("Cite o prazo"));
     kernel.human_input(&id, "review", "approve", json!({})).expect("approve");
@@ -37,9 +37,9 @@ async fn a_draft_is_reviewed_acted_on_and_delivered_with_no_code_connector() {
     for step in ["draft", "review", "act", "deliver"] {
         assert_eq!(item.step(step, Some("main")).map(|run| run.state), Some(StepState::Passed), "{step}");
     }
-    assert_eq!(world.provider.count("changes.get"), 1);
-    assert_eq!(world.provider.count("tracker.comment"), 1);
-    assert_eq!(ran(&world, "code.") + ran(&world, "pipelines."), 0);
+    assert_eq!(world.provider.count("window.get"), 1);
+    assert_eq!(world.provider.count("desk.comment"), 1);
+    assert_eq!(ran(&world, "code.") + ran(&world, "line."), 0);
 }
 
 const DRAFT_ONLY: &str = r#"

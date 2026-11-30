@@ -44,12 +44,12 @@ async fn an_exec_killed_midway_runs_again_with_the_same_key() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_killed_midway_is_repeated_with_the_same_idempotency_key() {
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Hang);
-    let body = "const r = await ctx.call(\"tracker\", \"issue\", { issue: \"K\" }); return ctx.pass(r);";
+    world.provider.then("desk.issue", Reply::Hang);
+    let body = "const r = await ctx.call(\"desk\", \"issue\", { issue: \"K\" }); return ctx.pass(r);";
     world.workflow("call", &single("call", body));
-    let (kernel, id) = interrupted(&world, "call", |_| world.provider.count("tracker.issue") == 1).await;
+    let (kernel, id) = interrupted(&world, "call", |_| world.provider.count("desk.issue") == 1).await;
     let item = ended(&kernel, &id).await;
-    let keys = world.provider.keys("tracker.issue");
+    let keys = world.provider.keys("desk.issue");
     assert_eq!(keys.len(), 2);
     assert_eq!(keys[0], keys[1]);
     assert_eq!(output(&item)["data"]["n"], 2);
@@ -112,13 +112,13 @@ async fn a_human_wait_survives_a_restart_and_resolves_with_the_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_event_wait_is_registered_again_after_a_restart() {
     let world = World::new();
-    let body = "const e = await ctx.event(\"pipelines.run.finished\", { run: \"r1\" }); return ctx.pass({ id: e.id });";
+    let body = "const e = await ctx.event(\"line.run.finished\", { run: \"r1\" }); return ctx.pass({ id: e.id });";
     world.workflow("event", &single("event", body));
     let waiting =
         |item: &WorkItem| item.pending_effects().any(|request| matches!(request.effect, Effect::WaitEvent { .. }));
     let (kernel, id) = interrupted(&world, "event", waiting).await;
-    let other = event("e0", "pipelines.run.finished", json!({ "run": "r2" }));
-    let hit = event("e1", "pipelines.run.finished", json!({ "run": "r1" }));
+    let other = event("e0", "line.run.finished", json!({ "run": "r2" }));
+    let hit = event("e1", "line.run.finished", json!({ "run": "r1" }));
     let woke = eventually(|| {
         assert_eq!(kernel.deliver_event(&other).expect("deliver"), 0, "another run's event wakes nobody");
         (kernel.deliver_event(&hit).expect("deliver") == 1).then_some(())
@@ -133,7 +133,7 @@ pub fn event(id: &str, kind: &str, data: serde_json::Value) -> connectors::Exter
     connectors::ExternalEvent {
         id: id.into(),
         connection: ConnectionId::from("c1"),
-        capability: Capability::from("pipelines"),
+        capability: Capability::from("line"),
         kind: kind.into(),
         subject: "repo/actions/runs/1".into(),
         data,
@@ -158,12 +158,12 @@ async fn a_timer_is_kept_and_fires_on_start_when_it_is_already_due() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_poll_starts_polling_again_after_a_restart() {
     let world = World::new();
-    world.provider.then("pipelines.run", Reply::Answer(json!({ "state": "running" })));
-    world.provider.then("pipelines.run", Reply::Answer(json!({ "state": "running" })));
-    world.provider.always("pipelines.run", json!({ "state": "passed", "ref": "r1" }));
-    let body = "const r = await ctx.poll({ capability: \"pipelines\", action: \"run\", args: { run: \"r1\" } }, 20, { until: { state: [\"passed\", \"failed\"] } }); return ctx.pass(r);";
+    world.provider.then("line.run", Reply::Answer(json!({ "state": "running" })));
+    world.provider.then("line.run", Reply::Answer(json!({ "state": "running" })));
+    world.provider.always("line.run", json!({ "state": "passed", "ref": "r1" }));
+    let body = "const r = await ctx.poll({ capability: \"line\", action: \"run\", args: { run: \"r1\" } }, 20, { until: { state: [\"passed\", \"failed\"] } }); return ctx.pass(r);";
     world.workflow("poll", &single("poll", body));
-    let polled = |_: &WorkItem| world.provider.count("pipelines.run") >= 1;
+    let polled = |_: &WorkItem| world.provider.count("line.run") >= 1;
     let (kernel, id) = interrupted(&world, "poll", polled).await;
     let item = ended(&kernel, &id).await;
     assert_eq!(output(&item)["data"]["state"], "passed");

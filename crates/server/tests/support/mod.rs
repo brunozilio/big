@@ -144,7 +144,16 @@ impl Provider for FakeProvider {
     fn presentation(&self, _: domain::Language) -> connectors::Presentation {
         let declared = json!({ "picks": [{
             "key": "task", "capability": "tracker", "label": "Importar tarefa", "action": "tracker.search",
-            "args": { "query": "{query}" }, "list": "issues", "row": { "key": "ref", "title": "title" }, "becomes": { "source": "task" },
+            "args": { "query": "{query}", "project": "{bound}" }, "list": "issues", "row": { "key": "ref", "title": "title" }, "becomes": { "source": "task" },
+        }, {
+            "key": "issue", "capability": "tracker", "label": "Importar issue", "action": "tracker.search", "args": { "query": "{query}" },
+            "list": "issues", "row": { "key": "ref", "title": "title" },
+            "becomes": { "source": "issue", "resolve": { "action": "tracker.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
+        }, {
+            "key": "pull", "capability": "code", "label": "Importar pull request", "action": "code.pull_requests", "args": { "repo": "{bound}" },
+            "scope": "repository", "row": { "key": "ref", "title": "title" },
+            "becomes": { "source": "pull_request", "resolve": { "action": "code.pull_request", "args": { "pr": "{subject}" },
+                "fields": { "subject": "ref", "title": "title", "repo": "repo", "head": "head", "base": "base" } } },
         }] });
         serde_json::from_value(declared).unwrap_or_default()
     }

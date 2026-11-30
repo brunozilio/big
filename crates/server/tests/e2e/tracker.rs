@@ -205,6 +205,15 @@ fn answer(state: &mut State, action: &str, args: &Value, key: &str) -> Result<Va
 
 #[async_trait]
 impl Provider for Tracker {
+    fn presentation(&self, _: domain::Language) -> connectors::Presentation {
+        let declared = json!({ "picks": [{
+            "key": "issue", "capability": "tracker", "label": "Importar issue", "action": "tracker.search", "args": { "query": "{query}" },
+            "list": "issues", "row": { "key": "ref", "title": "title" },
+            "becomes": { "source": "issue", "resolve": { "action": "tracker.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
+        }] });
+        serde_json::from_value(declared).unwrap_or_default()
+    }
+
     fn descriptor(&self) -> ProviderDescriptor {
         ProviderDescriptor {
             key: ProviderKey::from(KEY),
@@ -220,7 +229,7 @@ impl Provider for Tracker {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [connectors::contracts::actions_of("tracker"), connectors::contracts::actions_of("tests")].concat(),
+            actions: [super::declared("tracker"), super::declared("tests")].concat(),
         }
     }
 

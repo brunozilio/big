@@ -30,7 +30,7 @@ fn tracked(id: &str, repositories: Vec<Repository>) -> Application {
     Application {
         id: id.into(),
         name: format!("App {id}"),
-        bindings: Bindings::from([("tracker".to_owned(), Binding::new("c1", "XP"))]),
+        bindings: Bindings::from([("desk".to_owned(), Binding::new("c1", "XP"))]),
         repositories,
         ..Application::default()
     }
@@ -82,7 +82,7 @@ async fn every_repository_of_an_application_counts_in_order_and_the_launch_repos
 }
 
 const INTAKE: &str = r#"import { workflow, on } from "sdk";
-export default workflow({ name: "intake", triggers: [on("tracker.issue.created")], async run(ctx) { return await ctx.waitHuman([]); } });
+export default workflow({ name: "intake", triggers: [on("desk.issue.created")], async run(ctx) { return await ctx.waitHuman([]); } });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -92,7 +92,7 @@ async fn an_event_of_an_application_starts_the_workflow_only_its_repository_decl
     let place = folder(&world, "shopfront", &[("workflows/intake.ts", INTAKE)]);
     world.store().save_application(&tracked("shop", vec![repository("web", &place)])).expect("application");
     let kernel = world.start().await;
-    let mut created = super::restart::event("t1", "tracker.issue.created", json!({ "title": "Nova" }));
+    let mut created = super::restart::event("t1", "desk.issue.created", json!({ "title": "Nova" }));
     created.subject = "XP-1".into();
     assert_eq!(kernel.trigger(&created).expect("trigger"), 1);
     let items = kernel.items().expect("items");
@@ -108,7 +108,7 @@ async fn an_event_outside_the_application_does_not_see_its_own_workflows() {
     shop.bindings = Bindings::new();
     world.store().save_application(&shop).expect("application");
     let kernel = world.start().await;
-    let mut created = super::restart::event("t1", "tracker.issue.created", json!({ "title": "Nova" }));
+    let mut created = super::restart::event("t1", "desk.issue.created", json!({ "title": "Nova" }));
     created.subject = "XP-2".into();
     assert_eq!(kernel.trigger(&created).expect("trigger"), 0);
 }

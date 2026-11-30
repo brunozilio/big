@@ -10,7 +10,7 @@ import { workflow } from "sdk";
 export default workflow({
   name: "both",
   async run(ctx) {
-    const [made, read] = await Promise.all([ctx.agent("worker", "faça"), ctx.call("tracker", "issue", { key: "K-1" })]);
+    const [made, read] = await Promise.all([ctx.agent("worker", "faça"), ctx.call("desk", "issue", { key: "K-1" })]);
     return { made: made.text, read: read.n };
   },
 });
@@ -36,12 +36,12 @@ async fn running(kernel: &Handle, id: &ItemId) -> WorkItem {
 async fn the_kill_switch_ends_the_run_and_marks_every_effect_in_flight_once() {
     let world = World::new();
     world.engine.state.hold.store(true, Ordering::SeqCst);
-    world.provider.then("tracker.issue", Reply::Hang);
+    world.provider.then("desk.issue", Reply::Hang);
     world.workflow("both", BOTH);
     let kernel = world.start().await;
     let id = kernel.create_item("both", json!({})).expect("item");
     running(&kernel, &id).await;
-    eventually(|| (world.provider.count("tracker.issue") == 1).then_some(())).await.expect("the call is in flight");
+    eventually(|| (world.provider.count("desk.issue") == 1).then_some(())).await.expect("the call is in flight");
     let before = kernel.item(&id).expect("read").expect("item");
     assert_eq!(open(&before), 2, "the agent and the call are both in flight");
 

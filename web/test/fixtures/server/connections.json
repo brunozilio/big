@@ -53,7 +53,7 @@
           "typed": []
         },
         {
-          "badge": "Na sprint",
+          "badge": null,
           "becomes": {
             "resolve": {
               "action": "tracker.issue",
@@ -68,12 +68,12 @@
             "source": "issue"
           },
           "capability": "tracker",
-          "empty": "Nenhuma issue encontrada.",
+          "empty": null,
           "excludes": [],
           "icon": null,
           "key": "issue",
-          "label": "Importar issue do Fake",
-          "placeholder": "Buscar issue do Fake",
+          "label": "Importar issue",
+          "placeholder": null,
           "scope": "application",
           "searches": true,
           "typed": []
@@ -97,30 +97,15 @@
             "source": "pull_request"
           },
           "capability": "code",
-          "empty": "Nenhum pull request aberto.",
-          "excludes": [
-            "branch"
-          ],
-          "icon": "hGitPullRequest",
+          "empty": null,
+          "excludes": [],
+          "icon": null,
           "key": "pull",
           "label": "Importar pull request",
-          "placeholder": "Buscar pull request aberto ou colar o link",
+          "placeholder": null,
           "scope": "repository",
           "searches": false,
-          "typed": [
-            {
-              "pattern": "^https?://[^/]+/(.+?)(?:/-)?/(?:pull|pulls|pull-requests|merge_requests)/(\\d+)",
-              "subject": "{1}#{2}"
-            },
-            {
-              "pattern": "^#?(\\d+)$",
-              "subject": "{bound}#{1}"
-            },
-            {
-              "pattern": "^(.+#\\d+)$",
-              "subject": "{1}"
-            }
-          ]
+          "typed": []
         },
         {
           "badge": null,
@@ -182,34 +167,7 @@
           "tracker"
         ]
       },
-      "picks": [
-        {
-          "badge": "Na sprint",
-          "becomes": {
-            "resolve": {
-              "action": "tracker.issue",
-              "args": {
-                "issue": "{subject}"
-              },
-              "fields": {
-                "type": "type"
-              },
-              "optional": true
-            },
-            "source": "issue"
-          },
-          "capability": "tracker",
-          "empty": "Nenhuma issue encontrada.",
-          "excludes": [],
-          "icon": null,
-          "key": "issue",
-          "label": "Importar issue do Picky",
-          "placeholder": "Buscar issue do Picky",
-          "scope": "application",
-          "searches": true,
-          "typed": []
-        }
-      ],
+      "picks": [],
       "signIn": "device",
       "site": "do Picky"
     },
@@ -286,76 +244,6 @@
       },
       "picks": [
         {
-          "badge": "Na sprint",
-          "becomes": {
-            "resolve": {
-              "action": "tracker.issue",
-              "args": {
-                "issue": "{subject}"
-              },
-              "fields": {
-                "type": "type"
-              },
-              "optional": true
-            },
-            "source": "issue"
-          },
-          "capability": "tracker",
-          "empty": "Nenhuma issue encontrada.",
-          "excludes": [],
-          "icon": null,
-          "key": "issue",
-          "label": "Importar issue do Web",
-          "placeholder": "Buscar issue do Web",
-          "scope": "application",
-          "searches": true,
-          "typed": []
-        },
-        {
-          "badge": null,
-          "becomes": {
-            "resolve": {
-              "action": "code.pull_request",
-              "args": {
-                "pr": "{subject}"
-              },
-              "fields": {
-                "base": "base",
-                "head": "head",
-                "repo": "repo",
-                "subject": "ref",
-                "title": "title"
-              }
-            },
-            "source": "pull_request"
-          },
-          "capability": "code",
-          "empty": "Nenhum pull request aberto.",
-          "excludes": [
-            "branch"
-          ],
-          "icon": "hGitPullRequest",
-          "key": "pull",
-          "label": "Importar pull request",
-          "placeholder": "Buscar pull request aberto ou colar o link",
-          "scope": "repository",
-          "searches": false,
-          "typed": [
-            {
-              "pattern": "^https?://[^/]+/(.+?)(?:/-)?/(?:pull|pulls|pull-requests|merge_requests)/(\\d+)",
-              "subject": "{1}#{2}"
-            },
-            {
-              "pattern": "^#?(\\d+)$",
-              "subject": "{bound}#{1}"
-            },
-            {
-              "pattern": "^(.+#\\d+)$",
-              "subject": "{1}"
-            }
-          ]
-        },
-        {
           "badge": null,
           "becomes": "base",
           "capability": "code",
@@ -392,34 +280,7 @@
           "tracker"
         ]
       },
-      "picks": [
-        {
-          "badge": "Na sprint",
-          "becomes": {
-            "resolve": {
-              "action": "tracker.issue",
-              "args": {
-                "issue": "{subject}"
-              },
-              "fields": {
-                "type": "type"
-              },
-              "optional": true
-            },
-            "source": "issue"
-          },
-          "capability": "tracker",
-          "empty": "Nenhuma issue encontrada.",
-          "excludes": [],
-          "icon": null,
-          "key": "issue",
-          "label": "Importar issue do Handoff",
-          "placeholder": "Buscar issue do Handoff",
-          "scope": "application",
-          "searches": true,
-          "typed": []
-        }
-      ],
+      "picks": [],
       "signIn": "oauth",
       "site": "do Handoff"
     },

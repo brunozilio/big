@@ -88,7 +88,7 @@ export default workflow({
   async run(ctx) {
     try {
       const operation = { id: "release.window.read", version: 2, friendlyName: "Read the release window" };
-      await ctx.call("changes", "get", { change: "C-1" }, { operation });
+      await ctx.call("window", "get", { change: "C-1" }, { operation });
       return "read";
     } catch (error) {
       return { kind: error.kind };
@@ -102,7 +102,7 @@ import { workflow } from "sdk";
 export default workflow({
   name: "updating",
   async run(ctx) {
-    await ctx.call("changes", "update", { change: "C-1", title: "t" });
+    await ctx.call("window", "update", { change: "C-1", title: "t" });
     return "updated";
   },
 });
@@ -111,7 +111,7 @@ export default workflow({
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blocked_call_records_its_decision_code_layer_and_the_authorization_stage() {
     recording();
-    listing(vec![Rule::new(Grant::Tool(tool("changes.get")), Behavior::Deny)]);
+    listing(vec![Rule::new(Grant::Tool(tool("window.get")), Behavior::Deny)]);
     let world = World::new();
     world.workflow("declared", DECLARED);
     let kernel = world.start().await;
@@ -124,20 +124,20 @@ async fn a_blocked_call_records_its_decision_code_layer_and_the_authorization_st
     assert_eq!(blocked.get("operation.version").map(String::as_str), Some("2"));
     assert_eq!(blocked.get("operation.name").map(String::as_str), Some("Read the release window"));
     assert!(blocked.get("policy.version").is_some_and(|version| version.len() == 16), "{blocked:?}");
-    assert_eq!(world.provider.count("changes.get"), 0);
+    assert_eq!(world.provider.count("window.get"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_approved_call_records_the_approval_and_how_long_it_waited() {
     recording();
-    listing(vec![Rule::new(Grant::Tool(tool("changes.update")), Behavior::Ask)]);
+    listing(vec![Rule::new(Grant::Tool(tool("window.update")), Behavior::Ask)]);
     let world = World::new();
     let tag = OperationTag {
         id: "release.window.change".into(),
         version: Some("4".into()),
         friendly_name: Some("Change the release window".into()),
     };
-    let spec = ActionSpec::read("changes.update", object(&[], &[]), json!({}), super::looked());
+    let spec = ActionSpec::read("window.update", object(&[], &[]), json!({}), super::looked());
     world.provider.shape(ActionSpec { operation: Some(tag), ..spec });
     world.workflow("updating", UPDATING);
     let kernel = world.start().await;

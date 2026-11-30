@@ -47,22 +47,22 @@ async fn an_agent_outside_any_space_runs_as_before() {
 const LOOKUP: &str = r#"
 import { workflow } from "sdk";
 import { act } from "sdk/steps/general.js";
-export default workflow({ name: "consulta", steps: [act({ capability: "changes", action: "get", args: { change: "GMUD-1" } })] });
+export default workflow({ name: "consulta", steps: [act({ capability: "window", action: "get", args: { change: "GMUD-1" } })] });
 "#;
 
 async fn looked_up(bound_now: bool) -> WorkItem {
     let world = World::new();
     world.workflow("consulta", LOOKUP);
-    world.provider.always("changes.get", json!({ "id": "GMUD-1" }));
+    world.provider.always("window.get", json!({ "id": "GMUD-1" }));
     let unsigned = store::ConnectionRecord {
         id: "c2".into(),
         provider: "fake".into(),
         label: "Sem login".into(),
         account: None,
-        capabilities: vec!["changes".into()],
+        capabilities: vec!["window".into()],
         settings: json!({}),
     };
-    let binding = store::Bindings::from([("changes".to_owned(), store::Binding::new("c2", "OPS"))]);
+    let binding = store::Bindings::from([("window".to_owned(), store::Binding::new("c2", "OPS"))]);
     let live = if bound_now { binding.clone() } else { store::Bindings::new() };
     let space =
         store::Application { id: "ops".into(), name: "Ops".into(), bindings: live, ..store::Application::default() };

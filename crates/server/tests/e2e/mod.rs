@@ -27,6 +27,13 @@ use tracker::Tracker;
 pub const CODE: &str = "code";
 pub const PATIENCE: Duration = Duration::from_secs(180);
 
+const CATALOG: &str = include_str!("catalog.json");
+
+pub fn declared(capability: &str) -> Vec<connectors::ActionSpec> {
+    let catalog: serde_json::Value = serde_json::from_str(CATALOG).expect("the test catalog reads");
+    serde_json::from_value(catalog[capability].clone()).expect("the test catalog lists actions")
+}
+
 pub async fn eventually<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {

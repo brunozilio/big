@@ -77,12 +77,6 @@ export function gitOf(ctx, repository) {
   return object(object(ctx.item.git)[repository ?? ""]);
 }
 
-export function issueOf(ctx, opts) {
-  const named = object(opts.sources).issue;
-  const provided = named ? object(ctx.output(named)).issue : ctx.provided("issue");
-  return opts.issue ?? provided ?? ctx.item.issue ?? sourcesOf(ctx, "issue")[0]?.subject ?? null;
-}
-
 export function branchOf(ctx, opts) {
   return opts.branch ?? ctx.item.branch ?? null;
 }

@@ -1,0 +1,2050 @@
+{
+ "tracker": [
+  {
+   "name": "tracker.create_issue",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "parent": {
+      "type": "string"
+     },
+     "labels": {
+      "type": "array"
+     },
+     "fields": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "changed": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "status"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.create_issue",
+    "version": 1,
+    "friendlyName": "Create issue"
+   },
+   "description": "Create an issue in the tracker and return its key and link.",
+   "reference": {
+    "kind": "issue",
+    "subject": "/result/ref",
+    "url": "/result/url"
+   }
+  },
+  {
+   "name": "tracker.issue",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "parent": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "impediment": {
+      "type": "object"
+     },
+     "subtasks": {
+      "type": "array"
+     },
+     "attachments": {
+      "type": "array"
+     },
+     "comments": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "ref",
+     "title",
+     "status",
+     "url"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.issue",
+    "version": 1,
+    "friendlyName": "Issue"
+   },
+   "description": "Read one issue: title, status, description and link."
+  },
+  {
+   "name": "tracker.comment",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue",
+     "body"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "created": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "body"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "body"
+   ],
+   "operation": {
+    "id": "tracker.comment",
+    "version": 1,
+    "friendlyName": "Comment"
+   },
+   "description": "Add a comment to an issue."
+  },
+  {
+   "name": "tracker.statuses",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.statuses",
+    "version": 1,
+    "friendlyName": "Statuses"
+   },
+   "description": "List the statuses an issue can be in, for a project."
+  },
+  {
+   "name": "tracker.transition",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "category": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "changed": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "status"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.transition",
+    "version": 1,
+    "friendlyName": "Transition"
+   },
+   "description": "Move an issue to another status."
+  },
+  {
+   "name": "tracker.schema",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "level": {
+         "type": "integer"
+        },
+        "children": {
+         "type": "array"
+        },
+        "statuses": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "id": {
+            "type": "string"
+           },
+           "category": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "name"
+          ]
+         }
+        },
+        "id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "level",
+        "children",
+        "statuses"
+       ]
+      }
+     },
+     "default": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "types"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.schema",
+    "version": 1,
+    "friendlyName": "Schema"
+   },
+   "description": "Describe the tracker's issue types and fields for a project."
+  },
+  {
+   "name": "tracker.set_impediment",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue",
+     "on"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "on": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "on"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "reason"
+   ],
+   "operation": {
+    "id": "tracker.set_impediment",
+    "version": 1,
+    "friendlyName": "Set impediment"
+   },
+   "description": "Flag an issue as blocked, or clear the flag, with a reason."
+  },
+  {
+   "name": "tracker.search",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "cursor": {
+      "type": "string"
+     },
+     "pick": {
+      "type": "boolean"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "issues": {
+      "type": "array"
+     },
+     "cursor": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issues"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.search",
+    "version": 1,
+    "friendlyName": "Search"
+   },
+   "description": "Search issues by text, project or status; page with the cursor."
+  },
+  {
+   "name": "tracker.projects",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "key": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "avatar": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "key",
+      "name"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.projects",
+    "version": 1,
+    "friendlyName": "Projects"
+   },
+   "description": "List the tracker's projects, optionally matching a query."
+  },
+  {
+   "name": "tracker.fields",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "key": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string"
+      },
+      "required": {
+       "type": "boolean"
+      },
+      "values": {
+       "type": "array"
+      }
+     },
+     "required": [
+      "key",
+      "name",
+      "type"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.fields",
+    "version": 1,
+    "friendlyName": "Fields"
+   },
+   "description": "List the fields an issue type has in a project."
+  },
+  {
+   "name": "tracker.update_issue",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "fields": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "issue"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "changed": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "status"
+    ]
+   },
+   "writes": true,
+   "idempotent": "native",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "title",
+    "description"
+   ],
+   "operation": {
+    "id": "tracker.update_issue",
+    "version": 1,
+    "friendlyName": "Update issue"
+   },
+   "description": "Change an issue's title, description or fields."
+  },
+  {
+   "name": "tracker.link_issues",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue",
+     "to"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "already": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "issue",
+     "to"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tracker.link_issues",
+    "version": 1,
+    "friendlyName": "Link issues"
+   },
+   "description": "Link one issue to another."
+  },
+  {
+   "name": "tracker.attach",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     },
+     "files": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "issue",
+     "files"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "attached": {
+      "type": "array"
+     },
+     "skipped": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "attached"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": true,
+   "operation": {
+    "id": "tracker.attach",
+    "version": 1,
+    "friendlyName": "Attach"
+   },
+   "description": "Attach files to an issue."
+  }
+ ],
+ "tests": [
+  {
+   "name": "tests.create_case",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "objective": {
+      "type": "string"
+     },
+     "precondition": {
+      "type": "string"
+     },
+     "labels": {
+      "type": "array"
+     },
+     "steps": {
+      "type": "array"
+     },
+     "folder": {
+      "type": "string"
+     },
+     "issue": {
+      "type": "string"
+     },
+     "issue_id": {
+      "type": [
+       "string",
+       "integer"
+      ]
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "created": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "title",
+     "url"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.create_case",
+    "version": 1,
+    "friendlyName": "Create case"
+   },
+   "description": "Create a test case linked to an issue."
+  },
+  {
+   "name": "tests.cases",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "issue": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "issue"
+    ]
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "ref": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "ref",
+      "title"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.cases",
+    "version": 1,
+    "friendlyName": "Cases"
+   },
+   "description": "List the test cases linked to an issue."
+  },
+  {
+   "name": "tests.create_cycle",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "issue": {
+      "type": "string"
+     },
+     "issue_id": {
+      "type": [
+       "string",
+       "integer"
+      ]
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref",
+     "url"
+    ]
+   },
+   "writes": true,
+   "idempotent": "native",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.create_cycle",
+    "version": 1,
+    "friendlyName": "Create cycle"
+   },
+   "description": "Create a test cycle."
+  },
+  {
+   "name": "tests.record",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "case": {
+      "type": "string"
+     },
+     "cycle": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "comment": {
+      "type": "string"
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "issue_id": {
+      "type": [
+       "string",
+       "integer"
+      ]
+     }
+    },
+    "required": [
+     "case",
+     "cycle",
+     "status"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref"
+    ]
+   },
+   "writes": true,
+   "idempotent": "native",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.record",
+    "version": 1,
+    "friendlyName": "Record"
+   },
+   "description": "Record a test case's result in a cycle."
+  },
+  {
+   "name": "tests.finish_cycle",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "cycle": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "cycle",
+     "status"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref"
+    ]
+   },
+   "writes": true,
+   "idempotent": "native",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.finish_cycle",
+    "version": 1,
+    "friendlyName": "Finish cycle"
+   },
+   "description": "Close a test cycle."
+  },
+  {
+   "name": "tests.projects",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "key": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "avatar": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "key",
+      "name"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "tests.projects",
+    "version": 1,
+    "friendlyName": "Projects"
+   },
+   "description": "List the test projects, optionally matching a query."
+  }
+ ],
+ "code": [
+  {
+   "name": "code.repos",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "ref": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      },
+      "default_branch": {
+       "type": "string"
+      },
+      "private": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "id",
+      "ref",
+      "name"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "description": "List the repositories the connection can see, optionally matching a query.",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "code.repos",
+    "version": 1,
+    "friendlyName": "Repos"
+   }
+  },
+  {
+   "name": "code.branches",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "default": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "name"
+     ]
+    }
+   },
+   "writes": false,
+   "idempotent": "native",
+   "description": "List a repository's branches.",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "code.branches",
+    "version": 1,
+    "friendlyName": "Branches"
+   }
+  },
+  {
+   "name": "code.git_credentials",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "username": {
+      "type": "string"
+     },
+     "password": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "username",
+     "password"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "description": "Give git credentials for a repository address.",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": true,
+   "visibility": "host",
+   "operation": {
+    "id": "code.git_credentials",
+    "version": 1,
+    "friendlyName": "Git credentials"
+   },
+   "secret": true
+  },
+  {
+   "name": "code.open_pull_request",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "head": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "base": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "draft": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "head",
+     "title"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "state": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "head": {
+      "type": "string"
+     },
+     "base": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "created": {
+      "type": "boolean"
+     },
+     "checks": {
+      "type": "array"
+     },
+     "reviews": {
+      "type": "array"
+     },
+     "merged": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "repo",
+     "number",
+     "state",
+     "url",
+     "head",
+     "base",
+     "title"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "title",
+    "body"
+   ],
+   "operation": {
+    "id": "code.open_pull_request",
+    "version": 1,
+    "friendlyName": "Open pull request"
+   },
+   "description": "Open a pull request from a branch.",
+   "reference": {
+    "kind": "pull_request",
+    "subject": "/result/ref",
+    "url": "/result/url",
+    "state": "/result/state",
+    "done": "/result/merged"
+   }
+  },
+  {
+   "name": "code.pull_request",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "pr": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pr"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "state": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "head": {
+      "type": "string"
+     },
+     "base": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "created": {
+      "type": "boolean"
+     },
+     "checks": {
+      "type": "array"
+     },
+     "reviews": {
+      "type": "array"
+     },
+     "merged": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref",
+     "repo",
+     "number",
+     "state",
+     "url",
+     "head",
+     "base",
+     "title"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "code.pull_request",
+    "version": 1,
+    "friendlyName": "Pull request"
+   },
+   "description": "Read a pull request: title, state, branches and link.",
+   "reference": {
+    "kind": "pull_request",
+    "subject": "/result/ref",
+    "url": "/result/url",
+    "state": "/result/state",
+    "done": "/result/merged"
+   }
+  },
+  {
+   "name": "code.files_diff",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "pr": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pr"
+    ]
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "code.files_diff",
+    "version": 1,
+    "friendlyName": "Files diff"
+   },
+   "description": "List the files a pull request changes, with their diffs."
+  },
+  {
+   "name": "code.review_comments",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "pr": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pr"
+    ]
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "code.review_comments",
+    "version": 1,
+    "friendlyName": "Review comments"
+   },
+   "description": "List the review comments on a pull request."
+  },
+  {
+   "name": "code.submit_review",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "pr": {
+      "type": "string"
+     },
+     "verdict": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array"
+     },
+     "agent": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pr",
+     "verdict"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "verdict": {
+      "type": "string"
+     },
+     "created": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "verdict"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "body"
+   ],
+   "operation": {
+    "id": "code.submit_review",
+    "version": 1,
+    "friendlyName": "Submit review"
+   },
+   "description": "Approve a pull request, request changes, or comment on it."
+  },
+  {
+   "name": "code.resolve_thread",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "thread": {
+      "type": "string"
+     },
+     "pr": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "thread"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "thread": {
+      "type": "string"
+     },
+     "resolved": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "thread",
+     "resolved"
+    ]
+   },
+   "writes": true,
+   "idempotent": "native",
+   "effects": [
+    "write"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "code.resolve_thread",
+    "version": 1,
+    "friendlyName": "Resolve thread"
+   },
+   "description": "Mark a review thread as resolved."
+  },
+  {
+   "name": "code.merge",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "pr": {
+      "type": "string"
+     },
+     "method": {
+      "type": "string"
+     },
+     "delete_branch": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pr"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "merged": {
+      "type": "boolean"
+     },
+     "sha": {
+      "type": "string"
+     },
+     "already": {
+      "type": "boolean"
+     },
+     "deleted": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "merged"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "code.merge",
+    "version": 1,
+    "friendlyName": "Merge"
+   },
+   "description": "Merge a pull request.",
+   "reference": {
+    "kind": "pull_request",
+    "subject": "/args/pr",
+    "done": "/result/merged"
+   }
+  },
+  {
+   "name": "code.pull_requests",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "code.pull_requests",
+    "version": 1,
+    "friendlyName": "Pull requests"
+   },
+   "description": "List the open pull requests of a repository."
+  },
+  {
+   "name": "code.merge_branches",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "base": {
+      "type": "string"
+     },
+     "head": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "base",
+     "head"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "merged": {
+      "type": "boolean"
+     },
+     "sha": {
+      "type": "string"
+     },
+     "already": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "merged"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "code.merge_branches",
+    "version": 1,
+    "friendlyName": "Merge branches"
+   },
+   "description": "Merge one branch into another."
+  }
+ ],
+ "pipelines": [
+  {
+   "name": "pipelines.runs",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "pipeline": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "pipelines.runs",
+    "version": 1,
+    "friendlyName": "Runs"
+   },
+   "description": "List the pipeline runs, newest first."
+  },
+  {
+   "name": "pipelines.run",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "run": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "run"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "pipeline": {
+      "type": "string"
+     },
+     "head": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "jobs": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "ref",
+     "state"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "pipelines.run",
+    "version": 1,
+    "friendlyName": "Run"
+   },
+   "description": "Read one pipeline run with its jobs and their states.",
+   "reference": {
+    "kind": "run",
+    "subject": "/result/ref",
+    "url": "/result/url",
+    "state": "/result/state"
+   }
+  },
+  {
+   "name": "pipelines.job_log",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "run": {
+      "type": "string"
+     },
+     "job": {
+      "type": "string"
+     },
+     "tail": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "run",
+     "job"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": true,
+   "sensitive": false,
+   "operation": {
+    "id": "pipelines.job_log",
+    "version": 1,
+    "friendlyName": "Job log"
+   },
+   "description": "Read the log of one job of a run."
+  },
+  {
+   "name": "pipelines.pending_deployments",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "run": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "run"
+    ]
+   },
+   "output_schema": {
+    "type": "array"
+   },
+   "writes": false,
+   "idempotent": "native",
+   "effects": [
+    "read"
+   ],
+   "risk": "low",
+   "reversible": true,
+   "untrusted": false,
+   "sensitive": false,
+   "operation": {
+    "id": "pipelines.pending_deployments",
+    "version": 1,
+    "friendlyName": "Pending deployments"
+   },
+   "description": "List the deployments of a run waiting for approval."
+  },
+  {
+   "name": "pipelines.review_deployment",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "run": {
+      "type": "string"
+     },
+     "decision": {
+      "type": "string"
+     },
+     "deployments": {
+      "type": "array"
+     },
+     "comment": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "run",
+     "decision"
+    ]
+   },
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "decision": {
+      "type": "string"
+     },
+     "deployments": {
+      "type": "array"
+     },
+     "already": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "decision",
+     "deployments"
+    ]
+   },
+   "writes": true,
+   "idempotent": "lookup",
+   "effects": [
+    "write"
+   ],
+   "risk": "medium",
+   "reversible": "compensate",
+   "untrusted": false,
+   "sensitive": false,
+   "freeText": [
+    "comment"
+   ],
+   "operation": {
+    "id": "pipelines.review_deployment",
+    "version": 1,
+    "friendlyName": "Review deployment"
+   },
+   "description": "Approve or reject a run's pending deployments."
+  }
+ ]
+}

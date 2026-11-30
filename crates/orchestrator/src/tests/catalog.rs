@@ -7,12 +7,12 @@ use super::*;
 fn declared(world: &World) {
     world.provider.declare(json!([
         {
-            "name": "fake.issue.created", "capability": "tracker", "source": "issue", "aliases": ["tracker.issue.created"],
+            "name": "fake.issue.created", "capability": "desk", "source": "issue", "aliases": ["desk.issue.created"],
             "schema": { "type": "object", "properties": { "title": { "type": "string" }, "type": { "type": "string" } } },
             "filters": ["type"]
         },
         {
-            "name": "fake.status.changed", "capability": "tracker", "source": "issue", "aliases": ["tracker.status.changed"],
+            "name": "fake.status.changed", "capability": "desk", "source": "issue", "aliases": ["desk.status.changed"],
             "schema": { "type": "object", "properties": { "to": { "type": "string" } } }
         }
     ]));
@@ -27,9 +27,9 @@ fn triggered(world: &World, name: &str, kind: &str) {
 
 fn created(title: &str) -> connectors::ExternalEvent {
     let mut event = super::restart::event("t1", "fake.issue.created", json!({ "title": title, "type": "Bug" }));
-    event.capability = Capability::from("tracker");
+    event.capability = Capability::from("desk");
     event.subject = "BIG-9".into();
-    event.aliases = vec!["tracker.issue.created".into()];
+    event.aliases = vec!["desk.issue.created".into()];
     event
 }
 
@@ -38,9 +38,9 @@ async fn a_trigger_on_an_event_nobody_declares_fails_the_load_naming_the_closest
     let world = World::new();
     declared(&world);
     triggered(&world, "typo", "fake.issue.creatd");
-    triggered(&world, "old", "tracker.issue.creatd");
+    triggered(&world, "old", "desk.issue.creatd");
     let kernel = world.start().await;
-    for (workflow, closest) in [("typo", "fake.issue.created"), ("old", "tracker.issue.created")] {
+    for (workflow, closest) in [("typo", "fake.issue.created"), ("old", "desk.issue.created")] {
         let error = kernel.loads(workflow).expect_err("refused").to_string();
         assert!(error.contains("no connector declares this event"), "{error}");
         assert!(error.contains(&format!("the closest is {closest}")), "{error}");
@@ -61,7 +61,7 @@ async fn a_trigger_on_the_old_name_and_on_the_new_one_both_fire_and_say_the_decl
 
     let world = World::new();
     declared(&world);
-    triggered(&world, "legacy", "tracker.issue.created");
+    triggered(&world, "legacy", "desk.issue.created");
     let kernel = world.start().await;
     assert_eq!(kernel.trigger(&created("Antiga")).expect("trigger"), 1, "the capability name answers too");
 }
@@ -80,7 +80,7 @@ async fn a_wait_on_the_old_name_wakes_on_the_renamed_event() {
     let world = World::new();
     declared(&world);
     let body =
-        "const e = await ctx.event(\"tracker.status.changed\", { to: \"Feito\" }); return ctx.pass({ kind: e.kind });";
+        "const e = await ctx.event(\"desk.status.changed\", { to: \"Feito\" }); return ctx.pass({ kind: e.kind });";
     let source = format!(
         "import {{ workflow, step }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"waits\", steps: [only()] }});\n"
     );
@@ -91,7 +91,7 @@ async fn a_wait_on_the_old_name_wakes_on_the_renamed_event() {
         |item: &WorkItem| item.pending_effects().any(|request| matches!(request.effect, Effect::WaitEvent { .. }));
     until(&kernel, &id, waiting).await;
     let mut moved = super::restart::event("s1", "fake.status.changed", json!({ "to": "Feito" }));
-    moved.aliases = vec!["tracker.status.changed".into()];
+    moved.aliases = vec!["desk.status.changed".into()];
     assert_eq!(kernel.deliver_event(&moved).expect("deliver"), 1);
     let item = ended(&kernel, &id).await;
     assert_eq!(output(&item)["data"], json!({ "kind": "fake.status.changed" }));
@@ -101,7 +101,7 @@ async fn a_wait_on_the_old_name_wakes_on_the_renamed_event() {
 async fn a_wait_on_the_old_name_registered_after_the_event_takes_the_one_already_seen() {
     let world = World::new();
     declared(&world);
-    let body = "const e = await ctx.event(\"tracker.status.changed\", { to: \"Feito\" }); return ctx.pass({ kind: e.kind, capability: e.capability });";
+    let body = "const e = await ctx.event(\"desk.status.changed\", { to: \"Feito\" }); return ctx.pass({ kind: e.kind, capability: e.capability });";
     let source = format!(
         "import {{ workflow, step }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"late\", steps: [only()] }});\n"
     );
@@ -119,11 +119,11 @@ async fn a_wait_on_the_old_name_registered_after_the_event_takes_the_one_already
         subject: "BIG-9".into(),
         data: json!({ "to": "Feito" }),
         at: jiff::Timestamp::now().as_millisecond(),
-        aliases: vec!["tracker.status.changed".into()],
-        capability: "tracker".into(),
+        aliases: vec!["desk.status.changed".into()],
+        capability: "desk".into(),
     };
     world.store().append(&id, &[domain::workflow::WorkflowEvent::ExternalObserved(seen)]).expect("observed");
     let kernel = world.start().await;
     let item = ended(&kernel, &id).await;
-    assert_eq!(output(&item)["data"], json!({ "kind": "fake.status.changed", "capability": "tracker" }));
+    assert_eq!(output(&item)["data"], json!({ "kind": "fake.status.changed", "capability": "desk" }));
 }

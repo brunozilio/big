@@ -21,7 +21,7 @@ export const resources: Resource[] = [
   },
   {
     name: "connectors",
-    description: "Read through every connection made in the app (trackers, code hosts, clouds, monitoring), without writing.",
+    description: "Read through every connection made in the app, without writing.",
     serves: [{ connector: "*", writes: false }],
   },
   {

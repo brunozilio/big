@@ -53,29 +53,35 @@ async fn without_a_declaration_the_name_in_the_configuration_is_the_default() {
 }
 
 const PROVIDED: &str = r#"
-import { workflow, step } from "sdk";
-import { issueOf } from "sdk/steps/context.js";
+import { workflow, step, statusResolver } from "sdk";
+statusResolver(async (scope, wanted) => {
+  const found = await scope.call("desk", "issue", { issue: scope.provided("ticket") });
+  return found.phases ? found.phases[wanted.phase] : null;
+});
+const ticketOf = (ctx, opts) => {
+  const named = opts.sources && opts.sources.ticket;
+  return (named ? (ctx.output(named) || {}).ticket : ctx.provided("ticket")) ?? null;
+};
 const filed = step({
   name: "filed",
-  provides: "issue",
+  provides: "ticket",
   async run(ctx) {
-    const made = await ctx.call("tracker", "create_issue", { project: "XP", title: ctx.item.title });
-    return ctx.pass({ issue: made.ref });
+    const made = await ctx.call("desk", "create_issue", { project: "XP", title: ctx.item.title });
+    return ctx.pass({ ticket: made.ref });
   },
 });
-const unsaid = step({ name: "unsaid", async run(ctx) { return ctx.pass({ issue: "NOT-1" }); } });
-const read = step({ name: "read", async run(ctx, opts) { return ctx.pass({ seen: issueOf(ctx, opts) }); } });
+const unsaid = step({ name: "unsaid", async run(ctx) { return ctx.pass({ ticket: "NOT-1" }); } });
+const read = step({ name: "read", async run(ctx, opts) { return ctx.pass({ seen: ticketOf(ctx, opts) }); } });
 export default workflow({
   name: "provided",
-  steps: [unsaid({ id: "ticket" }), filed({ id: "tracked" }), read({ id: "after", status: { category: "doing" } }), read({ id: "chosen", sources: { issue: "ticket" } })],
+  steps: [unsaid({ id: "ticket" }), filed({ id: "tracked" }), read({ id: "after", status: { phase: "doing" } }), read({ id: "chosen", sources: { ticket: "ticket" } })],
 });
 "#;
 
 const SILENT: &str = r#"
 import { workflow, step } from "sdk";
-import { issueOf } from "sdk/steps/context.js";
-const filed = step({ name: "filed", async run(ctx) { return ctx.pass({ issue: "XP-9" }); } });
-const read = step({ name: "read", async run(ctx, opts) { return ctx.pass({ seen: issueOf(ctx, opts) }); } });
+const filed = step({ name: "filed", async run(ctx) { return ctx.pass({ ticket: "XP-9" }); } });
+const read = step({ name: "read", async run(ctx) { return ctx.pass({ seen: ctx.provided("ticket") ?? null }); } });
 export default workflow({ name: "silent", steps: [filed({ id: "ticket" }), read({ id: "after" })] });
 "#;
 
@@ -84,15 +90,11 @@ fn seen(item: &WorkItem, step: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_step_that_declares_it_provides_the_issue_gives_it_to_the_steps_after_it_whatever_its_id() {
+async fn the_step_that_declares_what_it_provides_gives_it_to_the_steps_after_it_whatever_its_id() {
     let world = World::new();
     world.workflow("provided", PROVIDED);
-    world.provider.always("tracker.create_issue", json!({ "ref": "XP-1" }));
-    world.provider.always("tracker.issue", json!({ "type": "Task" }));
-    world.provider.always(
-        "tracker.schema",
-        json!({ "types": [{ "name": "Task", "statuses": [{ "name": "Em curso", "category": "doing" }] }] }),
-    );
+    world.provider.always("desk.create_issue", json!({ "ref": "XP-1" }));
+    world.provider.always("desk.issue", json!({ "phases": { "doing": "Em curso" } }));
     let kernel = world.start().await;
     let id = kernel.create_item("provided", json!({ "title": "Tela de pedidos" })).expect("item");
     let item = until(&kernel, &id, |item| item.is_ended() || item.impediment.is_some()).await;
@@ -100,12 +102,13 @@ async fn the_step_that_declares_it_provides_the_issue_gives_it_to_the_steps_afte
     assert_eq!(seen(&item, "after"), json!("XP-1"));
     assert_eq!(seen(&item, "chosen"), json!("NOT-1"));
     let calls = world.provider.calls.lock().expect("lock");
-    let moved = calls.iter().find(|(name, _, _)| name == "tracker.issue").map(|(_, args, _)| args.clone());
+    let moved = calls.iter().find(|(name, _, _)| name == "desk.issue").map(|(_, args, _)| args.clone());
     assert_eq!(moved.map(|args| args["issue"].clone()), Some(json!("XP-1")));
+    assert_eq!(item.status.as_deref(), Some("Em curso"), "the workflow's own resolver names the status");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_step_named_like_the_old_issue_step_provides_nothing_without_the_declaration() {
+async fn a_step_named_like_what_it_returns_provides_nothing_without_the_declaration() {
     let world = World::new();
     world.workflow("silent", SILENT);
     let kernel = world.start().await;

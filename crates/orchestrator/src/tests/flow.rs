@@ -11,7 +11,7 @@ export default workflow({
   name: "plain",
   async run(ctx, item) {
     const ran: Ran = await ctx.exec("printf oi");
-    const issue = await ctx.call("tracker", "issue", { issue: "K-1" });
+    const issue = await ctx.call("desk", "issue", { issue: "K-1" });
     const done = await ctx.agent("worker", `faça ${item.title}`);
     return { out: ran.stdout, call: issue.n, agent: done.text, session: done.session };
   },
@@ -41,13 +41,13 @@ async fn a_typescript_workflow_runs_each_effect_once_and_replays_without_repeati
     assert!(branch.starts_with(&format!("{}/", brand::COMMAND)), "{branch}");
     assert!(branch.ends_with(&id_tail[id_tail.len() - 6..]), "{branch}");
     assert!(request.session.cwd.ends_with(git::folder_for(&branch)));
-    let keys = world.provider.keys("tracker.issue");
+    let keys = world.provider.keys("desk.issue");
     assert_eq!(keys.len(), 1);
     assert!(keys[0].starts_with(&format!("{}:{id}/", brand::connectors::MARKER.get())));
     crash(kernel).await;
     let again = world.start().await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(world.provider.count("tracker.issue"), 1, "a replay never calls again");
+    assert_eq!(world.provider.count("desk.issue"), 1, "a replay never calls again");
     assert_eq!(world.engine.runs(), 1);
     assert_eq!(again.item(&id).expect("store"), Some(item));
 }
@@ -90,9 +90,9 @@ export default workflow({
   async run(ctx) {
     const both = await ctx.all([
       (left) => left.exec("printf a"),
-      (right) => right.call("tracker", "issue", { issue: "K-2" }),
+      (right) => right.call("desk", "issue", { issue: "K-2" }),
     ]);
-    const raced = await ctx.race([ctx.event("tracker.status.changed", { to: "Cancelado" }), ctx.sleep(30)]);
+    const raced = await ctx.race([ctx.event("desk.status.changed", { to: "Cancelado" }), ctx.sleep(30)]);
     const first = await ctx.any([(one) => one.exec("exit 0"), (two) => two.sleep(10000)]);
     return { a: both[0].stdout, b: both[1].n, raced: raced.index, first: first.index };
   },
@@ -160,7 +160,7 @@ export default workflow({
   name: "slow",
   async run(ctx) {
     try {
-      await ctx.call("tracker", "issue", { issue: "K-3" }, { timeout: 80 });
+      await ctx.call("desk", "issue", { issue: "K-3" }, { timeout: 80 });
       return "answered";
     } catch (error) {
       return error.kind;
@@ -173,7 +173,7 @@ export default workflow({
 async fn an_effect_past_its_timeout_resolves_as_timeout() {
     let world = World::new();
     world.workflow("slow", TIMEOUT);
-    world.provider.then("tracker.issue", Reply::Hang);
+    world.provider.then("desk.issue", Reply::Hang);
     let kernel = world.start().await;
     let id = kernel.create_item("slow", json!({})).expect("item");
     let item = ended(&kernel, &id).await;
@@ -316,8 +316,8 @@ import { workflow, step } from "sdk";
 const busca = step({
   name: "busca",
   async run(ctx) {
-    await ctx.call("tracker", "comment", { issue: "K-1", body: "oi" });
-    return ctx.pass(await ctx.call("tracker", "issue", { issue: "K-2" }));
+    await ctx.call("desk", "comment", { issue: "K-1", body: "oi" });
+    return ctx.pass(await ctx.call("desk", "issue", { issue: "K-2" }));
   },
 });
 export default workflow({ name: "calling", steps: [busca()] });
@@ -327,10 +327,10 @@ export default workflow({ name: "calling", steps: [busca()] });
 async fn a_running_step_shows_its_connector_calls_done_and_in_progress_named_as_each_action_declares() {
     let world = World::new();
     let named = connectors::descriptor::object(&[], &[]);
-    let comment = ActionSpec::read("tracker.comment", named, json!({}), looked());
+    let comment = ActionSpec::read("desk.comment", named, json!({}), looked());
     world.provider.shape(ActionSpec { label: "{issue}".into(), ..comment });
     world.workflow("calling", CALLING);
-    world.provider.then("tracker.issue", Reply::Hang);
+    world.provider.then("desk.issue", Reply::Hang);
     let kernel = world.start().await;
     let id = kernel.create_item("calling", json!({})).expect("item");
     until(&kernel, &id, |item| item.effects.len() == 2).await;
@@ -340,7 +340,7 @@ async fn a_running_step_shows_its_connector_calls_done_and_in_progress_named_as_
     let states: Vec<(&str, &str)> =
         calls.iter().filter_map(|call| Some((call["title"].as_str()?, call["state"].as_str()?))).collect();
     assert_eq!(states, [("comment · K-1", "ok"), ("issue", "running")], "an action that names nothing shows its own name");
-    assert_eq!(calls[0]["tag"], "tracker");
+    assert_eq!(calls[0]["tag"], "desk");
     assert!(calls[0]["output"].is_string() && calls[1].get("output").is_none(), "{calls:?}");
 }
 

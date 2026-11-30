@@ -11,7 +11,7 @@ export default workflow({
   name: "try",
   async run(ctx) {
     try {
-      const r = await ctx.call("tracker", "issue", { issue: "K" });
+      const r = await ctx.call("desk", "issue", { issue: "K" });
       return { ok: r.n };
     } catch (error) {
       return { failed: error.kind };
@@ -30,28 +30,28 @@ async fn tried(world: &World) -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn transient_errors_and_rate_limits_are_retried_and_permanent_ones_reach_the_workflow() {
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::transient("503")));
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::rate_limited(Duration::from_millis(5), "429")));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::transient("503")));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::rate_limited(Duration::from_millis(5), "429")));
     assert_eq!(tried(&world).await, json!({ "ok": 3 }));
-    let keys = world.provider.keys("tracker.issue");
+    let keys = world.provider.keys("desk.issue");
     assert!(keys.iter().all(|key| key == &keys[0]), "every try keeps the key");
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::permanent("404")));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::permanent("404")));
     assert_eq!(tried(&world).await, json!({ "failed": "permanent" }));
-    assert_eq!(world.provider.count("tracker.issue"), 1);
+    assert_eq!(world.provider.count("desk.issue"), 1);
     let world = World::new();
     for _ in 0..4 {
-        world.provider.then("tracker.issue", Reply::Fail(ActionError::transient("503")));
+        world.provider.then("desk.issue", Reply::Fail(ActionError::transient("503")));
     }
     assert_eq!(tried(&world).await, json!({ "failed": "transient" }));
-    assert_eq!(world.provider.count("tracker.issue"), 4, "the policy allows four tries");
+    assert_eq!(world.provider.count("desk.issue"), 4, "the policy allows four tries");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_auth_error_waits_for_a_human_to_reconnect_and_a_rerun_tries_again() {
     let world = World::new();
     world.workflow("try", TRY);
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::reconnect()));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::reconnect()));
     let kernel = world.start().await;
     let id = kernel.create_item("try", json!({})).expect("item");
     let blocked = until(&kernel, &id, |item| item.impediment.is_some()).await;
@@ -68,12 +68,12 @@ async fn an_auth_error_waits_for_a_human_to_reconnect_and_a_rerun_tries_again() 
 async fn a_call_the_connection_cannot_make_yet_becomes_an_impediment_with_its_reason() {
     let world = World::new();
     world.workflow("try", TRY);
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::blocked("Escolha o projeto.")));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::blocked("Escolha o projeto.")));
     let kernel = world.start().await;
     let id = kernel.create_item("try", json!({})).expect("item");
     let blocked = until(&kernel, &id, |item| item.impediment.is_some()).await;
     assert_eq!(blocked.impediment.and_then(|found| found.reason).as_deref(), Some("Escolha o projeto."));
-    assert_eq!(world.provider.count("tracker.issue"), 1, "not retried");
+    assert_eq!(world.provider.count("desk.issue"), 1, "not retried");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -81,7 +81,7 @@ async fn a_blocked_call_does_not_time_out_while_it_waits_and_runs_again_with_a_f
     let world = World::new();
     let source = TRY.replace("{ issue: \"K\" })", "{ issue: \"K\" }, { timeout: 300 })");
     world.workflow("try", &source);
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::blocked("Escolha o projeto.")));
+    world.provider.then("desk.issue", Reply::Fail(ActionError::blocked("Escolha o projeto.")));
     let kernel = world.start().await;
     let id = kernel.create_item("try", json!({})).expect("item");
     until(&kernel, &id, |item| item.impediment.is_some()).await;
@@ -258,24 +258,24 @@ async fn an_approved_plan_ends_a_planning_agent_even_if_it_would_keep_going() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_status_is_kept_and_sent_through_the_call_the_workflow_declares_for_its_origin() {
     let world = World::new();
-    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"tracker.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"tracker.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Fazendo\"); await ctx.impediment(true, \"travou\"); return null; } });");
+    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"desk.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"desk.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Fazendo\"); await ctx.impediment(true, \"travou\"); return null; } });");
     let kernel = world.start().await;
     let id = kernel.create_item("status", json!({ "sources": [{ "kind": "ticket", "subject": "K-7" }] })).expect("item");
     let item = ended(&kernel, &id).await;
     assert_eq!(item.status.as_deref(), Some("Fazendo"));
     let calls = world.provider.calls.lock().expect("lock").clone();
-    let transition = calls.iter().find(|(action, _, _)| action == "tracker.transition").expect("transition");
+    let transition = calls.iter().find(|(action, _, _)| action == "desk.transition").expect("transition");
     assert_eq!(transition.1, json!({ "issue": "K-7", "status": "Fazendo" }));
-    assert!(calls.iter().any(|(action, args, _)| action == "tracker.set_impediment" && args["reason"] == "travou"));
+    assert!(calls.iter().any(|(action, args, _)| action == "desk.set_impediment" && args["reason"] == "travou"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_status_the_tracker_board_does_not_have_does_not_stop_the_item() {
+async fn a_status_the_remote_board_does_not_have_does_not_stop_the_item() {
     let world = World::new();
     world
         .provider
-        .then("tracker.transition", Reply::Fail(ActionError::permanent("K-7 cannot go from Fazendo to Revisando")));
-    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"tracker.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"tracker.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Revisando\"); return \"seguiu\"; } });");
+        .then("desk.transition", Reply::Fail(ActionError::permanent("K-7 cannot go from Fazendo to Revisando")));
+    world.workflow("status", "import { workflow } from \"sdk\";\nconst reconcile = { kept: { on: \"ticket\", local: \"status\", reapply: { action: \"desk.transition\", args: { issue: \"$subject\", status: \"$local\" } } }, flag: { on: \"ticket\", local: \"impediment\", reapply: { action: \"desk.set_impediment\", args: { issue: \"$subject\", on: \"$local\", reason: \"$reason\" } } } };\nexport default workflow({ name: \"status\", reconcile, async run(ctx) { await ctx.status(\"Revisando\"); return \"seguiu\"; } });");
     let kernel = world.start().await;
     let id = kernel.create_item("status", json!({ "sources": [{ "kind": "ticket", "subject": "K-7" }] })).expect("item");
     let item = ended(&kernel, &id).await;
@@ -303,7 +303,7 @@ async fn a_new_item_gets_a_short_name_from_its_request() {
 async fn at_most_the_configured_number_of_items_work_at_once() {
     let mut world = World::new();
     world.parallel = 1;
-    world.provider.then("tracker.issue", Reply::Hang);
+    world.provider.then("desk.issue", Reply::Hang);
     world.workflow("try", TRY);
     let kernel = world.start().await;
     let first = kernel.create_item("try", json!({})).expect("item");
@@ -311,31 +311,31 @@ async fn at_most_the_configured_number_of_items_work_at_once() {
     until(&kernel, &first, |item| item.effects.len() == 1).await;
     until(&kernel, &second, |item| item.effects.len() == 1).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(world.provider.count("tracker.issue"), 1, "the second item waits for the only permit");
+    assert_eq!(world.provider.count("desk.issue"), 1, "the second item waits for the only permit");
 }
 
 fn subject(item: &crate::ItemSummary) -> Option<String> {
     item.origin.as_ref().map(|origin| origin.subject.clone())
 }
 
-const DELIVERY: &str = "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"delivery\", triggers: [on(\"tracker.issue.created\")], async run(ctx) { return await ctx.waitHuman([]); } });";
+const DELIVERY: &str = "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"delivery\", triggers: [on(\"desk.issue.created\")], async run(ctx) { return await ctx.waitHuman([]); } });";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
     let mut world = World::new();
     world.sync = true;
-    world.provider.declare(json!([{ "name": "fake.issue.created", "capability": "tracker", "source": "issue", "aliases": ["tracker.issue.created"] }]));
+    world.provider.declare(json!([{ "name": "fake.issue.created", "capability": "desk", "source": "issue", "aliases": ["desk.issue.created"] }]));
     world.workflow(
         "intake",
-        "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"intake\", triggers: [on(\"tracker.issue.created\", { status: \"A fazer\" })], async run(ctx) { return await ctx.waitHuman([]); } });",
+        "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"intake\", triggers: [on(\"desk.issue.created\", { status: \"A fazer\" })], async run(ctx) { return await ctx.waitHuman([]); } });",
     );
     world.builtins.push(("workflows/delivery.ts", DELIVERY));
     let kernel = world.start().await;
     assert!(kernel.health().is_some());
     let mut created =
         super::restart::event("t1", "fake.issue.created", json!({ "status": "A fazer", "title": "Nova" }));
-    created.aliases = vec!["tracker.issue.created".into()];
-    created.capability = Capability::from("tracker");
+    created.aliases = vec!["desk.issue.created".into()];
+    created.capability = Capability::from("desk");
     created.subject = "K-9".into();
     assert_eq!(kernel.trigger(&created).expect("trigger"), 1);
     assert_eq!(kernel.trigger(&created).expect("trigger"), 0, "one item per subject");
@@ -354,7 +354,7 @@ async fn a_trigger_creates_one_item_per_subject_and_the_sync_reports_health() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pull_request_trigger_keeps_a_typed_source_and_no_issue() {
+async fn a_trigger_without_a_declared_source_names_the_capability_and_keeps_no_issue() {
     let world = World::new();
     world.workflow(
         "reviews",
@@ -370,7 +370,7 @@ async fn a_pull_request_trigger_keeps_a_typed_source_and_no_issue() {
     assert_eq!(items[0].title, "Ajustar cache");
     assert_eq!(subject(&items[0]).as_deref(), Some("o/r#12"));
     let kept = kernel.item(&items[0].id).expect("store").expect("item");
-    assert_eq!(kept.input["sources"], json!([{ "kind": "pull_request", "connection": "c1", "subject": "o/r#12" }]));
+    assert_eq!(kept.input["sources"], json!([{ "kind": opened.capability, "connection": "c1", "subject": "o/r#12" }]));
     assert!(kept.input["issue"].is_null() && kept.input["connection"].is_null());
 }
 
@@ -410,8 +410,8 @@ async fn an_ai_provider_out_of_quota_stops_the_item_with_the_reason_instead_of_f
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_tried_again_after_a_failure_is_the_current_one() {
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::permanent("404")));
-    let body = "const r = await ctx.call(\"tracker\", \"issue\", { issue: \"K\" }); await ctx.waitHuman([]); return ctx.pass(r);";
+    world.provider.then("desk.issue", Reply::Fail(ActionError::permanent("404")));
+    let body = "const r = await ctx.call(\"desk\", \"issue\", { issue: \"K\" }); await ctx.waitHuman([]); return ctx.pass(r);";
     let source = format!(
         "import {{ workflow, step }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"again\", steps: [only()] }});\n"
     );
@@ -438,8 +438,8 @@ async fn a_step_tried_again_after_a_failure_is_the_current_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_step_the_person_skips_shows_as_skipped() {
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::permanent("404")));
-    let source = "import { workflow, step } from \"sdk\";\nconst only = step({ name: \"only\", async run(ctx) { return ctx.pass(await ctx.call(\"tracker\", \"issue\", { issue: \"K\" })); } });\nconst after = step({ name: \"after\", async run(ctx) { return ctx.pass(1); } });\nexport default workflow({ name: \"skip\", steps: [only(), after()] });\n";
+    world.provider.then("desk.issue", Reply::Fail(ActionError::permanent("404")));
+    let source = "import { workflow, step } from \"sdk\";\nconst only = step({ name: \"only\", async run(ctx) { return ctx.pass(await ctx.call(\"desk\", \"issue\", { issue: \"K\" })); } });\nconst after = step({ name: \"after\", async run(ctx) { return ctx.pass(1); } });\nexport default workflow({ name: \"skip\", steps: [only(), after()] });\n";
     world.workflow("skip", source);
     let kernel = world.start().await;
     let id = kernel.create_item("skip", json!({})).expect("item");
@@ -482,8 +482,8 @@ async fn a_session_counts_as_running_only_while_its_item_s_agent_works() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_earlier_attempt_shows_its_own_conversation() {
     let world = World::new();
-    world.provider.then("tracker.issue", Reply::Fail(ActionError::permanent("404")));
-    let body = "await ctx.agent(\"worker\", \"faça\"); return ctx.pass(await ctx.call(\"tracker\", \"issue\", { issue: \"K\" }));";
+    world.provider.then("desk.issue", Reply::Fail(ActionError::permanent("404")));
+    let body = "await ctx.agent(\"worker\", \"faça\"); return ctx.pass(await ctx.call(\"desk\", \"issue\", { issue: \"K\" }));";
     let source = format!(
         "import {{ workflow, step }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"talks\", steps: [only()] }});\n"
     );

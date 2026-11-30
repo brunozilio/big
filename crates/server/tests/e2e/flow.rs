@@ -1,7 +1,12 @@
 use super::Hub;
 
 pub const STEPS: &str = r#"
-import { step, chat, markdown, actions, form, logs, pipeline, change, review as reviewing, merge as merging } from "sdk";
+import { step, chat, markdown, actions, form, logs } from "sdk";
+const block = (type, fields) => Object.freeze({ type, ...fields });
+const change = (ref) => block("change", { change: ref, capability: "code" });
+const reviewing = (ref) => block("review", { change: ref, capability: "code" });
+const merging = (ref, methods) => block("merge", { change: ref, capability: "code", methods: methods || [] });
+const pipeline = (run) => block("pipeline", { run: String(run ?? ""), capability: "pipelines", gate: null });
 import { defined, feedbackText, gitOf, object, repositoriesOf, writableOf } from "sdk/steps/context.js";
 
 const FINISHED = ["passed", "failed", "cancelled", "skipped"];

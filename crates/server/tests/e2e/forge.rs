@@ -305,7 +305,7 @@ impl Provider for Forge {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [connectors::contracts::actions_of("code"), connectors::contracts::actions_of("pipelines")].concat(),
+            actions: [super::declared("code"), super::declared("pipelines")].concat(),
         }
     }
 

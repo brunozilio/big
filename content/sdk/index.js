@@ -2,7 +2,7 @@ const IDLE_TICKS = 1000;
 const MOST_TICKS = 1000000;
 const ROOT = "main";
 
-const registry = { workflows: new Map(), steps: new Map() };
+const registry = { workflows: new Map(), steps: new Map(), status: null };
 
 export class EffectError extends Error {
   constructor(kind, message, data, seq) {
@@ -42,23 +42,7 @@ class Nondeterminism extends Error {
 const block = (type, fields) => Object.freeze({ type, ...fields });
 
 export const chat = (session, options) => block("chat", { session, composer: Boolean(options && options.composer) });
-export const issue = (ref, options) => block("issue", { key: String(ref ?? ""), capability: (options && options.capability) || "tracker", comment: true });
-const changeOf = (ref, options) => ({ change: ref, capability: (options && options.capability) || "code" });
-export const change = (ref, options) => block("change", changeOf(ref, options));
-export const review = (ref, options) =>
-  block("review", options && options.session ? { ...changeOf(ref, options), session: options.session } : changeOf(ref, options));
-export const pipeline = (run, options) => block("pipeline", { run: String(run ?? ""), capability: (options && options.capability) || "pipelines", gate: null });
-export const merge = (ref, methods, options) => block("merge", { ...changeOf(ref, options), methods: methods || [] });
-export const findingList = (fields) => block("findings", { capability: "security", ...(fields || {}) });
-export const qualityReport = (fields) => block("quality", { capability: "quality", ...(fields || {}) });
 export const markdown = (text) => block("markdown", { text: String(text === undefined ? "" : text) });
-export const testCases = (list, options) =>
-  block("cases", {
-    cases: Array.isArray(list) ? list : [],
-    session: (options && options.session) || null,
-    approve: (options && options.approve) || null,
-    changes: (options && options.changes) || null,
-  });
 export const logs = (input) =>
   Array.isArray(input) ? block("logs", { commands: input }) : block("logs", { text: String(input === undefined ? "" : input) });
 export const form = (fields, options) => {
@@ -67,17 +51,6 @@ export const form = (fields, options) => {
   if (chosen.title) extra.title = String(chosen.title);
   if (chosen.submit) extra.submit = String(chosen.submit);
   return block("form", { fields: fields || [], ...extra });
-};
-export const stages = (list) => block("stages", { stages: Array.isArray(list) ? list : [] });
-export const tasks = (list, options) => {
-  const chosen = options || {};
-  return block("tasks", {
-    tasks: Array.isArray(list) ? list : [],
-    kinds: chosen.kinds || [],
-    locked: Boolean(chosen.locked),
-    environment: chosen.environment || null,
-    owners: Array.isArray(chosen.owners) ? chosen.owners : [],
-  });
 };
 export const actions = (buttons) =>
   block("actions", {
@@ -533,12 +506,6 @@ function plain(value) {
   }
 }
 
-function trackedBy(item, application) {
-  if (item.issue) return {};
-  const bound = statusObject(statusObject(statusObject(application).bindings).tracker);
-  return { project: bound.connection && bound.value ? bound.value : undefined, connection: bound.connection && bound.value ? bound.connection : undefined };
-}
-
 function seenBy(runtime, scope) {
   const key = `${scope.branch}|${scope.step}|${scope.attempt}`;
   if (Object.prototype.hasOwnProperty.call(runtime.seen, key)) return runtime.seen[key];
@@ -551,7 +518,7 @@ function opened(ctx, call, kind, from) {
   const extra = call.type === "group" ? { group: true } : {};
   const application = seenBy(ctx.runtime, scope);
   const item = ctx.runtime.item;
-  if (application && application !== item.application) scope.view = Object.freeze({ ...item, ...trackedBy(item, application), application });
+  if (application && application !== item.application) scope.view = Object.freeze({ ...item, application });
   const seen = application ? { application } : {};
   ctx.runtime.signal(scope, "step.started", { type: kind, options: plain(call.options), ...extra, ...seen });
   return scope;
@@ -571,70 +538,21 @@ function statusObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-const sameStatus = (left, right) => typeof left === "string" && typeof right === "string" && left.toLowerCase() === right.toLowerCase();
-
 export function wantsStatus(value) {
   if (typeof value === "string") return value !== "";
-  const wanted = statusObject(value);
-  return typeof wanted.category === "string" || Object.keys(statusObject(wanted.byType)).length > 0;
+  return Object.keys(statusObject(value)).length > 0;
 }
 
-export function transitionArgs(value) {
-  if (typeof value === "string") return value ? { status: value } : null;
-  const wanted = statusObject(value);
-  return typeof wanted.category === "string" ? { category: wanted.category } : null;
-}
-
-function untracked(item) {
-  const found = statusObject(item);
-  const application = statusObject(found.application);
-  const bound = statusObject(statusObject(application.bindings).tracker);
-  return Boolean(application.id) && !found.connection && !(bound.connection && bound.value);
-}
-
-async function quietStatus(work) {
-  try {
-    return statusObject(await work());
-  } catch {
-    return {};
-  }
-}
-
-function statusIssue(scope) {
-  const item = statusObject(scope.item);
-  if (item.issue) return String(item.issue);
-  const provided = scope.provided("issue");
-  return provided ? String(provided) : null;
-}
-
-function statusByType(wanted, type) {
-  const named = Object.entries(statusObject(wanted.byType)).find(([name]) => sameStatus(name, type));
-  return named && typeof named[1] === "string" ? named[1] : null;
-}
-
-function statusIn(statuses, category) {
-  const matching = statuses.map(plain).filter((status) => status.category === category && status.name);
-  const chosen = category === "done" ? matching[matching.length - 1] : matching[0];
-  return chosen ? chosen.name : null;
+export function statusResolver(resolve) {
+  registry.status = typeof resolve === "function" ? resolve : null;
 }
 
 export async function resolveStatus(scope, value) {
   if (typeof value === "string") return value || null;
-  const wanted = statusObject(value);
-  const options = { optional: true };
-  const issue = statusIssue(scope);
-  if (!issue && untracked(scope.item)) return null;
-  const found = issue ? await quietStatus(() => scope.call("tracker", "issue", { issue }, options)) : {};
-  const type = found.type ?? null;
-  const fixed = type ? statusByType(wanted, type) : null;
-  if (fixed) return fixed;
-  if (typeof wanted.category !== "string") return null;
-  const project = found.project ?? statusObject(scope.item).project;
-  const schema = await quietStatus(() => scope.call("tracker", "schema", project ? { project } : {}, options));
-  const types = Array.isArray(schema.types) ? schema.types.map(plain) : [];
-  const kind = types.find((entry) => sameStatus(entry.name, type)) ?? types.find((entry) => sameStatus(entry.name, schema.default)) ?? types[0];
-  return statusIn(Array.isArray(statusObject(kind).statuses) ? kind.statuses : [], wanted.category);
+  const found = registry.status ? await registry.status(scope, value) : null;
+  return typeof found === "string" && found ? found : null;
 }
+
 
 export async function applyStatus(scope, value) {
   if (!wantsStatus(value)) return;

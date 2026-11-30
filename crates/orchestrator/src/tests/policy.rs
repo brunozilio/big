@@ -9,7 +9,7 @@ export default workflow({
   name: "linking",
   async run(ctx) {
     try {
-      const done = await ctx.call("tracker", "link_issues", { issue: "K-1", to: "K-2" });
+      const done = await ctx.call("desk", "link_issues", { issue: "K-1", to: "K-2" });
       return { linked: done.n };
     } catch (error) {
       return { kind: error.kind, message: error.message };
@@ -50,19 +50,19 @@ async fn linked(world: &World) -> (Handle, ItemId) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deny_rule_in_the_list_stops_a_workflow_call_before_it_reaches_the_connector() {
-    listing(vec![Rule::new(Grant::Tool(tool("tracker.link_issues")), Behavior::Deny)]);
+    listing(vec![Rule::new(Grant::Tool(tool("desk.link_issues")), Behavior::Deny)]);
     let world = World::new();
     let (kernel, id) = linked(&world).await;
     let answer = output(&ended(&kernel, &id).await);
     assert_eq!(answer["kind"], "permanent", "{answer}");
     let message = answer["message"].as_str().unwrap_or_default();
     assert!(message.contains("blocked_by_policy") && message.contains("denied by the permission list"), "{answer}");
-    assert_eq!(world.provider.count("tracker.link_issues"), 0);
+    assert_eq!(world.provider.count("desk.link_issues"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_rule_puts_a_permission_on_the_item_and_the_call_runs_once_a_person_allows_it() {
-    listing(vec![Rule::new(Grant::Tool(tool("tracker.link_issues")), Behavior::Ask)]);
+    listing(vec![Rule::new(Grant::Tool(tool("desk.link_issues")), Behavior::Ask)]);
     let world = World::new();
     let (kernel, id) = linked(&world).await;
     let asked = first_ask(&kernel).await;
@@ -72,9 +72,9 @@ async fn an_ask_rule_puts_a_permission_on_the_item_and_the_call_runs_once_a_pers
     };
     assert_eq!(
         (named.as_str(), subject.as_str(), *rememberable),
-        (tool("tracker.link_issues").as_str(), "tracker.link_issues", false)
+        (tool("desk.link_issues").as_str(), "desk.link_issues", false)
     );
-    assert_eq!(world.provider.count("tracker.link_issues"), 0, "nothing runs before the answer");
+    assert_eq!(world.provider.count("desk.link_issues"), 0, "nothing runs before the answer");
     kernel.answer_ask(&asked.ask.id, &Decision::Allow).expect("answer");
     assert_eq!(output(&ended(&kernel, &id).await), json!({ "linked": 1 }));
     assert!(kernel.asks().is_empty());
@@ -82,15 +82,15 @@ async fn an_ask_rule_puts_a_permission_on_the_item_and_the_call_runs_once_a_pers
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_who_refuses_the_ask_blocks_the_call() {
-    listing(vec![Rule::new(Grant::Tool(tool("tracker.link_issues")), Behavior::Ask)]);
+    listing(vec![Rule::new(Grant::Tool(tool("desk.link_issues")), Behavior::Ask)]);
     let world = World::new();
     let (kernel, id) = linked(&world).await;
     let asked = first_ask(&kernel).await;
     kernel.answer_ask(&asked.ask.id, &Decision::Deny).expect("answer");
     let answer = output(&ended(&kernel, &id).await);
     let message = answer["message"].as_str().unwrap_or_default();
-    assert_eq!(message, format!("declined: {} was refused by the person asked.", tool("tracker.link_issues")));
-    assert_eq!(world.provider.count("tracker.link_issues"), 0);
+    assert_eq!(message, format!("declined: {} was refused by the person asked.", tool("desk.link_issues")));
+    assert_eq!(world.provider.count("desk.link_issues"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -114,7 +114,7 @@ export default workflow({
   name: "hiding",
   async run(ctx) {
     try {
-      await ctx.call("tracker", "comment", { issue: "K-1", text: "ok\u202Eexe" });
+      await ctx.call("desk", "comment", { issue: "K-1", text: "ok\u202Eexe" });
       return "sent";
     } catch (error) {
       return { kind: error.kind, message: error.message };
@@ -125,7 +125,7 @@ export default workflow({
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelling_the_item_ends_the_wait_for_a_person() {
-    listing(vec![Rule::new(Grant::Tool(tool("tracker.link_issues")), Behavior::Ask)]);
+    listing(vec![Rule::new(Grant::Tool(tool("desk.link_issues")), Behavior::Ask)]);
     let world = World::new();
     let (kernel, id) = linked(&world).await;
     first_ask(&kernel).await;
@@ -134,12 +134,12 @@ async fn cancelling_the_item_ends_the_wait_for_a_person() {
     assert!(matches!(item.ending, Some(domain::workflow::Ending::Cancelled { .. })), "{:?}", item.ending);
     let cleared = eventually(|| kernel.asks().is_empty().then_some(())).await;
     assert!(cleared.is_some(), "the ask leaves with the item");
-    assert_eq!(world.provider.count("tracker.link_issues"), 0);
+    assert_eq!(world.provider.count("desk.link_issues"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_routine_has_no_one_to_ask_so_an_ask_rule_refuses() {
-    listing(vec![Rule::new(Grant::Tool(tool("tracker.link_issues")), Behavior::Ask)]);
+    listing(vec![Rule::new(Grant::Tool(tool("desk.link_issues")), Behavior::Ask)]);
     let world = World::new();
     world.workflow("linking", LINKING);
     let kernel = world.start().await;
@@ -149,7 +149,7 @@ async fn a_routine_has_no_one_to_ask_so_an_ask_rule_refuses() {
     let message = answer["message"].as_str().unwrap_or_default();
     assert!(message.starts_with("unavailable: ") && message.contains("asks a person first"), "{answer}");
     assert!(kernel.asks().is_empty());
-    assert_eq!(world.provider.count("tracker.link_issues"), 0);
+    assert_eq!(world.provider.count("desk.link_issues"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -163,5 +163,5 @@ async fn the_safety_floor_bars_a_workflow_call_no_one_can_approve() {
     let message = answer["message"].as_str().unwrap_or_default();
     assert!(message.contains("blocked_by_policy") && message.contains("safety floor"), "{answer}");
     assert!(kernel.asks().is_empty());
-    assert_eq!(world.provider.count("tracker.comment"), 0);
+    assert_eq!(world.provider.count("desk.comment"), 0);
 }

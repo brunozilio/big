@@ -12,9 +12,9 @@ import { workflow } from "sdk";
 export default workflow({
   name: "forwarding",
   async run(ctx) {
-    const issue = await ctx.call("tracker", "issue", { key: "K-1" });
+    const issue = await ctx.call("desk", "issue", { key: "K-1" });
     try {
-      const sent = await ctx.call("tracker", "comment", { issue: "K-2", text: issue.title });
+      const sent = await ctx.call("desk", "comment", { issue: "K-2", text: issue.title });
       return { sent: sent.n };
     } catch (error) {
       return { kind: error.kind, message: error.message };
@@ -29,16 +29,16 @@ fn shaped(world: &World, untrusted: bool, output: Option<&str>, risk: Risk) {
     let reading = Profile::new(vec![Kind::Read], Risk::Low, Reversible::Yes, untrusted, true);
     let issue = ActionSpec {
         output_level: output.map(str::to_owned),
-        ..ActionSpec::read("tracker.issue", object(&[], &[]), json!({}), reading)
+        ..ActionSpec::read("desk.issue", object(&[], &[]), json!({}), reading)
     };
     let sending = Profile::new(vec![Kind::SendExternal], risk, Reversible::No, false, false);
     let comment = ActionSpec {
         max_input_level: Some("internal".into()),
-        ..ActionSpec::write("tracker.comment", object(&[], &[]), json!({}), Idempotency::Lookup, sending)
+        ..ActionSpec::write("desk.comment", object(&[], &[]), json!({}), Idempotency::Lookup, sending)
     };
     world.provider.shape(issue);
     world.provider.shape(comment);
-    world.provider.always("tracker.issue", json!({ "title": "salary table" }));
+    world.provider.always("desk.issue", json!({ "title": "salary table" }));
 }
 
 fn shipped_list() {
@@ -64,8 +64,8 @@ async fn a_confidential_read_sent_past_an_internal_ceiling_asks_with_the_reason(
         panic!("a crossing is a permission: {asked:?}");
     };
     assert!(!rememberable);
-    assert!(subject.contains("confidential data read from Fake tracker.issue past its internal ceiling"), "{subject}");
-    assert_eq!(world.provider.count("tracker.comment"), 0, "nothing leaves before the answer");
+    assert!(subject.contains("confidential data read from Fake desk.issue past its internal ceiling"), "{subject}");
+    assert_eq!(world.provider.count("desk.comment"), 0, "nothing leaves before the answer");
     let item = kernel.item(&id).expect("item").expect("there");
     let read = reads(&item);
     assert_eq!(read.len(), 1);
@@ -85,9 +85,9 @@ async fn a_risky_action_after_external_content_asks_and_a_routine_refuses_it() {
     let answer = output(&ended(&kernel, &id).await);
     let message = answer["message"].as_str().unwrap_or_default();
     assert!(message.starts_with("unavailable: "), "{answer}");
-    assert!(message.contains("acts after reading external content from Fake tracker.issue"), "{answer}");
+    assert!(message.contains("acts after reading external content from Fake desk.issue"), "{answer}");
     assert!(kernel.asks().is_empty());
-    assert_eq!(world.provider.count("tracker.comment"), 0);
+    assert_eq!(world.provider.count("desk.comment"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
