@@ -171,3 +171,27 @@ async fn a_role_without_use_answers_nothing_and_pairs_no_device_but_keeps_its_ow
     let (status, body) = send(&world, &rui, Method::POST, "/api/relay/pairing", Some(json!({}))).await;
     assert_ne!(status, StatusCode::FORBIDDEN, "{body}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_role_given_by_hand_stops_counting_once_the_person_comes_from_sso() {
+    let world = shared_world().await;
+    let duda = signed(&world, "duda", "duda@example.com");
+    let user = UserId("u-duda".into());
+    world.store.set_roles(&user, "assigned", &["admin".to_owned(), author()]).expect("by hand");
+    let (_, me) = send(&world, &duda, Method::GET, "/api/auth/me", None).await;
+    assert_eq!(me["admin"], true, "{me}");
+    world.store.mark_external(&user).expect("external");
+    world.store.set_roles(&user, "sso", &[member()]).expect("sso");
+    let (_, me) = send(&world, &duda, Method::GET, "/api/auth/me", None).await;
+    assert_eq!((&me["roles"], &me["admin"]), (&json!([member()]), &json!(false)), "{me}");
+    for path in ["/api/library", "/api/admin/audit"] {
+        let (status, body) = send(&world, &duda, Method::GET, path, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path} {body}");
+    }
+    world.store.set_roles(&user, "sso", &[]).expect("no group");
+    let (_, me) = send(&world, &duda, Method::GET, "/api/auth/me", None).await;
+    assert_eq!(me["roles"], json!([member()]), "{me}");
+    world.store.set_roles(&user, "sso", &[author()]).expect("sso");
+    let (status, _) = send(&world, &duda, Method::GET, "/api/library", None).await;
+    assert_eq!(status, StatusCode::OK);
+}

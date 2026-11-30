@@ -99,7 +99,8 @@ function paged<T extends { id: string }>(rows: T[], key: (row: T) => string, tex
 }
 
 function detail(state: DirectoryState, entry: Entry, role: GroupRole | null = null): DirectoryPersonDetail {
-  const { assigned = [], sso = [], ...shown } = entry
+  const { assigned: given = [], sso = [], ...shown } = entry
+  const assigned = entry.external ? [] : given
   return { ...shown, self: entry.id === state.me, role, standing: standingOf(state, entry, assigned, sso) }
 }
 

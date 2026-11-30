@@ -18,7 +18,9 @@ impl Store {
     pub fn roles_of(&self, user: &UserId) -> Result<Vec<HeldRole>> {
         self.read(|conn| {
             let rows = conn.query(
-                "SELECT \"user\", source, role FROM user_roles WHERE \"user\" = ?1 ORDER BY source, role",
+                "SELECT \"user\", source, role FROM user_roles WHERE \"user\" = ?1 \
+                 AND (source = 'sso' OR NOT EXISTS (SELECT 1 FROM users WHERE id = ?1 AND external = 1)) \
+                 ORDER BY source, role",
                 args![user.as_str()],
             )?;
             Ok(rows.iter().map(held).collect::<database::Result<_>>()?)
