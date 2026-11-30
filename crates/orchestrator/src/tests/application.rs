@@ -39,6 +39,7 @@ fn call(store: &Arc<Store>, cwd: &std::path::Path, input: &serde_json::Value) ->
 
 #[test]
 fn an_agent_adds_a_new_repository_to_its_application_with_the_application_s_code_connection() {
+    crate::kinds::declared_for_tests();
     let dir = tempfile::tempdir().expect("dir");
     let web = dir.path().join("web");
     let api = dir.path().join("api");
@@ -92,4 +93,18 @@ fn later_steps_see_the_application_as_it_is_now_not_as_it_was_when_the_item_bega
     assert_eq!(seen["title"], "x");
     let other = json!({ "application": { "id": "gone", "repositories": [{ "id": "k" }] } });
     assert_eq!(live(&store, &other), other);
+}
+
+#[test]
+fn with_no_declared_naming_binding_the_repo_given_by_the_agent_binds_nothing() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = stored(&dir.path().to_string_lossy());
+    let api = dir.path().join("api");
+    std::fs::create_dir_all(&api).expect("api");
+    let input = json!({ "directory": api.to_string_lossy(), "repo": "acme/api" });
+    let outcome = call(&store, dir.path(), &input);
+    assert!(!outcome.is_error, "{}", outcome.content);
+    let application = store.application("app").expect("read").expect("there");
+    let added = application.repositories.last().expect("added");
+    assert!(added.bindings.is_empty(), "{:?}", added.bindings);
 }

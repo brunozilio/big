@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use connectors::contracts::code;
+use connectors::contracts;
 use serde_json::json;
 use store::{Application, Repository};
 
@@ -126,7 +126,9 @@ pub async fn credentials(
     let key = format!("{}:{}", brand::connectors::MARKER, random_id()?);
     let hub = &ctx.backend.connectors;
     let asked = json!({ "url": url });
-    let found = hub.call(&crate::calls::connection(&record), &record.settings, code::GIT_CREDENTIALS, &asked, &key).await?;
+    let host = record.capabilities.iter().find(|capability| contracts::is_git_host(capability)).ok_or_else(missing)?;
+    let action = contracts::git_credentials_of(host);
+    let found = hub.call(&crate::calls::connection(&record), &record.settings, &action, &asked, &key).await?;
     let (user, password) =
         (found["username"].as_str().unwrap_or_default(), found["password"].as_str().unwrap_or_default());
     if user.is_empty() || password.is_empty() {

@@ -73,3 +73,5 @@ export function fields({ language }: { language?: string } = {}): Field[] {
 
 export const closing =
   "When a repository has no command listed, discover from its files how it runs, is verified and runs its end-to-end suite. If you create a repository or service that is not in this list, or find out how one of them runs or is verified, record it with `AddRepository` before you finish.";
+
+export const named = "code";

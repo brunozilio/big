@@ -8,12 +8,6 @@ use crate::descriptor::ActionSpec;
 
 pub const MCP: &str = "mcp";
 
-pub const CODE: &str = "code";
-
-pub mod code {
-    pub const GIT_CREDENTIALS: &str = "code.git_credentials";
-}
-
 pub const OPTIONS: &str = "options";
 
 pub fn options_of(capability: &str) -> String {

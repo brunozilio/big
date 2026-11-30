@@ -72,7 +72,8 @@ impl Checkout {
 
 fn checkout(repository: &Value) -> Checkout {
     let directory = Some(text(repository, "directory")).filter(|dir| !dir.is_empty()).map(PathBuf::from);
-    let named = text(&repository["bindings"][connectors::contracts::CODE], "value");
+    let capability = crate::kinds::named();
+    let named = if capability.is_empty() { String::new() } else { text(&repository["bindings"][&capability], "value") };
     let folder = directory.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
     let name = if named.is_empty() { folder.unwrap_or_default() } else { named };
     Checkout {

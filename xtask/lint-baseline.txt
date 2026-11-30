@@ -61,9 +61,10 @@ dev-term crates/server/src/items.rs: pull request: let found = hub.call(&connect
 dev-term crates/server/src/lib.rs: git: pub use workspaces::HELPER_COMMAND as GIT_CREDENTIAL_COMMAND;
 dev-term crates/server/src/workspaces.rs: git: if !folder.join(".git").exists() {
 dev-term crates/server/src/workspaces.rs: git: let (owner, connection) = ctx.backend.store.git_token(&token)?.ok_or_else(missing)?;
-dev-term crates/server/src/workspaces.rs: git: let found = hub.call(&crate::calls::connection(&record), &record.settings, code::GIT_CREDENTIALS, &asked, &key).await?;
 dev-term crates/server/src/workspaces.rs: git: let kept = platform::git::command(folder).args(["config", "credential.helper", helper]).output();
 dev-term crates/server/src/workspaces.rs: git: let mut command = platform::git::command(parent);
 dev-term crates/server/src/workspaces.rs: git: pub const CREDENTIALS_PATH: &str = "/api/git/credentials/";
 dev-term crates/server/src/workspaces.rs: git: pub const HELPER_COMMAND: &str = "git-credential";
 dev-term crates/server/src/workspaces.rs: git: shared.backend.store.put_git_token(&token, owner, connection)?;
+dev-term crates/server/src/workspaces.rs: git: let host = record.capabilities.iter().find(|capability| contracts::is_git_host(capability)).ok_or_else(missing)?;
+dev-term crates/server/src/workspaces.rs: git: let action = contracts::git_credentials_of(host);

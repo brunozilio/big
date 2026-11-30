@@ -67,6 +67,7 @@ pub const REMOTE: &str = "remote";
 const TYPES: [&str; 4] = [LINES, TEXT, SUBFOLDER, REMOTE];
 const FIELDS: &str = "fields";
 const CLOSING: &str = "closing";
+const NAMED: &str = "named";
 
 fn declared_fields(found: Value) -> Vec<PlaceField> {
     let listed = found.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -93,6 +94,11 @@ pub fn fields_in(root: Option<&Path>, language: Language) -> Vec<PlaceField> {
 
 pub fn fields(language: Language) -> Vec<PlaceField> {
     fields_in(content::folder().as_deref(), language)
+}
+
+pub fn named() -> String {
+    let found = content::value_in(content::folder().as_deref(), FILE, NAMED).unwrap_or_default();
+    found.as_str().map(str::trim).unwrap_or_default().to_owned()
 }
 
 pub fn closing() -> String {

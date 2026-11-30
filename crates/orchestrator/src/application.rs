@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use agent_engine::tools::{self, Workspace};
-use connectors::contracts::CODE;
 use serde_json::Value;
 use store::{Application, Binding, Repository, Store};
 
@@ -127,7 +126,8 @@ fn wanted(input: &Value, workspace: &Workspace) -> Result<Wanted, String> {
 }
 
 fn connection(application: &Application) -> Option<String> {
-    application.repositories.iter().find_map(|repository| repository.bound(CODE).map(|code| code.connection.clone()))
+    let capability = crate::kinds::named();
+    application.repositories.iter().find_map(|repository| repository.bound(&capability).map(|bound| bound.connection.clone()))
 }
 
 fn original(application: &Application, directory: &str) -> Option<String> {
@@ -153,10 +153,11 @@ fn apply(application: &mut Application, mut wanted: Wanted) -> bool {
         application.repositories.len() - 1
     });
     let Some(repository) = application.repositories.get_mut(index) else { return added };
-    if let Some(repo) = wanted.repo {
-        let connection = repository.bound(CODE).map(|code| code.connection.clone()).or(connection);
+    let capability = crate::kinds::named();
+    if let Some(repo) = wanted.repo.filter(|_| !capability.is_empty()) {
+        let connection = repository.bound(&capability).map(|bound| bound.connection.clone()).or(connection);
         if let Some(connection) = connection {
-            repository.bindings.insert(CODE.to_owned(), Binding::new(&connection, &repo));
+            repository.bindings.insert(capability, Binding::new(&connection, &repo));
         }
     }
     if let Some(kind) = wanted.kind {
