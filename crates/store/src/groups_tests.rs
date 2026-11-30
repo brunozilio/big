@@ -2,7 +2,14 @@ use domain::principal::{Principal, UserId};
 use domain::tenancy::GroupRole;
 
 use super::slug;
+use crate::directory_pages::{GroupsIn, Search};
 use crate::Store;
+
+fn names_of(store: &Store) -> Vec<(String, String)> {
+    let search = Search { limit: 99, ..Search::default() };
+    let page = store.groups_page(GroupsIn::Directory, &search).expect("groups");
+    page.items.into_iter().map(|group| (group.id, group.name)).collect()
+}
 
 fn person(id: &str, name: &str, email: &str) -> Principal {
     Principal { user: UserId(id.into()), email: email.into(), name: name.into() }
@@ -28,7 +35,7 @@ fn groups_are_listed_once_each_and_creating_one_twice_changes_nothing() {
     store.create_group("b", "Grupo B").expect("group");
     store.create_group("b", "outro nome").expect("again");
     store.create_group("a", "Grupo A").expect("group");
-    let names = store.group_names().expect("groups");
+    let names = names_of(&store);
     assert_eq!(names, vec![("a".to_owned(), "Grupo A".to_owned()), ("b".to_owned(), "Grupo B".to_owned())]);
 }
 
@@ -44,9 +51,9 @@ fn a_renamed_group_keeps_its_id_and_a_deleted_one_leaves_nothing_behind() {
     store.set_service_owner("service:workflow:default", "group:a").expect("owned");
     store.set_owner("connection", "board-a", "group:a").expect("connection owned");
     store.rename_group("a", "Outro nome").expect("renamed");
-    assert!(store.group_names().expect("groups").contains(&("a".to_owned(), "Outro nome".to_owned())));
+    assert!(names_of(&store).contains(&("a".to_owned(), "Outro nome".to_owned())));
     store.delete_group("a").expect("deleted");
-    assert_eq!(store.group_names().expect("groups"), vec![("b".to_owned(), "Grupo B".to_owned())]);
+    assert_eq!(names_of(&store), vec![("b".to_owned(), "Grupo B".to_owned())]);
     assert!(store.memberships_of(&ana).expect("memberships").is_empty());
     assert!(store.grants_from("group:b").expect("grants").is_empty());
     assert!(store.grantors_of("group:b").expect("grantors").is_empty());

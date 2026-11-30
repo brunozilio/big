@@ -2,7 +2,7 @@ use database::{Conn, args};
 use domain::principal::UserId;
 use domain::tenancy::{GroupRole, Membership, Owner};
 
-use crate::directory_pages::refold_group;
+use crate::directory_pages::{forget_group, refold_group};
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,48 +18,18 @@ pub struct Member {
     pub role: GroupRole,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Directory {
-    pub groups: Vec<Group>,
-    pub members: Vec<Member>,
-}
-
-impl Directory {
-    pub fn group(&self, id: &str) -> Option<&Group> {
-        self.groups.iter().find(|group| group.id == id)
-    }
-
-    pub fn memberships(&self, user: &UserId) -> Vec<Membership> {
-        self.members
-            .iter()
-            .filter(|member| member.user == *user)
-            .map(|member| Membership { group: member.group.clone(), role: member.role })
-            .collect()
-    }
-}
-
 pub(crate) fn role_of(text: &str) -> database::Result<GroupRole> {
     GroupRole::parse(text).ok_or_else(|| database::Error::decode(format!("unknown group role {text}")))
 }
 
 fn members(conn: &mut dyn Conn, sql: &str, key: &str) -> database::Result<Vec<Member>> {
-    let rows = if key.is_empty() { conn.query(sql, &[])? } else { conn.query(sql, args![key])? };
+    let rows = conn.query(sql, args![key])?;
     rows.iter()
         .map(|row| {
             let role: String = row.get(2)?;
             Ok(Member { group: row.get(0)?, user: UserId(row.get(1)?), role: role_of(&role)? })
         })
         .collect()
-}
-
-fn load(conn: &mut dyn Conn) -> database::Result<Directory> {
-    let groups = conn
-        .query("SELECT id, name FROM directory_groups ORDER BY name, id", &[])?
-        .iter()
-        .map(|row| Ok(Group { id: row.get(0)?, name: row.get(1)? }))
-        .collect::<database::Result<_>>()?;
-    let members = members(conn, "SELECT group_id, \"user\", role FROM group_members ORDER BY group_id, \"user\"", "")?;
-    Ok(Directory { groups, members })
 }
 
 pub fn slug(name: &str) -> String {
@@ -75,22 +45,18 @@ pub fn slug(name: &str) -> String {
     if trimmed.is_empty() { "group".to_owned() } else { trimmed }
 }
 
-fn free_id(directory: &Directory, name: &str) -> String {
+fn free_id(conn: &mut dyn Conn, name: &str) -> database::Result<String> {
     let base = slug(name);
     let mut id = base.clone();
     let mut n = 2;
-    while directory.group(&id).is_some() {
+    while conn.one::<String>("SELECT id FROM directory_groups WHERE id = ?1", args![id])?.is_some() {
         id = format!("{base}-{n}");
         n += 1;
     }
-    id
+    Ok(id)
 }
 
 impl Store {
-    pub fn directory(&self) -> Result<Directory> {
-        self.read(|conn| Ok(load(conn)?))
-    }
-
     pub fn create_group(&self, id: &str, name: &str) -> Result<()> {
         self.write(|conn| {
             conn.execute(
@@ -103,7 +69,7 @@ impl Store {
 
     pub fn create_named_group(&self, name: &str) -> Result<String> {
         self.write(|conn| {
-            let id = free_id(&load(conn)?, name);
+            let id = free_id(conn, name)?;
             conn.execute("INSERT INTO directory_groups (id, name) VALUES (?1, ?2)", args![id.as_str(), name])?;
             refold_group(conn, &id)?;
             Ok(id)
@@ -125,13 +91,10 @@ impl Store {
             let org = Owner::Org.key();
             conn.execute("UPDATE service_accounts SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
             conn.execute("UPDATE ownership SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
+            forget_group(conn, id)?;
             conn.execute("DELETE FROM directory_groups WHERE id = ?1", args![id])?;
             Ok(())
         })
-    }
-
-    pub fn group_names(&self) -> Result<Vec<(String, String)>> {
-        Ok(self.directory()?.groups.into_iter().map(|group| (group.id, group.name)).collect())
     }
 
     pub fn set_member(&self, group: &str, user: &UserId, role: GroupRole) -> Result<()> {

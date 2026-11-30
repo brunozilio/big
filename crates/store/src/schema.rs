@@ -389,6 +389,24 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX users_in_order ON users (sort_key, id);
     CREATE INDEX directory_groups_in_order ON directory_groups (sort_key, id);
 ",
+    "
+    CREATE TABLE person_terms (
+        term TEXT NOT NULL,
+        sort_key TEXT NOT NULL,
+        id TEXT NOT NULL,
+        PRIMARY KEY (term, sort_key, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX person_terms_by_id ON person_terms (id);
+    CREATE TABLE group_terms (
+        term TEXT NOT NULL,
+        sort_key TEXT NOT NULL,
+        id TEXT NOT NULL,
+        PRIMARY KEY (term, sort_key, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX group_terms_by_id ON group_terms (id);
+    UPDATE users SET search = '';
+    UPDATE directory_groups SET sort_key = '';
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
@@ -448,104 +466,5 @@ pub fn next_seq(table: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use database::Database;
-    use domain::principal::UserId;
-
-    use super::MIGRATIONS;
-
-    const PUBLISHED: &[u64] = &[
-        0x4de6_ce09_360c_98ff,
-        0x654b_d751_298e_a176,
-        0x98f5_d1ec_cfd6_aa57,
-        0xfbb2_6223_eab4_44a3,
-        0x4e04_c25c_288f_cd80,
-        0x996f_685d_638a_caf7,
-        0x169e_a2c4_521a_c5a9,
-        0xeb03_a06e_7343_2ced,
-        0x5d13_677b_9392_0076,
-        0x7a52_a48f_ecdf_d99f,
-        0x514c_5bbd_cb93_4697,
-        0x1b40_d1a2_47b8_3597,
-        0xaf2c_a6b2_5612_620c,
-        0x4228_2c44_7d1a_a3eb,
-        0x3715_d8b1_3ed8_c9f9,
-        0xcc51_ba3d_eeac_12ba,
-        0x9f3e_e692_52a4_83ac,
-        0x1b9d_4e8f_607d_3351,
-        0x37ce_e27a_77cf_4cac,
-        0xe4b6_ea8e_f193_f6fd,
-        0x6cae_751a_c9f8_d89b,
-        0xb7f4_5a29_f7ae_56e3,
-        0xc7d5_255b_817c_edc3,
-        0x6b4a_4a4b_8965_c224,
-        0x9aca_92b1_3155_e481,
-        0x9c92_330b_fcba_7087,
-        0x8138_e29c_cb63_4a62,
-        0x48fa_9cd1_f964_451c,
-        0x2cb0_0961_5143_f147,
-    ];
-
-    #[test]
-    fn a_published_migration_is_never_edited() {
-        let written: Vec<u64> = MIGRATIONS.iter().map(|migration| database::fingerprint(migration)).collect();
-        assert_eq!(written, PUBLISHED, "add a migration at the end, with its fingerprint; the others stay as published");
-    }
-
-    #[test]
-    fn a_database_from_before_the_application_column_takes_audit_entries_again() {
-        let database = Database::sqlite_in_memory().expect("database");
-        let former: Vec<String> =
-            MIGRATIONS.iter().map(|step| step.replace(&format!("    {};\n", super::APPLICATION_COLUMN), "")).collect();
-        let former: Vec<&str> = former.iter().map(String::as_str).collect();
-        assert_ne!(former, MIGRATIONS, "the older schema has no such column");
-        database.migrate("store_schema", &former).expect("older schema");
-        let write = |conn: &mut dyn database::Conn| {
-            conn.batch(
-                "INSERT INTO audit_trail (at, action, detail, prev, hash, application) VALUES (1, 'a', '{}', '', 'h', 'x')",
-            )
-        };
-        assert!(database.write(write).is_err(), "the older schema refuses the entry");
-        super::migrate(&database).expect("repaired");
-        database.write(write).expect("written");
-        super::migrate(&database).expect("repaired once");
-    }
-
-    #[test]
-    fn people_and_nested_teams_become_people_and_flat_groups_with_their_direct_members() {
-        let database = Database::sqlite_in_memory().expect("database");
-        let at = MIGRATIONS.iter().position(|step| step.contains("CREATE TABLE directory_groups")).expect("groups step");
-        database.migrate("store_schema", &MIGRATIONS[..at]).expect("older schema");
-        database
-            .write(|conn| {
-                conn.batch(
-                    "INSERT INTO users (id, email, name, created, seen) VALUES ('u-1', 'ana@example.com', 'Ana', 1, 1);
-                     INSERT INTO teams (id, name) VALUES ('eng', 'Engenharia');
-                     INSERT INTO teams (id, name, parent) VALUES ('loja', 'Loja', 'eng');
-                     INSERT INTO team_groups (team, member) VALUES ('eng', 'loja');
-                     INSERT INTO team_members (team, \"user\", role) VALUES ('loja', 'u-1', 'lead');
-                     INSERT INTO ownership (kind, id, owner) VALUES ('connection', 'c-1', 'team:loja');
-                     INSERT INTO service_accounts (key, owner) VALUES ('service:workflow:x', 'team:loja');
-                     INSERT INTO owner_grants (grantor, grantee) VALUES ('team:eng', 'team:loja');
-                     INSERT INTO ai_rules (position, id, data) VALUES (0, 'r',
-                       '{\"id\":\"r\",\"when\":[{\"field\":\"team\",\"values\":[\"loja\"]}],\"use\":[]}');",
-                )
-            })
-            .expect("older rows");
-        let store = crate::Store::with_database(database, 100).expect("migrated");
-        let ana = store.user(&UserId("u-1".into())).expect("read").expect("kept");
-        assert_eq!((ana.email.as_str(), ana.name.as_str()), ("ana@example.com", "Ana"));
-        let names: Vec<String> = store.group_names().expect("groups").into_iter().map(|(_, name)| name).collect();
-        assert_eq!(names, ["Engenharia", "Loja"]);
-        let held = store.memberships_of(&UserId("u-1".into())).expect("held");
-        assert_eq!(held.iter().map(|found| found.group.as_str()).collect::<Vec<_>>(), ["loja"], "only the direct group");
-        assert_eq!(store.owner_of("connection", "c-1").expect("owner"), "group:loja");
-        assert_eq!(store.service_owner("service:workflow:x").expect("service"), Some("group:loja".to_owned()));
-        assert_eq!(store.grants_from("group:eng").expect("grants"), ["group:loja"]);
-        let search = crate::directory_pages::Search { text: "ANA".into(), limit: 5, ..Default::default() };
-        let within = crate::directory_pages::PeopleIn::Group("loja");
-        assert_eq!(store.people_page(within, &search).expect("found").items.len(), 1, "older people are found too");
-        let book = store.ai_routing(&domain::routing_rules::Upgrade::default()).expect("rules");
-        assert_eq!(book.rules[0].when[0].field, "group");
-    }
-}
+#[path = "schema_tests.rs"]
+mod tests;

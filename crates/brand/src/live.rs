@@ -16,6 +16,7 @@ const AT_ONCE: &[(&str, &[&str])] = &[
             "allowed_domains",
             "code_attempts",
             "code_minutes",
+            "external_password",
             "lock_minutes",
             "login_attempts",
             "mail_from",

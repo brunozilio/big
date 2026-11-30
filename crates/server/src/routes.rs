@@ -18,7 +18,7 @@ const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 fn groups() -> Router<Ctx> {
     Router::new()
         .route("/api/admin/service-accounts", get(crate::groups::services).put(crate::groups::assign_service))
-        .route("/api/groups", get(crate::groups::list).post(crate::groups::create))
+        .route("/api/groups", post(crate::groups::create))
         .route("/api/ai/routing", get(crate::ai_routing::get).put(crate::ai_routing::put))
         .route("/api/ai/routing/values", get(crate::ai_routing::values))
         .route("/api/groups/{group}", patch(crate::groups::rename).delete(crate::groups::remove))

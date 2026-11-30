@@ -23,12 +23,12 @@ async fn in_local_mode_the_one_person_creates_a_group_joins_it_renames_it_and_de
     assert_eq!((status, renamed["name"].as_str()), (StatusCode::OK, Some("Vendas")), "{renamed}");
     let (status, refused) = world.send(Method::PATCH, "/api/groups/loja", Some(json!({ "name": " " }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    let listed = world.get("/api/groups").await;
-    assert_eq!(listed["groups"][0]["name"], "Vendas", "{listed}");
+    let listed = world.get("/api/admin/directory/groups").await;
+    assert_eq!(listed["items"][0]["name"], "Vendas", "{listed}");
     let (status, _) = world.send(Method::DELETE, "/api/groups/loja", None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let listed = world.get("/api/groups").await;
-    assert_eq!(listed["groups"], json!([]), "{listed}");
+    let listed = world.get("/api/admin/directory/groups").await;
+    assert_eq!(listed["items"], json!([]), "{listed}");
     assert!(world.store.memberships_of(&UserId::local()).expect("memberships").is_empty());
     let (status, _) = world.send(Method::DELETE, "/api/groups/loja", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

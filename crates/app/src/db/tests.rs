@@ -142,7 +142,10 @@ fn opening_again_changes_nothing_on_disk() {
 
 #[test]
 fn a_memory_kept_for_a_team_now_belongs_to_the_group() {
-    let place = Place::file();
+    memories_of_teams_belong_to_groups(&Place::file());
+}
+
+fn memories_of_teams_belong_to_groups(place: &Place) {
     place
         .open_at(3)
         .write(|conn| {
@@ -198,6 +201,7 @@ on_postgres! {
     postgres_a_newer_database_is_refused => a_newer_database_is_refused,
     postgres_a_failed_change_is_rolled_back_whole => a_failed_change_is_rolled_back_whole,
     postgres_a_failed_read_leaves_the_connection_usable => a_failed_read_leaves_the_connection_usable,
+    postgres_memories_of_teams_belong_to_groups => memories_of_teams_belong_to_groups,
     postgres_two_opening_at_once_migrate_once => two_opening_at_once_migrate_once,
 }
 

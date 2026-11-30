@@ -86,7 +86,7 @@ pub mod outbound;
 pub mod trail;
 mod audit;
 
-pub use auth::settings::{Mode as AuthMode, force as force_auth_mode, force_setup_file};
+pub use auth::settings::{Mode as AuthMode, force as force_auth_mode, force_external_password, force_setup_file};
 pub use backend::Backend;
 pub use boot::{Launch, run};
 pub use headless::{Headless, content_agent};

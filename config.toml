@@ -56,6 +56,7 @@ max_parallel_items = 4
 [auth]
 mode = "local"
 methods = "password,passkey,sso"
+external_password = "refuse"
 local_email = ""
 admins = ""
 setup_file = ""

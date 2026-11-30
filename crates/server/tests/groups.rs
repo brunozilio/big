@@ -80,8 +80,8 @@ async fn only_an_administrator_creates_groups_and_a_lead_manages_only_its_own() 
     let (status, _) =
         send(&world, &bia, Method::PUT, "/api/groups/a/members/bia", Some(json!({ "role": "lead" }))).await;
     assert_eq!(status, 403);
-    let (_, outsider) = send(&world, &signed(&world, "caio"), Method::GET, "/api/groups", None).await;
-    assert_eq!(outsider["groups"].as_array().map(Vec::len), Some(0), "{outsider}");
+    let (status, _) = send(&world, &signed(&world, "caio"), Method::GET, "/api/groups", None).await;
+    assert_eq!(status, 405, "no one lists every group at once");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -482,4 +482,56 @@ async fn service_accounts_say_the_name_of_their_owner() {
     let named = json!({ "key": "service:workflow:x", "owner": "group:a", "ownerName": "Grupo A" });
     assert_eq!(find("service:workflow:x"), Some(named), "{listed}");
     assert_eq!(find("service:workflow:y").expect("y")["ownerName"], Value::Null, "{listed}");
+}
+
+async fn entered(world: &World, login: &str) -> (u16, Value) {
+    let body = json!({ "login": login, "password": "a long secret" });
+    send(world, "", Method::POST, "/api/auth/password", Some(body)).await
+}
+
+async fn with_passwords() -> (World, String) {
+    let world = group_world().await;
+    let open = signed(&world, "ana");
+    signed(&world, "bia");
+    for user in ["ana", "bia"] {
+        let hash = platform::password::hash("a long secret").expect("hash");
+        world.store.set_password(&UserId(user.into()), &hash, 1).expect("password");
+    }
+    world.store.mark_external(&UserId("ana".into())).expect("external");
+    (world, open)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_comes_from_the_external_directory_is_refused_like_a_wrong_password_and_its_open_session_stays() {
+    let (world, open) = with_passwords().await;
+    let (status, refused) = entered(&world, "ana@example.com").await;
+    let wrong = json!({ "login": "bia@example.com", "password": "not this one" });
+    let (wrong_status, wrong) = send(&world, "", Method::POST, "/api/auth/password", Some(wrong)).await;
+    let unknown = entered(&world, "nobody@example.com").await;
+    assert_eq!((status, &refused), (wrong_status, &wrong), "nothing tells who is in the external directory");
+    assert_eq!((status, &refused), (unknown.0, &unknown.1));
+    assert_eq!(send(&world, &open, Method::GET, "/api/auth/me", None).await.0, 200, "an open session stays");
+    assert_eq!(entered(&world, "bia@example.com").await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_admin_claimed_at_the_installation_keeps_a_way_in_when_the_external_directory_is_down() {
+    let folder = tempfile::tempdir().expect("folder");
+    let file = folder.path().join("setup.token");
+    std::fs::write(&file, "a-setup-token-for-this-test").expect("token");
+    server::force_setup_file(&file.to_string_lossy());
+    let world = group_world().await;
+    let claim = json!({ "token": "a-setup-token-for-this-test", "login": "chief", "password": "a long secret" });
+    let (status, claimed) = send(&world, "", Method::POST, "/api/auth/setup", Some(claim)).await;
+    assert_eq!(status, 200, "{claimed}");
+    let chief = world.store.user_by_email("chief").expect("read").expect("chief");
+    world.store.mark_external(&chief.user).expect("external");
+    assert_eq!(entered(&world, "chief").await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_installation_may_let_the_external_directory_people_use_their_password() {
+    server::force_external_password(true);
+    let (world, _) = with_passwords().await;
+    assert_eq!(entered(&world, "ana@example.com").await.0, 200);
 }

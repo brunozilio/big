@@ -77,6 +77,13 @@ pub(crate) fn missing() -> ApiError {
     ApiError::missing(said("This person does not exist.", "Esta persona no existe.", "Essa pessoa não existe."))
 }
 
+fn shut_out(store: &Store, person: &Principal) -> ApiResult<bool> {
+    if settings::external_password() || crate::scope::admins().contains(&person.email) {
+        return Ok(false);
+    }
+    Ok(store.is_external(&person.user)?)
+}
+
 fn local_only(store: &Store, user: &UserId) -> ApiResult<()> {
     if !store.is_external(user)? {
         return Ok(());
@@ -130,7 +137,8 @@ pub async fn sign_in(State(ctx): State<Ctx>, Json(entered): Json<Entered>) -> Ap
         store.login_failed(&login, now, settings::login_attempts(), settings::lock_seconds())?;
         return Err(refused());
     };
-    if !matches(stored, entered.password).await {
+    let matched = matches(stored, entered.password).await;
+    if !matched || shut_out(store, &person)? {
         store.login_failed(&login, now, settings::login_attempts(), settings::lock_seconds())?;
         tracing::warn!(target: "audit", user = %person.user, outcome = "failure", failure.stage = domain::audit::FailureStage::Authentication.word(), "auth.password_refused");
         return Err(refused());

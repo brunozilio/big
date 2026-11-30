@@ -105,6 +105,16 @@ pub fn setup_file() -> &'static str {
     SETUP_FILE.get().map_or_else(|| brand::auth::SETUP_FILE.trim(), String::as_str)
 }
 
+static EXTERNAL_PASSWORD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+pub fn force_external_password(allowed: bool) {
+    let _ = EXTERNAL_PASSWORD.set(allowed);
+}
+
+pub fn external_password() -> bool {
+    EXTERNAL_PASSWORD.get().copied().unwrap_or_else(|| brand::auth::EXTERNAL_PASSWORD.trim() == "allow")
+}
+
 pub fn code_attempts() -> i64 {
     number(brand::auth::CODE_ATTEMPTS.get(), 5)
 }

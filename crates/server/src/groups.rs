@@ -64,18 +64,6 @@ fn group_json(ctx: &Ctx, id: &str, name: &str) -> ApiResult<Value> {
     Ok(json!({ "id": id, "name": name, "members": members, "grantsTo": grants_to }))
 }
 
-pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    let store = &ctx.backend.store;
-    let access = crate::scope::access_of(&ctx, &person)?;
-    let mut groups = Vec::new();
-    for (id, name) in store.group_names()? {
-        if access.org_admin || access.can_use(&Owner::Group(id.clone())) {
-            groups.push(group_json(&ctx, &id, &name)?);
-        }
-    }
-    Ok(reply(json!({ "groups": groups })))
-}
-
 pub async fn create(
     State(ctx): State<Ctx>,
     Extension(person): Extension<Principal>,
