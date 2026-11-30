@@ -97,6 +97,7 @@ fn api() -> Router<Ctx> {
         .route("/api/artifacts/{id}", get(crate::artifacts::meta))
         .route("/api/artifacts/{id}/content", get(crate::artifacts::content))
         .route("/api/permissions", get(crate::permissions::get).put(crate::permissions::put))
+        .route("/api/permissions/revoke", post(crate::permissions::revoke))
         .route(
             "/api/permissions/discover",
             get(crate::discover::status).post(crate::discover::discover).delete(crate::discover::dismiss),
@@ -184,7 +185,7 @@ fn from_folder(api: Router<Ctx>, dist: &Path) -> Router<Ctx> {
 
 pub fn router(ctx: Ctx) -> Router {
     let bundle = ctx.bundle;
-    let api = api();
+    let api = api().merge(crate::routines::routes());
     let app = match chosen_folder() {
         Some(dist) => from_folder(api, &dist),
         None if page::has_index(bundle) => {

@@ -27,6 +27,7 @@ mod people;
 mod preferences;
 mod retention;
 mod roles;
+mod routines;
 mod schema;
 mod service_accounts;
 mod spend;
@@ -52,6 +53,7 @@ pub use ledger::{SpendOf, SpendRow};
 pub use ownership::OwnedIds;
 pub use retention::{AuditForgotten, Forgotten};
 pub use roles::HeldRole;
+pub use routines::Revision;
 pub use spend::Spent;
 pub use sync::KeptEvent;
 

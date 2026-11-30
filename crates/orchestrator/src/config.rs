@@ -71,6 +71,8 @@ impl Limits {
 
 pub type Watch = Arc<dyn Fn(&str, &domain::EngineEvent) + Send + Sync>;
 
+pub type MayRun = Arc<dyn Fn(&str) -> Option<bool> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Config {
     pub store: Arc<Store>,
@@ -88,6 +90,7 @@ pub struct Config {
     pub deadlines: crate::deadlines::Deadlines,
     pub watch: Arc<std::sync::OnceLock<Watch>>,
     pub focused: bool,
+    pub may_run: MayRun,
     pub platform: crate::platform_events::Table,
 }
 
@@ -122,6 +125,7 @@ impl Config {
             deadlines: crate::deadlines::Deadlines::from_config(),
             watch: Arc::default(),
             focused: false,
+            may_run: Arc::new(|_| Some(true)),
             platform: crate::platform_events::EVENTS,
         }
     }

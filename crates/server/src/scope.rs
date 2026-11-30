@@ -135,7 +135,8 @@ fn needed(method: &Method, parts: &[&str]) -> Option<Grant> {
         ["api", "library", ..] => Some(Grant::Author),
         [
             "api",
-            "items" | "sessions" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "relay",
+            "items" | "sessions" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "relay"
+            | "routines",
             ..,
         ] if changes => Some(Grant::Use),
         _ => None,
@@ -159,6 +160,7 @@ fn owner_of(shared: &Shared, person: &Principal, parts: &[&str]) -> ApiResult<Op
         }
         ["api", "applications", id] => Some(store.owner_of(APPLICATION, id)?),
         ["api", "attachments", id] => Some(store.owner_of(ATTACHMENT, id)?),
+        ["api", "routines", id, ..] => store.routine(id)?.map(|routine| routine.owner),
         _ => None,
     })
 }
@@ -303,9 +305,9 @@ mod tests {
     fn settings_for_everyone_need_an_administrator() {
         assert!(!needs_admin(&Method::PUT, "/api/branding"));
         assert!(needs_admin(&Method::PUT, "/api/permissions"));
+        assert!(needs_admin(&Method::POST, "/api/permissions/revoke"));
         assert!(!needs_admin(&Method::GET, "/api/branding"));
         assert!(needs_admin(&Method::GET, "/api/fs/dirs"));
-        assert!(needs_admin(&Method::POST, "/api/permissions/revoke"));
         assert!(needs_admin(&Method::POST, "/api/items/i-1/open"));
         assert!(!needs_admin(&Method::POST, "/api/items/i-1/rerun"));
         assert!(!needs_admin(&Method::POST, "/api/items/i-1/kill"));

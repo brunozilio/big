@@ -1,5 +1,8 @@
-use domain::principal::Principal;
+use std::sync::Arc;
+
+use domain::principal::{Principal, UserId};
 use serde_json::Value;
+use store::Store;
 
 use crate::state::Shared;
 
@@ -180,6 +183,23 @@ pub fn standing_from(roles: &Roles, listed_admin: bool, kept: &[String]) -> Stan
     let held = roles.held(listed_admin, kept);
     let grants = if listed_admin { Grants::everything() } else { roles.grants(&held) };
     Standing { roles: held, grants }
+}
+
+pub fn may_run(store: Arc<Store>) -> orchestrator::MayRun {
+    Arc::new(move |person| {
+        if !crate::scope::shared_mode() {
+            return Some(true);
+        }
+        match store.user(&UserId(person.to_owned())) {
+            Ok(Some(found)) => {
+                let kept: Vec<String> = store.roles_of(&found.user).ok()?.into_iter().map(|held| held.role).collect();
+                let listed = crate::scope::admins().contains(&found.email);
+                Some(standing_from(roles(), listed, &kept).grants.has(Grant::Use))
+            }
+            Ok(None) => Some(false),
+            Err(_) => None,
+        }
+    })
 }
 
 pub fn standing(shared: &Shared, person: &Principal) -> Standing {

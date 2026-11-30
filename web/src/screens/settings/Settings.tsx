@@ -19,6 +19,7 @@ export type { SettingsTab } from '@/app/settingsNav'
 
 const DevicesView = lazy(() => import('./Devices').then((m) => ({ default: m.DevicesView })))
 const ApplicationsView = lazy(() => import('./Applications').then((m) => ({ default: m.ApplicationsView })))
+const RoutinesView = lazy(() => import('./Routines').then((m) => ({ default: m.RoutinesView })))
 const MemoryView = lazy(() => import('./Memory').then((m) => ({ default: m.MemoryView })))
 const PermissionsView = lazy(() => import('./Permissions').then((m) => ({ default: m.PermissionsView })))
 const UsageView = lazy(() => import('./Usage').then((m) => ({ default: m.UsageView })))
@@ -33,7 +34,7 @@ export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTa
       <SettingsNav tab={tab} onTab={onTab} />
       <FadeIn key={tab} className="min-w-0">
         <Suspense fallback={<ListSkeleton />}>
-          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'audit' ? <AuditView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
+          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'routines' ? <RoutinesView /> : tab === 'usage' ? <UsageView /> : tab === 'audit' ? <AuditView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
         </Suspense>
       </FadeIn>
     </div>

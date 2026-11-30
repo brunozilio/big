@@ -1,5 +1,6 @@
 pub mod audit_sink;
 pub mod anchors;
+pub mod calendar;
 pub mod device;
 pub mod calls;
 pub mod catalog;

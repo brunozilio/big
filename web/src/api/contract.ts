@@ -1,4 +1,6 @@
 import type { SettingsApi } from './settingsContract'
+import type { Interpreted, Routine, RoutineDraft, RoutineStart } from './routines'
+
 export type Iso = string
 
 export type BoardGroup = 'you' | 'running' | 'delivered'
@@ -952,6 +954,7 @@ export interface LibraryItem {
   body: { label: string; text: string; language: LibraryLanguage; maxLines?: number } | null
   assist: { ideas: string[] } | null
   outline: LibraryStep[] | null
+  triggers?: string[]
   actions?: LibraryAction[] | null
   editable: boolean
 }
@@ -967,6 +970,28 @@ export interface LibraryStep {
   name: string
   agent: string | null
   notes: string[]
+}
+
+export interface LibraryOutline {
+  steps: LibraryStep[]
+  triggers: string[]
+}
+
+export interface ConnectorEvent {
+  name: string
+  label: string
+  capability: string
+  source?: string
+  aliases?: string[]
+  schema: { properties?: Record<string, unknown> }
+  filters: string[]
+  cadence: 'poll' | 'push'
+  backfill: string
+}
+
+export interface EventCatalog {
+  connectors: { connector: string; name: string; events: ConnectorEvent[] }[]
+  platform: { name: string; namespace: string }[]
 }
 
 export interface LibraryDraft {
@@ -1039,6 +1064,12 @@ export interface Api extends SettingsApi {
   createApplication(application: ApplicationDraft): Promise<Application>
   saveApplication(application: Application): Promise<Application>
   deleteApplication(id: string): Promise<void>
+  routines(): Promise<{ routines: Routine[] }>
+  createRoutine(draft: RoutineDraft): Promise<Routine>
+  saveRoutine(id: string, version: number, draft: RoutineDraft): Promise<Routine>
+  cancelRoutine(id: string): Promise<Routine>
+  interpretRoutine(text: string): Promise<{ interpreted: Interpreted; confirm: boolean }>
+  routineStart(): Promise<RoutineStart>
   dirs(path: string | null): Promise<DirListing>
   discoverPlace(directory: string): Promise<PlaceFound>
   library(): Promise<Library>
@@ -1047,9 +1078,10 @@ export interface Api extends SettingsApi {
   createLibraryItem(section: string, name: string): Promise<LibraryItem>
   restoreLibraryItem(path: string): Promise<void>
   createLibraryFile(item: string, name: string): Promise<LibraryItem>
-  outlineLibrary(path: string, source: string): Promise<LibraryStep[]>
+  outlineLibrary(path: string, source: string): Promise<LibraryOutline>
   libraryTools(): Promise<LibraryTool[]>
   libraryHints(path: string, source: string): Promise<LibraryHint[]>
+  events(): Promise<EventCatalog>
   actLibrary(path: string, action: string): Promise<LibraryItem>
   assistLibrary(path: string, draft: LibraryDraft, messages: LibraryTurn[], ask?: LibraryAsk): Promise<LibraryAssist>
   upload(file: File): Promise<{ id: string; name: string; size: number }>
@@ -1114,12 +1146,17 @@ export const ROUTES = {
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   discoverPlace: '/api/places/discover',
+  routines: '/api/routines',
+  routine: (id: string) => `/api/routines/${encodeURIComponent(id)}`,
+  routineInterpret: '/api/routines/interpret',
+  routineStart: '/api/routines/starters',
   dirs: (path: string | null) => (path ? `/api/fs/dirs?path=${encodeURIComponent(path)}` : '/api/fs/dirs'),
   library: '/api/library',
   libraryAssist: '/api/library/assist',
   libraryOutline: '/api/library/outline',
   libraryTools: '/api/library/tools',
   libraryHints: '/api/library/hints',
+  events: '/api/events',
   libraryAct: '/api/library/act',
   libraryItem: (path: string | null) => (path ? `/api/library/item?path=${encodeURIComponent(path)}` : '/api/library/item'),
   attachments: '/api/attachments',

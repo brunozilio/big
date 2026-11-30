@@ -2,7 +2,7 @@ import { api } from '@/api'
 import type { LibraryRef } from './libraryRefs'
 import type { LibraryAsk, LibraryAssist, LibraryCard, LibraryDraft, LibraryField, LibraryItem, LibraryOption, LibraryTurn, LibraryValue } from '@/api/contract'
 
-export type { Library, LibraryCard, LibraryField, LibraryItem, LibrarySection, LibraryStep } from '@/api/contract'
+export type { Library, LibraryCard, LibraryField, LibraryItem, LibraryOutline, LibrarySection, LibraryStep } from '@/api/contract'
 
 export type { LibraryOption, LibraryTool, LibraryHint } from '@/api/contract'
 

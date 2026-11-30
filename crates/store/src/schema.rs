@@ -419,6 +419,20 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX kept_events_by_kind ON kept_events (kind, at);
     CREATE INDEX kept_events_by_at ON kept_events (at);
 ",
+    "
+    CREATE TABLE routines (
+        id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        owner TEXT NOT NULL,
+        status TEXT NOT NULL,
+        reason TEXT,
+        data TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (id, version)
+    );
+    CREATE INDEX routines_by_owner ON routines (owner, id);
+    CREATE INDEX routines_by_status ON routines (status);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

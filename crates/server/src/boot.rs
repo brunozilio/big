@@ -111,9 +111,10 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         tracing::warn!(%error, "the token the command line uses could not be written");
     }
     let engine = Arc::new(app::KeyedEngine::new(services.clone()).watched(crate::cli::watcher()));
-    let config = Config::new(Arc::clone(&store), Arc::clone(&connectors), engine.clone(), launch.data.clone())
+    let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), engine.clone(), launch.data.clone())
         .in_repo(launch.repo.clone())
         .with_server(format!("http://127.0.0.1:{}", address.port()));
+    config.may_run = crate::roles::may_run(Arc::clone(&store));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
     if coordinated {
         let stopping = (*handle).clone();

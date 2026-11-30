@@ -113,11 +113,14 @@ export function stepsOf(source: string): LibraryStep[] {
   for (let at = from + 1; at < lines.length && !/^\s*\],?\s*$/.test(lines[at]); at += 1) {
     const call = /^\s*([A-Za-z_]\w*)\((.*)\),?\s*$/.exec(lines[at])
     if (!call) continue
-    const back = /\bon(?:Fail|Changes):\s*"([^"]+)"/.exec(call[2])?.[1]
-    const retries = /\bretries:\s*(\d+)/.exec(call[2])?.[1]
-    found.push({ line: at + 1, name: call[1], agent: /\bagent:\s*"([^"]+)"/.exec(call[2])?.[1] ?? null, notes: back ? [`↩ ${back}${retries ? ` ×${retries}` : ''}`] : [] })
+    found.push({ line: at + 1, name: call[1], agent: /\bagent:\s*"([^"]+)"/.exec(call[2])?.[1] ?? null, notes: [] })
   }
   return found
+}
+
+export function triggersOf(source: string): string[] {
+  const list = /\btriggers:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
+  return [...new Set([...list.matchAll(/\bon\(\s*["']([^"']+)["']/g)].map((match) => match[1]))]
 }
 
 const event = (name: string, alias: string, info: string): LibraryHintValue[] => {
@@ -202,7 +205,7 @@ export function mockLibrary() {
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
     if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggersOf(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({

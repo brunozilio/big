@@ -116,7 +116,7 @@ describe('etapas do workflow', () => {
     show('/settings/library?section=workflows&item=workflows/default.ts')
     const panel = await within(document.body).findByRole('dialog', { name: 'entrega' })
     const steps = within(within(panel).getByText('Etapas').parentElement as HTMLElement).getAllByRole('listitem')
-    expect(steps.map((step) => step.textContent)).toEqual(['1outlineEditor', '2writeWriter', '3checkverifier · ↩ write ×3', '4present', '5approveReviewer · ↩ write', '6deliver'])
+    expect(steps.map((step) => step.textContent)).toEqual(['1outlineEditor', '2writeWriter', '3checkverifier', '4present', '5approveReviewer', '6deliver'])
     expect(within(steps[0]).getByLabelText('Editor')).toBeTruthy()
     fireEvent.click(within(steps[2]).getByRole('button'))
     expect(stepsOf('export default 1')).toEqual([])

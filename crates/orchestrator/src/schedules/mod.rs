@@ -1,4 +1,6 @@
+pub(crate) mod calendars;
 mod cron;
+mod routines;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,6 +10,7 @@ use serde_json::{Value, json};
 use store::{Application, Repository};
 
 pub use cron::Cron;
+pub use routines::{Calendars, Due};
 
 use crate::api::Orchestrator;
 use crate::error::Result;
@@ -204,16 +207,35 @@ pub fn watch(shared: &Arc<Shared>) {
     }
     let weak = Arc::downgrade(shared);
     shared.spawn(async move {
+        let mut kept = calendars::Kept::default();
         loop {
             let Some(shared) = weak.upgrade() else { return };
-            let orchestrator = Orchestrator::of(shared);
+            let orchestrator = Orchestrator::of(Arc::clone(&shared));
             let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_schedules(&Zoned::now())).await;
             if let Ok(Err(error)) = ticked {
                 tracing::warn!(%error, "the workflow schedules could not run");
             }
+            if let Err(error) = tick_routines(&shared, &mut kept).await {
+                tracing::warn!(%error, "the routines could not run");
+            }
+            drop(shared);
             tokio::time::sleep(schedules.tick).await;
         }
     });
+}
+
+async fn tick_routines(shared: &Arc<Shared>, kept: &mut calendars::Kept) -> Result<usize> {
+    let store = Arc::clone(&shared.store);
+    let listed = tokio::task::spawn_blocking(move || store.active_routines()).await;
+    let routines = listed.map_err(|error| crate::error::Error::Script(error.to_string()))??;
+    if routines.is_empty() {
+        return Ok(0);
+    }
+    let now = Zoned::now();
+    let calendars = kept.refreshed(shared, &routines, &now).await;
+    let orchestrator = Orchestrator::of(Arc::clone(shared));
+    let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_routines(&now, &calendars)).await;
+    ticked.map_err(|error| crate::error::Error::Script(error.to_string()))?
 }
 
 #[cfg(test)]

@@ -179,7 +179,7 @@ fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<
         "path": path, "item": item.path, "section": section.key, "title": card["title"], "avatar": card["avatar"],
         "origin": super::origin(path).name(), "source": source, "files": item.files,
         "mode": shape["mode"], "language": shape["language"], "fields": shape["fields"], "body": shape["body"],
-        "assist": shape["assist"], "outline": shape["outline"], "actions": shape["actions"],
+        "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "actions": shape["actions"],
         "editable": super::editing_root().is_some(),
     }))
 }
@@ -310,7 +310,7 @@ pub fn assist(path: &str, talk: &Talk, language: &str) -> Result<String, Failure
 pub fn outline(path: &str, source: &str, language: &str) -> Result<Value, Failure> {
     let library = library(language)?;
     let section = &library.sections[owner(&library, path)?.section];
-    Ok(ask("outline", &json!({ "section": section.key, "source": source }))?["steps"].clone())
+    ask("outline", &json!({ "section": section.key, "source": source }))
 }
 
 pub fn hints(path: &str, source: &str, facts: &Value, language: &str) -> Result<Value, Failure> {
@@ -728,7 +728,7 @@ export default `You watch.`;
     const STYLE: &str = "---\nname: Brief\ndescription: Says less.\nkeep-coding-instructions: true\n---\n\nSay less.\n";
 
     #[test]
-    fn a_workflow_gives_its_steps_with_the_agent_and_where_a_failure_goes_back() {
+    fn a_workflow_gives_its_steps_with_the_agent() {
         let shipped = |path: &str| String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
         let source = WORKFLOW;
         let steps = run("outline", json!({ "section": "workflows", "source": source }))["steps"].clone();
@@ -739,8 +739,15 @@ export default `You watch.`;
                 .is_some_and(|line| source.lines().nth(line as usize - 1).is_some_and(|text| text.contains("draft(")))
         );
         let checks = steps.as_array().expect("steps").iter().find(|step| step["name"] == "checks").expect("checks");
-        assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!(["↩ draft ×3"])));
+        assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!([])));
         assert_eq!(run("outline", json!({ "section": "agents", "source": source }))["steps"], json!([]));
+        let triggers = |source: &str| run("outline", json!({ "section": "workflows", "source": source }))["triggers"].clone();
+        assert_eq!(triggers("workflow({ triggers: [], steps: [on(\"late\")] })"), json!([]));
+        assert_eq!(triggers("workflow({ steps: [] })"), json!([]));
+        let declared = "workflow({\n  triggers: [on(\"a.b\", { x: [1, 2] }), // on(\"no.one\")\n    on('c.d', { note: \"on('z')\" }), on(\"a.b\")],\n  steps: [on(\"late\")],\n})";
+        assert_eq!(triggers(declared), json!(["a.b", "c.d"]));
+        let computed = "workflow({ triggers: kinds.map((kind) => on(\"item.done\", kind, { title: f(1) })), accepts: [] })";
+        assert_eq!(triggers(computed), json!(["item.done"]));
         let style = run("open", about("styles", "output-styles/brief.md", STYLE, &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
         let tool = run("card", about("tools", "tools/Read.ts", &shipped("tools/Read.ts"), &["spec"]));

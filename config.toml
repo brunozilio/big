@@ -138,6 +138,10 @@ window_ms = 2000
 poll_ms = 10000
 wait_ms = 90000
 
+[routines]
+calendar = ""
+calendar_refresh_minutes = "720"
+
 [workflow]
 default = "default"
 ask_timeout_ms = 1800000

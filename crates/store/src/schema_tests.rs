@@ -95,6 +95,7 @@ const PUBLISHED: &[u64] = &[
     0x2cb0_0961_5143_f147,
     0x1fe9_a5d7_2f7d_8ca5,
     0xfeb4_18b4_1966_31ce,
+    0xded2_7d80_dc3f_6b98,
 ];
 
 #[test]
@@ -239,6 +240,30 @@ macro_rules! scenarios {
 }
 
 scenarios!(teams_become_groups, nested_teams_become_flat_groups, servers_starting_together_migrate_once);
+
+fn routines_come_to_a_store_that_had_none(place: &Place) {
+    place.written_at(
+        "CREATE TABLE routines",
+        "INSERT INTO users (id, email, name, created, seen, sort_key, search) VALUES ('u-1', 'a@example.com', 'Ana', 1, 1, 'ana', 'ana')",
+    );
+    let store = Store::with_database(place.database(), 100).expect("upgraded");
+    assert!(store.user(&UserId("u-1".into())).expect("read").is_some(), "what was there stays");
+    assert!(store.active_routines().expect("read").is_empty());
+    let again = Store::with_database(place.database(), 100).expect("opened again");
+    assert!(again.routines().expect("read").is_empty());
+}
+
+#[test]
+fn an_older_store_gains_the_routines() {
+    routines_come_to_a_store_that_had_none(&Place::file());
+}
+
+#[test]
+#[ignore = "runs against the PostgreSQL named by DATABASE_TEST_URL"]
+fn an_older_postgres_gains_the_routines() {
+    let Some(place) = Place::postgres() else { return };
+    routines_come_to_a_store_that_had_none(&place);
+}
 
 const CROWD: &str = "
     INSERT INTO users (id, email, name, created, seen, sort_key, search)

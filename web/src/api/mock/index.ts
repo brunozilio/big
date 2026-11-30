@@ -5,8 +5,10 @@ import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, C
 import { trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, discoveredPlace, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
-import { mockLibrary, stepsOf } from './library'
+import { mockLibrary, stepsOf, triggersOf } from './library'
 import { pickRows } from './picks'
+import { mockEvents } from './events'
+import { mockRoutines } from './routines'
 import { say } from './say'
 import { mockSettings } from './settings'
 import { mockUsage } from './usage'
@@ -94,6 +96,7 @@ export function mockApi(options: MockOptions = {}): Api {
   let onboarding: OnboardingState = { skipped: false }
   const flows = new Map<string, Flow>()
   const library = mockLibrary()
+  const routines = mockRoutines()
   const listeners = new Set<(e: LiveEvent) => void>()
   const itemSigs = new Map<string, { sig: string; updatedAt: string }>()
   const sessionSigs = new Map<string, Map<string, string>>()
@@ -370,6 +373,12 @@ export function mockApi(options: MockOptions = {}): Api {
     deleteApplication: (id) => wait(() => {
       applications = applications.filter((x) => x.id !== id)
     }),
+    routines: () => wait(() => routines.list()),
+    createRoutine: (draft) => wait(() => routines.create(draft)),
+    saveRoutine: (id, version, draft) => wait(() => routines.save(id, version, draft)),
+    cancelRoutine: (id) => wait(() => routines.cancel(id)),
+    interpretRoutine: (text) => wait(() => routines.interpret(text), 60),
+    routineStart: () => wait(() => routines.start()),
     dirs: (path) => wait(() => listDirs(path), 60),
     discoverPlace: (directory) => wait(() => discoveredPlace(directory), 900),
     library: () => wait(() => library.list()),
@@ -378,7 +387,8 @@ export function mockApi(options: MockOptions = {}): Api {
     createLibraryItem: (section, name) => wait(() => library.create(section, name)),
     restoreLibraryItem: (path) => wait(() => library.restore(path)),
     createLibraryFile: (item, name) => wait(() => library.createFile(item, name)),
-    outlineLibrary: (_path, source) => wait(() => stepsOf(source), 30),
+    outlineLibrary: (_path, source) => wait(() => ({ steps: stepsOf(source), triggers: triggersOf(source) }), 30),
+    events: () => wait(() => mockEvents(), 40),
     libraryTools: () => wait(() => library.tools(), 60),
     libraryHints: (path, source) => wait(() => library.hints(path, source), 30),
     actLibrary: (path, action) => wait(() => library.act(path, action)),

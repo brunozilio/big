@@ -9,8 +9,9 @@ import { Icon } from '@/ui/icon'
 import { motion, tween } from '@/ui/motion'
 import { useT } from '@/i18n'
 import { LibraryChat } from './LibraryChat'
+import { LibraryEvents } from './LibraryEvents'
 import { LibraryFields } from './LibraryFields'
-import { type Draft, type FieldValue, type LibraryCard, type LibraryHint, type LibraryItem, type LibraryStep, type LibraryTool, blocked, changed, draftOf, fileName, libraryApi, withMentions } from './libraryData'
+import { type Draft, type FieldValue, type LibraryCard, type LibraryHint, type LibraryItem, type LibraryOutline, type LibraryStep, type LibraryTool, blocked, changed, draftOf, fileName, libraryApi, withMentions } from './libraryData'
 
 const CodeEditor = lazy(() => import('@/ui/codeEditor').then((m) => ({ default: m.CodeEditor })))
 
@@ -176,21 +177,21 @@ function Lines({ text, max }: { text: string; max?: number }) {
   return <p role="status" className="absolute bottom-4 right-5 z-10 rounded-control-sm bg-warning-soft px-2.5 py-1 text-xs text-warning-fg">{t('settings.lib_lines', { n: lines, max })}</p>
 }
 
-function useOutline(item: LibraryItem, source: string): LibraryStep[] {
-  const [steps, setSteps] = useState<LibraryStep[]>(item.outline ?? [])
+function useOutline(item: LibraryItem, source: string): LibraryOutline {
+  const [outline, setOutline] = useState<LibraryOutline>({ steps: item.outline ?? [], triggers: item.triggers ?? [] })
   const has = item.outline !== null
   useEffect(() => {
     if (!has) return
     let alive = true
     const timer = setTimeout(() => {
-      libraryApi.outline(item.path, source).then((found) => alive && setSteps(found)).catch(() => undefined)
+      libraryApi.outline(item.path, source).then((found) => alive && setOutline(found)).catch(() => undefined)
     }, 350)
     return () => {
       alive = false
       clearTimeout(timer)
     }
   }, [has, item.path, source])
-  return has ? steps : []
+  return has ? outline : { steps: [], triggers: [] }
 }
 
 function Outline({ steps, agents, onJump }: { steps: LibraryStep[]; agents: LibraryCard[]; onJump: (line: number) => void }) {
@@ -260,11 +261,11 @@ function Editing({ current, main, agents, onEdit, onSave, onPick, onCreated }: E
   const { item, draft } = current
   const owner = main ?? current
   const fields = owner.item.fields ?? []
-  const steps = useOutline(item, draft.source)
+  const { steps, triggers } = useOutline(item, draft.source)
   const hints = useHints(item, draft.source)
   const tools = useTools()
   const [jump, setJump] = useState<{ line: number; at: number } | null>(null)
-  const aside = fields.length > 0 || item.files.length > 0 || item.item.split('/').length > 2 || steps.length > 0
+  const aside = fields.length > 0 || item.files.length > 0 || item.item.split('/').length > 2 || steps.length > 0 || triggers.length > 0
   const locked = !item.editable
   const chat = item.editable && !!item.assist
   const set = (key: string, value: FieldValue) => onEdit(owner.item.path, { ...owner.draft, values: { ...owner.draft.values, [key]: value } })
@@ -277,6 +278,7 @@ function Editing({ current, main, agents, onEdit, onSave, onPick, onCreated }: E
         <aside className={cn('max-h-[40dvh] space-y-6 overflow-y-auto border-b px-6 py-6 lg:max-h-none lg:border-b-0 lg:border-r', !chat && 'bg-subtle')}>
           {fields.length > 0 && <LibraryFields fields={fields} values={owner.draft.values} disabled={locked} tools={tools} onChange={set} onCreated={onCreated} />}
           {steps.length > 0 && <Outline steps={steps} agents={agents} onJump={(line) => setJump({ line, at: Date.now() })} />}
+          <LibraryEvents declared={triggers} />
           <Files item={item} onPick={onPick} />
         </aside>
       )}

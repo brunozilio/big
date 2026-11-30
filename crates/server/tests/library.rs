@@ -44,9 +44,10 @@ async fn the_library_lists_what_the_content_declares_and_opens_an_agent_as_a_for
     let keys: Vec<&str> =
         listed["sections"].as_array().into_iter().flatten().filter_map(|section| section["key"].as_str()).collect();
     assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "tools", "styles", "scripts"]);
-    let drafted = json!({ "path": "workflows/drafted.ts", "source": "steps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
-    let (status, steps) = world.send(Method::POST, "/api/library/outline", Some(drafted)).await;
-    assert_eq!((status, &steps[0]["agent"]), (StatusCode::OK, &json!("drafter")));
+    let drafted = json!({ "path": "workflows/drafted.ts", "source": "triggers: [on(\"desk.opened\")],\nsteps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
+    let (status, outline) = world.send(Method::POST, "/api/library/outline", Some(drafted)).await;
+    assert_eq!((status, &outline["steps"][0]["agent"]), (StatusCode::OK, &json!("drafter")));
+    assert_eq!(outline["triggers"], json!(["desk.opened"]));
     let opened = world.get("/api/library/item?path=agents/drafter.ts").await;
     assert_eq!(opened["mode"], "form");
     assert_eq!(opened["fields"][0]["key"], "avatar.shape");

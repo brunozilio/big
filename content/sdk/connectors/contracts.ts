@@ -100,6 +100,7 @@ const PROFILES: Record<string, Profile> = {
   "messaging.send_message": alters("medium", "compensate", { recipients: ["chat"], freeText: ["text"], maxInputLevel: "internal" }),
   "assistant.ask": { ...looks(true, false, ["consumes-budget"]), freeText: ["question", "context"] },
   "audit.deliver": { ...alters("low", true, { effects: ["send-external"] }), visibility: "host" },
+  "calendar.holidays": looks(),
 };
 
 export const CONNECTOR_SCHEMA = 2;
@@ -146,6 +147,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "messaging.send_message": "Send a message to a chat.",
   "assistant.ask": "Ask the connected assistant a question.",
   "audit.deliver": "Deliver audit events, oldest first, and answer how many were taken.",
+  "calendar.holidays": "List the holidays between two dates and the days that are weekend.",
 };
 
 type Plain = Omit<Action, keyof Profile>;
@@ -189,6 +191,18 @@ export type AuditAck = { ack: number; rejected?: number };
 
 export function audit(): Action[] {
   return [write("audit.deliver", object([["events", "array"]]), object([["ack", "integer"]], [["rejected", "integer"]]), "native")];
+}
+
+export type Holiday = { date: string; name?: string };
+
+export type Holidays = { holidays: Holiday[]; weekend?: number[] };
+
+export function calendar(): Action[] {
+  const answer = object([["holidays", "array"]], [["weekend", "array"]]);
+  const properties = answer.properties as Record<string, Schema>;
+  properties.holidays = listOf(object([["date", "string"]], [["name", "string"]]));
+  properties.weekend = listOf({ type: "integer" });
+  return [read("calendar.holidays", object([["from", "string"], ["to", "string"]]), answer)];
 }
 
 export function mcp(): Action[] {

@@ -70,6 +70,7 @@ type Kind = {
   create: (name: string, slug: string, host: Host & { template?: string | null }) => { path: string; source: string };
   templates?: (language: Language) => { key: string; label: string }[];
   outline?: (source: string) => Step[];
+  triggers?: (source: string) => string[];
   roots?: Root[];
   hints?: (asked: Facts & { source: string; language: Language }) => Call[];
 };
@@ -378,12 +379,29 @@ function outlined(source: string): Step[] {
   for (let at = from + 1; at < lines.length && !/^\s*\],?\s*$/.test(lines[at]); at += 1) {
     const call = /^\s*([A-Za-z_]\w*)\((.*)\),?\s*$/.exec(lines[at]);
     if (!call) continue;
-    const back = /\bon(?:Fail|Changes):\s*"([^"]+)"/.exec(call[2])?.[1];
-    const retries = /\bretries:\s*(\d+)/.exec(call[2])?.[1];
-    const notes = back ? [`↩ ${back}${retries ? ` ×${retries}` : ""}`] : [];
-    found.push({ line: at + 1, name: /\bid:\s*"([^"]+)"/.exec(call[2])?.[1] ?? call[1], agent: /\bagent:\s*"([^"]+)"/.exec(call[2])?.[1] ?? null, notes });
+    found.push({ line: at + 1, name: /\bid:\s*"([^"]+)"/.exec(call[2])?.[1] ?? call[1], agent: /\bagent:\s*"([^"]+)"/.exec(call[2])?.[1] ?? null, notes: [] });
   }
   return found;
+}
+
+function declaredTriggers(source: string): string[] {
+  const at = /\btriggers\s*:/.exec(source);
+  if (!at) return [];
+  const found: string[] = [];
+  const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bon\(\s*(["'`])([^"'`]+)\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[([{]|[)\]}]|,/g;
+  token.lastIndex = at.index + at[0].length;
+  let depth = 0;
+  for (let next = token.exec(source); next; next = token.exec(source)) {
+    if (next[2]) {
+      found.push(next[2]);
+      depth += 1;
+    } else if ("([{".includes(next[0])) depth += 1;
+    else if (")]}".includes(next[0])) {
+      depth -= 1;
+      if (depth < 0) break;
+    } else if (next[0] === "," && depth === 0) break;
+  }
+  return [...new Set(found)];
 }
 
 const namedSteps = (source: string): string[] => [...new Set([...outlined(source).map((step) => step.name), ...[...source.matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1])])];
@@ -432,6 +450,7 @@ const workflows: Kind = {
   open: ({ path }) => code(path),
   save: ({ source }) => source,
   outline: outlined,
+  triggers: declaredTriggers,
   roots: STEP_ROOTS,
   hints: (asked) => workflowHints(STEP_ROOTS, asked, namedSteps(asked.source)),
   templates: (language) => AREAS.map((area) => ({ key: area.key, label: area.label(language) })),
@@ -610,7 +629,7 @@ export function card(asked: Asked) {
 
 export function open(asked: Asked) {
   const found = kind(asked.section);
-  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, actions: found.actions?.(asked) ?? [] };
+  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, triggers: found.triggers?.(asked.source) ?? [], actions: found.actions?.(asked) ?? [] };
 }
 
 export function act(acting: Asked & { action: string }) {
@@ -621,7 +640,8 @@ export function act(acting: Asked & { action: string }) {
 }
 
 export function outline({ section, source }: { section: string; source: string }) {
-  return { steps: kind(section).outline?.(source) ?? [] };
+  const found = kind(section);
+  return { steps: found.outline?.(source) ?? [], triggers: found.triggers?.(source) ?? [] };
 }
 
 export function roots({ section }: { section: string }) {
