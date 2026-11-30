@@ -209,16 +209,17 @@ mod tests {
         let root = tempfile::tempdir().expect("root");
         let (path, bytes) = super::super::embedded::FILES
             .iter()
-            .find(|(path, _)| path.starts_with("skills/"))
-            .expect("a shipped skill");
-        extract(root.path(), "skills/").expect("unpack");
+            .find(|(path, _)| path.contains('/'))
+            .expect("a shipped file");
+        let prefix = format!("{}/", path.split('/').next().unwrap_or_default());
+        extract(root.path(), &prefix).expect("unpack");
         let file = root.path().join(path);
         assert_eq!(std::fs::read(&file).expect("unpacked"), branded(bytes));
         std::fs::write(&file, b"edited").expect("edit");
-        std::fs::write(root.path().join("skills/extra.md"), b"mine").expect("extra");
-        extract(root.path(), "skills/").expect("again");
+        std::fs::write(root.path().join(&prefix).join("extra.md"), b"mine").expect("extra");
+        extract(root.path(), &prefix).expect("again");
         assert_eq!(std::fs::read(&file).expect("restored"), branded(bytes), "an edit does not survive");
-        assert!(!root.path().join("skills/extra.md").exists());
+        assert!(!root.path().join(&prefix).join("extra.md").exists());
         assert!(!root.path().join(MANIFEST).exists(), "nothing marks it as the user's folder");
     }
 

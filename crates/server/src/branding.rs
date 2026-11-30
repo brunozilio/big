@@ -129,12 +129,11 @@ mod tests {
     fn the_output_style_is_one_of_the_listed_or_none() {
         let store = Store::in_memory(0).expect("store");
         let listed = current_for(&store, LOCAL).expect("current")["output_styles"].clone();
-        assert!(listed.as_array().is_some_and(|styles| styles.iter().any(|style| style["key"] == "concise")));
-        assert_eq!(
-            apply_for(&store, LOCAL, &json!({ "output_style": "concise" })).expect("saved")["output_style"],
-            "concise"
-        );
-        assert_eq!(store.output_style().as_deref(), Some("concise"));
+        for style in listed.as_array().expect("styles") {
+            let saved = apply_for(&store, LOCAL, &json!({ "output_style": style["key"] })).expect("saved");
+            assert_eq!(saved["output_style"], style["key"]);
+            assert_eq!(store.output_style().as_deref(), style["key"].as_str());
+        }
         assert!(apply_for(&store, LOCAL, &json!({ "output_style": "nope" })).is_err());
         assert_eq!(
             apply_for(&store, LOCAL, &json!({ "output_style": null })).expect("cleared")["output_style"],

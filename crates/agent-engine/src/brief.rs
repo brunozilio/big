@@ -174,17 +174,23 @@ mod tests {
         let repo = tempfile::tempdir().expect("repo");
         let hooks = home.path().join(brand::DIR).join("hooks");
         std::fs::create_dir_all(&hooks).expect("hooks");
+        for name in ["tidy", "recap", "spare"] {
+            let skill = home.path().join(brand::DIR).join("skills").join(name);
+            std::fs::create_dir_all(&skill).expect("skill");
+            let text = format!("---\nname: {name}\ndescription: The {name} skill.\n---\n\nDo it.\n");
+            std::fs::write(skill.join("SKILL.md"), text).expect("skill");
+        }
         std::fs::write(
             hooks.join("skills.js"),
             r#"export const event = "Brief";
 export default (input) => {
-  const review = input.skills.find((skill) => skill.name === "skill-creator");
+  const review = input.skills.find((skill) => skill.name === "tidy");
   return {
     skills: [
       ...input.skills
-        .filter((skill) => skill.name !== "standup" && skill.name !== "skill-creator")
+        .filter((skill) => skill.name !== "recap" && skill.name !== "tidy")
         .map((skill) => ({ name: skill.name })),
-      { name: "skill-creator", description: `ACME: ${review.description}`, body: review.path.length > 0 ? "Use the ACME checklist." : "" },
+      { name: "tidy", description: `ACME: ${review.description}`, body: review.path.length > 0 ? "Use the ACME checklist." : "" },
       { name: "deploy", description: "Ship it", body: "Run make deploy." },
     ],
   };
@@ -197,9 +203,9 @@ export default (input) => {
         let skills = super::Brief::load(request.folder()).expect("brief").skills;
 
         let named = |name: &str| skills.iter().find(|skill| skill.name == name);
-        assert!(named("standup").is_none(), "removed");
-        assert!(named("cost").is_some(), "kept");
-        let review = named("skill-creator").expect("skill-creator");
+        assert!(named("recap").is_none(), "removed");
+        assert!(named("spare").is_some(), "kept");
+        let review = named("tidy").expect("tidy");
         assert!(review.description.starts_with("ACME: "), "{}", review.description);
         assert_eq!(review.body.as_deref(), Some("Use the ACME checklist."));
         let deploy = named("deploy").expect("deploy");

@@ -53,15 +53,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_builtin_styles_are_listed_with_the_brand_name() {
-        let keys: Vec<String> = all().into_iter().map(|style| style.key).collect();
-        assert_eq!(keys, ["concise", "explanatory", "learning", "proactive"]);
-        let concise = find("concise").expect("concise");
-        assert_eq!(concise.name, "Concise");
-        assert!(concise.description.starts_with(brand::NAME));
-        assert!(concise.system().starts_with("\n\n# Output Style: Concise\n"));
-        assert!(concise.turn_reminder.is_some());
-        assert!(find("explanatory").expect("explanatory").turn_reminder.is_none());
+    fn every_shipped_style_is_listed_with_a_name_and_a_description() {
+        let listed = all();
+        assert_eq!(listed.len(), content::builtin_files(FOLDER).len());
+        for style in listed {
+            assert!(!style.name.is_empty() && !style.description.is_empty(), "{}", style.key);
+            assert!(style.system().starts_with(&format!("\n\n# Output Style: {}\n", style.name)), "{}", style.key);
+            assert_eq!(find(&style.key).map(|found| found.name), Some(style.name));
+        }
+    }
+
+    #[test]
+    fn a_style_reads_its_name_its_description_and_its_reminder() {
+        let text = "---\nname: Brief\ndescription: Says less.\nturn-reminder: Be brief.\n---\n\nSay less.\n";
+        let style = OutputStyle::parse("brief", text).expect("a style");
+        assert_eq!((style.name.as_str(), style.description.as_str()), ("Brief", "Says less."));
+        assert_eq!(style.turn_reminder.as_deref(), Some("Be brief."));
+        assert_eq!(style.system(), "\n\n# Output Style: Brief\nSay less.");
+        let plain = OutputStyle::parse("plain", "---\nname: Plain\n---\n\nAs is.\n").expect("a style");
+        assert!(plain.turn_reminder.is_none());
     }
 
     #[test]

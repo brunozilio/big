@@ -426,18 +426,16 @@ mod tests {
         assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "tools", "styles", "scripts"]);
         for section in sections {
             let items = section["items"].as_array().expect("items");
-            assert!(!items.is_empty(), "{} is empty", section["key"]);
             assert!(
                 items.iter().all(|item| item["title"].as_str().is_some_and(|title| !title.is_empty())),
                 "{items:?}"
             );
         }
-        let skill = sections[1]["items"]
-            .as_array()
-            .expect("skills")
-            .iter()
-            .find(|item| item["path"] == "skills/skill-creator/SKILL.md");
-        assert!(skill.expect("skill-creator")["files"].as_array().is_some_and(|files| !files.is_empty()));
+        for item in sections[1]["items"].as_array().expect("skills") {
+            let folder = item["path"].as_str().and_then(|path| path.strip_suffix("SKILL.md")).expect("a skill");
+            let beside = crate::listed(folder).len() - 1;
+            assert_eq!(item["files"].as_array().map_or(0, Vec::len) > 0, beside > 0, "{folder}");
+        }
     }
 
     #[test]
@@ -703,6 +701,8 @@ mod tests {
         assert!(kept.contains("metadata:\n  author: me\n") && kept.contains("license: MIT\n"), "{kept}");
     }
 
+    const STYLE: &str = "---\nname: Brief\ndescription: Says less.\nkeep-coding-instructions: true\n---\n\nSay less.\n";
+
     #[test]
     fn a_workflow_gives_its_steps_with_the_agent_and_where_a_failure_goes_back() {
         let shipped = |path: &str| String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
@@ -717,7 +717,7 @@ mod tests {
         let checks = steps.as_array().expect("steps").iter().find(|step| step["name"] == "checks").expect("checks");
         assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!(["↩ draft ×3"])));
         assert_eq!(run("outline", json!({ "section": "agents", "source": source }))["steps"], json!([]));
-        let style = run("open", about("styles", "output-styles/concise.md", &shipped("output-styles/concise.md"), &[]));
+        let style = run("open", about("styles", "output-styles/brief.md", STYLE, &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
         let tool = run("card", about("tools", "tools/Read.ts", &shipped("tools/Read.ts"), &["spec"]));
         assert_eq!(tool["title"], "Read");

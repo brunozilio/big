@@ -26,11 +26,9 @@ fn finds_the_project_s_the_user_s_and_the_host_s_skills() {
         [("release", "Cuts a release."), ("morning", "The morning briefing."), ("dataviz", "Charts.")],
         "the project's, the user's and the host's first"
     );
-    assert!(
-        names[3..].iter().any(|(name, _)| *name == "skill-creator"),
-        "then {brand_name}'s own",
-        brand_name = brand::NAME
-    );
+    let shipped = content::builtin_files("skills/").into_iter().filter(|(path, _)| path.ends_with("/SKILL.md"));
+    let shipped = shipped.filter_map(|(path, _)| path.split('/').nth(1).map(str::to_owned)).count();
+    assert_eq!(names[3..].len(), shipped, "then the ones that ship");
     assert_eq!(listing(&found[..1]), "- release: Cuts a release.");
 
     let workspace = Workspace::new("/");

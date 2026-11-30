@@ -11,6 +11,9 @@ use serde_json::json;
 
 use crate::{Rig, tool_use};
 
+const RECAP: &str =
+    "---\nname: recap\ndescription: What was done.\n---\n\nAnswer from the **Worklog** tool only.\n";
+
 struct Kept;
 
 fn yesterday() -> Vec<(u64, i64, WorkflowEvent)> {
@@ -78,10 +81,13 @@ fn asked_permission(rig: &Rig) -> bool {
 }
 
 #[test]
-fn the_standup_skill_answers_from_the_work_log_without_asking() {
+fn a_skill_answers_from_the_work_log_without_asking() {
     let rig = rig();
+    let skill = rig.dir.path().join(concat!(brand::dir!(), "/skills/recap"));
+    std::fs::create_dir_all(&skill).expect("skill");
+    std::fs::write(skill.join("SKILL.md"), RECAP).expect("skill");
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![tool_use("s", "Skill", json!({ "skill": "standup" }))]),
+        ScriptedModel::reply(vec![tool_use("s", "Skill", json!({ "skill": "recap" }))]),
         ScriptedModel::reply(vec![tool_use("w", "Worklog", json!({ "action": "items", "days": 1 }))]),
         ScriptedModel::reply(vec![Block::Text("Ok.".into())]),
     ]);
