@@ -44,3 +44,55 @@ fn a_short_output_is_shown_as_it_is() {
     let Waited::Exited { output, .. } = wait(&id, Duration::from_secs(120), &stop, &detach) else { panic!("ended") };
     assert_eq!(output, "all of it");
 }
+
+fn late_line(id: &str, line: &'static str) {
+    let mut shells = lock();
+    let shell = shells.get_mut(id).expect("shell");
+    let (id, output) = (id.to_owned(), Arc::clone(&shell.output));
+    shell.readers.push(std::thread::spawn(move || {
+        let seen = || lock().get(&id).is_none_or(|shell| shell.exit.is_some());
+        while !seen() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        output.locked().extend_from_slice(line.as_bytes());
+    }));
+}
+
+fn told_of(client: u64) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut texts: Vec<String> = Vec::new();
+    while !texts.iter().any(|text| text.contains("finished")) {
+        assert!(Instant::now() < deadline, "the watch never ended: {texts:?}");
+        std::thread::sleep(Duration::from_millis(20));
+        texts.extend(crate::tools::inbox::take(client).into_iter().map(|notice| notice.text));
+    }
+    texts
+}
+
+#[test]
+fn a_line_read_after_the_exit_was_seen_still_arrives_before_the_end() {
+    let id = start(&of_client(931), "late", &mut sh("true")).expect("start");
+    late_line(&id, "three\n");
+    watch(id, 931, Watch::Lines);
+    assert_eq!(told_of(931), ["three", "`late` finished (exit code 0)."]);
+}
+
+#[test]
+fn the_end_is_announced_once_the_whole_output_can_be_read() {
+    let id = start(&of_client(932), "late", &mut sh("true")).expect("start");
+    late_line(&id, "three\n");
+    watch(id.clone(), 932, Watch::End);
+    assert_eq!(told_of(932), ["`late` finished (exit code 0)."]);
+    assert_eq!(read(932, &id).expect("kept").text, "three\n");
+}
+
+#[test]
+fn a_process_left_holding_the_output_does_not_hold_the_end() {
+    let id = start(&of_client(933), "left", &mut sh("sleep 20 & echo out")).expect("start");
+    let from = Instant::now();
+    watch(id.clone(), 933, Watch::End);
+    told_of(933);
+    assert!(from.elapsed() < Duration::from_secs(15), "{:?}", from.elapsed());
+    kill_client(933);
+}

@@ -1,11 +1,13 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domain::inbox::Notice;
 
-use super::{lock, refresh};
+use super::{Shell, lock, refresh};
 use crate::tools::inbox;
 
 const EVERY: Duration = Duration::from_millis(500);
+const SETTLING: Duration = Duration::from_millis(20);
+const SETTLED_WITHIN: Duration = Duration::from_secs(2);
 const BATCH: usize = 4_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,11 @@ pub(crate) fn ended_source(id: &str) -> String {
     format!("{}{id}", domain::inbox::BACKGROUND_SOURCE)
 }
 
+fn settled(shell: &Shell, exited: &mut Option<Instant>) -> bool {
+    shell.readers.iter().all(std::thread::JoinHandle::is_finished)
+        || exited.get_or_insert_with(Instant::now).elapsed() >= SETTLED_WITHIN
+}
+
 pub(crate) fn watch(id: String, client: u64, what: Watch) {
     if let Some(shell) = lock().get_mut(&id) {
         shell.watched = true;
@@ -25,12 +32,13 @@ pub(crate) fn watch(id: String, client: u64, what: Watch) {
     platform::named::spawn("shell-watch", move || {
         let mut seen: usize = 0;
         let mut partial = String::new();
+        let mut exited = None;
         loop {
-            std::thread::sleep(EVERY);
+            std::thread::sleep(if exited.is_some() { SETTLING } else { EVERY });
             let (new, exit, command) = {
                 let mut shells = lock();
                 let Some(shell) = shells.get_mut(&id) else { return };
-                let exit = refresh(shell);
+                let exit = refresh(shell).filter(|_| settled(shell, &mut exited));
                 let kept = platform::sync::Locked::locked(&*shell.output);
                 let dropped = shell.dropped.load(std::sync::atomic::Ordering::Relaxed);
                 let from = seen.saturating_sub(dropped).min(kept.len());
