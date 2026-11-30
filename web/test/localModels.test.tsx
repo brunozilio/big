@@ -42,7 +42,8 @@ describe('local models', () => {
     expect(within(card('acme--Llama-3B')).getByText('Desligado')).toBeTruthy()
     expect(within(card('acme--Qwen3-8B')).queryByRole('progressbar')).toBeNull()
     const cut = within(card('acme--Gemma-12B'))
-    expect(cut.getByText(/conexão caiu/)).toBeTruthy()
+    expect(cut.getByRole('img', { name: /conexão caiu/ })).toBeTruthy()
+    expect(cut.queryByText(/conexão caiu/)).toBeNull()
     expect(cut.getByRole('button', { name: 'Tentar Gemma-12B de novo' })).toBeTruthy()
     expect(within(card('acme--Phi-4')).getByRole('button', { name: 'Continuar Phi-4' })).toBeTruthy()
   })
@@ -50,7 +51,7 @@ describe('local models', () => {
   test('a stopped one continues and the reason goes away', async () => {
     const { card } = await opened()
     fireEvent.click(within(card('acme--Gemma-12B')).getByRole('button', { name: 'Tentar Gemma-12B de novo' }))
-    await waitFor(() => expect(card('acme--Gemma-12B').querySelector('[data-trouble]')?.textContent ?? '').toBe(''), wait)
+    await waitFor(() => expect(card('acme--Gemma-12B').querySelector('[data-trouble]') === null).toBe(true), wait)
     expect(card('acme--Gemma-12B').textContent).toContain('%')
   })
 

@@ -93,7 +93,12 @@ describe('provedores de IA no modo mock', () => {
     expect(within(claude).getAllByRole('listitem')).toHaveLength(3)
     expect(within(claude).getByText('62% usado')).toBeTruthy()
     expect(within(claude).queryByRole('spinbutton')).toBeNull()
-    expect(ai.getByText(/as execuções não usam esta assinatura pessoal/)).toBeTruthy()
+    expect(ai.getByRole('img', { name: /as execuções não usam esta assinatura pessoal/ })).toBeTruthy()
+    expect(ai.queryByText(/as execuções não usam esta assinatura pessoal/)).toBeNull()
+    const copilot = ai.container.querySelector('[data-account="acct-copilot"]') as HTMLElement
+    expect(within(copilot).getByRole('img', { name: 'Com erro de conexão' })).toBeTruthy()
+    expect(within(copilot).getByRole('button', { name: 'Reconectar Copilot Business' })).toBeTruthy()
+    expect(within(copilot).queryByText('Com erro de conexão')).toBeNull()
     expect(ai.getByText('Sempre')).toBeTruthy()
     expect(ai.getByLabelText('Nome do pool')).toBeTruthy()
     for (const hint of OLD_HINTS) expect(ai.queryByText(hint)).toBeNull()

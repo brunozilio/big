@@ -9,6 +9,7 @@ import { ProgressBar } from '@/ui/display'
 import { Icon } from '@/ui/icon'
 import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { type T, useLanguage, useT } from '@/i18n'
+import { TroubleIcon } from './TroubleIcon'
 
 const REFRESH_MS = 1500
 const RUNNING_MS = 5000
@@ -114,6 +115,7 @@ function LocalRow({ model: m, actions }: { model: LocalModel; actions: LocalActi
           <p className="truncate text-sm text-fg">{m.name}</p>
           <p className="truncate text-xs text-muted">{hintOf(m, t, language)}</p>
         </div>
+        {trouble && <TroubleIcon text={trouble} tone="error" />}
         <State model={m} busy={busy} onResume={() => run(actions.resume(m))} />
         <Menu>
           <MenuTrigger aria-label={t('routing.local_more', { name: m.name })} className="flex size-7 shrink-0 items-center justify-center rounded-control-sm text-muted hover:bg-active hover:text-fg"><Icon name="more" size={15} /></MenuTrigger>
@@ -127,7 +129,6 @@ function LocalRow({ model: m, actions }: { model: LocalModel; actions: LocalActi
           <ProgressBar value={percentOf(m)} tone="info" />
         </div>
       )}
-      {trouble && <p data-trouble title={trouble} className="mt-1.5 line-clamp-2 text-xs text-danger-fg">{trouble}</p>}
       <RemoveDialog model={m} open={asking} onOpen={setAsking} onRemove={() => {
         setAsking(false)
         run(actions.remove(m))

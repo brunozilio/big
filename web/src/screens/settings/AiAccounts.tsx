@@ -9,23 +9,22 @@ import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
 import { usageOf } from './aiRules'
 import { accountsOf } from './ConnectionCard'
+import { TroubleIcon } from './TroubleIcon'
 import { type LocalActions, LocalRows, useLocalModels } from './LocalModels'
-
-const ROW = 'flex w-full items-center gap-2.5 rounded-control-sm px-2 py-1.5 text-left transition-colors hover:bg-hover'
 
 function AccountRow({ account, onOpen }: { account: AiAccount; onOpen: () => void }) {
   const t = useT()
   const usage = usageOf(account, null)
-  const trouble = account.status === 'ok' ? null : (account.reason ?? (account.status === 'blocked' ? t('settings.notUsedHere') : t('routing.accountFailing')))
+  const failing = account.status === 'error'
+  const trouble = account.status === 'ok' ? null : (account.reason ?? (failing ? t('routing.accountFailing') : t('settings.notUsedHere')))
   return (
-    <li data-account={account.id}>
-      <button type="button" onClick={onOpen} className={ROW}>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-fg">{account.label}</span>
-          {trouble && <span title={trouble} className={cn('block truncate text-xs', account.status === 'blocked' ? 'text-warning-fg' : 'text-danger-fg')}>{trouble}</span>}
-        </span>
+    <li data-account={account.id} className="flex items-center gap-2 rounded-control-sm pr-2 transition-colors hover:bg-hover">
+      <button type="button" onClick={onOpen} className="flex min-h-8 min-w-0 flex-1 items-center gap-2.5 rounded-control-sm px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-info">
+        <span className="min-w-0 flex-1 truncate text-sm text-fg">{account.label}</span>
         {usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', usage >= 100 ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: Math.round(usage) })}</span>}
       </button>
+      {trouble && <TroubleIcon text={trouble} tone={failing ? 'error' : 'warning'} />}
+      {failing && <Button size="sm" variant="secondary" className="-my-0.5" aria-label={t('routing.reconnectNamed', { name: account.label })} onClick={onOpen}>{t('settings.reconnect')}</Button>}
     </li>
   )
 }
@@ -33,7 +32,6 @@ function AccountRow({ account, onOpen }: { account: AiAccount; onOpen: () => voi
 function HeaderAction({ connections, name, onOpen }: { connections: Connection[]; name: string; onOpen: () => void }) {
   const t = useT()
   if (connections.length === 0) return <Button size="sm" variant="secondary" onClick={onOpen}>{t('settings.connect')}</Button>
-  if (connections.some((c) => c.status === 'error')) return <Button size="sm" variant="secondary" icon={<Icon name="alert" size={14} className="text-danger-fg" />} onClick={onOpen}>{t('settings.reconnect')}</Button>
   return <Button size="sm" variant="ghost" aria-label={t('routing.addTo', { name })} icon={<Icon name="plus" size={14} />} onClick={onOpen} />
 }
 
