@@ -2,7 +2,7 @@ import { api } from '@/api'
 import { host } from './host'
 import { addFailure } from './registry'
 
-type Registration = (given: typeof host) => void
+type Registration = (given: typeof host) => void | Promise<void>
 
 function registrationOf(loaded: unknown): Registration | null {
   const found = loaded && typeof loaded === 'object' && 'default' in loaded ? (loaded as { default: unknown }).default : loaded
@@ -20,7 +20,7 @@ export function loadPlugins(): Promise<void> {
           try {
             const register = registrationOf(await module.load())
             if (!register) throw new Error('no default export')
-            register(host)
+            await register(host)
           } catch (e) {
             console.warn(`the page module ${module.id} was not loaded`, e)
             addFailure(module.id)

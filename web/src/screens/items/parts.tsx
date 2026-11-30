@@ -4,12 +4,12 @@ import { errorText, setItems, useStore } from '@/api/store'
 import type { ReactNode } from 'react'
 import { useT, type T } from '@/i18n'
 import { spoken } from '@/i18n/server'
-import type { OutputRef, Connections, ExternalRef, Item, ItemSource, ItemStep, PickSpec, StepState } from '@/api/contract'
+import type { OutputRef, OriginRef, Connections, Item, ItemSource, ItemStep, PickSpec, StepState } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Badge } from '@/ui/display'
 import { ProviderLogo } from '@/ui/domain'
-import { Icon, isIconName, NamedIcon } from '@/ui/icon'
+import { Icon, isIconName, NamedIcon, type IconName } from '@/ui/icon'
 import { motion, springPop } from '@/ui/motion'
 import { Tooltip } from '@/ui/overlay'
 import { DiffStat } from '@/ui/pill'
@@ -162,32 +162,33 @@ export function OriginCell({ children }: { children?: ReactNode }) {
   return <span className="flex w-[84px] shrink-0 items-center overflow-hidden sm:w-[116px]">{children}</span>
 }
 
-export function IssueKey({ issue, className }: { issue: ExternalRef; className?: string }) {
+export function OriginKey({ origin, className }: { origin: OriginRef; className?: string }) {
   const t = useT()
+  const connections = useStore((s) => s.connections)
   const inner = (
     <>
-      <ProviderLogo logo={issue.logo} name={issue.name} size={15} />
-      <span className="truncate leading-none" title={issue.key}>{issue.key}</span>
+      {origin.logo ? <ProviderLogo logo={origin.logo} name={origin.name ?? ''} size={15} /> : <Icon name={sourceGlyph(connections, origin.kind)} size={15} className="shrink-0 text-muted" />}
+      <span className="truncate leading-none" title={origin.key}>{origin.key}</span>
     </>
   )
-  if (!issue.url) return <span className={cn('flex min-w-[88px] shrink-0 items-center gap-2 text-base text-fg2', className)}>{inner}</span>
+  if (!origin.url) return <span className={cn('flex min-w-[88px] shrink-0 items-center gap-2 text-base text-fg2', className)}>{inner}</span>
   return (
-    <Tooltip content={t('items.openIn', { name: issue.name })}>
-      <a href={issue.url} target="_blank" rel="noreferrer" {...stop} className={cn('flex min-w-[88px] shrink-0 items-center gap-2 text-base text-fg2 transition-colors hover:text-fg', className)}>
+    <Tooltip content={t('items.openIn', { name: origin.name ?? origin.key })}>
+      <a href={origin.url} target="_blank" rel="noreferrer" {...stop} className={cn('flex min-w-[88px] shrink-0 items-center gap-2 text-base text-fg2 transition-colors hover:text-fg', className)}>
         {inner}
       </a>
     </Tooltip>
   )
 }
 
-export function ChangeChip({ change }: { change: OutputRef | null }) {
+export function OutputChip({ output: change }: { output: OutputRef | null }) {
   const t = useT()
   if (!change) return null
   const body = (
     <>
       <ProviderLogo logo={change.logo} name={change.name} size={13} className="text-fg" />
       <span className="tabular-nums">{change.key}</span>
-      {change.done ? <Icon name="hGitMerge" size={13} className="text-accent" /> : null}
+      {change.done ? <Icon name="check" size={13} className="text-accent" /> : null}
     </>
   )
   const cls = 'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-control-sm bg-inset px-2 text-sm leading-none text-fg2 transition-colors hover:bg-active hover:text-fg'
@@ -218,7 +219,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   if (it.doneAt) {
     return (
       <>
-        <ChangeChip change={it.output} />
+        <OutputChip output={it.output} />
         <span className="w-[72px] text-right text-sm tabular-nums text-muted">{ago(it.doneAt)}</span>
       </>
     )
@@ -227,7 +228,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
     const c = it.impediment.connect
     return (
       <>
-        <ChangeChip change={it.output} />
+        <OutputChip output={it.output} />
         <Badge className="min-w-0" icon={<Icon name="lock" size={12} className="shrink-0" />}><span className="truncate" title={spoken(t, it.impediment.said, it.impediment.reason)}>{spoken(t, it.impediment.said, it.impediment.reason)}</span></Badge>
         {c && <Button size="sm" variant="secondary" icon={<ProviderLogo logo={c.logo} name={c.name} size={15} />} onClick={() => onConnect(c.provider)}>{t('items.connect')}</Button>}
       </>
@@ -237,7 +238,7 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   if (a) {
     return (
       <>
-        <ChangeChip change={it.output} />
+        <OutputChip output={it.output} />
         {a.badge && <Badge tone={a.badge.tone === 'accent' ? 'neutral' : a.badge.tone} icon={a.badge.icon ? <NamedIcon name={a.badge.icon} size={12} /> : undefined}>{spoken(t, a.badge.said, a.badge.text)}</Badge>}
         {a.diff && <span className="hidden md:inline-flex"><DiffStat files={a.diff.files} additions={a.diff.additions} deletions={a.diff.deletions} href={a.diff.url ?? undefined} /></span>}
         {a.action && <Button size="sm" variant="primary" icon={a.action.icon ? <NamedIcon name={a.action.icon} size={15} /> : undefined} onClick={() => a.action && onStep(a.action.step)}>{spoken(t, a.action.said, a.action.label)}</Button>}
@@ -246,32 +247,33 @@ export function RowRight({ it, onStep, onConnect }: { it: Item; onStep: (s: stri
   }
   return (
     <>
-      <ChangeChip change={it.output} />
+      <OutputChip output={it.output} />
       <Pipeline it={it} onStep={onStep} />
       <StepText it={it} />
     </>
   )
 }
 
-const SOURCE_KINDS = ['issue', 'pull_request', 'branch'] as const
-
 export function declaredKind(connections: Connections | null, kind: string): PickSpec | null {
   const picks = (connections?.providers ?? []).flatMap((p) => p.picks ?? [])
   return picks.find((p) => p.becomes !== 'base' && p.becomes.source === kind) ?? null
 }
 
-export function sourceLabel(t: T, source: ItemSource, declared?: PickSpec | null): string {
-  const kind = SOURCE_KINDS.find((k) => k === source.kind)
+export function sourceLabel(source: ItemSource, declared?: PickSpec | null): string {
   const named = declared && declared.becomes !== 'base' ? declared.becomes.label : undefined
-  return `${kind ? t(`items.source_${kind}`) : named ?? source.kind} ${source.key}`
+  return `${named ?? source.kind} ${source.key}`
+}
+
+export function sourceGlyph(connections: Connections | null, kind: string): IconName {
+  const icon = declaredKind(connections, kind)?.icon
+  if (icon && isIconName(icon)) return icon
+  return isIconName(kind) ? kind : 'link'
 }
 
 export function SourceChip({ source, className }: { source: ItemSource; className?: string }) {
-  const t = useT()
   const connections = useStore((s) => s.connections)
-  const declared = SOURCE_KINDS.some((k) => k === source.kind) ? null : declaredKind(connections, source.kind)
-  const named = declared?.icon && isIconName(declared.icon) ? declared.icon : null
-  const glyph = named ?? (source.kind === 'branch' ? 'branch' : source.kind === 'pull_request' ? 'hGitPullRequest' : 'sTicket')
+  const declared = declaredKind(connections, source.kind)
+  const glyph = sourceGlyph(connections, source.kind)
   const body = (
     <>
       {source.logo && source.name ? <ProviderLogo logo={source.logo} name={source.name} size={13} className="text-fg" /> : <Icon name={glyph} size={13} />}
@@ -279,9 +281,9 @@ export function SourceChip({ source, className }: { source: ItemSource; classNam
     </>
   )
   const cls = cn('inline-flex h-6 min-w-0 max-w-[220px] shrink-0 items-center gap-1.5 rounded-control-sm bg-inset px-2 text-sm leading-none text-fg2', className)
-  if (!source.url) return <span aria-label={sourceLabel(t, source, declared)} className={cls}>{body}</span>
+  if (!source.url) return <span aria-label={sourceLabel(source, declared)} className={cls}>{body}</span>
   return (
-    <a href={source.url} target="_blank" rel="noreferrer" aria-label={sourceLabel(t, source, declared)} {...stop} className={cn(cls, 'transition-colors hover:bg-active hover:text-fg')}>{body}</a>
+    <a href={source.url} target="_blank" rel="noreferrer" aria-label={sourceLabel(source, declared)} {...stop} className={cn(cls, 'transition-colors hover:bg-active hover:text-fg')}>{body}</a>
   )
 }
 

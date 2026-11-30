@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { setApi } from '../src/api'
 import type { Api } from '../src/api/contract'
 import { uiModulesOf } from '../src/api/http'
 import { mockApi } from '../src/api/mock'
-import { EXAMPLE_BLOCK, EXAMPLE_MODULE } from '../src/api/mock/uiModules'
+import { EXAMPLE_BLOCK, EXAMPLE_MODULE, EXAMPLE_SCREEN } from '../src/api/mock/uiModules'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { App } from '../src/screens/App'
 import { boot, stop } from '../src/api/store'
 import { BlockView } from '../src/blocks/registry'
 import { forgetLoaded, loadPlugins } from '../src/plugins/load'
@@ -78,6 +80,29 @@ describe('módulos de página das pastas ligadas', () => {
     expect(plugins().boards).toHaveLength(1)
     expect(plugins().blocks.has(EXAMPLE_BLOCK)).toBe(true)
     expect(examples.map((module) => module.id)).toEqual([EXAMPLE_MODULE])
+  })
+
+  test('no modo mock, a tela que o módulo registra ganha botão no topo, rota própria e entrada na paleta', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    setApi(api)
+    await act(() => boot(api))
+    await loadPlugins()
+    expect(plugins().screens.map((screen) => screen.id)).toEqual([EXAMPLE_SCREEN])
+    const view = render(
+      <MemoryRouter initialEntries={[`/screens/${EXAMPLE_SCREEN}`]}>
+        <TooltipProvider>
+          <Routes>
+            <Route path="/" element={<App />} />
+            <Route path="/screens/:screen" element={<App />} />
+          </Routes>
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(view.getByText('Tela registrada pelo módulo de exemplo')).toBeTruthy(), wait)
+    expect(view.getByRole('heading', { name: 'Relatórios do módulo' })).toBeTruthy()
+    await act(async () => void fireEvent.click(view.getByRole('button', { name: 'Relatórios do módulo' })))
+    await waitFor(() => expect(view.queryByText('Tela registrada pelo módulo de exemplo')).toBeNull(), wait)
+    expect(reached).toEqual([])
   })
 
   test('só carrega módulos servidos pela rota de módulos do próprio servidor', () => {

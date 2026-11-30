@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Block, LiveEvent } from '../src/api/contract'
+import type { LiveEvent } from '../src/api/contract'
 import { isBlock, isItem, isLiveEvent, isSession, isStepView } from '../src/api/guards'
 import { mockApi } from '../src/api/mock'
 import { store, tick } from '../src/api/mock/sim'
@@ -27,7 +27,7 @@ describe('adaptador mock', () => {
       for (const s of it.steps) {
         const view = await api.step(it.id, s.id, null)
         expect(isStepView(view)).toBe(true)
-        view.blocks.forEach((b: Block) => expect(isBlock(b)).toBe(true))
+        view.blocks.forEach((b) => expect(isBlock(b)).toBe(true))
       }
     }
   })
@@ -84,17 +84,12 @@ describe('adaptador mock', () => {
     expect(it?.steps.find((s) => s.id === 'merge')?.state).toBe('passed')
   })
 
-  test('chamadas de conexão devolvem issue, mudança e execução', async () => {
+  test('chamadas de conexão no mock respondem só o que o núcleo usa e recusam o resto', async () => {
     const api = fresh()
-    const id = byKey('APP-228')
-    const item = (await api.items()).find((i) => i.id === id)
-    const issue = await api.call('c-jira', 'tracker.issue', { key: 'APP-228' })
-    expect(issue.subtasks.length).toBe(3)
-    const change = await api.call('c-github', 'code.change', { change: item?.output?.key ?? '' })
-    expect(change.files.length).toBeGreaterThan(0)
-    const run = await api.call('c-github', 'ci.run', { run: `ci:${id}:1` })
-    expect(run.jobs.length).toBeGreaterThan(0)
-    expect((await api.call('c-jira', 'tracker.search', { query: '' })).length).toBeGreaterThan(0)
+    expect((await api.call('c-jira', 'pick', { pick: 'issue', query: '' })).length).toBeGreaterThan(0)
+    expect((await api.call('c-mcp', 'mcp.tools', {})).length).toBeGreaterThan(0)
+    expect(((await api.call('c-github', 'code.repos', {})) as { ref: string }[]).map((repo) => repo.ref)).toContain('acme/checkout')
+    await expect(api.call('c-jira', 'tracker.issue', { key: 'APP-228' })).rejects.toThrow()
   })
 
   test('um servidor MCP pede login só quando não é local e recusa endereço inseguro', async () => {

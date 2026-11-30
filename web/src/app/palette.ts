@@ -11,7 +11,7 @@ export interface PaletteEntry {
 
 export interface PaletteLabels {
   deliveries: string
-  security: string
+  screens: { id: string; label: string }[]
   settings: string
   tab: (tab: SettingsTab) => string
   title: (item: Item) => string
@@ -29,7 +29,7 @@ export function fold(text: string): string {
 export function paletteEntries(items: Item[], labels: PaletteLabels): PaletteEntry[] {
   const pages: PaletteEntry[] = [
     { id: 'page:items', kind: 'page', label: labels.deliveries, to: '/' },
-    { id: 'page:security', kind: 'page', label: labels.security, to: '/security' },
+    ...labels.screens.map((screen): PaletteEntry => ({ id: `page:screen:${screen.id}`, kind: 'page', label: screen.label, to: `/screens/${encodeURIComponent(screen.id)}` })),
     ...SETTINGS_GROUPS.flatMap((g) => g.tabs).map((tab): PaletteEntry => ({ id: `page:settings:${tab}`, kind: 'page', label: labels.tab(tab), hint: labels.settings, to: `/settings/${tab}` })),
   ]
   const open = items.filter((it) => !it.archivedAt).map((it): PaletteEntry => ({ id: `item:${it.id}`, kind: 'item', label: labels.title(it), hint: it.origin?.key, to: itemPath(it.id) }))

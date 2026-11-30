@@ -1,12 +1,13 @@
 import { motion } from 'framer-motion'
-import { issueOf } from './refs'
+import { originOf, shownOrigin } from './refs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { mins } from '@/api/clock'
-import type { Block, Item, StepState, StepView } from '@/api/contract'
+import type { Connections, Item, StepBlock, StepState, StepView } from '@/api/contract'
 import { useStepView, useStore } from '@/api/store'
 import { BlockContext, type BlockHost } from '@/blocks/context'
-import { BlockView, fillsPanel } from '@/blocks/registry'
+import { BlockView, chatOf, fillsPanel } from '@/blocks/registry'
+import { fillsHeight } from '@/plugins/registry'
 import { ChatView } from '@/chat/ChatView'
 import { useT } from '@/i18n'
 import { spoken, titleOf } from '@/i18n/server'
@@ -20,7 +21,7 @@ import { springPop } from '@/ui/motion'
 import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { BaseFix } from './BaseFix'
 import { UsageCard } from './UsageCard'
-import { archiveToggle, ChangeChip, IssueKey, Node, nodeState, report, RowRight, stateLabel } from './parts'
+import { archiveToggle, OutputChip, Node, OriginKey, nodeState, report, RowRight, stateLabel } from './parts'
 import { useMinutesSince } from './ticker'
 
 export function followed(before: string | null, now: string | null, viewing: string | null): string | null {
@@ -47,7 +48,7 @@ export function ItemModal({ it, step, onStep, onClose, onConnect }: DetailProps)
   useFollowCurrent(it, step, onStep)
   const t = useT()
   return (
-    <Dialog open={!!it} onOpenChange={(o) => !o && onClose()} size="xl" bare title={it ? `${issueOf(it)?.key ?? ''} ${titleOf(t, it)}` : ''}>
+    <Dialog open={!!it} onOpenChange={(o) => !o && onClose()} size="xl" bare title={it ? `${originOf(it)?.key ?? ''} ${titleOf(t, it)}` : ''}>
       {it && (
         <div className="overflow-hidden">
           <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} className="h-16 px-5" />
@@ -67,7 +68,7 @@ export function ItemPage({ it, step, onStep, onClose, onConnect }: DetailProps) 
   const t = useT()
   if (!it) return null
   return (
-    <section aria-label={`${issueOf(it)?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-[calc(100dvh-176px)] min-h-[520px] flex-col gap-3">
+    <section aria-label={`${originOf(it)?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-[calc(100dvh-176px)] min-h-[520px] flex-col gap-3">
       <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} page className="min-h-10" />
       <div className="min-h-0 flex-1">
         <ItemDetail it={it} step={shownStep(it, step)} onStep={onStep} page />
@@ -79,14 +80,14 @@ export function ItemPage({ it, step, onStep, onClose, onConnect }: DetailProps) 
 function ItemHeader({ it, step, onStep, onClose, onConnect, page, className }: OpenProps & { page?: boolean; className?: string }) {
   const t = useT()
   const title = titleOf(t, it)
-  const issue = issueOf(it)
+  const origin = shownOrigin(it)
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
       {page && <IconButton tooltip={t('app.back')} onClick={onClose}><Icon name="left" size={18} /></IconButton>}
-      {issue && <IssueKey issue={issue} />}
+      {origin && <OriginKey origin={origin} />}
       <span className="min-w-[120px] flex-1 truncate text-lg font-medium tracking-tightish text-fg" title={title}>{title}</span>
       <span className="flex min-w-0 max-w-[60%] items-center justify-end gap-2">
-        {it.impediment ? <RowRight it={it} onStep={onStep} onConnect={(p) => { onClose(); onConnect(p) }} /> : <ChangeChip change={it.output} />}
+        {it.impediment ? <RowRight it={it} onStep={onStep} onConnect={(p) => { onClose(); onConnect(p) }} /> : <OutputChip output={it.output} />}
       </span>
       <ItemMenu it={it} step={step ?? it.current} onClose={onClose} />
       {!page && <IconButton tooltip={t('items.close')} onClick={onClose}><Icon name="close" size={18} /></IconButton>}
@@ -160,9 +161,10 @@ function ItemDetail({ it, step, onStep, page }: { it: Item; step: string; onStep
   )
 }
 
-export function dockedChat(blocks: Block[]) {
-  const [first, ...rest] = blocks
-  if (!first || first.type !== 'chat' || first.title || rest.length === 0) return null
+export function dockedChat(blocks: StepBlock[]) {
+  const [head, ...rest] = blocks
+  const first = chatOf(head)
+  if (!first || first.title || rest.length === 0) return null
   if (!rest.every((b) => b.type === 'markdown' || b.type === 'actions')) return null
   return { chat: first, rest }
 }
@@ -197,17 +199,20 @@ function RunPicker({ view, onPick, className = 'mb-4' }: { view: StepView; onPic
   )
 }
 
-export function planDestination(it: Item, step: string): PlanDestination | null {
-  if (issueOf(it)) return null
+export function planDestination(it: Item, step: string, connections: Connections | null): PlanDestination | null {
   const at = it.steps.findIndex((s) => s.id === step)
-  const next = it.steps.slice(at + 1).find((s) => s.requires === 'tracker')
-  if (at < 0 || !next?.provider || next.state !== 'pending') return null
+  const next = at < 0 ? undefined : it.steps[at + 1]
+  const origin = originOf(it)
+  const from = connections?.connections.find((c) => c.id === origin?.connection)
+  if (next?.requires && from?.capabilities.includes(next.requires)) return null
+  if (!next?.requires || !next.provider || next.state !== 'pending') return null
   return { name: next.provider, logo: next.logo }
 }
 
 export function StepPanel(props: { it: Item; step: string }) {
+  const connections = useStore((s) => s.connections)
   return (
-    <PlanTarget.Provider value={planDestination(props.it, props.step)}>
+    <PlanTarget.Provider value={planDestination(props.it, props.step, connections)}>
       <StepContent {...props} />
     </PlanTarget.Provider>
   )
@@ -279,7 +284,7 @@ function StepBody({ it, step, view: current, host, onPick: setAttempt }: { it: I
     <BlockContext.Provider value={host}>
       <Card className="scrollbar-thin h-full overflow-y-auto p-4">
         <RunPicker view={current} onPick={setAttempt} />
-        <div className={cn('space-y-4', current.blocks.some((b) => b.type === 'review' || b.type === 'cases') && 'h-full')}>
+        <div className={cn('space-y-4', current.blocks.some((b) => fillsHeight(b.type)) && 'h-full')}>
           {current.blocks.map((b, i) => <BlockView key={`${current.attempt}-${i}-${b.type}`} block={b} />)}
         </div>
       </Card>

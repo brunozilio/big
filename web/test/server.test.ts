@@ -2,9 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isApplication, isBlock, isItem, isLiveEvent, isMcpTool, isSession, isStepView } from '../src/api/guards'
-import type { Application, Branding, CallResult, Connections, Models, UiModuleRef } from '../src/api/contract'
+import type { Application, Branding, Connections, Models, UiModuleRef } from '../src/api/contract'
 import { uiModulesOf } from '../src/api/http'
-import { changeShape, composed, issueShape } from '../src/api/connectorShapes'
 
 const load = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'server', `${name}.json`), 'utf8'))
 
@@ -65,14 +64,7 @@ describe('respostas reais do servidor', () => {
     expect(['en', 'es', 'pt-BR']).toContain(branding.language)
   })
 
-  test('leituras dos blocos', async () => {
-    const issue: CallResult<'tracker.issue'> = issueShape(load('call-issue'))
-    expect(Array.isArray(issue.comments) && Array.isArray(issue.subtasks) && typeof issue.title === 'string').toBe(true)
-    const raw = load('call-change') as { pull: unknown; files: unknown; threads: unknown }
-    const change: CallResult<'code.change'> = changeShape('o/r#3', raw.pull, raw.files, raw.threads)
-    expect(change.files.every((f) => typeof f.diff === 'string' && typeof f.firstLine === 'number')).toBe(true)
-    const projects = (await composed(async () => load('call-projects'), 'tracker.projects', {})) as CallResult<'tracker.projects'>
-    expect(projects.every((p) => typeof p.key === 'string' && typeof p.name === 'string' && (p.avatar === null || typeof p.avatar === 'string'))).toBe(true)
+  test('ferramentas de um servidor MCP', () => {
     const tools = load('call-mcp-tools') as unknown[]
     expect(tools.length).toBeGreaterThan(0)
     expect(tools.every(isMcpTool)).toBe(true)

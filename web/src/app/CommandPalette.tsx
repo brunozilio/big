@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/api/store'
-import { useT } from '@/i18n'
+import { useLanguage, useT } from '@/i18n'
+import { plugins } from '@/plugins/registry'
 import { titleOf } from '@/i18n/server'
 import { cn } from '@/ui/cn'
 import { Kbd } from '@/ui/display'
@@ -20,10 +21,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
 function usePaletteEntries(): PaletteEntry[] {
   const t = useT()
+  const language = useLanguage()
   const items = useStore((s) => s.items)
   return useMemo(
-    () => paletteEntries(items, { deliveries: t('app.deliveries'), security: t('app.security'), settings: t('app.settings'), tab: (tab) => t(`settings.tab_${tab}`), title: (it) => titleOf(t, it) }),
-    [items, t],
+    () => paletteEntries(items, { deliveries: t('app.deliveries'), screens: plugins().screens.map((screen) => ({ id: screen.id, label: screen.label(language) })), settings: t('app.settings'), tab: (tab) => t(`settings.tab_${tab}`), title: (it) => titleOf(t, it) }),
+    [items, t, language],
   )
 }
 

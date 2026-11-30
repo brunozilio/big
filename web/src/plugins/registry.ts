@@ -15,24 +15,56 @@ export interface BoardExtension {
 
 export type BoardHook = (items: Item[], application: string | null) => BoardExtension
 
+export interface BlockOptions {
+  fills?: boolean
+}
+
+export interface ScreenPlugin {
+  id: string
+  icon: string
+  label: (language: string) => string
+  view: ComponentType
+}
+
 export interface Registered {
   blocks: Map<string, BlockPlugin>
+  fills: Set<string>
   boards: BoardHook[]
+  screens: ScreenPlugin[]
   failed: string[]
 }
 
-let registered: Registered = { blocks: new Map(), boards: [], failed: [] }
+const empty = (): Registered => ({ blocks: new Map(), fills: new Set(), boards: [], screens: [], failed: [] })
+
+let registered: Registered = empty()
 
 export function plugins(): Registered {
   return registered
 }
 
 export function resetPlugins() {
-  registered = { blocks: new Map(), boards: [], failed: [] }
+  registered = empty()
 }
 
-export function addBlock(type: string, view: BlockPlugin) {
-  if (!registered.blocks.has(type)) registered.blocks.set(type, view)
+export function addBlock(type: string, view: BlockPlugin, options?: BlockOptions) {
+  if (registered.blocks.has(type)) return
+  registered.blocks.set(type, view)
+  if (options?.fills) registered.fills = new Set([...registered.fills, type])
+}
+
+const SCREEN_ID = /^[a-z][a-z0-9-]*$/
+
+export function addScreen(screen: ScreenPlugin) {
+  if (!SCREEN_ID.test(screen.id) || registered.screens.some((known) => known.id === screen.id)) return
+  registered.screens = [...registered.screens, screen]
+}
+
+export function pluginScreen(id: string | undefined): ScreenPlugin | undefined {
+  return registered.screens.find((screen) => screen.id === id)
+}
+
+export function fillsHeight(type: string): boolean {
+  return registered.fills.has(type)
 }
 
 export function addBoard(hook: BoardHook) {

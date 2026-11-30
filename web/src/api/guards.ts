@@ -60,27 +60,13 @@ function isCall(v: unknown): v is Shape {
   return obj(v) && str(v.id) && str(v.title) && str(v.tag) && (v.state === 'running' || v.state === 'ok' || v.state === 'error') && num(v.durationMs)
 }
 
-function isFinding(v: unknown): v is Shape {
-  return obj(v) && str(v.id) && str(v.title) && num(v.severity) && str(v.kind) && str(v.suggested) && bool(v.new) && bool(v.policy) && str(v.description)
-}
-
 const blockChecks: Record<BlockType, (b: Shape) => boolean> = {
   chat: (b) => str(b.session) && bool(b.composer),
-  issue: (b) => str(b.key) || str(b.ref),
-  change: (b) => str(b.change) || str(b.pr),
-  review: (b) => str(b.change) || str(b.pr),
-  pipeline: (b) => str(b.run),
-  merge: (b) => str(b.change) || str(b.pr),
   markdown: (b) => str(b.text),
-  cases: (b) => Array.isArray(b.cases),
   logs: (b) => Array.isArray(b.commands),
   calls: (b) => arr(b.calls, isCall),
   form: (b) => Array.isArray(b.fields) && obj(b.submit) && str(b.submit.action),
   actions: (b) => arr(b.buttons, (x): x is Shape => obj(x) && str(x.action) && str(x.label)),
-  findings: (b) => arr(b.findings ?? [], isFinding),
-  quality: (b) => obj(b.report) && (b.report.gate === 'passed' || b.report.gate === 'failed') && Array.isArray(b.report.conditions) && Array.isArray(b.report.issues),
-  stages: (b) => Array.isArray(b.stages),
-  tasks: (b) => Array.isArray(b.tasks) && Array.isArray(b.kinds) && (b.owners === undefined || Array.isArray(b.owners)),
 }
 
 export function isBlock(v: unknown): v is Block {

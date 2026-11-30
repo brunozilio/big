@@ -10,7 +10,7 @@ export const routes = [
   { path: '/items/:id/:step', element: <App /> },
   { path: '/settings', element: <Navigate to="/settings/connections" replace /> },
   { path: '/settings/:tab', element: <App /> },
-  { path: '/security', element: <App /> },
+  { path: '/screens/:screen', element: <App /> },
   { path: '/login', element: <Login /> },
   { path: '/account', element: <Account /> },
   { path: '*', element: <Navigate to="/" replace /> },

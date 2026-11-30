@@ -1,8 +1,12 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import type { Application, Connections, PickSpec, Provider } from '@/api/contract'
+import { cleanup, render } from '@testing-library/react'
+import { TooltipProvider } from '@/ui/overlay'
 import { mockApi } from '@/api/mock'
 import { gitOf, placesOf } from '@/screens/items/NewItem'
 import { matchesRow, offersOf, sourcesOf, targetsOf, typedSubject, type Offer } from '@/screens/items/picks'
+
+afterEach(cleanup)
 
 const app: Application = {
   id: 'a1', name: 'Loja', bindings: { tracker: { connection: 'c-jira', value: 'APP', more: [{ value: 'OPS' }] } },
@@ -103,15 +107,20 @@ describe('opções do composer declaradas pelo conector', () => {
 describe('tipo de origem declarado pelo conector', () => {
   test('o nome do tipo vem da opção que o declara', async () => {
     const { declaredKind, sourceLabel } = await import('@/screens/items/parts')
-    const { translate } = await import('@/i18n')
-    const t = ((key: string, vars?: Record<string, string>) => translate('pt-BR', key as never, vars)) as never
     const task = spec({ key: 'task', capability: 'tracker', icon: 'task', becomes: { source: 'task', label: 'Tarefa' } })
     const listed = { connections: [], providers: [provider('x', [spec({ key: 'branch', becomes: 'base' }), task])] } as unknown as Connections
     expect(declaredKind(listed, 'task')).toBe(task)
     expect(declaredKind(listed, 'nada')).toBeNull()
     const source = { kind: 'task', key: 'T-9', connection: null, repository: null, provider: null, name: null, logo: null, url: null }
-    expect(sourceLabel(t, source, task)).toBe('Tarefa T-9')
-    expect(sourceLabel(t, source, null)).toBe('task T-9')
-    expect(sourceLabel(t, { ...source, kind: 'issue' })).toBe('Issue T-9')
+    expect(sourceLabel(source, task)).toBe('Tarefa T-9')
+    expect(sourceLabel(source, null)).toBe('task T-9')
+    expect(sourceLabel({ ...source, kind: 'issue' })).toBe('issue T-9')
+  })
+
+  test('uma origem sem provedor aparece com o ícone do tipo, sem quebrar a tela', async () => {
+    const { OriginKey } = await import('@/screens/items/parts')
+    const origin = { kind: 'branch', key: 'feat/x', connection: '', repository: 'r', provider: null, name: null, logo: null, url: null }
+    const view = render(<TooltipProvider><OriginKey origin={origin} /></TooltipProvider>)
+    expect(view.getByText('feat/x')).toBeTruthy()
   })
 })

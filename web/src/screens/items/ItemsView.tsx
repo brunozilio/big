@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { issueOf } from './refs'
+import { shownOrigin } from './refs'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { BOARD_GROUPS, type BoardGroup, type Item, type ItemApplication } from '@/api/contract'
@@ -15,7 +15,7 @@ import { Collapse, stagger, tween, tweenClose } from '@/ui/motion'
 import { useVirtualRows } from '@/ui/virtual'
 import { useBoard, type Board as PluginBoard } from '@/plugins/board'
 import { DRAG_TYPE, membersOf } from './grouping'
-import { archiveToggle, IssueKey, LiveDot, OriginCell, RowRight, SourceChip, stop } from './parts'
+import { archiveToggle, LiveDot, OriginCell, OriginKey, RowRight, SourceChip, stop } from './parts'
 import { readView, toggleClosed, writeView, type Kind, type ViewState } from './viewState'
 
 export type { Kind } from './viewState'
@@ -350,10 +350,11 @@ const Row = memo(function Row({ it, fresh, draggable, onOpen, onConnect }: RowPr
 
 function originOf(it: Item) {
   if (isBtw(it)) return <BtwChip />
-  const issue = issueOf(it)
-  if (issue) return <IssueKey issue={issue} className="min-w-0 shrink" />
-  const source = (it.sources ?? []).find((s) => s.kind === 'branch' || (s.kind === 'pull_request' && !it.output))
-  return source ? <SourceChip source={source} className="max-w-full shrink" /> : null
+  const origin = shownOrigin(it)
+  if (!origin) return null
+  const source = (it.sources ?? []).find((s) => s.kind === origin.kind && s.key === origin.key)
+  if (source && !source.logo) return <SourceChip source={source} className="max-w-full shrink" />
+  return <OriginKey origin={origin} className="min-w-0 shrink" />
 }
 
 function BtwChip() {

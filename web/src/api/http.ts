@@ -1,9 +1,8 @@
 import { at, appPath, toLogin } from './base'
-import { composed } from './connectorShapes'
 import { isLiveEvent } from './guards'
 import { settingsHttp } from './settingsHttp'
 import { currentLanguage, translate } from '@/i18n'
-import { ROUTES, type Api, type CallAction, type CallArgs, type CallResult, type LiveEvent, type UiModule, type UiModuleRef } from './contract'
+import { ROUTES, type Api, type LiveEvent, type UiModule, type UiModuleRef } from './contract'
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -152,8 +151,7 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
     itemUsage: (item) => call('GET', ROUTES.itemUsage(item)),
     groupingWorkflow: (application) => call('GET', ROUTES.groupingWorkflow(application)),
     uiModules: () => call<UiModuleRef[]>('GET', ROUTES.uiModules).then(uiModulesOf),
-    call: <A extends CallAction>(connection: string, action: A, args: CallArgs<A>) =>
-      composed((raw, rawArgs) => call<unknown>('POST', ROUTES.call(connection), { action: raw, args: rawArgs }), action, args as Record<string, unknown>) as Promise<CallResult<A>>,
+    call: (connection, action, args) => call('POST', ROUTES.call(connection), { action, args }),
     session: (id) => call('GET', ROUTES.session(id)),
     send: (session, message) => call('POST', ROUTES.messages(session), message),
     side: (session, question) => call('POST', ROUTES.side(session), question),

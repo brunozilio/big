@@ -19,7 +19,7 @@ describe('cliente HTTP', () => {
     await api.rerun('7', 'ci')
     await api.step('7', 'ci', 2)
     await api.input('7', 'review', { action: 'approve', payload: { body: '' } })
-    await api.call('c1', 'ci.run', { run: 'r1' })
+    await api.call('c1', 'job.read', { job: 'r1' })
     await api.respond('s1', 'e1', { kind: 'plan', decision: 'approve' })
     await api.startSignIn('github', {})
     await api.pollSignIn({ flow: 'f1' })
@@ -35,7 +35,7 @@ describe('cliente HTTP', () => {
       'POST /api/connections/device/poll',
       'PUT /api/branding',
     ])
-    expect(calls[4].body).toEqual({ action: 'pipelines.run', args: { run: 'r1' } })
+    expect(calls[4].body).toEqual({ action: 'job.read', args: { job: 'r1' } })
     expect(calls[5].body).toEqual({ event: 'e1', response: { kind: 'plan', decision: 'approve' } })
   })
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Item, ItemStep } from '../src/api/contract'
+import type { Connections, Item, ItemStep } from '../src/api/contract'
 import { fileEntry, parsePlan, storied, stressed, structured } from '../src/chat/planDoc'
 import { planDestination } from '../src/screens/items/ItemModal'
 
@@ -72,16 +72,18 @@ const stepOf = (id: string, extra: Partial<ItemStep> = {}): ItemStep => ({ id, l
 const itemWith = (steps: ItemStep[], origin: Item['origin'] = null) => ({ origin, steps }) as Item
 
 describe('destino do plano', () => {
+  const listed = { connections: [{ id: 'c', capabilities: ['tracker'] }], providers: [] } as unknown as Connections
   const steps = [stepOf('plan', { state: 'waiting_human' }), stepOf('ticket', { requires: 'tracker', provider: 'Tracker', logo: '<svg/>' }), stepOf('develop')]
 
   test('a próxima etapa que cria a issue dá nome ao botão', () => {
-    expect(planDestination(itemWith(steps), 'plan')).toEqual({ name: 'Tracker', logo: '<svg/>' })
+    expect(planDestination(itemWith(steps), 'plan', listed)).toEqual({ name: 'Tracker', logo: '<svg/>' })
   })
 
   test('sem etapa de issue, com issue já ligada ou com a issue já criada, só aprova', () => {
-    expect(planDestination(itemWith([steps[0], steps[2]]), 'plan')).toBeNull()
-    expect(planDestination(itemWith(steps, { connection: 'c', key: 'K-1', kind: 'issue' } as Item['origin']), 'plan')).toBeNull()
-    expect(planDestination(itemWith([steps[0], { ...steps[1], state: 'passed' }]), 'plan')).toBeNull()
+    expect(planDestination(itemWith([steps[0], steps[2]]), 'plan', listed)).toBeNull()
+    expect(planDestination(itemWith(steps, { connection: 'c', key: 'K-1', kind: 'issue' } as Item['origin']), 'plan', listed)).toBeNull()
+    expect(planDestination(itemWith(steps, { connection: null, key: 'feat/x', kind: 'branch' } as unknown as Item['origin']), 'plan', listed)).not.toBeNull()
+    expect(planDestination(itemWith([steps[0], { ...steps[1], state: 'passed' }]), 'plan', listed)).toBeNull()
   })
 })
 

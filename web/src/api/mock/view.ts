@@ -2,7 +2,7 @@ import type { ItemReference, OriginRef, OutputRef, Application, Attempt as WireA
 import { declaredInSomeFolder, type DeclaredWorkflow } from './applications'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
 import { say } from './say'
-import { autoTriage, findingsFor, qualityFor } from './security'
+import { autoTriage, findingsFor } from './security'
 import {
   IDX, REPO, STEPS, diffOf, fileOf, isBlocked, isGate, isMergeReady, isPaused, isTriageWaiting, isPlanWaiting, isReviewWaiting, store, testName, withYou,
   type SimItem, type SimState, type Step, type StepId,
@@ -105,7 +105,7 @@ function attention(it: SimItem): Attention | null {
   }
   if (isMergeReady(it)) return { badge: { text: say('approved'), tone: 'success', icon: 'check', said: null }, diff: null, action: { label: say('doMerge'), icon: 'sMerge', step: 'merge', said: null } }
   if (isGate(it)) return { badge: it.rejected ? { text: say('deployRejected'), tone: 'danger', said: null } : { text: say('productionWaiting'), tone: 'warning', icon: 'clock', said: null }, diff: null, action: { label: it.rejected ? say('seeDeploy') : say('reviewDeploy'), icon: 'hRocket', step: 'release', said: null } }
-  if (isTriageWaiting(it)) return { badge: { text: say('findingsReady', { n: findingsFor(it, null).filter((f) => !f.held).length }), tone: 'danger', icon: 'shield', said: null }, diff: null, action: { label: say('triage'), icon: 'hSecurityCheck', step: 'security', said: null } }
+  if (isTriageWaiting(it)) return { badge: { text: say('findingsReady', { n: findingsFor(it, null).length }), tone: 'danger', icon: 'shield', said: null }, diff: null, action: { label: say('triage'), icon: 'hSecurityCheck', step: 'security', said: null } }
   if (isReviewWaiting(it)) {
     const d = diffOf(it)
     return { badge: null, diff: { ...d, url: it.pr ? `${prUrl(it.pr)}/files` : null }, action: { label: say('review'), icon: 'hGitCompare', step: 'review', said: null } }
@@ -188,11 +188,52 @@ function pickAttempt(it: SimItem, id: StepId, attempt: number | null) {
   return attempt === null || attempt < 1 || attempt > n ? n : attempt
 }
 
+const button = (action: string, label: string, variant: 'primary' | 'secondary' = 'secondary', payload: unknown = null) => ({ action, label, variant, payload })
+
+function runBlocks(it: SimItem, s: Step, attempt: number): Block[] {
+  const a = it.attempts[s.id][attempt - 1]
+  const names = s.id === 'ci' ? ['build', 'test', 'lint'] : ['build image', 'deploy']
+  const logs: Block = { type: 'logs', commands: a ? commands(it, names, a.state, a.ticks, s.dur) : [] }
+  if (s.id !== 'release' || !isGate(it)) return [logs]
+  return [logs, { type: 'actions', buttons: [button('deploy.reject', say('deployReject')), button('deploy.approve', say('deployApprove'), 'primary')] }]
+}
+
+function scanBlocks(it: SimItem, st: SimState): Block[] {
+  if (st === 'running') return [muted(say('doingSecurity'))]
+  const waiting = isTriageWaiting(it)
+  const found = findingsFor(it, waiting ? null : it.triage ?? autoTriage(it))
+  const summary: Block = { type: 'markdown', text: say('findingsReady', { n: found.length }) }
+  if (!waiting) return [summary]
+  return [summary, { type: 'actions', buttons: [button('findings.triage', say('triage'), 'primary', { decisions: autoTriage(it) })] }]
+}
+
+function qualityBlocks(it: SimItem, s: Step, st: SimState, attempt: number): Block[] {
+  if (st === 'running') return [muted(say('doingQuality'))]
+  const failed = it.attempts[s.id][attempt - 1]?.state === 'failed'
+  return [{ type: 'markdown', text: failed ? say('qualityGateFailed') : say('qualityGatePassed') }]
+}
+
+function mergeBlocks(it: SimItem, st: SimState): Block[] {
+  const approver = it.approvedBy ? PEOPLE[it.approvedBy] : undefined
+  if (st === 'passed') {
+    const rows = [`${say('approvedBy')}: ${approver?.name ?? '—'}`, `${say('mergedBy')}: ${PEOPLE['u-you'].name}`, `Commit: \`${it.h.toString(16).slice(0, 7)}\``, `Branch: \`${it.branch}\` (${say('removed')})`]
+    return [{ type: 'markdown', text: rows.map((row) => `- ${row}`).join('\n') }]
+  }
+  if (st !== 'waiting') return [muted(say('doingMerge'))]
+  const facts = [`${say('approved')}: ${approver?.name ?? '—'}`, `Checks: ${say('ciPassed')}`, `${say('conflicts')}: ${say('noConflicts')}`]
+  return [{ type: 'markdown', text: facts.map((row) => `- ${row}`).join('\n') }, { type: 'actions', buttons: [button('merge', say('doMerge'), 'primary', { method: 'squash' })] }]
+}
+
+function reviewBlocks(it: SimItem, st: SimState): Block[] {
+  const summary: Block = { type: 'markdown', text: `#${it.pr} · \`${it.branch}\`` }
+  if (st !== 'waiting') return [summary]
+  return [summary, { type: 'actions', buttons: [button('request_changes', say('askChanges'), 'secondary', { body: say('changesRequested') }), button('approve', say('approve'), 'primary', { body: '' })] }]
+}
+
 function blocksFor(it: SimItem, s: Step, attempt: number): Block[] {
   const st = it.states[s.id]
-  const github = connectionOf('github')
   if (st === 'pending') return [muted(say('notStarted'))]
-  if (s.id === 'ticket') return [{ type: 'issue', connection: connectionOf('jira'), key: it.key, comment: true }]
+  if (s.id === 'ticket') return [{ type: 'markdown', text: `**${it.key}** · ${it.title}` }]
   if (st === 'skipped') return [muted(say('skippedFromIssue'))]
   if (st === 'blocked') return [muted(say('waitingConnection'))]
   if (s.id === 'plan' || s.id === 'develop') return [{ type: 'chat', session: `s-${it.id}`, composer: s.id === 'plan' && (st === 'running' || st === 'waiting') }]
@@ -200,37 +241,12 @@ function blocksFor(it: SimItem, s: Step, attempt: number): Block[] {
     const a = it.attempts.checks[attempt - 1]
     return [{ type: 'logs', commands: a ? commands(it, ['bun run lint', 'bun run typecheck', 'bun test'], a.state, a.ticks, s.dur, 2) : [] }]
   }
-  if (s.id === 'pr') return [{ type: 'change', connection: github, change: `#${it.pr}` }]
-  if (s.id === 'ci') return [{ type: 'pipeline', connection: github, run: `ci:${it.id}:${attempt}`, gate: null }]
-  if (s.id === 'release') return [{ type: 'pipeline', connection: github, run: `release:${it.id}:${attempt}`, gate: { approve: 'deploy.approve', reject: 'deploy.reject' } }]
-  if (s.id === 'security') {
-    if (st === 'running') return [muted(say('doingSecurity'))]
-    const at = it.done ? it.doneAt - 2 : store.clock - 1
-    const waiting = isTriageWaiting(it)
-    const triage = waiting ? null : it.triage ?? autoTriage(it)
-    return [{ type: 'findings', connection: connectionOf('veracode'), project: 'checkout', scannedAt: iso(at), url: 'https://analysiscenter.veracode.com/', triage: waiting ? 'findings.triage' : null, findings: findingsFor(it, triage) }]
-  }
-  if (s.id === 'quality') {
-    if (st === 'running') return [muted(say('doingQuality'))]
-    const a = it.attempts.quality[attempt - 1]
-    const done = a ? a.start + a.ticks : store.clock
-    return [{ type: 'quality', connection: connectionOf('sonar'), project: 'acme_checkout', branch: 'main', analyzedAt: iso(done), url: 'https://sonarcloud.io/summary/new_code?id=acme_checkout', report: qualityFor(it, a?.state === 'failed') }]
-  }
-  if (s.id === 'review') return [{ type: 'review', connection: github, change: `#${it.pr}`, session: `r-${it.id}`, waiting: st === 'waiting' }]
-  const approver = it.approvedBy ? PEOPLE[it.approvedBy] : undefined
-  const checks = [
-    { label: say('approved'), text: approver?.name ?? '—', person: approver },
-    { label: 'Checks', text: say('ciPassed') },
-    { label: say('conflicts'), text: say('noConflicts') },
-  ]
-  const result = st === 'passed' ? [
-    { label: say('approvedBy'), text: approver?.name ?? '—', person: approver, note: say('minutesAgo', { n: Math.max(1, store.clock - it.approvedAt) }) },
-    { label: say('mergedBy'), text: PEOPLE['u-you'].name, person: PEOPLE['u-you'] },
-    { label: say('method'), text: 'Squash and merge' },
-    { label: 'Commit', text: it.h.toString(16).slice(0, 7), mono: true, url: it.pr ? prUrl(it.pr) : undefined },
-    { label: 'Branch', text: it.branch, mono: true, note: say('removed') },
-  ] : null
-  return [{ type: 'merge', connection: github, change: `#${it.pr}`, waiting: st === 'waiting', methods: ['squash', 'merge', 'rebase'], action: 'merge', checks, result }]
+  if (s.id === 'pr') return [{ type: 'markdown', text: `#${it.pr} · \`${it.branch}\`` }]
+  if (s.id === 'ci' || s.id === 'release') return runBlocks(it, s, attempt)
+  if (s.id === 'security') return scanBlocks(it, st)
+  if (s.id === 'quality') return qualityBlocks(it, s, st, attempt)
+  if (s.id === 'review') return reviewBlocks(it, st)
+  return mergeBlocks(it, st)
 }
 
 export function stepView(it: SimItem, step: StepId, attempt: number | null): StepView {

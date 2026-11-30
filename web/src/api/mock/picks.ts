@@ -35,7 +35,7 @@ const blank = { detail: '', badge: false, default: false, muted: false }
 export function pickRows(pick: string, query: string, bound: string): PickRow[] {
   const q = query.trim().toLowerCase()
   const kept = (row: PickRow) => !q || `${row.key} ${row.title} ${row.detail}`.toLowerCase().includes(q)
-  if (pick === 'issue') return searchIssues(query, bound || undefined).map((i) => ({ ...blank, key: i.key, title: i.title, detail: i.type ?? '', badge: !!i.sprint }))
+  if (pick === 'issue') return searchIssues(query, bound || undefined).map((i) => ({ ...blank, key: i.key, title: i.title, detail: '', badge: false }))
   if (pick === 'pull') return openPulls(bound).map((p) => ({ ...blank, key: p.key, title: p.title, detail: p.head, muted: p.draft })).filter(kept)
   if (pick === 'branch') return codeBranches().map((b) => ({ ...blank, key: b.name, title: b.name, default: b.default })).filter(kept)
   return []

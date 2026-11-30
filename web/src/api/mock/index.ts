@@ -1,7 +1,7 @@
 import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
-import type { Api, Application, BindingOption, Branding, CallAction, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
-import { addIssueComment, changeData, issueData, pipelineRun, searchIssues, trackerProjects } from './calls'
+import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
+import { trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
@@ -13,7 +13,7 @@ import { itemOfSession, sessionById } from './sessions'
 import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
   type Note, type SimItem, triageFindings } from './sim'
-import { qualityReportOf, scanStatusOf, scannedFindings, type Triage } from './security'
+import type { Triage } from './security'
 import { mockUiModules } from './uiModules'
 import { ASIDE_WORKFLOW, EPOCH, TICK_MS, groupingFor, originOf, ownedElsewhere, stepView, toItem } from './view'
 
@@ -175,36 +175,13 @@ export function mockApi(options: MockOptions = {}): Api {
     return it
   }
 
-  const call = <A extends CallAction>(_connection: string, action: A, args: CallArgs<A>): Promise<CallResult<A>> =>
+  const call = <A extends string>(_connection: string, action: A, args: CallArgs<A>): Promise<CallResult<A>> =>
     wait(() => {
       const a = args as Record<string, string>
-      if (action.endsWith('.options')) return optionsOf(action.slice(0, -'.options'.length), a.query ?? '', a.field ?? '', (args as { chosen?: Record<string, string> }).chosen ?? {}) as CallResult<A>
-      if (action === 'security.findings') return scannedFindings(a.project ?? '') as CallResult<A>
-      if (action === 'security.status') return scanStatusOf(a.project ?? '') as CallResult<A>
-      if (action === 'quality.report') return qualityReportOf(a.project ?? '') as unknown as CallResult<A>
-      switch (action) {
-        case 'tracker.search':
-          return searchIssues(a.query ?? '', a.project) as CallResult<A>
-        case 'tracker.projects':
-        case 'tests.projects':
-          return trackerProjects(a.query ?? '') as CallResult<A>
-        case 'code.repos':
-          return CODE_REPOS.filter((r) => r.ref.includes((a.query ?? '').toLowerCase())) as CallResult<A>
-        case 'pick':
-          return pickRows(a.pick, a.query ?? '', a.bound ?? '') as CallResult<A>
-        case 'tracker.issue':
-          return issueData(a.key) as CallResult<A>
-        case 'tracker.comment':
-          return addIssueComment(a.key, a.body) as CallResult<A>
-        case 'tracker.create_issue':
-          return { key: `${a.project ?? 'APP'}-${100 + Math.floor(Math.random() * 900)}`, url: null } as CallResult<A>
-        case 'code.change':
-          return changeData(a.change) as CallResult<A>
-        case 'ci.run':
-          return pipelineRun(a.run) as CallResult<A>
-        case 'mcp.tools':
-          return MCP_TOOLS as CallResult<A>
-      }
+      if (action.endsWith('.options')) return optionsOf(action.slice(0, -'.options'.length), a.query ?? '', a.field ?? '', (args as { chosen?: Record<string, string> }).chosen ?? {}) as never
+      if (action === 'code.repos') return CODE_REPOS.filter((r) => r.ref.includes((a.query ?? '').toLowerCase())) as never
+      if (action === 'pick') return pickRows(a.pick, a.query ?? '', a.bound ?? '') as never
+      if (action === 'mcp.tools') return MCP_TOOLS as never
       throw new Error(say('unknownAction', { action }))
     }, 120)
 

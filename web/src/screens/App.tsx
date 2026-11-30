@@ -10,7 +10,7 @@ import { itemPath } from '@/app/palette'
 import { connectTab, settingsTab } from '@/app/settingsNav'
 import { useBrandTitle, useThemeSync } from '@/app/theme'
 import { useLanguageSync } from '@/i18n/sync'
-import { useT } from '@/i18n'
+import { useLanguage, useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { GridSkeleton, ListSkeleton, Skeleton } from '@/ui/display'
@@ -19,6 +19,9 @@ import { Icon } from '@/ui/icon'
 import { FadeIn, tween } from '@/ui/motion'
 import { Dialog, Tooltip } from '@/ui/overlay'
 import { Toaster } from '@/ui/toast'
+import { plugins, pluginScreen, type ScreenPlugin } from '@/plugins/registry'
+import { screenPath, SCREENS } from '@/plugins/host'
+import { isIconName } from '@/ui/icon'
 import { ItemsView } from './items/ItemsView'
 import { NewItem } from './items/NewItem'
 
@@ -26,10 +29,9 @@ const loadConnectDialog = () => import('./settings/ConnectDialog')
 const ConnectDialog = lazy(() => loadConnectDialog().then((m) => ({ default: m.ConnectDialog })))
 const ItemPage = lazy(() => import('./items/ItemModal').then((m) => ({ default: m.ItemPage })))
 const Onboarding = lazy(() => import('./onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
-const SecurityView = lazy(() => import('./security/SecurityView').then((m) => ({ default: m.SecurityView })))
 const SettingsView = lazy(() => import('./settings/Settings').then((m) => ({ default: m.SettingsView })))
 
-type Page = 'settings' | 'security' | 'item' | 'items'
+type Page = 'settings' | 'screen' | 'item' | 'items'
 
 export function App() {
   useThemeSync()
@@ -92,18 +94,30 @@ function headerButton(active: boolean) {
   return cn('relative flex size-9 items-center justify-center rounded-control text-fg2 transition-colors hover:bg-hover hover:text-fg', active && 'bg-active text-fg')
 }
 
-function Header({ page, onHome, onPalette }: { page: Page; onHome: () => void; onPalette: () => void }) {
+function ScreenButton({ screen, active }: { screen: ScreenPlugin; active: boolean }) {
+  const navigate = useNavigate()
+  const label = screen.label(useLanguage())
+  return (
+    <Tooltip content={label}>
+      <button aria-label={label} onClick={() => navigate(active ? '/' : screenPath(screen.id))} className={headerButton(active)}>
+        <Icon name={isIconName(screen.icon) ? screen.icon : 'apps'} size={19} />
+      </button>
+    </Tooltip>
+  )
+}
+
+function Header({ page, screen, onHome, onPalette }: { page: Page; screen: ScreenPlugin | undefined; onHome: () => void; onPalette: () => void }) {
   const t = useT()
+  const language = useLanguage()
   const navigate = useNavigate()
   const settings = page === 'settings'
-  const security = page === 'security'
   const search = t('app.paletteOpen', { keys: hotkeyLabel('k') })
   return (
     <div className="mb-8 flex h-10 items-center gap-3">
-      {settings || security ? (
+      {settings || screen ? (
         <FadeIn key="back" className="flex items-center gap-2">
           <IconButton tooltip={t('app.back')} onClick={onHome}><Icon name="left" size={18} /></IconButton>
-          <h1 className="text-lg font-medium text-fg">{security ? t('app.security') : t('app.settings')}</h1>
+          <h1 className="text-lg font-medium text-fg">{screen ? screen.label(language) : t('app.settings')}</h1>
         </FadeIn>
       ) : (
         <FadeIn key="mark" className="flex">
@@ -117,11 +131,7 @@ function Header({ page, onHome, onPalette }: { page: Page; onHome: () => void; o
             <Icon name="search" size={19} />
           </button>
         </Tooltip>
-        <Tooltip content={t('app.security')}>
-          <button aria-label={t('app.security')} onClick={() => navigate(security ? '/' : '/security')} className={headerButton(security)}>
-            <Icon name="hSecurityCheck" size={19} />
-          </button>
-        </Tooltip>
+        {plugins().screens.map((one) => <ScreenButton key={one.id} screen={one} active={screen?.id === one.id} />)}
         <Tooltip content={t('app.settings')}>
           <button aria-label={t('app.settings')} onClick={() => navigate(settings ? '/' : '/settings/connections')} className={headerButton(settings)}>
             <motion.span animate={{ rotate: settings ? 90 : 0 }} transition={tween} className="flex"><Icon name="settings" size={19} /></motion.span>
@@ -184,13 +194,13 @@ function DeliveryPage() {
   const ready = useStore((s) => s.ready)
   const items = useStore((s) => s.items)
   const settings = location.pathname.startsWith('/settings')
-  const security = location.pathname.startsWith('/security')
-  const aside = settings || security
+  const screen = location.pathname.startsWith(`${SCREENS}/`) ? pluginScreen(params.screen) : undefined
+  const aside = settings || !!screen
   const connecting = settings ? search.get('connect') : null
   const openId = aside ? null : params.id ?? null
   const open = openId ? items.find((x) => x.id === openId) ?? null : null
   const pending = !!openId && !ready
-  const page: Page = settings ? 'settings' : security ? 'security' : open || pending ? 'item' : 'items'
+  const page: Page = settings ? 'settings' : screen ? 'screen' : open || pending ? 'item' : 'items'
   const { root, remember } = useScrollMemory(page)
   const wanted = useRef(false)
   if (connecting) wanted.current = true
@@ -212,7 +222,7 @@ function DeliveryPage() {
   useHotkey('k', () => setPalette((v) => !v))
   return (
     <div ref={root} className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-6 md:px-10">
-      <Header page={page} onHome={home} onPalette={() => setPalette(true)} />
+      <Header page={page} screen={screen} onHome={home} onPalette={() => setPalette(true)} />
       <LoadState />
       {settings && (
         <FadeIn key="settings">
@@ -225,9 +235,9 @@ function DeliveryPage() {
           </Suspense>
         </FadeIn>
       )}
-      {security && (
-        <FadeIn key="security">
-          <Suspense fallback={<ListSkeleton />}><SecurityView /></Suspense>
+      {screen && (
+        <FadeIn key={`screen-${screen.id}`}>
+          <screen.view />
         </FadeIn>
       )}
       {!aside && (

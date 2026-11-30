@@ -1,24 +1,14 @@
 import type { ComponentType } from 'react'
-import type { Block, BlockType } from '@/api/contract'
+import type { Block, BlockType, StepBlock } from '@/api/contract'
 import { ChatView } from '@/chat/ChatView'
 import { PlanSplit } from '@/chat/PlanSplit'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
 import { pluginBlock, type DeclaredBlock } from '@/plugins/registry'
 import { CodeBlock } from '@/ui/display'
-import { CasesBlock } from './cases'
-import { ChangeBlock, MergeBlock } from './change'
-import { FindingsBlock } from './findings'
-import { IssueBlock } from './issue'
-import { PipelineBlock } from './pipeline'
-import { QualityBlock } from './quality'
-import { ReviewBlock } from './review'
 import { ActionsBlock, CallsBlock, FormBlock, LogsBlock, MarkdownBlock } from './simple'
-import { StagesBlock } from './stages'
-import { TasksBlock } from './tasks'
-import { shaped, type Shaped, type ShapedOf } from './shaped'
 
-type Of<T extends BlockType> = ShapedOf<T>
+type Of<T extends BlockType> = Extract<Block, { type: T }>
 
 function ChatBlock({ block }: { block: Of<'chat'> }) {
   if (!block.title) return <PlanSplit sessionId={block.session} composer={block.composer} />
@@ -32,21 +22,11 @@ function ChatBlock({ block }: { block: Of<'chat'> }) {
 
 export const registry: { [K in BlockType]: ComponentType<{ block: Of<K> }> } = {
   chat: ChatBlock,
-  issue: IssueBlock,
-  change: ChangeBlock,
-  review: ReviewBlock,
-  pipeline: PipelineBlock,
-  merge: MergeBlock,
   markdown: MarkdownBlock,
-  cases: CasesBlock,
   logs: LogsBlock,
   calls: CallsBlock,
   form: FormBlock,
   actions: ActionsBlock,
-  findings: FindingsBlock,
-  quality: QualityBlock,
-  stages: StagesBlock,
-  tasks: TasksBlock,
 }
 
 function Declared({ block }: { block: DeclaredBlock }) {
@@ -60,12 +40,21 @@ function Declared({ block }: { block: DeclaredBlock }) {
   )
 }
 
-export function BlockView({ block }: { block: Block | DeclaredBlock }) {
-  const View = (registry as Record<string, ComponentType<{ block: Shaped }> | undefined>)[block.type]
-  if (View) return <View block={shaped(block as Block)} />
+export function BlockView({ block }: { block: StepBlock | DeclaredBlock }) {
+  const View = (registry as Record<string, ComponentType<{ block: Block }> | undefined>)[block.type]
+  if (View) return <View block={block as Block} />
   const Plugin = pluginBlock(block.type)
   if (Plugin) return <Plugin block={block as DeclaredBlock} />
   return <Declared block={block as DeclaredBlock} />
 }
 
-export const fillsPanel = (blocks: Block[]) => blocks.length === 1 && blocks[0].type === 'chat' && !blocks[0].title
+export function coreBlock(block: StepBlock | undefined): Block | null {
+  return block && Object.hasOwn(registry, block.type) ? (block as Block) : null
+}
+
+export function chatOf(block: StepBlock | undefined): Of<'chat'> | null {
+  const known = coreBlock(block)
+  return known?.type === 'chat' ? known : null
+}
+
+export const fillsPanel = (blocks: StepBlock[]) => blocks.length === 1 && !chatOf(blocks[0])?.title && chatOf(blocks[0]) !== null

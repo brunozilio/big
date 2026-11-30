@@ -6,12 +6,12 @@ import type { BlockType } from '../src/api/contract'
 import { BlockContext } from '../src/blocks/context'
 import { BlockView, registry } from '../src/blocks/registry'
 import { useSend } from '../src/blocks/shared'
-import { addBlock, resetPlugins } from '../src/plugins/registry'
+import { addBlock, fillsHeight, resetPlugins } from '../src/plugins/registry'
 import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(cleanup)
 
-const TYPES: BlockType[] = ['chat', 'issue', 'change', 'review', 'pipeline', 'merge', 'markdown', 'cases', 'logs', 'calls', 'form', 'actions', 'findings', 'quality', 'stages', 'tasks']
+const TYPES: BlockType[] = ['chat', 'markdown', 'logs', 'calls', 'form', 'actions']
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -75,18 +75,18 @@ describe('registro de blocos', () => {
     resetPlugins()
   })
 
+  test('um módulo pode pedir que o bloco ocupe a altura do painel', () => {
+    resetPlugins()
+    addBlock('tall', () => <p>alto</p>, { fills: true })
+    addBlock('short', () => <p>baixo</p>)
+    expect(fillsHeight('tall')).toBe(true)
+    expect(fillsHeight('short')).toBe(false)
+    resetPlugins()
+  })
+
   test('blocos não citam provedor pelo nome', () => {
     const names = /jira|github|atlassian|aws|gitlab|linear/i
     const offenders = files(join(import.meta.dir, '../src/blocks')).filter((f) => names.test(readFileSync(f, 'utf8')))
     expect(offenders).toEqual([])
-  })
-})
-
-describe('revisão de casos de teste', () => {
-  test('comentários nos passos viram o pedido de mudança para o testador', async () => {
-    const { feedback } = await import('../src/blocks/cases')
-    const cases = [{ title: 'Criar cliente', kind: 'api' as const, objective: 'Persiste', ref: null, url: null, given: ['nenhum cliente'], when: ['envio POST'], then: ['201', 'grava'] }]
-    const text = feedback(cases, 'Faltou tela', [{ id: 'n', file: '0', line: 3, body: 'checar Location' }, { id: 'm', file: '0', line: -1, body: 'mais claro' }])
-    expect(text).toBe('Faltou tela\n\n### 1. Criar cliente\n- E grava: checar Location\n- Objetivo: mais claro')
   })
 })

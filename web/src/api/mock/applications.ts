@@ -1,4 +1,4 @@
-import type { Application, ApplicationDraft, BindingOption, Bindings, CodeBranch, CodeRepo, DirListing, Grouping, OpenPull } from '../contract'
+import type { Application, ApplicationDraft, BindingOption, Bindings, DirListing, Grouping } from '../contract'
 import { say } from './say'
 
 export const MOCK_HOME = '/Users/voce'
@@ -47,12 +47,12 @@ export function declaredInSomeFolder(workflow: string | undefined): boolean {
   return Object.values(DECLARED).some((declared) => declared.some((one) => one.name === workflow))
 }
 
-export const CODE_REPOS: CodeRepo[] = ['checkout', 'web', 'infra'].map((name, i) => ({
+export const CODE_REPOS = ['checkout', 'web', 'infra'].map((name, i) => ({
   id: String(100 + i),
   ref: `acme/${name}`,
   name,
   url: `https://github.com/acme/${name}`,
-  defaultBranch: 'main',
+  default_branch: 'main',
   private: true,
 }))
 
@@ -163,13 +163,13 @@ function openFields(repository: Record<string, unknown>): Record<string, unknown
   return Object.fromEntries(kept.filter(([, value]) => value !== undefined))
 }
 
-export function openPulls(repo: string): OpenPull[] {
+export function openPulls(repo: string) {
   return [
     { key: `${repo}#42`, number: 42, title: say('pullFreight'), head: 'fix/frete', base: 'main', author: 'ana', url: null, draft: false },
     { key: `${repo}#38`, number: 38, title: say('pullOnePage'), head: 'feat/checkout', base: 'main', author: 'bia', url: null, draft: true },
   ]
 }
 
-export function codeBranches(): CodeBranch[] {
+export function codeBranches() {
   return ['main', 'develop', 'release/2.4', 'fix/frete', 'feat/checkout'].map((name) => ({ name, default: name === 'main' }))
 }

@@ -81,11 +81,31 @@ pub fn ui_module(id: &str, text: &str) -> Result<String, String> {
     if let Some(error) = transformed.diagnostics.iter().next() {
         return Err(format!("{id}: {error}"));
     }
-    if let Some(statement) = program.body.iter_mut().find_map(source_of) {
-        let spec = statement.value.as_str().unwrap_or_default().to_owned();
-        return Err(format!("{id}: a page module takes what it uses from the host it is given, not from an import ({spec})"));
+    if let Some(spec) = program.body.iter_mut().filter_map(source_of).map(|found| found.value.as_str().unwrap_or_default().to_owned()).find(|spec| sibling(id, spec).is_none()) {
+        return Err(format!("{id}: a page module takes what it uses from the host it is given, and imports only its own files beside it ({spec})"));
     }
     Ok(Codegen::new().build(&program).code)
+}
+
+pub const UI_ENDINGS: [&str; 4] = [".tsx", ".ts", ".jsx", ".js"];
+
+pub fn sibling(id: &str, spec: &str) -> Option<String> {
+    if !(spec.starts_with("./") || spec.starts_with("../")) || !UI_ENDINGS.iter().any(|ending| spec.ends_with(ending)) {
+        return None;
+    }
+    let mut parts: Vec<&str> = id.split('/').collect();
+    let root = (*parts.first()?).to_owned();
+    parts.pop();
+    for part in spec.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            name => parts.push(name),
+        }
+    }
+    (parts.len() > 1 && parts[0] == root).then(|| parts.join("/"))
 }
 
 fn names_of(statement: &Statement<'_>) -> Vec<String> {
@@ -153,9 +173,15 @@ mod tests {
         assert!(code.contains("React.createElement"), "{code}");
         assert!(code.contains("React.Fragment"), "{code}");
         assert!(!code.contains("import") && !code.contains(": string"), "{code}");
-        let importing = "import { x } from \"./other.ts\";\nexport default () => x;\n";
-        let refused = ui_module("ui/other.tsx", importing).err().unwrap_or_default();
-        assert!(refused.contains("./other.ts"), "{refused}");
+        let importing = "import { x } from \"./parts/other.ts\";\nexport default () => x;\n";
+        let kept = ui_module("ui/other.tsx", importing).expect("a file beside it");
+        assert!(kept.contains("./parts/other.ts"), "{kept}");
+        for spec in ["react", "../outside.ts", "./parts/other", "./../../up.ts"] {
+            let text = format!("import {{ x }} from \"{spec}\";\nexport default () => x;\n");
+            let refused = ui_module("ui/other.tsx", &text).err().unwrap_or_default();
+            assert!(refused.contains(spec), "{refused}");
+        }
+        assert_eq!(sibling("ui/parts/a.tsx", "../b.ts").as_deref(), Some("ui/b.ts"));
         assert!(ui_module("ui/broken.tsx", "export default <").is_err());
     }
 

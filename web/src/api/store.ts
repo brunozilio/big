@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '.'
 import { currentLanguage, translate } from '@/i18n'
-import type { Api, Application, Branding, Language, OnboardingState, CallAction, CallArgs, CallResult, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
+import type { Api, Application, Branding, Language, OnboardingState, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
 
 export interface State {
   ready: boolean
@@ -263,11 +263,6 @@ export function useStepView(item: Item | null, step: string | null, attempt: num
   }, [key, fresh])
   const data = fresh ?? seenSteps.get(key) ?? loaded.data?.view ?? null
   return { data, error: loaded.error, loading: loaded.loading && !data }
-}
-
-export function useCall<A extends CallAction>(connection: string, action: A, args: CallArgs<A>, version: string | undefined): Loaded<CallResult<A>> {
-  const key = JSON.stringify(args)
-  return useLoad(() => api().call(connection, action, args), [connection, action, key, version])
 }
 
 export function useProviderOf(connection: string | null) {

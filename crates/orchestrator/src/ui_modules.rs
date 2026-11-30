@@ -2,7 +2,7 @@ use std::path::Path;
 
 pub const FOLDER: &str = "ui";
 
-const ENDINGS: [&str; 4] = [".tsx", ".ts", ".jsx", ".js"];
+const ENDINGS: [&str; 4] = script::typescript::UI_ENDINGS;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UiModule {
@@ -37,10 +37,15 @@ pub fn ui_modules() -> Vec<UiModule> {
     ui_modules_in(content::linked_layers())
 }
 
+fn beside(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    parts.len() > 2 && parts[0] == FOLDER && parts.iter().all(|part| !part.is_empty() && *part != "." && *part != "..") && parts.last().is_some_and(|name| module_file(name))
+}
+
 pub fn ui_module_in(layers: &[content::Layer], layer: &str, path: &str) -> Option<Result<String, String>> {
-    let listed = ui_modules_in(layers).into_iter().any(|module| module.layer == layer && module.path == path);
+    let listed = beside(path) || ui_modules_in(layers).into_iter().any(|module| module.layer == layer && module.path == path);
     let found = layers.iter().find(|known| known.name == layer).filter(|_| listed)?;
-    let file = found.file(path)?;
+    let file = found.file(path).filter(|file| file.is_file())?;
     let text = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(error) => return Some(Err(format!("{}: {error}", Path::new(path).display()))),
@@ -74,7 +79,11 @@ mod tests {
         let code = ui_module_in(&layers, "flow", "ui/board.tsx").expect("listed").expect("compiled");
         assert!(code.contains("React.createElement"), "{code}");
         assert!(ui_module_in(&layers, "flow", "ui/hidden.tsx").is_none(), "an ignored module is not served");
-        assert!(ui_module_in(&layers, "flow", "ui/nested/deep.tsx").is_none());
+        let helper = ui_module_in(&layers, "flow", "ui/nested/deep.tsx").expect("served beside the modules").expect("compiled");
+        assert!(helper.contains("React.createElement"), "{helper}");
+        assert!(ui_module_in(&layers, "flow", "ui/nested/missing.tsx").is_none());
+        assert!(ui_module_in(&layers, "flow", "ui/nested/../../secret.tsx").is_none());
+        assert!(ui_module_in(&layers, "flow", "ui/nested/notes.md").is_none());
         assert!(ui_module_in(&layers, "flow", "../secret.tsx").is_none());
         assert!(ui_module_in(&layers, "other", "ui/board.tsx").is_none());
     }

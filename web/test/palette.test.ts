@@ -4,7 +4,7 @@ import { filterEntries, fold, itemPath, paletteEntries, type PaletteLabels } fro
 
 const labels: PaletteLabels = {
   deliveries: 'Entregas',
-  security: 'Segurança',
+  screens: [{ id: 'reports', label: 'Segurança' }],
   settings: 'Configurações',
   tab: (tab) => ({ connections: 'Conexões', ai: 'Provedores de IA', applications: 'Aplicações', permissions: 'Permissões', memory: 'Memória', devices: 'Dispositivos', usage: 'Uso', library: 'Biblioteca', appearance: 'Personalização', account: 'Conta', people: 'Pessoas' })[tab],
   title: (it) => it.title,
@@ -16,7 +16,7 @@ const entries = paletteEntries([item('a', 'Corrigir login com SSO', 'PAY-12'), i
 
 describe('paleta de comandos', () => {
   test('lista páginas, cada aba das configurações e os itens não arquivados', () => {
-    expect(entries.filter((e) => e.kind === 'page').map((e) => e.to)).toEqual(['/', '/security', '/settings/connections', '/settings/ai', '/settings/applications', '/settings/permissions', '/settings/memory', '/settings/library', '/settings/devices', '/settings/usage', '/settings/appearance', '/settings/account', '/settings/people'])
+    expect(entries.filter((e) => e.kind === 'page').map((e) => e.to)).toEqual(['/', '/screens/reports', '/settings/connections', '/settings/ai', '/settings/applications', '/settings/permissions', '/settings/memory', '/settings/library', '/settings/devices', '/settings/usage', '/settings/appearance', '/settings/account', '/settings/people'])
     expect(entries.filter((e) => e.kind === 'item').map((e) => e.to)).toEqual(['/items/a', '/items/b', '/items/d'])
   })
 
@@ -26,7 +26,7 @@ describe('paleta de comandos', () => {
 
   test('ignora acentos e maiúsculas', () => {
     expect(fold('  Memória ')).toBe('memoria')
-    expect(filterEntries(entries, 'SEGURANCA').map((e) => e.to)).toEqual(['/security'])
+    expect(filterEntries(entries, 'SEGURANCA').map((e) => e.to)).toEqual(['/screens/reports'])
     expect(filterEntries(entries, 'conexoes').map((e) => e.to)).toEqual(['/settings/connections'])
   })
 
