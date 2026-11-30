@@ -52,6 +52,13 @@ async fn the_command_line_runs_a_workflow_in_the_open_app_and_follows_it_to_the_
     let (status, body) = sent(&world, Method::POST, "/api/cli/runs", &token, Some(start)).await;
     assert_eq!(status, StatusCode::OK, "{}", json_of(&body));
     let id = json_of(&body)["item"].as_str().expect("an item").to_owned();
+    let item = domain::workflow::ItemId::from(id.as_str());
+    for _ in 0..600 {
+        if world.handle.item(&item).ok().flatten().is_some_and(|item| item.is_ended()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let (status, body) = sent(&world, Method::GET, &format!("/api/cli/runs/{id}/events"), &token, None).await;
     assert_eq!(status, StatusCode::OK);
     let told = told(&body);
@@ -62,7 +69,7 @@ async fn the_command_line_runs_a_workflow_in_the_open_app_and_follows_it_to_the_
     let last_item = last_item.expect("snapshots of the item");
     assert_eq!(last_item.input["model"], "m1", "the model is named by its full id");
     let ended = matches!(told.last(), Some(Told::Kernel { event: server::OrchestratorEvent::ItemEnded { .. } }));
-    assert!(ended || last_item.ending.is_some(), "the stream ends with the item: {told:?}");
+    assert!(ended && last_item.ending.is_some(), "the stream ends with the item: {told:?}");
     let (status, body) = sent(&world, Method::POST, "/api/cli/reload", &token, Some(json!({}))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(json_of(&body)["providers"].is_u64(), "{}", json_of(&body));

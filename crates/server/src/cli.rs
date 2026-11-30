@@ -1,6 +1,7 @@
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use axum::Json;
 use axum::Router;
@@ -22,6 +23,7 @@ use crate::state::Ctx;
 pub const PREFIX: &str = "/api/cli/";
 pub const TOKEN_FILE: &str = "cli.token";
 const KEPT_EVENTS: usize = 4096;
+const KEPT_STARTS: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "told", rename_all = "snake_case")]
@@ -34,6 +36,27 @@ pub enum Told {
 fn traced() -> &'static broadcast::Sender<(RunId, EngineEvent)> {
     static SENDER: OnceLock<broadcast::Sender<(RunId, EngineEvent)>> = OnceLock::new();
     SENDER.get_or_init(|| broadcast::channel(KEPT_EVENTS).0)
+}
+
+type Heard = broadcast::Receiver<(RunId, EngineEvent)>;
+
+fn kept() -> std::sync::MutexGuard<'static, VecDeque<(ItemId, Heard)>> {
+    static KEPT: Mutex<VecDeque<(ItemId, Heard)>> = Mutex::new(VecDeque::new());
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn keep(id: &ItemId, heard: Heard) {
+    let mut kept = kept();
+    if kept.len() >= KEPT_STARTS {
+        kept.pop_front();
+    }
+    kept.push_back((id.clone(), heard));
+}
+
+fn heard_by(id: &ItemId) -> Heard {
+    let mut kept = kept();
+    let at = kept.iter().position(|(known, _)| known == id);
+    at.and_then(|at| kept.remove(at)).map_or_else(|| traced().subscribe(), |(_, heard)| heard)
 }
 
 pub fn watcher() -> app::Watcher {
@@ -57,7 +80,7 @@ fn refused(data: &Path) -> Response {
 
 fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
     let token = token(&ctx.backend.data).unwrap_or_default();
-    crate::mcp::authorized(headers, &token)
+    crate::auth::settings::mode() != crate::auth::settings::Mode::Shared && crate::mcp::authorized(headers, &token)
 }
 
 fn failed(status: StatusCode, error: impl std::fmt::Display) -> Response {
@@ -100,8 +123,12 @@ async fn start(State(ctx): State<Ctx>, headers: HeaderMap, Json(asked): Json<Sta
             Err(error) => return failed(StatusCode::BAD_REQUEST, error),
         }
     }
+    let heard = traced().subscribe();
     match ctx.backend.orchestrator.create_item(&asked.workflow, item) {
-        Ok(id) => Json(json!({ "item": id })).into_response(),
+        Ok(id) => {
+            keep(&id, heard);
+            Json(json!({ "item": id })).into_response()
+        }
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
     }
 }
@@ -110,17 +137,38 @@ fn snapshot(kernel: &Orchestrator, id: &ItemId) -> Option<Told> {
     kernel.item(id).ok().flatten().map(|item| Told::Item { item: Box::new(item) })
 }
 
-fn kernel_told(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
-    let first = stream::iter(snapshot(&kernel, &id));
+fn caught_up(kernel: &Orchestrator, id: &ItemId) -> (Vec<Told>, bool) {
+    let mut told: Vec<Told> = snapshot(kernel, id).into_iter().collect();
+    let ended = matches!(told.first(), Some(Told::Item { item }) if item.is_ended());
+    let kernel_event = |event| Told::Kernel { event };
+    for found in kernel.item_sessions(id).unwrap_or_default() {
+        let event = OrchestratorEvent::Session { item: id.clone(), step: found.step, session: found.session };
+        told.push(kernel_event(event));
+    }
+    for found in kernel.asks().into_iter().filter(|found| &found.item == id) {
+        let (item, step, session, ask) = (found.item, found.step, found.session, found.ask);
+        told.push(kernel_event(OrchestratorEvent::Asked { item, step, session, ask }));
+    }
+    if ended {
+        told.push(kernel_event(OrchestratorEvent::ItemEnded { item: id.clone() }));
+    }
+    (told, ended)
+}
+
+pub fn followed(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
     let receiver = kernel.subscribe();
-    let following = stream::unfold((receiver, kernel, id, false), |(mut receiver, kernel, id, ended)| async move {
+    let (told, ended) = caught_up(&kernel, &id);
+    let following = stream::unfold((receiver, kernel, id, ended), |(mut receiver, kernel, id, ended)| async move {
         if ended {
             return None;
         }
         loop {
             let event = match receiver.recv().await {
                 Ok(event) => event,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let (told, ended) = caught_up(&kernel, &id);
+                    return Some((stream::iter(told), (receiver, kernel, id, ended)));
+                }
                 Err(broadcast::error::RecvError::Closed) => return None,
             };
             if !concerns(&event, &id) {
@@ -132,10 +180,10 @@ fn kernel_told(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
             return Some((stream::iter(told), (receiver, kernel, id, ends)));
         }
     });
-    first.chain(following.flatten())
+    stream::iter(told).chain(following.flatten())
 }
 
-pub fn concerns(event: &OrchestratorEvent, id: &ItemId) -> bool {
+fn concerns(event: &OrchestratorEvent, id: &ItemId) -> bool {
     match event {
         OrchestratorEvent::ItemChanged { item, .. }
         | OrchestratorEvent::ItemEnded { item }
@@ -145,8 +193,8 @@ pub fn concerns(event: &OrchestratorEvent, id: &ItemId) -> bool {
     }
 }
 
-fn engine_told() -> impl Stream<Item = Told> {
-    stream::unfold(traced().subscribe(), |mut receiver| async move {
+fn engine_told(receiver: Heard) -> impl Stream<Item = Told> {
+    stream::unfold(receiver, |mut receiver| async move {
         loop {
             match receiver.recv().await {
                 Ok((run, event)) => return Some((Told::Engine { run, event }, receiver)),
@@ -166,8 +214,9 @@ async fn events(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<Str
     if kernel.item(&id).ok().flatten().is_none() {
         return failed(StatusCode::NOT_FOUND, format!("there is no item {id}"));
     }
-    let ending = kernel_told(kernel, id).map(Some).chain(stream::iter([None]));
-    let joined = stream::select(ending, engine_told().map(Some)).take_while(|told| std::future::ready(told.is_some()));
+    let heard = heard_by(&id);
+    let ending = followed(kernel, id).map(Some).chain(stream::iter([None]));
+    let joined = stream::select(ending, engine_told(heard).map(Some)).take_while(|told| std::future::ready(told.is_some()));
     let sent = joined.filter_map(|told| async move {
         let told = told?;
         serde_json::to_string(&told).ok().map(|data| Ok::<Event, Infallible>(Event::default().data(data)))

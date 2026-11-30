@@ -19,6 +19,7 @@ pub struct Seen {
     started: HashMap<RunId, String>,
     runs: HashMap<RunId, String>,
     held: HashMap<RunId, Vec<EngineEvent>>,
+    pub asked: HashSet<String>,
     pub waiting: Vec<(String, Value)>,
     pub last: Option<WorkItem>,
 }

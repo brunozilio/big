@@ -6,6 +6,7 @@ use app::{EngineEvent, Model, PermissionMode};
 
 use crate::trace::{Style, Trace};
 
+const INTERRUPTED: i32 = 130;
 const LEAVE: [&str; 3] = ["/exit", "/quit", "/sair"];
 
 #[derive(Debug, Default, clap::Args)]
@@ -42,6 +43,20 @@ pub fn chosen(models: &[Model], wanted: Option<&str>) -> Result<Model, String> {
 }
 
 pub fn run(args: Args) -> Result<ExitCode, String> {
+    let runtime =
+        tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())?;
+    runtime.spawn(async {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            app::stop_provider_processes();
+            std::process::exit(INTERRUPTED);
+        }
+    });
+    let ended = talk(args);
+    app::stop_provider_processes();
+    ended
+}
+
+fn talk(args: Args) -> Result<ExitCode, String> {
     let client = app::Client::builder().build().map_err(|error| error.to_string())?;
     let models = client.models().map_err(|error| error.to_string())?;
     if args.models {

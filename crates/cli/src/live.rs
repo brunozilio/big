@@ -6,6 +6,7 @@ use std::sync::Arc;
 use app::EngineEvent;
 use domain::workflow::ItemId;
 use domain::{AskId, Decision};
+use futures_util::StreamExt;
 use serde_json::Value;
 use server::{Kernel, OrchestratorEvent, Told};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -56,6 +57,13 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())
 }
 
+fn finish<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    let runtime = runtime()?;
+    let ended = runtime.block_on(work);
+    runtime.shutdown_background();
+    ended
+}
+
 pub fn workflow(run: Run<'_>) -> Result<ExitCode, String> {
     let data = crate::data_dir()?;
     match crate::instance::claim(&data).map_err(|error| format!("{}: {error}", data.display()))? {
@@ -65,14 +73,17 @@ pub fn workflow(run: Run<'_>) -> Result<ExitCode, String> {
                 None => std::env::current_dir().map_err(|error| error.to_string())?,
             };
             let repo = std::fs::canonicalize(&repo).map_err(|error| format!("{}: {error}", repo.display()))?;
-            let ended = runtime()?.block_on(local(run, data, repo));
+            let ended = finish(local(run, data, repo));
             app::stop_provider_processes();
             drop(held);
             ended
         }
         Instance::Running(Some(url)) => {
+            if run.cwd.is_some() {
+                return Err(format!("-C does not apply while {} is open: the run happens in its own folder", brand::NAME));
+            }
             let remote = Remote::at(&url, &data)?;
-            runtime()?.block_on(remotely(run, remote, &url))
+            finish(remotely(run, remote, &url))
         }
         Instance::Running(None) => Err(format!("{} is starting on this computer; try again in a moment", brand::NAME)),
     }
@@ -109,22 +120,11 @@ async fn remotely(run: Run<'_>, remote: Remote, url: &str) -> Result<ExitCode, S
 }
 
 fn forward_kernel(kernel: &Kernel, id: &ItemId, sender: UnboundedSender<Told>) {
-    let mut events = kernel.subscribe();
-    let (kernel, id) = (kernel.clone(), id.clone());
+    let followed = server::followed(kernel.clone(), id.clone());
     tokio::spawn(async move {
-        loop {
-            let event = match events.recv().await {
-                Ok(event) => event,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-            };
-            if !server::concerns(&event, &id) {
-                continue;
-            }
-            if let Ok(Some(item)) = kernel.item(&id) {
-                let _ = sender.send(Told::Item { item: Box::new(item) });
-            }
-            if sender.send(Told::Kernel { event }).is_err() {
+        let mut followed = std::pin::pin!(followed);
+        while let Some(told) = followed.next().await {
+            if sender.send(told).is_err() {
                 return;
             }
         }
@@ -165,24 +165,34 @@ async fn follow(
     out: &mut Out,
 ) -> Result<ExitCode, String> {
     let mut seen = Seen::default();
-    loop {
-        tokio::select! {
-            next = told.recv() => {
-                let Some(next) = next else {
-                    out.close();
-                    return Err("the item's events stopped before it ended".into());
-                };
-                if let Some(code) = handled(next, driver, id, &mut seen, out).await? {
-                    return Ok(code);
-                }
-            }
-            _ = tokio::signal::ctrl_c() => {
-                driver.cancel(id).await?;
-                out.line("", "cancelled; the item stays in the app's history");
-                return Ok(ExitCode::FAILURE);
-            }
+    let ended = tokio::select! {
+        ended = until_ended(&mut told, driver, id, &mut seen, out) => Some(ended),
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    match ended {
+        Some(ended) => ended,
+        None => {
+            driver.cancel(id).await?;
+            out.line("", "cancelled; the item stays in the app's history");
+            Ok(ExitCode::FAILURE)
         }
     }
+}
+
+async fn until_ended(
+    told: &mut UnboundedReceiver<Told>,
+    driver: &Driver<'_>,
+    id: &ItemId,
+    seen: &mut Seen,
+    out: &mut Out,
+) -> Result<ExitCode, String> {
+    while let Some(next) = told.recv().await {
+        if let Some(code) = handled(next, driver, id, seen, out).await? {
+            return Ok(code);
+        }
+    }
+    out.close();
+    Err("the item's events stopped before it ended".into())
 }
 
 async fn handled(
@@ -202,13 +212,17 @@ async fn handled(
         }
         Told::Kernel { event: OrchestratorEvent::Session { step, session, .. } } => seen.session(out, step, session),
         Told::Kernel { event: OrchestratorEvent::Asked { step, ask, .. } } => {
-            out.close();
+            if !seen.asked.insert(ask.id.0.clone()) {
+                return Ok(None);
+            }
             out.line(&format!("[{}] ", step_label(&step)), "asks:");
             let asked = ask.clone();
             let decision = tokio::task::spawn_blocking(move || crate::ask::decide(&asked))
                 .await
                 .map_err(|error| error.to_string())?;
-            driver.answer(&ask.id, &decision).await?;
+            if let Err(error) = driver.answer(&ask.id, &decision).await {
+                out.line("", &format!("the answer was not taken: {error}"));
+            }
         }
         Told::Kernel { event: OrchestratorEvent::ItemEnded { .. } } => {
             out.close();

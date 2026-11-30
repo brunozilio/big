@@ -23,10 +23,11 @@ async fn said(reply: reqwest::Response) -> Result<Value, String> {
     Err(body["error"].as_str().map_or_else(|| format!("the app answered {status}"), str::to_owned))
 }
 
-pub fn events_of(buffer: &mut String) -> Vec<Told> {
+pub fn events_of(buffer: &mut Vec<u8>) -> Vec<Told> {
     let mut found = Vec::new();
-    while let Some(at) = buffer.find("\n\n") {
-        let block: String = buffer.drain(..at + 2).collect();
+    while let Some(at) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+        let block: Vec<u8> = buffer.drain(..at + 2).collect();
+        let block = String::from_utf8_lossy(&block);
         let data: String = block.lines().filter_map(|line| line.strip_prefix("data:")).map(str::trim_start).collect();
         if let Ok(told) = serde_json::from_str::<Told>(&data) {
             found.push(told);
@@ -67,9 +68,9 @@ impl Remote {
             return said(reply).await.map(|_| ());
         }
         let mut body = reply.bytes_stream();
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
         while let Some(chunk) = body.next().await {
-            buffer.push_str(&String::from_utf8_lossy(&chunk.map_err(|error| error.to_string())?));
+            buffer.extend_from_slice(&chunk.map_err(|error| error.to_string())?);
             for told in events_of(&mut buffer) {
                 if sender.send(told).is_err() {
                     return Ok(());
@@ -103,12 +104,16 @@ mod tests {
 
     #[test]
     fn whole_events_are_read_and_a_cut_one_waits_for_the_rest() {
-        let item = Told::Item { item: Box::default() };
+        let named = domain::workflow::WorkItem { name: Some("ação".into()), ..Default::default() };
+        let item = Told::Item { item: Box::new(named) };
         let line = serde_json::to_string(&item).expect("json");
-        let (first, rest) = line.split_at(5);
-        let mut buffer = format!(": keep-alive\n\ndata: {line}\n\ndata: {first}");
+        let middle = line.find('ç').expect("accent") + 1;
+        let (first, rest) = line.as_bytes().split_at(middle);
+        let mut buffer = format!(": keep-alive\n\ndata: {line}\n\ndata: ").into_bytes();
+        buffer.extend_from_slice(first);
         assert_eq!(events_of(&mut buffer), std::slice::from_ref(&item));
-        buffer.push_str(&format!("{rest}\n\n"));
+        buffer.extend_from_slice(rest);
+        buffer.extend_from_slice(b"\n\n");
         assert_eq!(events_of(&mut buffer), [item]);
         assert!(buffer.is_empty());
     }
