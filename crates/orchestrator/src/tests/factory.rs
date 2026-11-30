@@ -8,7 +8,7 @@ const ESCAPING: &str = r#"
 import { workflow, step } from "sdk";
 
 const make = step({ name: "make", async run(ctx) { return ctx.pass({ branch: "item/x" }); } });
-const checks = step({ name: "checks", async run(ctx) { return ctx.pass({ output: "ok" }); } });
+const checks = step({ name: "trial", gate: true, async run(ctx) { return ctx.pass({ output: "ok" }); } });
 const review = step({
   name: "review",
   async run(ctx) {
@@ -56,7 +56,7 @@ async fn a_gate_that_lets_a_defect_through_opens_the_meta_loop_once() {
     let factory = &opened[0].input["factory"];
     assert_eq!(factory["kind"], FACTORY_ESCAPED);
     assert_eq!(factory["origin"], json!(id));
-    assert_eq!(factory["data"]["gate"], "checks");
+    assert_eq!(factory["data"]["gate"], "trial");
     assert_eq!(factory["data"]["caught_by"], "review");
     assert_eq!(factory["autonomy"], "near");
     assert_eq!(factory["dir"], brand::DIR);

@@ -512,10 +512,17 @@ function seenBy(runtime, scope) {
   return runtime.application;
 }
 
+function guards(call) {
+  const chosen = objectOf(call.options).gate;
+  if (typeof chosen === "boolean") return chosen;
+  const type = call.step ? registry.steps.get(call.step) : null;
+  return Boolean(type && type.gate);
+}
+
 function opened(ctx, call, kind, from) {
   const attempt = ctx.runtime.attempt(ctx.branch, call.id);
   const scope = ctx.scoped(ctx.branch, call.id, attempt, from || null);
-  const extra = call.type === "group" ? { group: true } : {};
+  const extra = { ...(call.type === "group" ? { group: true } : {}), ...(guards(call) ? { gate: true } : {}) };
   const application = seenBy(ctx.runtime, scope);
   const item = ctx.runtime.item;
   if (application && application !== item.application) scope.view = Object.freeze({ ...item, application });
@@ -987,6 +994,7 @@ export function step(definition) {
     icon: definition.icon || null,
     requires: definition.requires || (typeof definition.needs === "string" ? definition.needs : null),
     doing: definition.doing || null,
+    gate: definition.gate === true,
     delivers: definition.delivers && typeof definition.delivers === "object" ? plain(definition.delivers) : null,
     provides: Object.freeze(providesOf(definition.provides)),
   });

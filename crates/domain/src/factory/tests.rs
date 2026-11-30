@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use super::*;
 
 fn started(seq: u64, step: &str, kind: &str, options: Value) -> (i64, WorkflowEvent) {
-    let data = json!({ "type": kind, "options": options });
+    let gate = ["checks", "ci", "review"].contains(&kind);
+    let data = json!({ "type": kind, "options": options, "gate": gate });
     (
         0,
         WorkflowEvent::Signal {
@@ -33,7 +34,7 @@ fn finished(seq: u64, step: &str, attempt: u32, outcome: &str, data: Value, to: 
 fn scan(events: &[(i64, WorkflowEvent)]) -> Vec<Finding> {
     let item = ItemId::from("item-1");
     let origin = Origin { item: &item, workflow: "entrega", generation: Some("g1") };
-    findings(&origin, &["checks", "ci", "review"], events)
+    findings(&origin, events)
 }
 
 #[test]

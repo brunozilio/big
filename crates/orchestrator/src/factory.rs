@@ -39,7 +39,6 @@ impl Autonomy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Factory {
     pub enabled: bool,
-    pub gates: Vec<String>,
     pub failure_threshold: u64,
     pub autonomy: Autonomy,
 }
@@ -48,12 +47,6 @@ impl Factory {
     pub fn from_config() -> Factory {
         Factory {
             enabled: brand::factory::ENABLED.trim() == "true",
-            gates: brand::factory::GATES
-                .split(',')
-                .map(str::trim)
-                .filter(|gate| !gate.is_empty())
-                .map(str::to_owned)
-                .collect(),
             failure_threshold: brand::factory::FAILURE_THRESHOLD.trim().parse().unwrap_or(3),
             autonomy: Autonomy::parse(brand::factory::AUTONOMY.get()),
         }
@@ -166,8 +159,7 @@ pub fn observe(shared: &Arc<Shared>, id: &ItemId) -> Result<()> {
         shared.store.timed_events(id, 0)?.into_iter().map(|(_, at, event)| (at, event)).collect();
     let generation = item.input["generation"]["version"].as_str();
     let source = Source { item: id, workflow: &item.workflow, generation };
-    let gates: Vec<&str> = factory.gates.iter().map(String::as_str).collect();
-    let fresh = shared.store.record_findings(&findings(&source, &gates, &events))?;
+    let fresh = shared.store.record_findings(&findings(&source, &events))?;
     let orchestrator = Orchestrator::of(Arc::clone(shared));
     for finding in fresh {
         match finding.kind {

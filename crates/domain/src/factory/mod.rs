@@ -52,6 +52,7 @@ pub struct Origin<'a> {
 struct Started {
     kind: String,
     options: Value,
+    gate: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -70,21 +71,22 @@ struct Scan {
     order: usize,
 }
 
-pub fn findings(origin: &Origin<'_>, gates: &[&str], events: &[(i64, WorkflowEvent)]) -> Vec<Finding> {
+pub fn findings(origin: &Origin<'_>, events: &[(i64, WorkflowEvent)]) -> Vec<Finding> {
     let mut scan = Scan::default();
     for (at, event) in events {
         scan.order += 1;
         match event {
             WorkflowEvent::Signal { kind, step: Some(step), data, .. } if kind == STEP_STARTED => {
                 let kind = data["type"].as_str().unwrap_or(step).to_owned();
-                scan.started.insert(step.clone(), Started { kind, options: data["options"].clone() });
+                let gate = data["gate"] == true;
+                scan.started.insert(step.clone(), Started { kind, options: data["options"].clone(), gate });
             }
             WorkflowEvent::Signal { kind, step: Some(step), attempt, data, .. } if kind == STEP_FINISHED => {
-                scan.finished(origin, gates, step, *attempt, data, *at);
+                scan.finished(origin, step, *attempt, data, *at);
             }
             WorkflowEvent::Rewound { to, .. } => {
                 let caught = Caught { by: HUMAN, attempt: 0, data: &Value::Null, at: *at };
-                scan.escapes(origin, gates, to, &caught);
+                scan.escapes(origin, to, &caught);
             }
             _ => {}
         }
@@ -100,7 +102,7 @@ struct Caught<'a> {
 }
 
 impl Scan {
-    fn finished(&mut self, origin: &Origin<'_>, gates: &[&str], step: &str, attempt: u32, data: &Value, at: i64) {
+    fn finished(&mut self, origin: &Origin<'_>, step: &str, attempt: u32, data: &Value, at: i64) {
         let outcome = data["outcome"].as_str().unwrap_or_default();
         let result = &data["data"];
         if outcome == "passed" {
@@ -121,17 +123,17 @@ impl Scan {
         self.found.push(finding(origin, id, FindingKind::Failure, step, None, None, detail, at));
         if let Some(back) = back {
             let caught = Caught { by: step, attempt, data: result, at };
-            self.escapes(origin, gates, &back, &caught);
+            self.escapes(origin, &back, &caught);
         }
     }
 
-    fn escapes(&mut self, origin: &Origin<'_>, gates: &[&str], producer: &str, caught: &Caught<'_>) {
+    fn escapes(&mut self, origin: &Origin<'_>, producer: &str, caught: &Caught<'_>) {
         let Some(made) = self.passed.iter().rev().find(|run| run.step == producer).cloned() else { return };
         let let_through: Vec<Passed> = self
             .passed
             .iter()
             .filter(|run| run.order > made.order && run.step != caught.by && run.step != producer)
-            .filter(|run| gates.contains(&self.kind_of(&run.step)))
+            .filter(|run| self.started.get(&run.step).is_some_and(|started| started.gate))
             .cloned()
             .collect();
         for gate in let_through {

@@ -145,7 +145,6 @@ fingerprint_folder = "fingerprints"
 
 [factory]
 enabled = true
-gates = "checks,ci,review"
 failure_threshold = 3
 autonomy = "near"
 
