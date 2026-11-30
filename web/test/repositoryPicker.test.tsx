@@ -50,11 +50,11 @@ describe('vários repositórios de uma vez', () => {
     expect(many).toEqual([[`${MOCK_HOME}/projetos/checkout`, `${MOCK_HOME}/projetos/web`]])
   })
 
-  test('adicionar repositório abre a pasta, cria um por pasta e sugere código, segurança e qualidade pelo nome', async () => {
+  test('adicionar aplicação abre a pasta, cria um por pasta e sugere código, segurança e qualidade pelo nome', async () => {
     await started()
     const view = render(<MemoryRouter><TooltipProvider><ApplicationsView /></TooltipProvider></MemoryRouter>)
     fireEvent.click(view.getByRole('button', { name: 'Nova aplicação' }))
-    fireEvent.click(await view.findByRole('button', { name: 'Adicionar repositório' }))
+    fireEvent.click(await view.findByRole('button', { name: 'Adicionar aplicação' }))
     const list = await view.findByRole('list', { name: 'Pastas' })
     fireEvent.click(await within(list).findByText('projetos'))
     fireEvent.click(await within(list).findByRole('checkbox', { name: 'checkout' }))
@@ -65,7 +65,7 @@ describe('vários repositórios de uma vez', () => {
     expect(name.value).toBe('checkout')
     const first = within(view.getByTestId('repository-0'))
     await waitFor(() => expect(first.getByRole('combobox', { name: 'Veracode' }).textContent).toContain('Checkout'), { timeout: 3000 })
-    await waitFor(() => expect(first.getByRole('combobox', { name: 'SonarQube' }).textContent).toContain('acme_checkout'), { timeout: 3000 })
+    await waitFor(() => expect(first.getByRole('combobox', { name: 'SonarQube' }).textContent).toContain('Checkout'), { timeout: 3000 })
     fireEvent.click(within(view.getByTestId('repository-1')).getByRole('button', { expanded: false }))
     fireEvent.click(await within(view.getByTestId('repository-1')).findByRole('switch', { name: 'Somente leitura' }))
     expect(within(view.getByTestId('repository-1')).queryByRole('combobox', { name: 'Fluxo de branch' })).toBeNull()

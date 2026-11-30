@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Application, ApplicationDraft, ApplicationRepository } from '@/api/contract'
+import { useShared } from '@/api/me'
 import { errorText, useStore } from '@/api/store'
 import { Button, IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -11,8 +12,8 @@ import { stagger, tween } from '@/ui/motion'
 import { toast } from '@/ui/toast'
 import { useT } from '@/i18n'
 import { ApplicationEditor } from './ApplicationEditor'
-import { folderName, shortPath } from './applicationDraft'
-import { BoundFacts, RepositoryFacts } from './applicationFacts'
+import { folderName } from './applicationDraft'
+import { LeadFact, usePlaceName } from './applicationFacts'
 import { removeOptimistically, usePending } from './applicationSave'
 
 export { folderName, shortPath, withFolders } from './applicationDraft'
@@ -20,18 +21,17 @@ export { folderName, shortPath, withFolders } from './applicationDraft'
 const EDIT = 'edit'
 const NEW = 'new'
 
-function RepositoryLine({ repository }: { repository: ApplicationRepository }) {
+function RepositoryLine({ repository, index }: { repository: ApplicationRepository; index: number }) {
+  const shared = useShared()
+  const nameOf = usePlaceName()
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
       <div className="flex min-w-[min(100%,12rem)] flex-[1_1_12rem] items-center gap-2.5">
         <span className="flex size-6 shrink-0 items-center justify-center text-fg2"><Icon name="folder" size={15} /></span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-fg">{folderName(repository.directory)}</p>
-          <p className="truncate font-mono text-xs text-faint" title={repository.directory}>{shortPath(repository.directory)}</p>
-        </div>
+        <p className="min-w-0 truncate text-sm font-medium text-fg">{shared ? nameOf(repository, index) : folderName(repository.directory)}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:justify-end">
-        <RepositoryFacts repository={repository} />
+        {!shared && <LeadFact scope="repository" bindings={repository.bindings} />}
       </div>
     </li>
   )
@@ -67,7 +67,7 @@ function ApplicationRow({ application, index, onEdit, onRemove }: { application:
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
             <button type="button" tabIndex={-1} disabled={pending} onClick={onEdit} className="max-w-full truncate text-left text-md font-medium text-fg enabled:hover:underline">{application.name}</button>
             <div className="flex flex-wrap items-center gap-1.5">
-              <BoundFacts bindings={application.bindings} />
+              <LeadFact scope="application" bindings={application.bindings} />
             </div>
           </div>
           {pending ? (
@@ -78,7 +78,7 @@ function ApplicationRow({ application, index, onEdit, onRemove }: { application:
         </div>
         {application.repositories.length > 0 && (
           <ul className="divide-y border-t bg-bg/40">
-            {application.repositories.map((r, i) => <RepositoryLine key={r.id || i} repository={r} />)}
+            {application.repositories.map((r, i) => <RepositoryLine key={r.id || i} repository={r} index={i} />)}
           </ul>
         )}
       </Card>

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { setApi } from '../src/api'
 import type { Api, Application, ApplicationDraft, Connections, DirListing, NewItem as NewItemInput } from '../src/api/contract'
+import { setMe } from '../src/api/me'
 import { mockApi } from '../src/api/mock'
 import { MOCK_HOME } from '../src/api/mock/applications'
 import { boot, getState, stop } from '../src/api/store'
@@ -658,14 +659,65 @@ describe('aplicações no composer', () => {
   })
 })
 
-describe('campos declarados do repositório', () => {
-  test('os fatos do repositório saem dos campos que o conteúdo declara, com a pasta de dentro', async () => {
-    const { fieldLines, fieldText } = await import('../src/screens/settings/applicationFacts')
-    const repository = { id: 'r', directory: '/w', run: ' bun dev ', verify: ['bun test', ''], e2e: ['npx cypress run'], e2eDirectory: 'e2e', mine: 'x' }
-    expect(fieldLines(repository, 'run')).toEqual(['bun dev'])
-    expect(fieldLines(repository, 'verify')).toEqual(['bun test'])
-    expect(fieldLines(repository, 'nada')).toEqual([])
-    expect(fieldText(repository, 'e2eDirectory')).toBe('e2e')
-    expect(fieldText(repository, 'verify')).toBe('')
+describe('lista de aplicações enxuta', () => {
+  test('a lista mostra só o nome e o primeiro vínculo declarado; o resto fica na edição', async () => {
+    await started()
+    const view = listed()
+    const row = await view.findByTestId('application-app-checkout')
+    for (const shown of ['Checkout', 'checkout', 'acme/checkout', 'infra', 'acme/infra']) expect(within(row).getByText(shown)).toBeTruthy()
+    expect(row.textContent).toContain('App')
+    for (const gone of ['bun dev', 'bun test', 'terraform validate', 'npx cypress run', 'projetos/', 'acme_checkout', 'a1b2c3d4', '· APP']) expect(row.textContent).not.toContain(gone)
+    fireEvent.click(view.getByRole('button', { name: 'Editar Checkout' }))
+    const editor = await view.findByTestId('application-editor')
+    const card = await within(editor).findByTestId('repository-0')
+    expect(within(card).getByText('acme/checkout')).toBeTruthy()
+    for (const gone of ['bun dev', 'npx cypress run', 'acme_checkout', 'a1b2c3d4']) expect(within(card).getAllByRole('button')[0].textContent).not.toContain(gone)
+    for (const gone of ['bun dev', 'npx cypress run', 'projetos/']) expect(within(card).getAllByRole('button')[0].parentElement?.textContent).not.toContain(gone)
+  })
+
+  test('sem o vínculo que vem primeiro a linha não mostra outro no lugar', async () => {
+    const base = fresh()
+    const [first] = await base.applications()
+    const only = first.repositories[0].bindings?.security ?? first.repositories[0].bindings?.quality
+    if (!only) throw new Error('o mock perdeu o vínculo de exemplo')
+    const repositories = [{ ...first.repositories[0], bindings: { security: only } }]
+    await started({ ...base, applications: async () => [{ ...first, bindings: {}, repositories }] })
+    const view = listed()
+    const row = await view.findByTestId('application-app-checkout')
+    expect(row.textContent).toBe('Checkoutcheckout')
+  })
+
+  test('o vínculo já salvo mostra o ícone do provedor sem precisar abrir o select', async () => {
+    const base = fresh()
+    const asked: string[] = []
+    await started({ ...base, call: ((connection, action, args) => (asked.push(action), base.call(connection, action, args))) as Api['call'] })
+    const view = listed()
+    fireEvent.click(await view.findByRole('button', { name: 'Editar Checkout' }))
+    const card = await view.findByTestId('repository-0')
+    const toggle = within(card).getAllByRole('button')[0]
+    if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
+    for (const name of ['GitHub', 'Veracode']) {
+      const select = await within(card).findByRole('combobox', { name })
+      expect(select.querySelectorAll('svg, img').length).toBeGreaterThan(1)
+    }
+    expect(asked.filter((action) => action.endsWith('.options'))).toEqual([])
+  })
+
+  test('no servidor compartilhado não aparece diretório; o nome vem do vínculo', async () => {
+    await started()
+    setMe({ mode: 'shared', user: { user: 'u', email: 'a@b.co', name: 'Ana' }, admin: true })
+    try {
+      const view = listed()
+      const row = await view.findByTestId('application-app-checkout')
+      expect(row.textContent).toContain('acme/checkout')
+      fireEvent.click(view.getByRole('button', { name: 'Editar Checkout' }))
+      const card = await view.findByTestId('repository-0')
+      const toggle = within(card).getAllByRole('button')[0]
+      if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
+      expect(view.queryByRole('button', { name: 'Diretório local' })).toBeNull()
+      expect((await view.findByTestId('application-editor')).textContent).not.toContain('projetos/')
+    } finally {
+      setMe(null)
+    }
   })
 })

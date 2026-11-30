@@ -45,8 +45,8 @@ function mcpServer(fields: Record<string, string>) {
 }
 
 const SCANNED: BindingOption[] = [
-  { value: 'a1b2c3d4-0000-4000-8000-000000000001', label: 'Checkout · a1b2c3d4' },
-  { value: 'a1b2c3d4-0000-4000-8000-000000000002', label: 'Infra · a1b2c3d4' },
+  { value: 'a1b2c3d4-0000-4000-8000-000000000001', label: 'Checkout' },
+  { value: 'a1b2c3d4-0000-4000-8000-000000000002', label: 'Infra' },
 ]
 
 const CHANGE_OPTIONS: Record<string, string[]> = {
@@ -73,8 +73,8 @@ function optionsOf(capability: string, query: string, field = '', chosen: Record
     if (field === 'environment') return ENVIRONMENTS
     if (field) return fieldOptions(field, chosen) ?? []
     if (capability === 'security') return SCANNED
-    if (capability === 'quality') return [{ value: 'acme_checkout', label: 'acme_checkout' }, { value: 'acme_infra', label: 'acme_infra' }]
-    return trackerProjects('').map((p) => ({ value: p.key, label: p.name && p.name !== p.key ? `${p.name} · ${p.key}` : p.key }))
+    if (capability === 'quality') return [{ value: 'acme_checkout', label: 'Checkout' }, { value: 'acme_infra', label: 'Infra' }]
+    return trackerProjects('').map((p) => ({ value: p.key, label: p.name || p.key }))
   })()
   return found.filter((o) => o.label.toLowerCase().includes(wanted) || o.value.toLowerCase().includes(wanted))
 }

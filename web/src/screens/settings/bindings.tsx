@@ -360,6 +360,11 @@ function ReconnectAction({ field, connections }: { field: BindingField; connecti
   return <>{providers.map((provider) => <ReconnectButton key={provider} provider={provider} />)}</>
 }
 
+function SourceLogo({ field, connection }: { field: BindingField; connection: string }) {
+  const source = field.sources.find((s) => s.connection.id === connection)
+  return source ? <ProviderLogo logo={source.provider.logo} name={source.provider.name} size={15} /> : null
+}
+
 export function BindingSelect({ field, value, onChange }: { field: BindingField; value: Binding | undefined; onChange: (next: Binding | null) => void }) {
   const t = useT()
   const { found: listed, search, hint, more, reconnect } = useSearch(field.sources.map((s) => s.connection.id), field.capability, undefined, true)
@@ -368,7 +373,7 @@ export function BindingSelect({ field, value, onChange }: { field: BindingField;
     ...field.sources.flatMap((s) => (listed[s.connection.id] ?? []).map((o) => ({ value: choiceKey(s.connection.id, o.value), label: o.label, icon: <ProviderLogo logo={s.provider.logo} name={s.provider.name} size={15} /> }))),
   ]
   const current = value ? choiceKey(value.connection, value.value) : NONE
-  if (value && !choices.some((o) => o.value === current)) choices.push({ value: current, label: value.label || value.value })
+  if (value && !choices.some((o) => o.value === current)) choices.push({ value: current, label: value.label || value.value, icon: <SourceLogo field={field} connection={value.connection} /> })
   const labelOf = (connection: string, key: string) => (listed[connection] ?? []).find((o) => o.value === key)?.label
   return (
     <Field label={field.label}>
@@ -395,7 +400,7 @@ function MoreChoices({ field, value, onChange }: { field: BindingField; value: B
   const taken = new Set([value.value, ...more.map((c) => c.value)])
   const choicesFor = (current: string) => [
     { value: NONE, label: current === NONE ? t('settings.addAnother') : t('settings.none') },
-    ...listed.filter((o) => o.value === current || !taken.has(o.value)).map((o) => ({ value: o.value, label: o.label })),
+    ...listed.filter((o) => o.value === current || !taken.has(o.value)).map((o) => ({ value: o.value, label: o.label, icon: <SourceLogo field={field} connection={value.connection} /> })),
   ]
   const labelOf = (key: string) => listed.find((o) => o.value === key)?.label ?? key
   const rows = [...more.map((c) => c.value), NONE]
@@ -403,7 +408,7 @@ function MoreChoices({ field, value, onChange }: { field: BindingField; value: B
     <>
       {rows.map((current, at) => {
         const choices = choicesFor(current)
-        if (current !== NONE && !choices.some((o) => o.value === current)) choices.push({ value: current, label: more[at]?.label || current })
+        if (current !== NONE && !choices.some((o) => o.value === current)) choices.push({ value: current, label: more[at]?.label || current, icon: <SourceLogo field={field} connection={value.connection} /> })
         return (
           <Select key={`${at}:${current}`} label={field.label} className="mt-2 w-full" value={current} options={choices} onSearch={search} onMore={further} hint={hint} onValueChange={(v) => {
             const next = [...more]
