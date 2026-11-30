@@ -18,10 +18,16 @@ export function offers(bound, capability) {
   return listed.includes(capability) || plain(bound)[capability] === true;
 }
 
+function offeredBy(bound, besides) {
+  const listed = Array.isArray(bound.capabilities) ? bound.capabilities : [];
+  const marked = Object.keys(bound).filter((name) => bound[name] === true);
+  return Object.fromEntries([...listed, ...marked].filter((name) => name !== besides).map((name) => [name, true]));
+}
+
 export function codeOf(repository) {
   const bound = bindingOf(repository, "code");
   if (!bound) return null;
-  return { connection: bound.connection, repo: bound.value, pipelines: offers(bound, "pipelines") };
+  return { ...offeredBy(bound, "code"), connection: bound.connection, repo: bound.value };
 }
 
 export function projectOf(holder, capability) {
