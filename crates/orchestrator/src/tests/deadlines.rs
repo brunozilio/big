@@ -1,5 +1,5 @@
 use domain::calendar::Calendar;
-use domain::effect::Effect;
+use domain::effect::{Effect, EffectOutcome};
 use domain::workflow::{Assignee, BusinessHours, Mark, StepState};
 use jiff::tz::TimeZone;
 use serde_json::json;
@@ -174,6 +174,30 @@ async fn a_wait_without_an_sla_keeps_no_clock_and_the_tick_leaves_it_alone() {
     assert_eq!(kernel.tick_deadlines(u64::MAX).expect("tick"), 0);
     assert!(!kernel.acknowledge(&id, "approve", "bia").expect("ack"));
     assert_eq!(kernel.item(&id).expect("read").expect("item").version, waiting.version);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timer_that_comes_after_the_answer_is_not_set() {
+    let world = World::new();
+    world.workflow("simples", PLAIN);
+    let kernel = world.start().await;
+    let id = kernel.create_item("simples", json!({})).expect("item");
+    let timed = |item: &WorkItem| item.timers.keys().any(|timer| timer.starts_with("timeout:"));
+    let waiting = until(&kernel, &id, |item| item.waiting_human() && timed(item)).await;
+    let key = waiting.effects.values().find(|entry| matches!(entry.request.effect, Effect::WaitHuman { .. }));
+    let key = key.expect("the wait").request.key.clone();
+    let set = |name: &str| {
+        crate::effects::timer(&kernel.shared, &id, (&key, name), std::time::Duration::from_secs(60)).expect("timer")
+    };
+    let first = set("late");
+    assert!(first.is_some());
+    assert_eq!(set("late"), first, "a timer already set keeps its time");
+    let late = kernel.shared.resolve(&id, &key, EffectOutcome::Ok { value: json!({ "approved": true }) });
+    assert!(late.expect("resolve"));
+    let closed = kernel.item(&id).expect("read").expect("item");
+    assert!(!timed(&closed), "the answer takes the timer of the wait away");
+    assert_eq!(set("later"), None);
+    assert!(!kernel.item(&id).expect("read").expect("item").timers.contains_key("later"));
 }
 
 const HELD: &str = r#"

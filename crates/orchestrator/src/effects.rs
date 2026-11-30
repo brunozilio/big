@@ -45,8 +45,9 @@ pub fn launch(
         .or_else(|| shared.config.limits.timeouts.of(&launch.command.kind))
     {
         let id = timeout_timer(&launch.key);
-        let at = timer(shared, item, &id, limit)?;
-        tasks.push(fire_at(shared, item, (&launch.key, id), at, EffectOutcome::TimedOut));
+        if let Some(at) = timer(shared, item, (&launch.key, &id), limit)? {
+            tasks.push(fire_at(shared, item, (&launch.key, id), at, EffectOutcome::TimedOut));
+        }
     }
     match launch.command.kind.as_str() {
         WAIT_HUMAN => {
@@ -64,8 +65,9 @@ pub fn launch(
         SLEEP => {
             let ms = launch.command.args["ms"].as_u64().unwrap_or(0);
             let id = launch.key.to_string();
-            let at = timer(shared, item, &id, Duration::from_millis(ms))?;
-            tasks.push(fire_at(shared, item, (&launch.key, id), at, EffectOutcome::Ok { value: Value::Null }));
+            if let Some(at) = timer(shared, item, (&launch.key, &id), Duration::from_millis(ms))? {
+                tasks.push(fire_at(shared, item, (&launch.key, id), at, EffectOutcome::Ok { value: Value::Null }));
+            }
         }
         _ => tasks.push(perform(shared, item, launch)),
     }
@@ -138,13 +140,26 @@ fn observed_value(shared: &Shared, seen: &domain::workflow::Observed) -> Value {
     })
 }
 
-fn timer(shared: &Shared, item: &ItemId, id: &str, after: Duration) -> crate::error::Result<i64> {
-    if let Some(at) = shared.item(item)?.timers.get(id) {
-        return Ok(i64::try_from(*at).unwrap_or(i64::MAX));
-    }
-    let at = now_ms().saturating_add(i64::try_from(after.as_millis()).unwrap_or(i64::MAX));
-    shared.append(item, &[WorkflowEvent::TimerSet { id: id.to_owned(), at: u64::try_from(at).unwrap_or(0) }])?;
-    Ok(at)
+pub(crate) fn timer(
+    shared: &Shared,
+    item: &ItemId,
+    (key, id): (&IdempotencyKey, &str),
+    after: Duration,
+) -> crate::error::Result<Option<i64>> {
+    let mut due = None;
+    shared.append_if(item, |state| {
+        if let Some(at) = state.timers.get(id) {
+            due = Some(i64::try_from(*at).unwrap_or(i64::MAX));
+            return None;
+        }
+        if !state.effects.get(&key.to_string()).is_some_and(|entry| entry.outcome.is_none()) {
+            return None;
+        }
+        let at = now_ms().saturating_add(i64::try_from(after.as_millis()).unwrap_or(i64::MAX));
+        due = Some(at);
+        Some(vec![WorkflowEvent::TimerSet { id: id.to_owned(), at: u64::try_from(at).unwrap_or(0) }])
+    })?;
+    Ok(due)
 }
 
 fn fire_at(
