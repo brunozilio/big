@@ -113,17 +113,17 @@ export function modelsFor(use: AiUse[], pools: AiPool[], accounts: AiAccount[]):
   return [...seen.values()]
 }
 
-export function spreadLabel(rule: AiRule, routing: AiRouting): string {
-  return routing.spreads.find((s) => s.key === rule.spread)?.label ?? rule.spread
+export function spreadLabel(rule: AiRule, routing: AiRouting, t: T): string {
+  return routing.spreads.find((s) => s.key === rule.spread)?.label ?? t('routing.gone')
 }
 
-export function conditionText(condition: AiCondition, routing: AiRouting): string {
+export function conditionText(condition: AiCondition, routing: AiRouting, t: T): string {
   const field = routing.fields.find((f) => f.key === condition.field)
-  const values = condition.values.map((id) => field?.values.find((v) => v.id === id)?.label ?? id)
-  return `${field?.label ?? condition.field}: ${values.join(', ')}`
+  const values = condition.values.map((id) => field?.values.find((v) => v.id === id)?.label ?? t('routing.gone'))
+  return `${field?.label ?? t('routing.gone')}: ${values.join(', ')}`
 }
 
 export function whenText(rule: AiRule, routing: AiRouting, t: T): string {
   const used = rule.when.filter((c) => c.values.length > 0)
-  return used.length === 0 ? t('routing.always') : used.map((c) => conditionText(c, routing)).join(' · ')
+  return used.length === 0 ? t('routing.always') : used.map((c) => conditionText(c, routing, t)).join(' · ')
 }

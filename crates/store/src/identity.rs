@@ -31,7 +31,8 @@ pub enum CodeCheck {
 }
 
 fn principal(row: &Row) -> database::Result<Principal> {
-    Ok(Principal { user: UserId(row.get(0)?), email: row.get(1)?, name: row.get(2)? })
+    let email: Option<String> = row.get(1)?;
+    Ok(Principal { user: UserId(row.get(0)?), email: email.unwrap_or_default(), name: row.get(2)? })
 }
 
 fn passkey(row: &Row) -> database::Result<Passkey> {
@@ -106,7 +107,7 @@ impl Store {
             let rows = conn.query(
                 "SELECT u.id, u.email, u.name, u.created, u.seen,
                         (SELECT COUNT(*) FROM auth_sessions s WHERE s.\"user\" = u.id AND s.expires > ?1)
-                 FROM users u ORDER BY u.email",
+                 FROM users u ORDER BY COALESCE(u.email, ''), u.id",
                 args![now],
             )?;
             let people = rows.iter().map(|row| {

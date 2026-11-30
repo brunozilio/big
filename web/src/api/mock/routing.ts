@@ -1,5 +1,6 @@
 import { ApiError } from '../http'
 import type { AiAccount, AiAccountSetting, AiField, AiPool, AiRouting, AiRoutingChange, AiRule, AiSpread, AiUse, AiWindow, SettingsApi } from '../settingsContract'
+import { directoryChoices, type DirectoryState } from './directory'
 import { MODELS, providers } from './fixtures'
 import { say } from './say'
 import { store } from './sim'
@@ -16,11 +17,12 @@ export function accountId(connection: string): string {
   return `acct-${connection.replace(/^c-/, '')}`
 }
 
-function fields(): AiField[] {
+function fields(directory: DirectoryState): AiField[] {
   const known = providers().filter((p) => p.capabilities.includes('ai'))
+  const listed = directoryChoices(directory, (id) => (id === directory.me ? say('you') : say('unnamed')))
   return [
-    { key: 'person', label: say('fieldPerson'), values: [{ id: 'u-ana', label: 'Ana Souza' }, { id: 'u-bia', label: 'Bia Lima' }, { id: 'u-caio', label: 'Caio Prado' }] },
-    { key: 'team', label: say('fieldTeam'), values: [{ id: 'loja', label: 'Loja' }, { id: 'financeiro', label: 'Financeiro' }] },
+    { key: 'person', label: say('fieldPerson'), values: listed.people },
+    { key: 'team', label: say('fieldTeam'), values: listed.areas },
     { key: 'role', label: say('fieldRole'), values: [{ id: 'main', label: say('roleMain') }, { id: 'plan', label: say('rolePlan') }, { id: 'explore', label: say('roleExplore') }, { id: 'small', label: say('roleSmall') }] },
     { key: 'application', label: say('fieldApplication'), values: [{ id: 'app-store', label: say('appStore') }, { id: 'app-finance', label: say('appFinance') }] },
     { key: 'workflow', label: say('fieldWorkflow'), values: [{ id: 'feature', label: 'feature' }, { id: 'bugfix', label: 'bugfix' }] },
@@ -43,7 +45,7 @@ function initialPools(): AiPool[] {
 
 function initialRules(): AiRule[] {
   return [
-    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }], use: [{ account: accountId('c-claude') }], model: 'claude-opus', spread: 'order' },
+    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'team', values: ['a-loja'] }, { field: 'role', values: ['plan'] }], use: [{ account: accountId('c-claude') }], model: 'claude-opus', spread: 'order' },
     { id: 'r-caio', name: say('ruleCaioPool'), when: [{ field: 'person', values: ['u-caio'] }], use: [{ pool: POOL }], model: null, spread: 'headroom' },
     { id: 'r-always', name: '', when: [], use: [{ pool: POOL }, { account: accountId('c-grok-api') }], model: null, spread: 'rotate' },
   ]
@@ -136,12 +138,12 @@ function checkedSettings(settings: AiAccountSetting[], accounts: AiAccount[]): R
   return kept
 }
 
-function checked(change: AiRoutingChange, accounts: AiAccount[]) {
+function checked(change: AiRoutingChange, accounts: AiAccount[], directory: DirectoryState) {
   uniqueIds(change.rules, change.pools)
   for (const pool of change.pools) {
-    if (pool.accounts.some((id) => !accounts.some((a) => a.id === id))) throw invalid('routingPoolUnknownAccount', pool.name.trim() || pool.id)
+    if (pool.accounts.some((id) => !accounts.some((a) => a.id === id))) throw invalid('routingPoolUnknownAccount', pool.name.trim() || say('unnamedPool'))
   }
-  const known = fields()
+  const known = fields(directory)
   change.rules.forEach((rule, at) => checkedRule(rule, at, accounts, change.pools, known))
   return {
     rules: change.rules.map((rule) => ({ ...rule, name: rule.name.trim() })),
@@ -150,18 +152,18 @@ function checked(change: AiRoutingChange, accounts: AiAccount[]) {
   }
 }
 
-export function routingApi(wait: Wait): Pick<SettingsApi, 'aiRouting' | 'saveAiRouting'> {
+export function routingApi(wait: Wait, directory: DirectoryState): Pick<SettingsApi, 'aiRouting' | 'saveAiRouting'> {
   let state: { rules: AiRule[]; pools: AiPool[]; settings: Record<string, Setting> } | null = null
   const current = () => (state ??= { rules: initialRules(), pools: initialPools(), settings: initialSettings() })
   const shape = (): AiRouting => {
     const now = current()
-    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(now.settings), fields: fields(), spreads: spreads() }
+    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(now.settings), fields: fields(directory), spreads: spreads() }
   }
   return {
     aiRouting: () => wait(shape),
     saveAiRouting: (change) =>
       wait(() => {
-        const next = checked(structuredClone(change), aiAccounts(current().settings))
+        const next = checked(structuredClone(change), aiAccounts(current().settings), directory)
         state = { rules: next.rules, pools: next.pools, settings: { ...current().settings, ...next.settings } }
         return shape()
       }),

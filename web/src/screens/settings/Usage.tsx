@@ -169,7 +169,7 @@ function UsageRanks({ usage }: { usage: Usage }) {
       <RankCard
         index={1}
         title={t('settings.usage_byAccount')}
-        rows={usage.byAccount.slice(0, 6).map((a) => ({ id: a.id, name: accountLabel(a.account) || provider(a.provider)?.name || a.provider, detail: accountLabel(a.account) ? provider(a.provider)?.name : undefined, cost: a.costUsd, unpriced: a.unpricedCalls, avatar: logo(a.provider) }))}
+        rows={usage.byAccount.slice(0, 6).map((a) => ({ id: a.id, name: accountLabel(a.account) || provider(a.provider)?.name || t('routing.gone'), detail: accountLabel(a.account) ? provider(a.provider)?.name : undefined, cost: a.costUsd, unpriced: a.unpricedCalls, avatar: logo(a.provider) }))}
       />
       <RankCard
         index={2}

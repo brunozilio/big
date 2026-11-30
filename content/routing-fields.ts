@@ -9,7 +9,7 @@ export const fields = [
     key: "team",
     fact: ["person.teams", "team", "application.team"],
     values: "teams",
-    label: { en: "Team", es: "Equipo", pt: "Time" },
+    label: { en: "Area", es: "Área", pt: "Área" },
   },
   {
     key: "role",

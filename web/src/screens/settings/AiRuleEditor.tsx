@@ -21,7 +21,7 @@ function ConditionRow({ condition, routing, onChange, onRemove }: { condition: A
   const field = routing.fields.find((f) => f.key === condition.field)
   const fieldOptions = routing.fields.map((f) => ({ value: f.key, label: f.label }))
   const valueOptions = (field?.values ?? []).map((v) => ({ value: v.id, label: v.label }))
-  const label = field?.label ?? condition.field
+  const label = field?.label ?? t('routing.gone')
   const toggle = (id: string) => onChange({ ...condition, values: condition.values.includes(id) ? condition.values.filter((v) => v !== id) : [...condition.values, id] })
   return (
     <li className="flex items-start gap-2">

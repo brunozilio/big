@@ -4,12 +4,6 @@ use domain::tenancy::{Membership, Owner, TeamRole};
 
 use crate::{Result, Store};
 
-fn membership(row: &database::Row) -> database::Result<Membership> {
-    let role: String = row.get(1)?;
-    let role = TeamRole::parse(&role).ok_or_else(|| database::Error::decode(format!("unknown team role {role}")))?;
-    Ok(Membership { team: row.get(0)?, role })
-}
-
 impl Store {
     pub fn create_team(&self, id: &str, name: &str) -> Result<()> {
         self.write(|conn| {
@@ -28,6 +22,9 @@ impl Store {
     pub fn delete_team(&self, id: &str) -> Result<()> {
         let owner = Owner::Team(id.to_owned()).key();
         self.write(|conn| {
+            let parent: Option<String> = conn.one("SELECT parent FROM teams WHERE id = ?1", args![id])?.flatten();
+            conn.execute("UPDATE teams SET parent = ?2 WHERE parent = ?1", args![id, parent])?;
+            conn.execute("DELETE FROM team_groups WHERE team = ?1 OR member = ?1", args![id])?;
             conn.execute("DELETE FROM team_members WHERE team = ?1", args![id])?;
             conn.execute("DELETE FROM owner_grants WHERE grantor = ?1 OR grantee = ?1", args![owner.as_str()])?;
             let org = Owner::Org.key();
@@ -79,11 +76,12 @@ impl Store {
 
     pub fn memberships_of(&self, user: &UserId) -> Result<Vec<Membership>> {
         self.read(|conn| {
-            let rows = conn.query(
-                "SELECT team, role FROM team_members WHERE \"user\" = ?1 ORDER BY team",
-                args![user.as_str()],
-            )?;
-            Ok(rows.iter().map(membership).collect::<database::Result<_>>()?)
+            let direct: Option<String> =
+                conn.one("SELECT team FROM team_members WHERE \"user\" = ?1 LIMIT 1", args![user.as_str()])?;
+            if direct.is_none() {
+                return Ok(Vec::new());
+            }
+            Ok(crate::directory::load(conn)?.memberships(user))
         })
     }
 }

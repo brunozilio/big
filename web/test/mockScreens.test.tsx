@@ -8,9 +8,8 @@ import { AccountPanel } from '../src/screens/login/Account'
 import { Run } from '../src/screens/run/Run'
 import { DevicesView } from '../src/screens/settings/Devices'
 import { MemoryView } from '../src/screens/settings/Memory'
-import { PeopleView } from '../src/screens/settings/People'
+import { accountName, PeopleView } from '../src/screens/settings/People'
 import { PermissionsView } from '../src/screens/settings/Permissions'
-import { TeamsView } from '../src/screens/settings/Teams'
 import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
@@ -42,18 +41,17 @@ function shown(screen: JSX.Element) {
 }
 
 describe('telas no modo mock', () => {
-  test('pessoas e times aparecem com os dados do mock, sem ir ao servidor', async () => {
+  test('pessoas e áreas aparecem com os dados do mock, sem ir ao servidor', async () => {
     const view = shown(<PeopleView />)
     await waitFor(() => expect(view.getByText('Ana Souza')).toBeTruthy(), wait)
     await waitFor(() => expect(view.getAllByText(/Financeiro/).length).toBeGreaterThan(0), wait)
     expect(reached).toEqual([])
   })
 
-  test('times sozinho mostra os times e as contas de serviço', async () => {
-    const view = shown(<TeamsView />)
-    await waitFor(() => expect(view.getAllByText(/Loja/).length).toBeGreaterThan(0), wait)
-    expect(view.getByText('service:workflow:default')).toBeTruthy()
-    expect(reached).toEqual([])
+  test('a conta de serviço aparece pelo nome, sem a chave', () => {
+    const t = ((key: string, vars?: { name?: string }) => `${key}:${vars?.name ?? ''}`) as never
+    expect(accountName('service:workflow:nf-pedido', t)).toBe('directory.accountWorkflow:nf-pedido')
+    expect(accountName('service:agent:developer', t)).toBe('directory.accountAgent:developer')
   })
 
   test('memória carrega do mock', async () => {

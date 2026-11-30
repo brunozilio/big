@@ -165,7 +165,7 @@ describe('provedores de IA no modo mock', () => {
     expect(pool?.accounts).toEqual(['acct-claude-dev'])
     expect(routing.rules[0]).toMatchObject({
       id: 'r-store-plans',
-      when: [{ field: 'team', values: ['loja'] }, { field: 'role', values: ['plan'] }, { field: 'person', values: ['u-ana'] }],
+      when: [{ field: 'team', values: ['a-loja'] }, { field: 'role', values: ['plan'] }, { field: 'person', values: ['u-ana'] }],
       use: [{ account: 'acct-claude' }, { pool: pool?.id }],
       spread: 'headroom',
     })

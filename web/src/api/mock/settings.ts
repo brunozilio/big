@@ -10,13 +10,11 @@ import type {
   Memory,
   MemoryTree,
   PasskeyInfo,
-  PersonRow,
   SettingsApi,
   Shelf,
   SignedPerson,
-  Team,
-  TeamListing,
 } from '../settingsContract'
+import { areaOf, directoryApi, initialDirectory, teamListing, type DirectoryState } from './directory'
 import { routingApi } from './routing'
 import { say } from './say'
 
@@ -60,29 +58,6 @@ function missing(key: 'unknownTeam' | 'unknownPerson' | 'unknownMemory' | 'unkno
   return new ApiError(404, 'not_found', say(key))
 }
 
-function initialPeople(now: number): PersonRow[] {
-  return [
-    { id: 'u-ana', email: 'ana@empresa.com', name: 'Ana Souza', created: now - 90 * DAY, seen: now - 600, sessions: 2, admin: true },
-    { id: 'u-bia', email: 'bia@empresa.com', name: 'Bia Lima', created: now - 60 * DAY, seen: now - 3 * DAY, sessions: 1, admin: false },
-    { id: 'u-caio', email: 'caio@empresa.com', name: 'Caio Prado', created: now - 30 * DAY, seen: now - 7 * DAY, sessions: 0, admin: false },
-    { id: 'u-davi', email: 'davi@empresa.com', name: 'Davi Rocha', created: now - 5 * DAY, seen: now - DAY, sessions: 1, admin: false },
-  ]
-}
-
-function initialTeams(): TeamListing {
-  return {
-    teams: [
-      { id: 'loja', name: 'Loja', members: [{ user: LOCAL.user, role: 'member' }, { user: 'u-ana', role: 'lead' }, { user: 'u-bia', role: 'member' }], grantsTo: [] },
-      { id: 'financeiro', name: 'Financeiro', members: [{ user: 'u-caio', role: 'lead' }], grantsTo: ['loja'] },
-    ],
-    serviceAccounts: [
-      { key: 'service:workflow:default', owner: 'team:loja' },
-      { key: 'service:workflow:nf-pedido', owner: 'team:financeiro' },
-      { key: 'service:agent:developer', owner: 'team:loja' },
-    ],
-  }
-}
-
 function initialGrants(): Grant[] {
   return [
     { kind: 'command', value: 'git status', behavior: 'allow' },
@@ -101,12 +76,6 @@ function initialDevices(): DeviceStatus {
       { device: 'd-2', kind: 'browser', name: 'Chrome do notebook', platform: 'win', created: now - 3 * DAY, connected: false },
     ],
   }
-}
-
-function teamOf(listing: TeamListing, id: string): Team {
-  const found = listing.teams.find((team) => team.id === id)
-  if (!found) throw missing('unknownTeam')
-  return found
 }
 
 function memoryApi(wait: Wait, applications: () => Application[]): Pick<SettingsApi, 'memories' | 'changeMemory' | 'moveMemory'> {
@@ -179,83 +148,30 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
   }
 }
 
-function peopleApi(wait: Wait): Pick<SettingsApi, 'people' | 'addPerson' | 'setPersonPassword' | 'signOutPerson'> {
-  const now = Math.floor(Date.now() / 1000)
-  let people = initialPeople(now)
-  const find = (id: string) => {
-    const found = people.find((person) => person.id === id)
-    if (!found) throw missing('unknownPerson')
+function teamsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'teams' | 'grantTeam' | 'revokeTeam' | 'assignServiceAccount'> {
+  const teamOf = (id: string) => {
+    areaOf(state, id)
+    const found = teamListing(state).teams.find((team) => team.id === id)
+    if (!found) throw missing('unknownTeam')
     return found
   }
   return {
-    people: () => wait(() => structuredClone(people)),
-    addPerson: (person) =>
-      wait(() => {
-        const id = `u-${person.login}`
-        people = [...people, { id, email: person.login, name: person.name, created: now, seen: now, sessions: 0, admin: false }]
-        return { id }
-      }),
-    setPersonPassword: (id) =>
-      wait(() => {
-        find(id)
-      }),
-    signOutPerson: (id) =>
-      wait(() => {
-        find(id).sessions = 0
-      }),
-  }
-}
-
-function teamsApi(wait: Wait): Pick<SettingsApi, 'teams' | 'createTeam' | 'renameTeam' | 'deleteTeam' | 'setTeamMember' | 'removeTeamMember' | 'grantTeam' | 'revokeTeam' | 'assignServiceAccount'> {
-  const listing = initialTeams()
-  const copy = <T>(value: T) => structuredClone(value)
-  return {
-    teams: () => wait(() => copy(listing)),
-    createTeam: (id, name) =>
-      wait(() => {
-        const made: Team = { id, name, members: [], grantsTo: [] }
-        if (!listing.teams.some((team) => team.id === id)) listing.teams.push(made)
-        return copy(teamOf(listing, id))
-      }),
-    renameTeam: (id, name) =>
-      wait(() => {
-        const team = teamOf(listing, id)
-        team.name = name
-        return copy(team)
-      }),
-    deleteTeam: (id) =>
-      wait(() => {
-        teamOf(listing, id)
-        const owner = `team:${id}`
-        listing.teams = listing.teams.filter((team) => team.id !== id).map((team) => ({ ...team, grantsTo: team.grantsTo.filter((other) => other !== id) }))
-        listing.serviceAccounts = listing.serviceAccounts.map((account) => (account.owner === owner ? { ...account, owner: 'org' } : account))
-      }),
-    setTeamMember: (id, user, role) =>
-      wait(() => {
-        const team = teamOf(listing, id)
-        team.members = [...team.members.filter((member) => member.user !== user), { user, role }]
-        return copy(team)
-      }),
-    removeTeamMember: (id, user) =>
-      wait(() => {
-        const team = teamOf(listing, id)
-        team.members = team.members.filter((member) => member.user !== user)
-      }),
+    teams: () => wait(() => teamListing(state)),
     grantTeam: (id, to) =>
       wait(() => {
-        const team = teamOf(listing, id)
-        teamOf(listing, to)
-        if (!team.grantsTo.includes(to)) team.grantsTo = [...team.grantsTo, to]
-        return copy(team)
+        const area = areaOf(state, id)
+        areaOf(state, to)
+        if (!area.grantsTo.includes(to)) area.grantsTo = [...area.grantsTo, to]
+        return teamOf(id)
       }),
     revokeTeam: (id, to) =>
       wait(() => {
-        const team = teamOf(listing, id)
-        team.grantsTo = team.grantsTo.filter((other) => other !== to)
+        const area = areaOf(state, id)
+        area.grantsTo = area.grantsTo.filter((other) => other !== to)
       }),
     assignServiceAccount: (key, owner) =>
       wait(() => {
-        listing.serviceAccounts = [...listing.serviceAccounts.filter((account) => account.key !== key), { key, owner }]
+        state.accounts = [...state.accounts.filter((account) => account.key !== key), { key, owner }]
       }),
   }
 }
@@ -287,13 +203,14 @@ function accountApi(wait: Wait): Pick<SettingsApi, 'authMethods' | 'me' | 'sendC
 }
 
 export function mockSettings(wait: Wait, applications: () => Application[]): SettingsApi {
+  const directory = initialDirectory()
   return {
     ...accountApi(wait),
     ...memoryApi(wait, applications),
     ...accessApi(wait),
-    ...peopleApi(wait),
-    ...teamsApi(wait),
-    ...routingApi(wait),
+    ...directoryApi(directory, wait),
+    ...teamsApi(directory, wait),
+    ...routingApi(wait, directory),
     artifactText: () => wait(() => say('artifactSample')),
   }
 }

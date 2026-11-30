@@ -158,22 +158,6 @@ export interface DevicePairing {
   server: string
 }
 
-export interface PersonRow {
-  id: string
-  email: string
-  name: string
-  created: number
-  seen: number
-  sessions: number
-  admin: boolean
-}
-
-export interface NewPerson {
-  login: string
-  name: string
-  password: string
-}
-
 export type TeamRole = 'lead' | 'member'
 
 export interface TeamMember {
@@ -196,6 +180,51 @@ export interface ServiceAccount {
 export interface TeamListing {
   teams: Team[]
   serviceAccounts: ServiceAccount[]
+}
+
+export interface DirectoryMember {
+  person: string
+  role: TeamRole
+}
+
+export interface DirectoryArea {
+  id: string
+  name: string
+  parent: string | null
+  people: DirectoryMember[]
+  areas: string[]
+  grantsTo: string[]
+}
+
+export interface DirectoryHeld {
+  area: string
+  via: string | null
+}
+
+export interface DirectoryPerson {
+  id: string
+  name: string
+  email: string
+  password: boolean
+  sessions: number
+  areas: DirectoryHeld[]
+}
+
+export interface Directory {
+  me: string
+  people: DirectoryPerson[]
+  areas: DirectoryArea[]
+}
+
+export interface PersonEntry {
+  name: string
+  email: string
+  password?: string
+}
+
+export interface AreaChange {
+  name?: string
+  parent?: string
 }
 
 export interface AiCondition {
@@ -304,16 +333,20 @@ export interface SettingsApi {
   devices(): Promise<DeviceStatus>
   pairDevice(): Promise<DevicePairing>
   forgetDevice(device: string): Promise<void>
-  people(): Promise<PersonRow[]>
-  addPerson(person: NewPerson): Promise<{ id: string }>
+  directory(): Promise<Directory>
+  addDirectoryPerson(person: PersonEntry): Promise<Directory>
+  editDirectoryPerson(id: string, person: PersonEntry): Promise<Directory>
+  removeDirectoryPerson(id: string): Promise<Directory>
+  createArea(name: string, parent: string | null): Promise<Directory>
+  editArea(id: string, change: AreaChange): Promise<Directory>
+  removeArea(id: string): Promise<Directory>
+  addAreaPerson(area: string, person: string, role: TeamRole): Promise<Directory>
+  removeAreaPerson(area: string, person: string): Promise<Directory>
+  addAreaArea(area: string, member: string): Promise<Directory>
+  removeAreaArea(area: string, member: string): Promise<Directory>
   setPersonPassword(id: string, password: string): Promise<void>
   signOutPerson(id: string): Promise<void>
   teams(): Promise<TeamListing>
-  createTeam(id: string, name: string): Promise<Team>
-  renameTeam(id: string, name: string): Promise<Team>
-  deleteTeam(id: string): Promise<void>
-  setTeamMember(team: string, user: string, role: TeamRole): Promise<Team>
-  removeTeamMember(team: string, user: string): Promise<void>
   grantTeam(team: string, to: string): Promise<Team>
   revokeTeam(team: string, to: string): Promise<void>
   assignServiceAccount(key: string, owner: string): Promise<void>
@@ -323,6 +356,8 @@ export interface SettingsApi {
 }
 
 const team = (id: string) => `/api/teams/${encodeURIComponent(id)}`
+const directoryPerson = (id: string) => `/api/admin/directory/people/${encodeURIComponent(id)}`
+const directoryArea = (id: string) => `/api/admin/directory/areas/${encodeURIComponent(id)}`
 
 export const SETTINGS_ROUTES = {
   methods: '/api/auth/methods',
@@ -346,12 +381,17 @@ export const SETTINGS_ROUTES = {
   devices: '/api/relay',
   pairing: '/api/relay/pairing',
   device: (device: string) => `/api/relay/devices/${encodeURIComponent(device)}`,
-  people: '/api/admin/people',
+  directory: '/api/admin/directory',
+  directoryPeople: '/api/admin/directory/people',
+  directoryPerson,
+  directoryAreas: '/api/admin/directory/areas',
+  directoryArea,
+  areaPerson: (id: string, person: string) => `${directoryArea(id)}/people/${encodeURIComponent(person)}`,
+  areaArea: (id: string, member: string) => `${directoryArea(id)}/areas/${encodeURIComponent(member)}`,
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,
   teams: '/api/teams',
   team,
-  member: (id: string, user: string) => `${team(id)}/members/${encodeURIComponent(user)}`,
   grant: (id: string, to: string) => `${team(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',
   aiRouting: '/api/ai/routing',

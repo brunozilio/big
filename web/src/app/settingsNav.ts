@@ -17,10 +17,6 @@ export function tabShown(tab: SettingsTab, admin: boolean): boolean {
   return admin || !ADMIN_ONLY.includes(tab)
 }
 
-export function tabLabel(tab: SettingsTab, shared: boolean): SettingsTab | 'teams' {
-  return tab === 'people' && !shared ? 'teams' : tab
-}
-
 export function settingsTab(raw: string | undefined): SettingsTab {
   return SETTINGS_TABS.find((x) => x === raw) ?? 'connections'
 }

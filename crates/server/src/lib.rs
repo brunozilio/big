@@ -27,6 +27,7 @@ mod connection_ways;
 mod connections;
 mod devices;
 mod connector_memory;
+mod directory;
 mod discover;
 mod editor;
 mod error;

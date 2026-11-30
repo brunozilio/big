@@ -337,6 +337,25 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX relay_devices_owner ON relay_devices (owner);
 ",
+    "
+    CREATE TABLE users_next (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE,
+        name TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        seen INTEGER NOT NULL
+    );
+    INSERT INTO users_next (id, email, name, created, seen) SELECT id, email, name, created, seen FROM users;
+    DROP TABLE users;
+    ALTER TABLE users_next RENAME TO users;
+    ALTER TABLE teams ADD COLUMN parent TEXT;
+    CREATE TABLE team_groups (
+        team TEXT NOT NULL,
+        member TEXT NOT NULL,
+        PRIMARY KEY (team, member)
+    ) WITHOUT ROWID;
+    CREATE INDEX team_groups_by_member ON team_groups (member);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
@@ -380,4 +399,33 @@ pub fn migrate(database: &Database) -> database::Result<()> {
 
 pub fn next_seq(table: &str) -> String {
     format!("(SELECT COALESCE(MAX(seq), 0) + 1 FROM {table})")
+}
+
+#[cfg(test)]
+mod tests {
+    use database::Database;
+    use domain::principal::UserId;
+
+    use super::MIGRATIONS;
+
+    #[test]
+    fn people_and_teams_written_before_the_directory_are_kept() {
+        let database = Database::sqlite_in_memory().expect("database");
+        database.migrate("store_schema", &MIGRATIONS[..MIGRATIONS.len() - 1]).expect("older schema");
+        database
+            .write(|conn| {
+                conn.batch(
+                    "INSERT INTO users (id, email, name, created, seen) VALUES ('u-1', 'ana@example.com', 'Ana', 1, 1);
+                     INSERT INTO teams (id, name) VALUES ('loja', 'Loja');
+                     INSERT INTO team_members (team, \"user\", role) VALUES ('loja', 'u-1', 'lead');",
+                )
+            })
+            .expect("older rows");
+        let store = crate::Store::with_database(database, 100).expect("migrated");
+        let ana = store.user(&UserId("u-1".into())).expect("read").expect("kept");
+        assert_eq!((ana.email.as_str(), ana.name.as_str()), ("ana@example.com", "Ana"));
+        let directory = store.directory().expect("directory");
+        assert_eq!(directory.area("loja").map(|area| (area.name.as_str(), area.parent.clone())), Some(("Loja", None)));
+        assert_eq!(store.memberships_of(&UserId("u-1".into())).expect("held")[0].team, "loja");
+    }
 }

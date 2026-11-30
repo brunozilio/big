@@ -23,6 +23,19 @@ fn teams() -> Router<Ctx> {
         .route("/api/teams/{team}", patch(crate::teams::rename).delete(crate::teams::remove))
         .route("/api/teams/{team}/members/{user}", put(crate::teams::set_member).delete(crate::teams::remove_member))
         .route("/api/teams/{team}/grants/{to}", put(crate::teams::grant).delete(crate::teams::revoke))
+        .merge(directory())
+}
+
+fn directory() -> Router<Ctx> {
+    use crate::directory as d;
+    Router::new()
+        .route("/api/admin/directory", get(d::list))
+        .route("/api/admin/directory/people", post(d::add_person))
+        .route("/api/admin/directory/people/{id}", patch(d::edit_person).delete(d::remove_person))
+        .route("/api/admin/directory/areas", post(d::create_area))
+        .route("/api/admin/directory/areas/{area}", patch(d::edit_area).delete(d::remove_area))
+        .route("/api/admin/directory/areas/{area}/people/{person}", put(d::add_member).delete(d::remove_member))
+        .route("/api/admin/directory/areas/{area}/areas/{member}", put(d::add_area).delete(d::remove_area_member))
 }
 
 fn work() -> Router<Ctx> {

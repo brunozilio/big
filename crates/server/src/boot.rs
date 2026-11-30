@@ -52,6 +52,7 @@ pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
     crate::outbound::attach(redactor);
     crate::permissions::install(Arc::clone(store));
     crate::scope::load_claimed(store);
+    crate::directory::ensure_local(store);
     let http = Arc::new(ReqwestHttp::new().map_err(|error| error.message)?);
     let tokens = Arc::new(VaultTokens::new(Arc::clone(&base.services.secrets)));
     let keeper = TokenKeeper::new(tokens, http.clone(), Arc::new(SystemClock));

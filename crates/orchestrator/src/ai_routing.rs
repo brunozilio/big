@@ -71,6 +71,17 @@ fn listing(items: impl IntoIterator<Item = (String, String)>) -> Value {
     Value::Array(items.into_iter().map(|(id, label)| json!({ "id": id, "label": label })).collect())
 }
 
+fn unnamed(language: Language, local: bool) -> &'static str {
+    match (language, local) {
+        (Language::English, true) => "You",
+        (Language::Spanish, true) => "Tú",
+        (Language::Portuguese, true) => "Você",
+        (Language::English, false) => "No name",
+        (Language::Spanish, false) => "Sin nombre",
+        (Language::Portuguese, false) => "Sem nome",
+    }
+}
+
 fn people(catalog: &Catalog<'_>) -> store::Result<Value> {
     let people = catalog.store.people(catalog.now)?;
     Ok(Value::Array(
@@ -78,11 +89,20 @@ fn people(catalog: &Catalog<'_>) -> store::Result<Value> {
             .into_iter()
             .map(|person| {
                 let principal = person.principal;
-                let label = if principal.name.trim().is_empty() { principal.email.clone() } else { principal.name };
+                let label = [principal.name.trim(), principal.email.trim()]
+                    .into_iter()
+                    .find(|text| !text.is_empty())
+                    .unwrap_or_else(|| unnamed(catalog.language, principal.user.is_local()))
+                    .to_owned();
                 json!({ "id": principal.user.as_str(), "label": label, "email": principal.email })
             })
             .collect(),
     ))
+}
+
+fn areas(store: &Store) -> store::Result<Value> {
+    let directory = store.directory()?;
+    Ok(listing(directory.areas.iter().map(|area| (area.id.clone(), directory.path(&area.id)))))
 }
 
 fn tiers(language: Language) -> Value {
@@ -125,7 +145,7 @@ pub fn catalog_document(catalog: &Catalog<'_>) -> store::Result<Value> {
     let applications = catalog.store.applications()?;
     Ok(json!({
         "people": people(catalog)?,
-        "teams": listing(catalog.store.team_names()?),
+        "teams": areas(catalog.store)?,
         "tiers": tiers(catalog.language),
         "applications": listing(applications.iter().map(|found| (found.id.clone(), found.name.clone()))),
         "workflows": listing(catalog.workflows.iter().map(|name| (name.clone(), name.clone()))),

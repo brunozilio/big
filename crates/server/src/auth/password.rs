@@ -70,7 +70,7 @@ fn too_short() -> ApiError {
     ))
 }
 
-fn bad_login() -> ApiError {
+pub(crate) fn bad_login() -> ApiError {
     ApiError::bad(said(
         "Use up to 64 letters, digits, dots, dashes, underscores or @ in the user name.",
         "Usa hasta 64 letras, dígitos, puntos, guiones, guiones bajos o @ en el usuario.",
@@ -78,15 +78,15 @@ fn bad_login() -> ApiError {
     ))
 }
 
-fn taken() -> ApiError {
+pub(crate) fn taken() -> ApiError {
     ApiError::bad(said("That user name is taken.", "Ese usuario ya existe.", "Esse usuário já existe."))
 }
 
-fn missing() -> ApiError {
+pub(crate) fn missing() -> ApiError {
     ApiError::missing(said("This person does not exist.", "Esta persona no existe.", "Essa pessoa não existe."))
 }
 
-fn hashed(password: &str) -> ApiResult<String> {
+pub(crate) fn hashed(password: &str) -> ApiResult<String> {
     if password.chars().count() < SHORTEST {
         return Err(too_short());
     }

@@ -11,7 +11,7 @@ import { moved, refName, spreadLabel, whenText } from './aiRules'
 
 function summary(rule: AiRule, routing: AiRouting, pools: AiPool[], t: T): string {
   const used = rule.use.length === 0 ? t('routing.nothingUsed') : rule.use.map((ref) => refName(ref, routing, pools, t)).join(', ')
-  return [rule.name.trim() ? whenText(rule, routing, t) : null, used, spreadLabel(rule, routing)].filter(Boolean).join(' · ')
+  return [rule.name.trim() ? whenText(rule, routing, t) : null, used, spreadLabel(rule, routing, t)].filter(Boolean).join(' · ')
 }
 
 interface RowProps {

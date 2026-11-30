@@ -11,6 +11,7 @@ mod claims;
 mod connections;
 mod connector_calls;
 mod connector_memory;
+pub mod directory;
 mod error;
 mod execution_numbers;
 mod factory;

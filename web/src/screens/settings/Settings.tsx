@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '@/api'
 import type { BrandingPatch, Language, OutputStyle, Theme } from '@/api/contract'
 import { errorText, setBranding, useStore } from '@/api/store'
-import { SETTINGS_GROUPS, tabLabel, tabShown, type SettingsTab } from '@/app/settingsNav'
-import { useAdmin, useShared } from '@/api/me'
+import { SETTINGS_GROUPS, tabShown, type SettingsTab } from '@/app/settingsNav'
+import { useAdmin } from '@/api/me'
 import { cn } from '@/ui/cn'
 import { Card, GridSkeleton, ListSkeleton } from '@/ui/display'
 import { SegmentedControl, Select } from '@/ui/form'
@@ -25,16 +25,14 @@ const UsageView = lazy(() => import('./Usage').then((m) => ({ default: m.UsageVi
 const LibraryView = lazy(() => import('./Library').then((m) => ({ default: m.LibraryView })))
 const AiProvidersView = lazy(() => import('./AiProviders').then((m) => ({ default: m.AiProvidersView })))
 const PeopleView = lazy(() => import('./People').then((m) => ({ default: m.PeopleView })))
-const TeamsView = lazy(() => import('./Teams').then((m) => ({ default: m.TeamsView })))
 
 export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onConnect: (provider: string) => void }) {
-  const shared = useShared()
   return (
     <div className="md:grid md:grid-cols-[184px_minmax(0,1fr)] md:gap-10">
       <SettingsNav tab={tab} onTab={onTab} />
       <FadeIn key={tab} className="min-w-0">
         <Suspense fallback={<ListSkeleton />}>
-          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? (shared ? <PeopleView /> : <TeamsView solo />) : tab === 'library' ? <LibraryView /> : <CustomView />}
+          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
         </Suspense>
       </FadeIn>
     </div>
@@ -42,7 +40,6 @@ export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTa
 }
 
 function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
-  const shared = useShared()
   const admin = useAdmin()
   const t = useT()
   const nav = useRef<HTMLElement>(null)
@@ -63,7 +60,7 @@ function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab)
                 onClick={() => onTab(value)}
                 className={cn('flex h-9 shrink-0 items-center whitespace-nowrap rounded-control-sm px-2.5 text-base transition-colors', value === tab ? 'bg-active font-medium text-fg' : 'text-muted hover:bg-hover hover:text-fg')}
               >
-                {t(`settings.tab_${tabLabel(value, shared)}`)}
+                {t(`settings.tab_${value}`)}
               </button>
             ))}
           </div>

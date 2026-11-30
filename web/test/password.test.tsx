@@ -8,6 +8,7 @@ import { SETTINGS_ROUTES as AUTH } from '../src/api/settingsContract'
 import { AccountPanel } from '../src/screens/login/Account'
 import { Login } from '../src/screens/login/Login'
 import { PeopleView } from '../src/screens/settings/People'
+import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
 
@@ -105,36 +106,43 @@ describe('senha', () => {
     expect(sent(calls, 'PUT', AUTH.accountPassword)?.body).toEqual({ current: 'velha1234', password: 'nova12345' })
   }, 20000)
 
-  test('o admin adiciona pessoa e define a senha de alguém', async () => {
-    const row = { id: 'p1', email: 'bia', name: 'Bia', created: 1, seen: 0, sessions: 0, admin: false }
+  test('o admin cria pessoa com login e define a senha de alguém pelo diretório', async () => {
+    const bia = { id: 'p1', email: 'bia', name: 'Bia', password: false, sessions: 0, areas: [] }
+    const listing = { me: 'p0', people: [bia], areas: [] }
     const calls = serve({
       [`GET ${AUTH.methods}`]: shared(['password']),
-      [`GET ${AUTH.people}`]: { status: 200, body: [row] },
-      [`POST ${AUTH.people}`]: { status: 400, body: { error: { code: 'exists', message: 'Esse usuário já existe.' } } },
+      [`GET ${AUTH.directory}`]: { status: 200, body: listing },
+      [`POST ${AUTH.directoryPeople}`]: { status: 400, body: { error: { code: 'exists', message: 'Esse usuário já existe.' } } },
     })
-    const view = render(<PeopleView />)
-    expect(await view.findByText('ainda não entrou', { exact: false }, wait)).toBeTruthy()
-    fireEvent.change(await view.findByLabelText('Usuário', {}, wait), { target: { value: 'bia' } })
+    const view = render(<TooltipProvider><PeopleView /></TooltipProvider>)
+    fireEvent.click(await view.findByRole('button', { name: 'Nova pessoa' }, wait))
     fireEvent.change(view.getByLabelText('Nome'), { target: { value: 'Bia' } })
-    fireEvent.change(view.getByLabelText('Senha inicial'), { target: { value: 'inicial123' } })
-    fireEvent.click(view.getByRole('button', { name: /Adicionar pessoa/ }))
+    fireEvent.change(view.getByLabelText('E-mail ou login'), { target: { value: 'bia' } })
+    fireEvent.change(await view.findByLabelText('Senha', {}, wait), { target: { value: 'inicial123' } })
+    fireEvent.click(view.getByRole('button', { name: 'Criar' }))
     expect(await view.findByText('Esse usuário já existe.', {}, wait)).toBeTruthy()
-    expect(sent(calls, 'POST', AUTH.people)?.body).toEqual({ login: 'bia', name: 'Bia', password: 'inicial123' })
-    fireEvent.click(view.getByRole('button', { name: 'Definir senha' }))
+    expect(sent(calls, 'POST', AUTH.directoryPeople)?.body).toEqual({ name: 'Bia', email: 'bia', password: 'inicial123' })
+    fireEvent.click(view.getByRole('button', { name: 'Cancelar' }))
+    fireEvent.click(view.getAllByRole('button', { name: 'Bia' })[0])
+    fireEvent.click(await view.findByRole('button', { name: 'Definir senha' }, wait))
     fireEvent.change(view.getByLabelText('Nova senha'), { target: { value: 'outra1234' } })
-    fireEvent.click(view.getByRole('button', { name: 'Salvar senha' }))
+    fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(view.queryAllByLabelText('Nova senha')).toHaveLength(0), wait)
-    expect(sent(calls, 'PUT', `${AUTH.people}/p1/password`)?.body).toEqual({ password: 'outra1234' })
+    expect(sent(calls, 'PUT', AUTH.personPassword('p1'))?.body).toEqual({ password: 'outra1234' })
   }, 20000)
 
   test('sem senha ligada o admin não vê os controles de senha', async () => {
+    const person = { id: 'p1', email: 'a@b.co', name: '', password: false, sessions: 1, areas: [] }
     serve({
       [`GET ${AUTH.methods}`]: shared(['email']),
-      [`GET ${AUTH.people}`]: { status: 200, body: [{ id: 'p1', email: 'a@b.co', name: '', created: 1, seen: 1, sessions: 1, admin: true }] },
+      [`GET ${AUTH.directory}`]: { status: 200, body: { me: 'p0', people: [person], areas: [] } },
     })
-    const view = render(<PeopleView />)
-    expect(await view.findByText('a@b.co', {}, wait)).toBeTruthy()
+    const view = render(<TooltipProvider><PeopleView /></TooltipProvider>)
+    fireEvent.click(await view.findByRole('button', { name: 'a@b.co' }, wait))
+    expect(await view.findByRole('button', { name: 'Encerrar sessões' }, wait)).toBeTruthy()
     expect(view.queryByRole('button', { name: 'Definir senha' })).toBeNull()
-    expect(view.queryByText('Adicionar pessoa')).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Nova pessoa' }))
+    fireEvent.change(view.getByLabelText('E-mail ou login'), { target: { value: 'x@y.co' } })
+    expect(view.queryByLabelText('Senha')).toBeNull()
   }, 20000)
 })

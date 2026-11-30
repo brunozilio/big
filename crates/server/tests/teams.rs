@@ -74,9 +74,11 @@ async fn only_an_administrator_creates_teams_and_a_lead_manages_only_its_own() {
     let lead = "/api/teams/a/members/ana";
     let (status, _) = send(&world, &boss, Method::PUT, lead, Some(json!({ "role": "lead" }))).await;
     assert_eq!(status, 200);
-    let (status, _) = send(&world, &ana, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "member" }))).await;
+    let (status, _) =
+        send(&world, &ana, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "member" }))).await;
     assert_eq!(status, 200);
-    let (status, _) = send(&world, &bia, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "lead" }))).await;
+    let (status, _) =
+        send(&world, &bia, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "lead" }))).await;
     assert_eq!(status, 403);
     let (_, outsider) = send(&world, &signed(&world, "caio"), Method::GET, "/api/teams", None).await;
     assert_eq!(outsider["teams"].as_array().map(Vec::len), Some(0), "{outsider}");
@@ -108,10 +110,7 @@ async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administr
     assert_eq!(status, 403);
     let (status, _) = send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(body)).await;
     assert_eq!(status, 204);
-    assert_eq!(
-        world.store.service_owner("service:workflow:default").expect("read"),
-        Some("team:a".to_owned())
-    );
+    assert_eq!(world.store.service_owner("service:workflow:default").expect("read"), Some("team:a".to_owned()));
     let (status, _) = send(
         &world,
         &boss,
@@ -200,12 +199,11 @@ async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization
     let web = providers.iter().find(|provider| provider["key"] == "web").cloned().unwrap_or_default();
     assert_eq!((web["signIn"].as_str(), web["method"].as_str()), (Some("token"), Some("api_token")), "{web}");
     assert_eq!(web["label"], "Usar API token");
-    let others: Vec<&str> = web["alternatives"].as_array().into_iter().flatten().filter_map(|way| way["key"].as_str()).collect();
+    let others: Vec<&str> =
+        web["alternatives"].as_array().into_iter().flatten().filter_map(|way| way["key"].as_str()).collect();
     assert_eq!(others, ["service_login"], "{web}");
     assert!(!providers.iter().any(|provider| provider["key"] == "fake"), "{listed}");
-    let start = |method: Option<&str>, owner: Option<&str>| {
-        json!({ "fields": { "token": "zt-1" }, "method": method, "owner": owner })
-    };
+    let start = |method: Option<&str>, owner: Option<&str>| json!({ "fields": { "token": "zt-1" }, "method": method, "owner": owner });
     let path = "/api/connections/web/start";
     let (status, refused) = send(&world, &ana, Method::POST, path, Some(start(None, Some("org")))).await;
     assert_eq!((status, refused["error"]["code"].as_str()), (403, Some("sign_in_not_allowed")), "{refused}");
@@ -270,8 +268,7 @@ async fn in_shared_mode_a_person_s_ai_subscription_already_kept_is_flagged_and_n
     assert_eq!(status, 200, "{started}");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let connections = listed["connections"].as_array().cloned().unwrap_or_default();
-    let ai: Vec<&Value> =
-        connections.iter().filter(|connection| connection["provider"] == "maker-sub").collect();
+    let ai: Vec<&Value> = connections.iter().filter(|connection| connection["provider"] == "maker-sub").collect();
     let statuses: Vec<&str> = ai.iter().filter_map(|connection| connection["status"].as_str()).collect();
     assert_eq!(statuses, ["blocked", "ok"], "{listed}");
     let reason = ai[0]["reason"].as_str().unwrap_or_default();
@@ -361,7 +358,8 @@ async fn in_shared_mode_a_personal_ai_way_the_provider_declares_shared_stays_off
     let ana = administrator(&world, "ana");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let providers = listed["providers"].as_array().cloned().unwrap_or_default();
-    let paired = providers.iter().find(|provider| provider["key"] == "paired-subscription").cloned().unwrap_or_default();
+    let paired =
+        providers.iter().find(|provider| provider["key"] == "paired-subscription").cloned().unwrap_or_default();
     assert_eq!((paired["signIn"].as_str(), paired["method"].as_str()), (Some("token"), Some("paired")), "{listed}");
     assert_eq!(paired["alternatives"], json!([]), "{paired}");
     let start = |method: &str| json!({ "fields": { "key": "k" }, "method": method });
@@ -375,4 +373,25 @@ async fn in_shared_mode_a_personal_ai_way_the_provider_declares_shared_stays_off
     let polled = json!({ "flow": started["flow"] });
     let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(polled)).await;
     assert_eq!(done["state"], "done", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shared_mode_only_an_administrator_writes_the_directory_and_who_signs_in_is_its_entry() {
+    let world = team_world().await;
+    let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
+    let new_person = json!({ "name": "Caio", "email": "caio@example.com" });
+    let (status, _) = send(&world, &ana, Method::POST, "/api/admin/directory/people", Some(new_person.clone())).await;
+    assert_eq!(status, 403);
+    let (status, _) =
+        send(&world, &ana, Method::POST, "/api/admin/directory/areas", Some(json!({ "name": "X" }))).await;
+    assert_eq!(status, 403);
+    let (status, made) = send(&world, &boss, Method::POST, "/api/admin/directory/people", Some(new_person)).await;
+    assert_eq!(status, 200, "{made}");
+    let listed = made["people"].as_array().cloned().unwrap_or_default();
+    assert!(listed.iter().any(|person| person["email"] == "ana@example.com"), "{made}");
+    assert!(!listed.iter().any(|person| person["id"] == "local"), "{made}");
+    let caio = Principal { user: UserId("other".into()), email: "caio@example.com".into(), name: String::new() };
+    let signed_in = world.store.ensure_user(&caio, 1).expect("signed in");
+    assert_eq!(signed_in.name, "Caio");
+    assert!(signed_in.user.as_str().starts_with("u-"), "{signed_in:?}");
 }
