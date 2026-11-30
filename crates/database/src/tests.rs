@@ -259,6 +259,8 @@ fn a_slow_read_does_not_hold_the_others_and_an_error_leaves_the_connection_usabl
         }
     });
     assert!(started.elapsed() < std::time::Duration::from_millis(2_500), "{:?}", started.elapsed());
+    let waits = db.read(|conn| conn.one::<String>("SELECT current_setting('lock_timeout')", &[])).ok().flatten();
+    assert_eq!(waits.as_deref(), Some("30s"));
     for _ in 0..20 {
         assert!(db.write(|conn| conn.batch("SELECT nothing FROM nowhere")).is_err());
     }

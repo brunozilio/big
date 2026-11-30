@@ -17,7 +17,7 @@ pub type Password = Arc<dyn Fn() -> std::result::Result<String, String> + Send +
 
 pub const CONNECTIONS: usize = 8;
 
-const SESSION: &str = "SET lock_timeout = '30s'; SET idle_in_transaction_session_timeout = '120s'";
+const SESSION: &str = "-c lock_timeout=30s -c idle_in_transaction_session_timeout=120s";
 const WRITING: i32 = 0x7772_6974;
 
 pub struct Postgres {
@@ -50,12 +50,12 @@ pub(crate) fn opened(target: &Target, password: Option<&Password>) -> Result<Cli
         config.password(password().map_err(Error::Setup)?);
     }
     config.keepalives_idle(Duration::from_secs(30));
-    let mut client = connected(&mut config, target)?;
-    client.batch_execute(SESSION)?;
-    Ok(client)
+    let given = config.get_options().unwrap_or_default().to_owned();
+    config.options(format!("{SESSION} {given}").trim());
+    connected(&config, target)
 }
 
-fn connected(config: &mut postgres::Config, target: &Target) -> Result<Client> {
+fn connected(config: &postgres::Config, target: &Target) -> Result<Client> {
     if target.ca_file.trim().is_empty() {
         return Ok(config.connect(NoTls)?);
     }
@@ -78,7 +78,16 @@ impl Postgres {
     pub fn connect(target: &Target, password: Option<Password>) -> Result<Self> {
         let pool = Pool::new(CONNECTIONS);
         let made = Self { target: target.clone(), password, pool, scope: String::new() };
-        made.run(Work::Read, |conn| conn.batch("SELECT 1"))?;
+        let first = std::thread::scope(|scope| {
+            let open = || -> Result<()> {
+                let mut slot = made.pool.take()?;
+                slot.ready(|| opened(&made.target, made.password.as_ref()))?;
+                slot.keep();
+                Ok(())
+            };
+            scope.spawn(open).join()
+        });
+        first.map_err(|_| Error::Setup("the database connection thread stopped".to_owned()))??;
         Ok(made)
     }
 
