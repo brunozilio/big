@@ -259,7 +259,6 @@ export interface AiAccount {
   providerName: string
   label: string
   way: string
-  wayLabel: string
   status: 'ok' | 'error' | 'blocked'
   reason?: string
   usageCap: number | null

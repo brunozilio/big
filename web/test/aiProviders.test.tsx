@@ -241,10 +241,10 @@ describe('provedores de IA no modo mock', () => {
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
   })
 
-  test('a conta mostra a forma e as janelas que o servidor declara, e a janela escolhida sai no salvar', async () => {
+  test('a conta mostra só as janelas que o servidor declara, e a janela escolhida sai no salvar', async () => {
     const { api, view } = await opened()
     const grok = view.container.querySelector('[data-account="acct-grok-api"]') as HTMLElement
-    expect(within(grok).getByText('Chave de API')).toBeTruthy()
+    expect(within(grok).queryByText('Chave de API')).toBeNull()
     expect(within(grok).queryByRole('combobox')).toBeNull()
     const ops = view.container.querySelector('[data-account="acct-claude-ops"]') as HTMLElement
     expect(within(ops).getByText('48% usado')).toBeTruthy()

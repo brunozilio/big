@@ -2,7 +2,7 @@ import type { Provider } from '@/api/contract'
 import type { AiAccount } from '@/api/settingsContract'
 import { useStore } from '@/api/store'
 import { cn } from '@/ui/cn'
-import { Badge, GridSkeleton } from '@/ui/display'
+import { GridSkeleton } from '@/ui/display'
 import { Input, Select } from '@/ui/form'
 import { useT } from '@/i18n'
 import { accountName, BUSIEST, parsedCap, type Setting, usageOf } from './aiRules'
@@ -29,7 +29,6 @@ function AccountRow({ account, setting, onSetting }: { account: AiAccount; setti
         <span className="block truncate text-sm text-fg">{account.label}</span>
         {trouble && <span title={trouble} className={cn('block truncate text-xs', account.status === 'blocked' ? 'text-warning-fg' : 'text-danger-fg')}>{trouble}</span>}
       </span>
-      {account.wayLabel && <Badge tone="outline">{account.wayLabel}</Badge>}
       {usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', over ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: Math.round(usage) })}</span>}
       <WindowPick account={account} setting={setting} onSetting={onSetting} />
       <Input

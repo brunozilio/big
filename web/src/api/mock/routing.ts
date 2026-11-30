@@ -95,7 +95,6 @@ export function aiAccounts(settings: Record<string, Setting> = {}): AiAccount[] 
         providerName: known.find((p) => p.key === c.provider)?.name ?? c.provider,
         label: c.label,
         way,
-        wayLabel: way === 'api' ? say('wayApi') : say('waySubscription'),
         status: c.status ?? 'ok',
         ...(c.reason ? { reason: c.reason } : {}),
         usageCap: setting.usageCap,
