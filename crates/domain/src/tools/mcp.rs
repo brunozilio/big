@@ -8,10 +8,6 @@ pub trait McpEndpoint: std::any::Any + Send + Sync {
     fn handle_stopped(&self, message: &Value, _stop: &std::sync::atomic::AtomicBool) -> Option<Value> {
         self.handle(message)
     }
-
-    fn sites(&self, _tool: &str, _input: &Value) -> Option<Vec<Option<String>>> {
-        None
-    }
 }
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -29,6 +25,10 @@ pub fn traceparent(message: &Value) -> Option<&str> {
     let valid = matches!(parts.as_slice(), [version, trace, span, flags]
         if hex(version, 2) && hex(trace, 32) && hex(span, 16) && hex(flags, 2));
     valid.then_some(given)
+}
+
+pub fn browser_server() -> String {
+    format!("{}_browser", brand::COMMAND.replace('-', "_"))
 }
 
 pub fn connectors_server() -> String {

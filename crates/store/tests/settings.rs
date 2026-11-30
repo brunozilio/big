@@ -70,10 +70,10 @@ fn branding_is_a_set_of_named_values(fresh: Fresh) {
 fn a_preference_is_kept_and_replaced(fresh: Fresh) {
     let place = fresh();
     let store = place.open(0);
-    assert_eq!(store.preference("probe.enabled").expect("the store answers"), None);
-    store.set_preference("probe.enabled", &json!(false)).expect("the store answers");
-    store.set_preference("probe.enabled", &json!(true)).expect("the store answers");
-    assert_eq!(store.preference("probe.enabled").expect("the store answers"), Some(json!(true)));
+    assert_eq!(store.preference("browser.enabled").expect("the store answers"), None);
+    store.set_preference("browser.enabled", &json!(false)).expect("the store answers");
+    store.set_preference("browser.enabled", &json!(true)).expect("the store answers");
+    assert_eq!(store.preference("browser.enabled").expect("the store answers"), Some(json!(true)));
 }
 
 fn the_language_defaults_to_portuguese_and_keeps_a_known_code(fresh: Fresh) {

@@ -625,7 +625,7 @@ impl World {
             client: client.clone(),
             engine: Some(keyed),
             data,
-            devices: device_relay::Hub::new(),
+            browser: browser::Hub::new(),
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);
         World { store, connectors, dir, provider, engine, handle, router, ctx_live, client }

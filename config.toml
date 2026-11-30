@@ -99,11 +99,15 @@ password_connector = ""
 password_field = "password"
 password_blocked = ""
 
-[relay]
+[browser]
 call_seconds = "150"
-pairing_seconds = "120"
+switch_seconds = "120"
 upload_limit_mb = "10"
-files_folder = "device-files"
+extension_folder = "browser-extension"
+logic_signing_key = "browser-logic.key"
+logic_signature_file = ""
+logic_key_file = ""
+files_folder = "browser-files"
 
 [mcp_channel]
 capability = "channel"

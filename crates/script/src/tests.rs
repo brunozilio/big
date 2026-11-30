@@ -154,10 +154,6 @@ fn whether_a_module_exports_a_name_is_known_without_running_it() {
     assert!(exports("echo.js", source, "execute"));
     assert!(!exports("echo.js", source, "run"));
     assert!(!exports("bad.js", "export const spec = ", "spec"));
-    let nested = r#"export default { tools: { look: { run() {}, sites() { return [] } }, poke: { run() {} } } };"#;
-    assert!(exports("server.js", nested, "default.tools.look.sites"));
-    assert!(!exports("server.js", nested, "default.tools.poke.sites"));
-    assert!(!exports("server.js", nested, "default.tools.gone.sites"));
 }
 
 #[test]

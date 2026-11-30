@@ -2,7 +2,7 @@ import { ApiError } from '../http'
 import type { Application } from '../contract'
 import type {
   ApplicationMemory,
-  DeviceStatus,
+  BrowserStatus,
   Discovery,
   Kept,
   Me,
@@ -59,19 +59,18 @@ function shelfOf(tree: MemoryTree, shelf: Shelf): Kept | undefined {
   return tree.applications.flatMap((application) => application.repositories).find((repository) => repository.directory === shelf.directory)
 }
 
-function missing(key: 'unknownMemory' | 'unknownDevice'): ApiError {
+function missing(key: 'unknownMemory'): ApiError {
   return new ApiError(404, 'not_found', say(key))
 }
 
-function initialDevices(): DeviceStatus {
-  const now = Math.floor(Date.now() / 1000)
+function initialBrowser(): BrowserStatus {
   return {
+    enabled: true,
     server: globalThis.location?.origin ?? 'http://localhost:7999',
-    kinds: [{ kind: 'probe' }],
-    devices: [
-      { device: 'd-1', kind: 'probe', name: 'Sonda da mesa', platform: 'mac', created: now - 10 * DAY, connected: true },
-      { device: 'd-2', kind: 'probe', name: 'Sonda do notebook', platform: 'win', created: now - 3 * DAY, connected: false },
-    ],
+    browsers: [{ deviceId: 'd-1', name: 'Chrome', platform: 'macOS', version: '158' }],
+    extensionFolder: '~/.big/browser-extension',
+    tools: ['navigate', 'read_page', 'click', 'type'],
+    devices: [{ device: 'd-1', name: 'Chrome no Mac', created: Math.floor(Date.now() / 1000) - 10 * DAY, connected: true }],
   }
 }
 
@@ -115,10 +114,10 @@ function memoryApi(wait: Wait, applications: () => Application[]): Pick<Settings
   }
 }
 
-function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'revokePermission' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'devices' | 'pairDevice' | 'forgetDevice'> {
+function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'revokePermission' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'browser' | 'setBrowser' | 'pairBrowser' | 'forgetBrowserDevice'> {
   const permissions = mockPermissions(() => Date.now())
   let discovery: Discovery = { state: 'idle' }
-  let devices = initialDevices()
+  let browser = initialBrowser()
   return {
     permissions: () => wait(permissions.list),
     savePermissions: (next) => wait(() => permissions.save(next)),
@@ -139,12 +138,16 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
       wait(() => {
         discovery = { state: 'idle' }
       }),
-    devices: () => wait(() => structuredClone(devices)),
-    pairDevice: () => wait(() => ({ code: 'DEMO-4821', server: devices.server })),
-    forgetDevice: (device) =>
+    browser: () => wait(() => structuredClone(browser)),
+    setBrowser: (enabled) =>
       wait(() => {
-        if (!devices.devices.some((paired) => paired.device === device)) throw missing('unknownDevice')
-        devices = { ...devices, devices: devices.devices.filter((paired) => paired.device !== device) }
+        browser = { ...browser, enabled }
+        return structuredClone(browser)
+      }),
+    pairBrowser: () => wait(() => ({ code: 'DEMO-4821', server: browser.server })),
+    forgetBrowserDevice: (device) =>
+      wait(() => {
+        browser = { ...browser, devices: (browser.devices ?? []).filter((paired) => paired.device !== device) }
       }),
   }
 }

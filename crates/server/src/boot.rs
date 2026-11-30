@@ -91,18 +91,16 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     }
     let connectors = wired(&base).await?;
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
-    let hub = device_relay::Hub::new();
-    let relayed = crate::relay_service::Relayed::new(
+    let hub = browser::Hub::new();
+    connectors::browser::install(Arc::new(crate::connector_browser::Browsers::new(
         hub.clone(),
-        device_relay::Settings::configured(&launch.data),
-        launch.data.join("attachments"),
-    );
-    let store = Arc::clone(&base.store);
-    connectors::device::install(Arc::new(crate::relay_service::ForConnectors::new(
-        relayed.clone(),
-        Arc::clone(&store),
+        Arc::clone(&base.store),
+        browser::Settings::configured(&launch.data),
     )));
-    let services = for_runs(&base, &connectors).with_device_mcp(app::DeviceMcp::new(Arc::new(relayed)));
+    let store = Arc::clone(&base.store);
+    let services = for_runs(&base, &connectors)
+        .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, Arc::clone(&store)));
+    crate::browsers::install(&hub, &launch.data, address.port());
     if let Err(error) = crate::mcp::token(&launch.data) {
         tracing::warn!(%error, "the token other agents use for the MCP resources could not be written");
     }
@@ -134,7 +132,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         client,
         engine: Some(engine),
         data: launch.data,
-        devices: hub,
+        browser: hub,
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), stop).await;
     drop(handle);

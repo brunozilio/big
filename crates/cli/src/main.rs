@@ -46,7 +46,7 @@ enum Internal {
     GitCredential(git_credential::Args),
     #[command(
         name = brand::mcp_server::COMMAND.get(),
-        about = "Serve the MCP resources the content declares (memory, connectors, devices…) on stdin/stdout, for another agent to use"
+        about = "Serve the MCP resources the content declares (browser, memory, connectors…) on stdin/stdout, for another agent to use"
     )]
     Mcp(mcp::Args),
     #[command(about = "Install the workflow SDK as a local package, without publishing it")]
@@ -59,6 +59,11 @@ enum Internal {
     Agent(agent::Args),
     #[command(about = "Load the content again in the running app: links, providers, connectors and their settings")]
     Reload,
+    #[command(
+        hide = true,
+        about = "Sign the browser logic with a key file and write the signature and public key to a folder"
+    )]
+    SignLogic { key: PathBuf, out: PathBuf },
 }
 
 fn main() -> ExitCode {
@@ -96,8 +101,20 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::Workflow(args)) => workflow::run(args),
         Some(Internal::Agent(args)) => agent::run(args),
         Some(Internal::Reload) => live::reload(),
+        Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
     }
+}
+
+fn signed_logic(key: &Path, out: &Path) -> Result<ExitCode, String> {
+    let text = std::fs::read_to_string(key).map_err(|error| format!("{}: {error}", key.display()))?;
+    let signed = server::browser_logic::signature_of(&text)?;
+    std::fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+    for (name, value) in [("logic.sig", &signed.signature), ("logic.key", &signed.key)] {
+        let path = out.join(name);
+        std::fs::write(&path, value).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn finish(ended: Result<ExitCode, String>) -> ExitCode {
@@ -231,7 +248,7 @@ mod tests {
 
     #[test]
     fn the_mcp_command_takes_the_resources_to_serve() {
-        let cli = Cli::parse_from([brand::COMMAND, brand::mcp_server::COMMAND.get(), "memory", "connectors", "--project", "/repo"]);
+        let cli = Cli::parse_from([brand::COMMAND, brand::mcp_server::COMMAND.get(), "memory", "browser", "--project", "/repo"]);
         assert!(matches!(cli.command, Some(Internal::Mcp(_))));
         assert!(Cli::try_parse_from([brand::COMMAND, brand::mcp_server::COMMAND.get()]).is_err());
     }

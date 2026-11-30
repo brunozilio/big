@@ -49,54 +49,6 @@ describe('diálogo de conexão', () => {
     expect(await dialog.findByText('Dá acesso a repositórios e propostas, com 1 ação', {}, wait)).toBeTruthy()
   }, 10000)
 
-  async function relayed(offers: string[]) {
-    const marker = 'teste:relay'
-    const asked: string[] = []
-    const listen = (event: MessageEvent) => {
-      const data = event.data as { source?: string; type?: string; id?: string } | null
-      if (data?.source !== marker || !data.type || data.type.endsWith('-done')) return
-      asked.push(data.type)
-      if (data.type !== 'device-describe') return
-      const told = { source: marker, type: 'device-describe-done', id: data.id, offers, texts: { signInConfirm: 'Confirme na sonda…' } }
-      window.dispatchEvent(new MessageEvent('message', { data: told, source: window }))
-    }
-    window.addEventListener('message', listen)
-    document.documentElement.dataset.deviceRelay = marker
-    const base = mockApi({ tickMs: 0, delayMs: 0 })
-    const relay = { from: 'http://127.0.0.1:1455/cb', to: 'http://localhost/oauth/callback' }
-    const api = {
-      ...base,
-      startSignIn: async () => ({ flow: 'f-relay', kind: 'redirect' as const, url: 'https://login.example.com/authorize', paste: true, relay }),
-      pollSignIn: async () => ({ state: 'pending' as const }),
-    }
-    setApi(api)
-    await act(() => boot(api))
-    const view = render(<TooltipProvider><ConnectDialog provider="chatgpt" onClose={() => undefined} /></TooltipProvider>)
-    const dialog = within(view.baseElement.querySelector('[role="dialog"]') as HTMLElement)
-    fireEvent.click(dialog.getByRole('button', { name: /Entrar com ChatGPT/ }))
-    const stop = () => {
-      window.removeEventListener('message', listen)
-      delete document.documentElement.dataset.deviceRelay
-    }
-    return { dialog, asked, stop }
-  }
-
-  test('o dispositivo que oferece entradas mostra o próprio texto e recebe o repasse', async () => {
-    const { dialog, asked, stop: end } = await relayed(['pair', 'sign-in'])
-    expect(await dialog.findByText('Confirme na sonda…', {}, wait)).toBeTruthy()
-    expect(asked).toEqual(['device-describe', 'device-sign-in'])
-    end()
-  }, 10000)
-
-  test('o dispositivo que não oferece entradas não recebe o repasse', async () => {
-    const { dialog, asked, stop: end } = await relayed(['pair'])
-    expect(await dialog.findByLabelText('Código ou endereço de retorno', {}, wait)).toBeTruthy()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
-    expect(dialog.queryByText(/Confirme/)).toBeNull()
-    expect(asked).toEqual(['device-describe'])
-    end()
-  }, 10000)
-
   test('provedor de IA usa o mesmo passo do navegador e o mesmo fim', async () => {
     const dialog = await opened('chatgpt')
     fireEvent.click(dialog.getByRole('button', { name: /Entrar com ChatGPT/ }))

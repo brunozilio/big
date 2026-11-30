@@ -433,6 +433,17 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX routines_by_owner ON routines (owner, id);
     CREATE INDEX routines_by_status ON routines (status);
 ",
+    "
+    DROP TABLE relay_devices;
+    CREATE TABLE browser_devices (
+        token TEXT PRIMARY KEY,
+        device TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created INTEGER NOT NULL
+    );
+    CREATE INDEX browser_devices_owner ON browser_devices (owner);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

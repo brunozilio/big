@@ -297,7 +297,7 @@ impl Hub {
             client,
             engine: Some(keyed),
             data,
-            devices: device_relay::Hub::new(),
+            browser: browser::Hub::new(),
         };
         let (router, _) = server::app(backend, &[], 7998);
         Server { handle, router, store }

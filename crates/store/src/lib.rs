@@ -6,7 +6,7 @@ mod audit_chain;
 mod audit_delivery;
 mod audit_row;
 mod branding;
-mod relay_devices;
+mod browser_devices;
 mod claims;
 mod connections;
 mod connector_calls;
@@ -42,7 +42,7 @@ pub use applications::{Application, Binding, Bindings, Choice, Environment, Fiel
 pub use audit::{AuditFacets, AuditFilter, AuditPage, AuditRecord};
 pub use audit_chain::{AuditVerified, GENESIS};
 pub use audit_delivery::AuditDelivery;
-pub use relay_devices::RelayDevice;
+pub use browser_devices::BrowserDevice;
 pub use claims::Claim;
 pub use connections::ConnectionRecord;
 pub use connector_calls::{ConnectorCall, ConnectorCalls};

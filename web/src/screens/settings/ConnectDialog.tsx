@@ -2,14 +2,14 @@ import { motion } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, isMock } from '@/api'
 import type { Connection, FormField, Provider, SignInPoll, WayOffers } from '@/api/contract'
-import { askSignIn, describeAgent, type AgentTexts } from '@/api/devices'
+import { askRelay } from '@/api/relay'
 import { errorText, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { tweenClose } from '@/ui/motion'
 import { Dialog } from '@/ui/overlay'
-import { type T, useLanguage, useT } from '@/i18n'
+import { type T, useT } from '@/i18n'
 import { accountDescription } from './ConnectionCard'
 import {
   AccountChoice,
@@ -31,7 +31,7 @@ type Step =
   | { kind: 'start' }
   | { kind: 'resume'; flow: string }
   | { kind: 'device'; start: DeviceStart }
-  | { kind: 'browser'; start: RedirectStart; relaying?: boolean; texts?: AgentTexts }
+  | { kind: 'browser'; start: RedirectStart; relaying?: boolean }
   | { kind: 'choose'; flow: string; poll: ChoosePoll }
   | { kind: 'done'; connection: Connection }
 
@@ -82,7 +82,6 @@ function useSignIn(provider: Provider | null, way: Way | null, fields: Record<st
   const [pasted, setPasted] = useState('')
   const opened = useRef<Window | null>(null)
   const current = useRef<string | null>(null)
-  const language = useLanguage()
   const key = provider?.key
   useEffect(() => {
     current.current = null
@@ -125,13 +124,9 @@ function useSignIn(provider: Provider | null, way: Way | null, fields: Record<st
   }
   const relayThenLeave = (start: RedirectStart, relay: NonNullable<RedirectStart['relay']>) => {
     setStep({ kind: 'browser', start, relaying: true })
-    void describeAgent(language).then(async (described) => {
-      const texts = described?.texts
-      const offered = described?.offers.includes('sign-in') === true
-      if (offered && current.current === start.flow) setStep({ kind: 'browser', start, relaying: true, texts })
-      const answer = offered ? await askSignIn(relay, start.url) : { ok: false, opened: false }
+    void askRelay(relay, start.url).then((answer) => {
       if (current.current !== start.flow) return
-      setStep({ kind: 'browser', start, texts })
+      setStep({ kind: 'browser', start })
       if (!answer.opened && !isMock()) leave(start, opened)
     })
   }
@@ -188,7 +183,7 @@ function Body({ signIn, way, accounts, fields, onField, toggle }: { signIn: Retu
   const { step } = signIn
   if (step.kind === 'resume') return <Resuming />
   if (step.kind === 'device') return <DeviceCode site={way.site} start={step.start} />
-  if (step.kind === 'browser') return <BrowserWait site={way.site} start={step.start} relaying={step.relaying} texts={step.texts} pasted={signIn.pasted} onPasted={signIn.setPasted} />
+  if (step.kind === 'browser') return <BrowserWait site={way.site} start={step.start} relaying={step.relaying} pasted={signIn.pasted} onPasted={signIn.setPasted} />
   if (step.kind === 'choose') return <AccountChoice poll={step.poll} choice={signIn.choice} onChoice={signIn.setChoice} />
   if (step.kind === 'done') return <SignedIn connection={step.connection} />
   return (

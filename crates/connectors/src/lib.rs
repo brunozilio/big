@@ -1,7 +1,7 @@
 pub mod audit_sink;
 pub mod anchors;
+pub mod browser;
 pub mod calendar;
-pub mod device;
 pub mod calls;
 pub mod catalog;
 pub mod clock;

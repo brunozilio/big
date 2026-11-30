@@ -214,26 +214,33 @@ export interface Suggested {
 
 export type Discovery = { state: 'idle' } | { state: 'running' } | { state: 'failed' } | { state: 'ready'; suggestions: Suggested[] }
 
-export interface PairedDevice {
-  device: string
-  kind: string
+export interface ConnectedBrowser {
+  deviceId: string
   name: string
   platform: string
+  version: string
+}
+
+export interface PairedDevice {
+  device: string
+  name: string
   created: number
   connected: boolean
 }
 
-export interface DeviceKind {
-  kind: string
-}
-
-export interface DeviceStatus {
+export interface BrowserStatus {
+  enabled: boolean
   server: string
-  kinds: DeviceKind[]
-  devices: PairedDevice[]
+  browsers: ConnectedBrowser[]
+  extensionFolder: string
+  tools: string[]
+  cloud?: boolean
+  devices?: PairedDevice[]
+  package?: string
+  build?: string | null
 }
 
-export interface DevicePairing {
+export interface BrowserPairing {
   code: string
   server: string
 }
@@ -405,9 +412,10 @@ export interface SettingsApi {
   permissionDiscovery(): Promise<Discovery>
   discoverPermissions(): Promise<Discovery>
   dismissDiscovery(): Promise<void>
-  devices(): Promise<DeviceStatus>
-  pairDevice(): Promise<DevicePairing>
-  forgetDevice(device: string): Promise<void>
+  browser(): Promise<BrowserStatus>
+  setBrowser(enabled: boolean): Promise<BrowserStatus>
+  pairBrowser(): Promise<BrowserPairing>
+  forgetBrowserDevice(device: string): Promise<void>
   directoryPeople(ask: PeopleAsk): Promise<DirectoryPage<DirectoryPerson>>
   directoryGroups(ask: GroupsAsk): Promise<DirectoryPage<DirectoryGroup>>
   directoryPerson(id: string): Promise<DirectoryPersonDetail>
@@ -470,9 +478,10 @@ export const SETTINGS_ROUTES = {
   permissions: '/api/permissions',
   revokePermission: '/api/permissions/revoke',
   discovery: '/api/permissions/discover',
-  devices: '/api/relay',
-  pairing: '/api/relay/pairing',
-  device: (device: string) => `/api/relay/devices/${encodeURIComponent(device)}`,
+  browser: '/api/browser',
+  extensionZip: '/api/browser/extension.zip',
+  pairing: '/api/browser/pairing',
+  device: (device: string) => `/api/browser/devices/${encodeURIComponent(device)}`,
   directoryPeople: (ask: PeopleAsk = {}) => `/api/admin/directory/people${asked(ask)}`,
   directoryPerson,
   directoryGroups: (ask: GroupsAsk = {}) => `/api/admin/directory/groups${asked(ask)}`,

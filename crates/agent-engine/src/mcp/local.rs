@@ -41,8 +41,4 @@ impl Transport for LocalTransport {
         self.0.handle(message);
         Ok(())
     }
-
-    fn sites(&self, tool: &str, input: &Value) -> Option<Vec<Option<String>>> {
-        self.0.sites(tool, input)
-    }
 }

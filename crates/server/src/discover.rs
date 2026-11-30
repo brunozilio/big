@@ -34,18 +34,11 @@ fn used(entry: &Entry) -> Vec<Grant> {
     if let Some(site) = input["url"].as_str().and_then(domain::site::site) {
         return vec![Grant::Site(site)];
     }
-    if name.starts_with("mcp__") && !on_a_device(name) {
+    let browser = format!("mcp__{}__", domain::mcp::browser_server());
+    if name.starts_with("mcp__") && !name.starts_with(&browser) {
         return vec![Grant::Tool(name.clone())];
     }
     Vec::new()
-}
-
-fn on_a_device(name: &str) -> bool {
-    let server = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, _)| server);
-    server.is_some_and(|server| {
-        domain::devices::is_device(server)
-            || app::declared_devices().iter().any(|device| domain::devices::server_name(&device.kind) == server)
-    })
 }
 
 fn tally(sessions: &[(String, Vec<Entry>)]) -> Vec<(Grant, Seen)> {
@@ -192,14 +185,12 @@ mod tests {
 
     #[test]
     fn what_ran_is_counted_by_rule_across_sessions() {
-        let server = domain::devices::server_name("probe");
-        domain::devices::declare(&server);
-        let device = format!("mcp__{server}__open");
+        let browser = format!("mcp__{}__navigate", domain::mcp::browser_server());
         let one = vec![
             tool("Bash", json!({ "command": "cargo test -p x && git status" })),
             tool("Bash", json!({ "command": "cargo test" })),
             tool("WebFetch", json!({ "url": "https://docs.rs/serde" })),
-            tool(&device, json!({ "url": "https://www.gov.br/x" })),
+            tool(&browser, json!({ "url": "https://www.gov.br/x" })),
             tool("mcp__atlassian__getJiraIssue", json!({})),
         ];
         let two = vec![tool("Bash", json!({ "command": "cargo test --workspace" }))];

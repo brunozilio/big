@@ -52,8 +52,7 @@ pub use secrets::{InMemorySecretStore, SecretStore};
 pub mod team {
     pub use agent_engine::team::{Me, Team};
 }
-pub use agent_engine::mcp::devices::{Declared as DeclaredDevice, Reach as DeviceReach, declared as declared_devices, server as device_server};
-pub use services::{ConnectedMcp, DeviceMcp, LocalServices, ModelAsk};
+pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
 pub use settings::{SettingsError, SettingsStore};
 
 pub fn provider_fields(provider: ModelProvider, language: domain::Language) -> serde_json::Value {

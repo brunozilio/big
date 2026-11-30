@@ -55,7 +55,7 @@ pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Rout
             crate::sessions::watched(&shared, session, event);
         }
     }));
-    crate::devices::scope(&ctx);
+    crate::browser_devices::scope(&ctx);
     crate::ai_routing::install(&ctx);
     tokio::spawn(crate::ai_routing::usage_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::orchestrator_loop(Arc::clone(&ctx)));
