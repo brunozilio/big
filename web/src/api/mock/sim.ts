@@ -11,13 +11,13 @@ export interface Step { id: StepId; label: string; icon: string; logo?: string; 
 
 export const STEPS: Step[] = [
   { id: 'plan', get label() { return say('stepPlan') }, icon: 'sPlan', dur: 7, needs: 'ai', get doing() { return say('doingPlan') } },
-  { id: 'ticket', label: 'Jira', icon: 'sTicket', logo: 'jira', dur: 3, needs: 'tracker', get doing() { return say('doingTicket') } },
+  { id: 'ticket', get label() { return say('stepRecord') }, icon: 'sTicket', logo: 'jira', dur: 3, needs: 'tracker', get doing() { return say('doingTicket') } },
   { id: 'develop', label: 'Develop', icon: 'sCode', dur: 14, needs: 'ai', get doing() { return say('doingDevelop') } },
   { id: 'checks', label: 'Checks', icon: 'sTest', dur: 6, get doing() { return say('doingChecks') } },
-  { id: 'pr', label: 'Pull request', icon: 'sPr', logo: 'github', dur: 3, needs: 'code', get doing() { return say('doingPr') } },
-  { id: 'ci', label: 'CI', icon: 'sCi', logo: 'github', dur: 12, needs: 'code', get doing() { return say('doingCi') } },
+  { id: 'pr', get label() { return say('stepProposal') }, icon: 'sPr', logo: 'github', dur: 3, needs: 'code', get doing() { return say('doingPr') } },
+  { id: 'ci', get label() { return say('stepVerify') }, icon: 'sCi', logo: 'github', dur: 12, needs: 'code', get doing() { return say('doingCi') } },
   { id: 'review', label: 'Review', icon: 'sReview', dur: Infinity, get doing() { return say('doingReview') } },
-  { id: 'merge', label: 'Merge', icon: 'sMerge', logo: 'github', dur: 3, needs: 'code', get doing() { return say('doingMerge') } },
+  { id: 'merge', get label() { return say('doMerge') }, icon: 'sMerge', logo: 'github', dur: 3, needs: 'code', get doing() { return say('doingMerge') } },
   { id: 'quality', get label() { return say('stepQuality') }, icon: 'analytics', logo: 'sonar', dur: 5, needs: 'quality', get doing() { return say('doingQuality') } },
   { id: 'release', label: 'Release', icon: 'sRelease', dur: 11, needs: 'cloud', doing: 'Deploy' },
   { id: 'security', get label() { return say('stepSecurity') }, icon: 'hSecurityCheck', logo: 'veracode', dur: 4, needs: 'security', get doing() { return say('doingSecurity') } },

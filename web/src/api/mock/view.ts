@@ -31,8 +31,8 @@ function groupsOf(workflow: string | undefined, own: readonly DeclaredWorkflow[]
 
 export const iso = (tick: number) => new Date(EPOCH + tick * TICK_MS).toISOString()
 
-export const prUrl = (n: number) => `https://github.com/${REPO}/pull/${n}`
-export const issueUrl = (key: string) => `https://acme.atlassian.net/browse/${key}`
+export const prUrl = (n: number) => `https://forge.example/${REPO}/${n}`
+export const issueUrl = (key: string) => `https://board.example/${key}`
 
 export function wireState(s: SimState): StepState {
   if (s === 'waiting' || s === 'blocked') return 'waiting_human'

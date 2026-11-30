@@ -273,7 +273,7 @@ export function mockApi(options: MockOptions = {}): Api {
       const space = app?.bindings?.tracker?.value ?? null
       const issueKey = input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
       const pull = input.sources?.find((s) => s.kind === 'pull_request')
-      const text = input.text || (pull && !issueKey ? `Pull request ${pull.subject}` : '')
+      const text = input.text || (pull && !issueKey ? `${say('stepProposal')} ${pull.subject}` : '')
       const made = createItem(text, issueKey, input.model, space, input.workflow)
       made.origin = originOf(input, app)
       if (app) made.application = { id: app.id, name: app.name }

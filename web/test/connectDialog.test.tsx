@@ -44,9 +44,9 @@ describe('diálogo de conexão', () => {
 
   test('cada forma de entrar diz o que dá acesso', async () => {
     const dialog = await opened('github')
-    expect(dialog.getByText('Dá acesso a repositórios e pull requests, pipelines, com 24 ações')).toBeTruthy()
+    expect(dialog.getByText('Dá acesso a repositórios e propostas, pipelines, com 24 ações')).toBeTruthy()
     fireEvent.click(dialog.getByRole('button', { name: /token/i }))
-    expect(await dialog.findByText('Dá acesso a repositórios e pull requests, com 1 ação', {}, wait)).toBeTruthy()
+    expect(await dialog.findByText('Dá acesso a repositórios e propostas, com 1 ação', {}, wait)).toBeTruthy()
   }, 10000)
 
   async function relayed(offers: string[]) {
