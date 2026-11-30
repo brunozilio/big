@@ -156,6 +156,10 @@ pub trait Provider: Sync {
         model.rsplit(':').next().unwrap_or(model).to_owned()
     }
 
+    fn account_name(&self, account: &str) -> String {
+        account.to_owned()
+    }
+
     fn price_date(&self) -> &'static str {
         ""
     }

@@ -175,7 +175,9 @@ pub fn listing(
         .iter()
         .map(|ranked| {
             let id = format!("{}:{}", ranked.provider, ranked.account);
-            counted(json!({ "id": id, "provider": ranked.provider, "account": ranked.account }), &ranked.tally)
+            let provider = domain::ModelProvider::named(provider_of(&ranked.provider));
+            let account = app::account_shown(provider, &ranked.account);
+            counted(json!({ "id": id, "provider": ranked.provider, "account": account }), &ranked.tally)
         })
         .collect();
     let by_agent: Vec<Value> = report

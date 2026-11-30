@@ -27,8 +27,8 @@ describe('pace', () => {
 })
 
 describe('tidy usage', () => {
-  test('drops unknown providers, non-models and ARN account names', async () => {
-    const { tidyUsage, accountLabel } = await import('@/screens/settings/usageTidy')
+  test('drops unknown providers and non-models', async () => {
+    const { tidyUsage } = await import('@/screens/settings/usageTidy')
     const t = { costUsd: 1, tokens: 1, calls: 1 }
     const usage = tidyUsage({
       days: 7, from: 'a', to: 'b',
@@ -42,6 +42,5 @@ describe('tidy usage', () => {
     expect(usage.byModel.map((m) => m.id)).toEqual(['claude-opus'])
     expect(usage.byAccount.map((a) => a.id)).toEqual(['kiro:x'])
     expect(usage.daily[0].byModel).toEqual({ 'claude-opus': 1 })
-    expect(accountLabel('arn:aws:codewhisperer:us-east-1:1:profile/X')).toBe('')
   })
 })

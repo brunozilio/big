@@ -285,7 +285,10 @@ impl ModelProviders {
         let found = book.by_handle(id);
         found.map_or_else(
             || id.to_owned(),
-            |(provider, account)| format!("{} · {}", agent_engine::providers::name(provider), account.label),
+            |(provider, account)| {
+                let shown = super::gate::account_shown(provider, &account.label);
+                format!("{} · {shown}", agent_engine::providers::name(provider))
+            },
         )
     }
 }

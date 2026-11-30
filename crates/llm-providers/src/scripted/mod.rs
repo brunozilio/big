@@ -518,6 +518,10 @@ impl Provider for ScriptedProvider {
         }
         name.to_owned()
     }
+    fn account_name(&self, account: &str) -> String {
+        let named: Option<String> = self.quiet("accountName", json!({ "account": account }));
+        named.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| account.to_owned())
+    }
     fn basis(&self) -> domain::billing::Basis {
         self.basis.unwrap_or_else(|| {
             if self.access.subscription() { domain::billing::Basis::Subscription } else { domain::billing::Basis::Api }

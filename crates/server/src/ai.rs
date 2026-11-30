@@ -88,7 +88,7 @@ pub fn connections_of(summary: &ProviderSummary, language: Language) -> Vec<Valu
             let status = if !used { "blocked" } else if account.lapsed { "error" } else { "ok" };
             let mut connection = json!({
                 "id": format!("{PREFIX}{provider}:{key}"), "provider": provider, "label": label,
-                "account": account.label, "capabilities": ["ai"], "status": status,
+                "account": app::account_shown(summary.provider, &account.label), "capabilities": ["ai"], "status": status,
             });
             if !used {
                 connection["reason"] = json!(not_used(label, language));

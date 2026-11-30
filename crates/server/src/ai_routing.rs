@@ -167,7 +167,8 @@ fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) 
         .map(|model| json!({ "id": model.id, "label": model.label }))
         .collect();
     let mut shown = json!({
-        "id": account.id, "provider": account.provider.id(), "providerName": name, "label": account.label,
+        "id": account.id, "provider": account.provider.id(), "providerName": name,
+        "label": app::account_shown(account.provider, &account.label),
         "way": way, "wayLabel": way_label, "status": status, "usageCap": book.cap(&account.id), "window": window,
         "usage": routing_rules::used_in(&account.windows, window), "windows": windows, "models": models,
     });

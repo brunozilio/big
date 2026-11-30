@@ -25,7 +25,7 @@ pub fn listing(accounts: &[AccountLimits], shown: &HashMap<String, (Value, Value
                 }
             };
             json!({
-                "provider": provider, "name": name, "logo": logo, "account": account.account,
+                "provider": provider, "name": name, "logo": logo, "account": app::account_shown(account.provider, &account.account),
                 "status": status, "error": error, "plan": plan, "windows": windows,
             })
         })

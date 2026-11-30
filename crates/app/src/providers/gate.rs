@@ -65,6 +65,10 @@ fn within(requires: &domain::data_policy::Requires, provider: ModelProvider, mod
     agent_engine::data_gate::unmet(requires, model, provider).is_none()
 }
 
+pub fn account_shown(provider: ModelProvider, account: &str) -> String {
+    agent_engine::providers::find(provider).map_or_else(|| account.to_owned(), |found| found.account_name(account))
+}
+
 pub fn way_shown(provider: ModelProvider, way: &str, language: domain::Language) -> (String, String) {
     let found = agent_engine::providers::find(provider);
     let main = found.and_then(|found| found.main_way_name(language)).filter(|_| way.trim().is_empty());

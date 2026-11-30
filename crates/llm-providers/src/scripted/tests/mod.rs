@@ -26,6 +26,23 @@ fn installed(name: &str, files: &[(&str, &str)]) -> &'static dyn Provider {
 }
 
 #[test]
+fn a_provider_may_say_how_an_account_is_shown_and_otherwise_it_is_shown_as_kept() {
+    let declared = r#"export function provider() { return { id: "named", name: "Named" }; }
+export function accountName({ account }) {
+  if (account === "broken") throw new Error("no");
+  return account.startsWith("long:") ? account.slice(5) : account === "blank" ? " " : null;
+}"#;
+    let named = fixture("named", &[("index.ts", declared)]);
+    let shown = |account: &str| named.account_name(account);
+    assert_eq!(shown("long:short"), "short");
+    for kept in ["a@x.io", "blank", "broken", ""] {
+        assert_eq!(shown(kept), kept);
+    }
+    let silent = fixture("silent", &[("index.ts", r#"export function provider() { return { id: "silent", name: "S" }; }"#)]);
+    assert_eq!(silent.account_name("long:short"), "long:short");
+}
+
+#[test]
 fn a_provider_declares_the_discount_of_its_low_priority_mode_and_none_is_the_default() {
     let root = std::env::temp_dir().join(format!("later-discount-{}", uuid::Uuid::new_v4()));
     let folder = root.join("providers/cheap");

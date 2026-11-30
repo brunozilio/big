@@ -11,7 +11,6 @@ import { Icon } from '@/ui/icon'
 import { SectionTitle } from '@/ui/layout'
 import { stagger, tween } from '@/ui/motion'
 import { paceOf } from './pace'
-import { accountLabel } from './usageTidy'
 import { useT } from '@/i18n'
 
 export function limitTone(pct: number): 'critical' | 'warning' | 'normal' {
@@ -73,7 +72,7 @@ function AccountCard({ account, index }: { account: UsageLimitAccount; index: nu
               <span className="truncate">{account.name}</span>
               {account.plan && <Badge>{account.plan}</Badge>}
             </p>
-            {accountLabel(account.account) && <p className="truncate text-sm text-muted">{accountLabel(account.account)}</p>}
+            {account.account && <p className="truncate text-sm text-muted">{account.account}</p>}
           </div>
         </div>
         <AccountBody account={account} />

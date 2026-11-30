@@ -14,7 +14,7 @@ import { Counter } from '@/ui/motion'
 import { useT } from '@/i18n'
 import { LimitsSection } from './UsageLimits'
 import { hitRate, RunsCard } from './usageRuns'
-import { accountLabel, tidyUsage } from './usageTidy'
+import { tidyUsage } from './usageTidy'
 import { axis, axisUsd, ChartCard, ChartTooltip, compact, RankCard, seriesOf, StatCard, usd } from './usageCards'
 
 type DaysOption = '7' | '30' | '90'
@@ -172,7 +172,7 @@ function UsageRanks({ usage }: { usage: Usage }) {
       <RankCard
         index={1}
         title={t('settings.usage_byAccount')}
-        rows={usage.byAccount.slice(0, 6).map((a) => ({ id: a.id, name: accountLabel(a.account) || provider(a.provider)?.name || t('routing.gone'), detail: accountLabel(a.account) ? provider(a.provider)?.name : undefined, cost: a.costUsd, unpriced: a.unpricedCalls, avatar: logo(a.provider) }))}
+        rows={usage.byAccount.slice(0, 6).map((a) => ({ id: a.id, name: a.account || provider(a.provider)?.name || t('routing.gone'), detail: a.account ? provider(a.provider)?.name : undefined, cost: a.costUsd, unpriced: a.unpricedCalls, avatar: logo(a.provider) }))}
       />
       <RankCard
         index={2}
