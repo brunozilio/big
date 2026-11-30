@@ -677,10 +677,15 @@ pub fn fixture(name: &str, value: &Value) {
     }
 }
 
+fn uuid(text: &str) -> bool {
+    text.len() == 36 && text.chars().filter(|c| *c == '-').count() == 4
+}
+
 fn steady(value: Value) -> Value {
     match value {
         Value::String(text) if text.parse::<jiff::Timestamp>().is_ok() => json!("2026-01-01T00:00:00Z"),
-        Value::String(text) if text.len() == 36 && text.chars().filter(|c| *c == '-').count() == 4 => json!("item-1"),
+        Value::String(text) if uuid(&text) => json!("item-1"),
+        Value::String(text) if text.split('/').next().is_some_and(uuid) => json!(text.replacen(&text[..36], "item-1", 1)),
         Value::String(text) if text.starts_with("data:image/") => json!("data:image/svg+xml;base64,PHN2Zy8+"),
         Value::Array(all) => Value::Array(all.into_iter().map(steady).collect()),
         Value::Object(fields) => Value::Object(
