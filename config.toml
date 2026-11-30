@@ -175,7 +175,6 @@ concurrency = "4"
 [agent]
 stream_idle_seconds = "300"
 undeclared_window = "200000"
-project_notes = "AGENTS.md CLAUDE.md"
 parallel_agents = "4"
 mcp_defer_over = "20"
 

@@ -66,6 +66,7 @@ mod sink;
 mod steering;
 mod texts;
 pub mod ui_modules;
+pub mod trail;
 mod triggers;
 mod views;
 

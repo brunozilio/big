@@ -37,20 +37,17 @@ async fn the_first_run_starts_without_any_application() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn applications_are_created_changed_checked_and_removed() {
-    let declared = tempfile::tempdir().map(tempfile::TempDir::keep).expect("declared");
-    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places/repository-kinds.ts");
-    std::fs::copy(example, declared.join("repository-kinds.ts")).expect("declared");
-    let _ = content::use_folder(declared);
+    support::declare_places();
     let world = World::new().await;
     let (web, api) = (folder(&world, "web"), folder(&world, "api"));
     let body = json!({
         "name": " Loja ", "bindings": { "desk": { "connection": "c1", "value": "APP" } },
         "repositories": [
             { "bindings": { "code": { "connection": "c1", "value": "acme/web" } }, "directory": web, "run": [" bun api ", "bun web", ""],
-              "verify": ["bun test", " "], "e2e": [" npx cypress run ", ""], "e2eDirectory": "/e2e/" },
+              "verify": ["bun test", " "], "suite": [" make suite ", ""], "suiteFolder": "/suite/" },
             { "directory": api, "run": "", "verify": [] },
         ],
-        "env": { " CYPRESS_BASE_URL ": "http://localhost:3000", "": "x" },
+        "env": { " BASE_URL ": "http://localhost:3000", "": "x" },
     });
     let (status, made) = world.send(Method::POST, "/api/applications", Some(body.clone())).await;
     assert_eq!(status, StatusCode::OK, "{made}");
@@ -58,9 +55,9 @@ async fn applications_are_created_changed_checked_and_removed() {
     assert_eq!(made["repositories"][0]["verify"], json!(["bun test"]));
     assert_eq!(made["repositories"][0]["run"], json!(["bun api", "bun web"]));
     assert_eq!(made["repositories"][1]["run"], Value::Null, "a blank field is left out");
-    assert_eq!(made["repositories"][0]["e2e"], json!(["npx cypress run"]));
-    assert_eq!(made["repositories"][0]["e2eDirectory"], "e2e");
-    assert_eq!(made["env"], json!({ "CYPRESS_BASE_URL": "http://localhost:3000" }));
+    assert_eq!(made["repositories"][0]["suite"], json!(["make suite"]));
+    assert_eq!(made["repositories"][0]["suiteFolder"], "suite");
+    assert_eq!(made["env"], json!({ "BASE_URL": "http://localhost:3000" }));
     let ids: Vec<&str> =
         made["repositories"].as_array().expect("repos").iter().filter_map(|repo| repo["id"].as_str()).collect();
     assert!(ids.len() == 2 && ids[0] != ids[1] && !ids[0].is_empty());
@@ -81,7 +78,7 @@ async fn applications_are_created_changed_checked_and_removed() {
     bad_name["env"] = json!({ "BASE URL": "x" });
     assert_eq!(world.send(Method::POST, "/api/applications", Some(bad_name)).await.0, StatusCode::BAD_REQUEST);
     let mut outside = body.clone();
-    outside["repositories"][0]["e2eDirectory"] = json!("../fora");
+    outside["repositories"][0]["suiteFolder"] = json!("../fora");
     assert_eq!(world.send(Method::POST, "/api/applications", Some(outside)).await.0, StatusCode::BAD_REQUEST);
     let lost = json!({ "name": "x", "repositories": [{ "directory": "/não/existe" }] });
     let (status, error) = world.send(Method::POST, "/api/applications", Some(lost)).await;

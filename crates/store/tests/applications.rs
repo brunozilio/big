@@ -96,7 +96,7 @@ fn what_a_space_adds_is_left_out_of_an_application_that_does_not_use_it() {
 #[test]
 fn a_place_keeps_every_field_it_was_given_and_reads_one_line_or_many() {
     let old =
-        r#"{ "directory": "/src/web", "run": "bun dev", "verify": ["bun test"], "e2e": ["npx playwright test"] }"#;
+        r#"{ "directory": "/src/web", "run": "bun dev", "verify": ["bun test"], "suite": ["make suite"] }"#;
     let found: Repository = serde_json::from_str(old).expect("parsed");
     assert_eq!(found.lines("run"), ["bun dev"]);
     assert_eq!(found.lines("verify"), ["bun test"]);
@@ -104,7 +104,7 @@ fn a_place_keeps_every_field_it_was_given_and_reads_one_line_or_many() {
     assert!(blank.lines("run").is_empty());
     let again: Value = serde_json::from_str(&serde_json::to_string(&found).expect("written")).expect("read");
     let before: Value = serde_json::from_str(old).expect("old");
-    for field in ["run", "verify", "e2e", "directory"] {
+    for field in ["run", "verify", "suite", "directory"] {
         assert_eq!(again[field], before[field], "{field} is written back as it came");
     }
 }

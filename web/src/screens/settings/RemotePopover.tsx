@@ -11,24 +11,24 @@ export function RemotePopover({ field, taken, onChoose }: { field: PlaceField; t
   const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const choices = useRemoteChoices(field.suggests, open)
+  const choices = useRemoteChoices(field, open)
   const wanted = query.trim().toLowerCase()
-  const shown = choices.filter(({ repo }) => !taken.includes(repo.url ?? '') && !taken.includes(repo.ref) && repo.ref.toLowerCase().includes(wanted))
-  const choose = ({ repo, connection }: RemoteChoice) => {
+  const shown = choices.filter(({ remote }) => !taken.includes(remote.url) && !taken.includes(remote.value) && remote.value.toLowerCase().includes(wanted))
+  const choose = ({ remote, connection }: RemoteChoice) => {
     setOpen(false)
     setQuery('')
-    onChoose({ repo, connection })
+    onChoose({ remote, connection })
   }
   return (
     <Popover open={open} onOpenChange={setOpen} trigger={<Button variant="ghost" size="sm" icon={<Icon name="plus" size={15} />}>{t('settings.app_addRepository')}</Button>} className="w-[min(26rem,calc(100vw-2rem))] p-2">
       <div role="dialog" aria-label={field.label}>
         <SearchInput autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={field.placeholder} />
         <ul aria-label={field.label} className="mt-2 max-h-[280px] overflow-y-auto">
-          {shown.map(({ repo, connection, icon }) => (
-            <li key={`${connection} ${repo.id}`}>
-              <button type="button" onClick={() => choose({ repo, connection })} className="flex h-9 w-full items-center gap-2.5 rounded-control-sm px-2.5 text-left text-base text-fg2 transition-colors hover:bg-hover hover:text-fg">
+          {shown.map(({ remote, connection, icon }) => (
+            <li key={`${connection} ${remote.url}`}>
+              <button type="button" onClick={() => choose({ remote, connection })} className="flex h-9 w-full items-center gap-2.5 rounded-control-sm px-2.5 text-left text-base text-fg2 transition-colors hover:bg-hover hover:text-fg">
                 {icon}
-                <span className="min-w-0 flex-1 truncate">{repo.ref}</span>
+                <span className="min-w-0 flex-1 truncate">{remote.value}</span>
               </button>
             </li>
           ))}

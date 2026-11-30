@@ -116,6 +116,13 @@ pub fn app_folder(dir: &Path, name: &str) -> String {
     std::fs::canonicalize(path).expect("path").to_string_lossy().into_owned()
 }
 
+pub fn declare_places() {
+    let declared = tempfile::tempdir().map(tempfile::TempDir::keep).expect("declared");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places/repository-kinds.ts");
+    std::fs::copy(example, declared.join("repository-kinds.ts")).expect("declared");
+    let _ = content::use_folder(declared);
+}
+
 const WORKER: &str = "---\nname: worker\npermissionMode: auto\nmodel: auto\n---\nVocê trabalha.";
 
 #[derive(Debug, Default)]

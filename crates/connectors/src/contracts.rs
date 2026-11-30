@@ -31,20 +31,8 @@ pub fn git_credentials_of(capability: &str) -> String {
     format!("{capability}.{GIT_CREDENTIALS}")
 }
 
-const GIT_HOSTS: &str = "gitHosts";
-
-static HOSTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-
-pub fn git_hosts() -> &'static [String] {
-    HOSTS.get_or_init(|| {
-        let listed = sdk(content::folder().as_deref(), GIT_HOSTS, &[]).unwrap_or_default();
-        let names = listed.as_array().map(Vec::as_slice).unwrap_or_default();
-        names.iter().filter_map(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned).collect()
-    })
-}
-
-pub fn is_git_host(capability: &str) -> bool {
-    git_hosts().iter().any(|host| host == capability)
+pub fn credential_action(actions: &[ActionSpec]) -> Option<&str> {
+    actions.iter().map(|action| action.name.as_str()).find(|name| is_git_credentials(name))
 }
 
 pub fn is_host_secret(action: &str) -> bool {

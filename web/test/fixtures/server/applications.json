@@ -7,7 +7,7 @@
       }
     },
     "env": {
-      "CYPRESS_BASE_URL": "http://localhost:3000"
+      "BASE_URL": "http://localhost:3000"
     },
     "id": "app-0",
     "name": "Loja nova",
@@ -20,15 +20,15 @@
           }
         },
         "directory": "/projetos/web",
-        "e2e": [
-          "npx cypress run"
-        ],
-        "e2eDirectory": "e2e",
         "id": "repo-0-0",
         "run": [
           "bun api",
           "bun web"
         ],
+        "suite": [
+          "make suite"
+        ],
+        "suiteFolder": "suite",
         "verify": [
           "bun test"
         ]

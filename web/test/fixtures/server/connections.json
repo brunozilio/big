@@ -107,20 +107,6 @@
           "scope": "repository",
           "searches": false,
           "typed": []
-        },
-        {
-          "badge": null,
-          "becomes": "base",
-          "capability": "code",
-          "empty": "Nenhum branch encontrado.",
-          "excludes": [],
-          "icon": "branch",
-          "key": "branch",
-          "label": "Selecionar branch",
-          "placeholder": "Buscar branch",
-          "scope": "repository",
-          "searches": false,
-          "typed": []
         }
       ],
       "signIn": "device",
@@ -245,22 +231,7 @@
           "desk"
         ]
       },
-      "picks": [
-        {
-          "badge": null,
-          "becomes": "base",
-          "capability": "code",
-          "empty": "Nenhum branch encontrado.",
-          "excludes": [],
-          "icon": "branch",
-          "key": "branch",
-          "label": "Selecionar branch",
-          "placeholder": "Buscar branch",
-          "scope": "repository",
-          "searches": false,
-          "typed": []
-        }
-      ],
+      "picks": [],
       "signIn": "oauth",
       "site": "do Web"
     },

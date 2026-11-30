@@ -16,6 +16,8 @@ export type Field = {
   describe?: string;
   within?: string;
   suggests?: string;
+  action?: string;
+  row?: { value: string; name?: string; url: string };
 };
 
 export function kinds({ language }: { language?: string } = {}) {
@@ -36,6 +38,8 @@ export function fields({ language }: { language?: string } = {}): Field[] {
       label: pick(language, "Repository", "Repositorio", "Repositório"),
       placeholder: pick(language, "Choose a repository", "Elegir repositorio", "Escolher repositório"),
       suggests: "code",
+      action: "code.repos",
+      row: { value: "ref", name: "name", url: "url" },
     },
     {
       key: "run",
@@ -54,19 +58,19 @@ export function fields({ language }: { language?: string } = {}): Field[] {
       describe: "The commands that check a change in this repository (tests, lint).",
     },
     {
-      key: "e2e",
+      key: "suite",
       type: "lines",
-      label: pick(language, "E2E tests", "Pruebas E2E", "Testes E2E"),
+      label: pick(language, "Suite tests", "Suite", "Suíte"),
       icon: "sTest",
-      brief: "End-to-end suite",
-      within: "e2eDirectory",
-      describe: "The commands that run the end-to-end suite (Cypress, Playwright...) that lives in this repository.",
+      brief: "Full suite",
+      within: "suiteFolder",
+      describe: "The commands that run the full suite that lives in this repository.",
     },
     {
-      key: "e2eDirectory",
+      key: "suiteFolder",
       type: "subfolder",
-      label: pick(language, "E2E folder", "Carpeta E2E", "Pasta do E2E"),
-      describe: "The folder of the end-to-end suite, relative to the repository root. Empty when it is the root.",
+      label: pick(language, "Suite folder", "Carpeta de la suite", "Pasta da suíte"),
+      describe: "The folder of the full suite, relative to the repository root. Empty when it is the root.",
     },
   ];
 }

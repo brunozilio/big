@@ -16,6 +16,8 @@ export type Field = {
   describe?: string;
   within?: string;
   suggests?: string;
+  action?: string;
+  row?: { value: string; name?: string; url: string };
 };
 
 export type Kind = {

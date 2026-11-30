@@ -75,9 +75,8 @@ fn labels_follow_the_language_and_name_the_provider() {
 }
 
 #[test]
-fn the_shipped_defaults_cover_only_the_branch_of_the_git_host() {
-    let keys: Vec<String> = super::defaults().into_iter().map(|spec| spec.key).collect();
-    assert_eq!(keys, ["branch"]);
+fn the_platform_offers_no_choice_of_its_own() {
+    assert!(super::defaults().is_empty());
 }
 
 #[test]

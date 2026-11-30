@@ -665,6 +665,7 @@ fn kept(world: &World, item: &Value) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_item_needs_no_issue_and_keeps_the_base_branch_chosen_per_repository() {
+    support::declare_places();
     let world = World::new().await;
     let (app, repository) = application(&world, "acme/web").await;
     let body = json!({
@@ -1000,7 +1001,7 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
     let fake = listed["providers"].as_array().expect("providers").iter().find(|p| p["key"] == "fake").cloned();
     let picks = fake.map(|provider| provider["picks"].clone()).unwrap_or_default();
     let keys: Vec<&str> = picks.as_array().expect("picks").iter().filter_map(|pick| pick["key"].as_str()).collect();
-    assert_eq!(keys, ["task", "issue", "pull", "branch"]);
+    assert_eq!(keys, ["task", "issue", "pull"]);
     assert_eq!(picks[0]["label"], "Importar tarefa");
     assert_eq!(picks[0]["searches"], true);
     let call = |args: Value| json!({ "action": "pick", "args": args });

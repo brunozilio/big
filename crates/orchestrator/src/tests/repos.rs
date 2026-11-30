@@ -177,7 +177,7 @@ async fn the_application_s_variables_reach_its_commands_and_agents_without_enter
     let repository = store::Repository {
         id: "web".into(),
         directory: world.repo().to_string_lossy().into_owned(),
-        fields: [("e2e".to_owned(), serde_json::json!(["npx cypress run"])), ("e2eDirectory".to_owned(), serde_json::json!("e2e"))].into(),
+        fields: [("suite".to_owned(), serde_json::json!(["make suite"])), ("suiteFolder".to_owned(), serde_json::json!("suite"))].into(),
         ..store::Repository::default()
     };
     let application = store::Application {
@@ -198,7 +198,7 @@ async fn the_application_s_variables_reach_its_commands_and_agents_without_enter
     let request = &world.engine.requests()[0];
     assert!(request.host.environment.contains(&("APP_URL".to_owned(), "http://loja.local".to_owned())));
     let system = request.session.append_system.clone().unwrap_or_default();
-    assert!(system.contains("End-to-end suite in `e2e`: `npx cypress run`"), "{system}");
+    assert!(system.contains("Full suite in `suite`: `make suite`"), "{system}");
 }
 
 fn opinion(output: &str) -> String {

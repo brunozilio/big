@@ -397,7 +397,7 @@ pub fn item(known: &Known<'_>, summary: &ItemSummary, item: Option<&WorkItem>) -
         "updatedAt": iso(summary.updated_at),
         "doneAt": summary.ended_at.map(iso),
         "links": item.map(|item| item.links.iter().map(ItemId::as_str).collect::<Vec<_>>()).unwrap_or_default(),
-        "trail": item.map(trail).unwrap_or(Value::Null),
+        "trail": item.map(orchestrator::trail::of).unwrap_or(Value::Null),
         "accepting": item.is_some_and(|item| item.accepting && !item.is_ended()),
         "application": item.map(application).unwrap_or(Value::Null),
         "joinable": item.is_some_and(joinable),
@@ -414,13 +414,6 @@ fn joinable(item: &WorkItem) -> bool {
                     blocks.iter().any(|block| block["joinable"] == true || block["removable"] == true)
                 })
         })
-}
-
-fn trail(item: &WorkItem) -> Value {
-    let found = item.steps.iter().rev().find_map(|run| {
-        run.view.as_array()?.iter().find(|block| block["type"] == "stages").map(|block| block["stages"].clone())
-    });
-    found.unwrap_or(Value::Null)
 }
 
 #[cfg(test)]
@@ -482,6 +475,9 @@ mod tests {
 
     #[test]
     fn a_missing_base_branch_names_the_repository_and_offers_to_fix_it() {
+        let declared = tempfile::tempdir().expect("declared");
+        std::fs::write(declared.path().join("repository-kinds.ts"), "export const named = \"code\";").expect("kinds");
+        let _ = content::use_folder(declared.path().to_path_buf());
         let item = WorkItem {
             input: json!({ "application": { "id": "a", "repositories": [
                 { "id": "r1", "bindings": { "code": { "value": "acme/web" } } }

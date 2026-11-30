@@ -84,9 +84,6 @@ export const alters = (risk: Risk, reversible: Reversible, more: Partial<Profile
 const ALWAYS_ASK: Permission = { default: "ask", alwaysAsk: true };
 
 const PROFILES: Record<string, Profile> = {
-  "code.repos": looks(),
-  "code.branches": looks(),
-  "code.git_credentials": { ...looks(false, true), visibility: "host" },
   "mcp.tools": looks(true),
   "email.list_messages": { ...looks(true, true, ["pii"]), outputLevel: "internal" },
   "email.message": { ...looks(true, true, ["pii"]), outputLevel: "internal" },
@@ -133,9 +130,6 @@ export const list = (): Schema => ({ type: "array" });
 export const listOf = (items: Schema): Schema => ({ type: "array", items });
 
 const DESCRIPTIONS: Record<string, string> = {
-  "code.repos": "List the repositories the connection can see, optionally matching a query.",
-  "code.branches": "List a repository's branches.",
-  "code.git_credentials": "Give git credentials for a repository address.",
   "mcp.tools": "List the tools the connected MCP server offers.",
   "email.list_messages": "List email messages in a folder, optionally matching a query.",
   "email.message": "Read one email message.",
@@ -182,15 +176,6 @@ export const read = (name: string, input: Schema, output: Schema, profile?: Prof
 
 export const write = (name: string, input: Schema, output: Schema, idempotent: "native" | "lookup", profile?: Profile): Action =>
   described({ name, input_schema: input, output_schema: output, writes: true, idempotent }, profile);
-
-export function code(): Action[] {
-  const repo = object([["id", "string"], ["ref", "string"], ["name", "string"]], [["url", "string"], ["default_branch", "string"], ["private", "boolean"]]);
-  return [
-    read("code.repos", object([], [["query", "string"]]), listOf(repo)),
-    read("code.branches", object([], [["repo", "string"]]), listOf(object([["name", "string"]], [["default", "boolean"]]))),
-    read("code.git_credentials", object([["url", "string"]]), object([["username", "string"], ["password", "string"]])),
-  ];
-}
 
 export function declaring(profiles: Record<string, Profile>, descriptions: Record<string, string> = {}) {
   const told = (action: Action): Action => (action.description || !descriptions[action.name] ? action : { ...action, description: descriptions[action.name] });
@@ -261,12 +246,6 @@ export function assistant(): Action[] {
   const asked = object([["question", "string"]], [["context", "string"], ["thread", "string"], ["mode", "string"]]);
   const answered = object([["answer", "string"], ["thread", "string"], ["sources", "array"]], [["model", "string"]]);
   return [read("assistant.ask", asked, answered)];
-}
-
-export function gitHosts(): string[] {
-  const CATALOGS: Record<string, () => Action[]> = { code, audit, mcp, email, files, messaging, assistant };
-  const offers = ([capability, listed]: [string, () => Action[]]) => listed().some((action) => action.name === `${capability}.git_credentials`);
-  return Object.entries(CATALOGS).filter(offers).map(([capability]) => capability);
 }
 
 export type BindingScope = "application" | "repository";

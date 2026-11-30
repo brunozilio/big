@@ -291,18 +291,10 @@ export interface Comment {
   line?: number
 }
 
-export interface CodeRepo {
-  id: string
-  ref: string
+export interface RemoteOption {
+  value: string
   name: string
-  url: string | null
-  defaultBranch: string | null
-  private: boolean
-}
-
-export interface CodeBranch {
-  name: string
-  default: boolean
+  url: string
 }
 
 export type ConnectionCall =
@@ -743,6 +735,8 @@ export interface PlaceField {
   describe?: string
   within?: string
   suggests?: string
+  action?: string
+  row?: { value: string; name?: string; url: string }
 }
 
 export type BindingScope = 'application' | 'repository'

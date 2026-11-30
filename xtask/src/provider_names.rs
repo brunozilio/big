@@ -43,8 +43,7 @@ const KNOWN: [&str; 33] = [
 
 const ANY: &str = "*";
 
-const EXCEPTIONS: [(&str, &str); 8] = [
-    ("config.toml", "claude"),
+const EXCEPTIONS: [(&str, &str); 7] = [
     ("content/prompts/auto-mode.md", "aws"),
     ("content/prompts/auto-mode.md", "azure"),
     ("content/prompts/auto-mode.md", "codex"),

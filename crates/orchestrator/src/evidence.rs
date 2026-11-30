@@ -70,7 +70,7 @@ pub fn sources() -> Vec<Source> {
 }
 
 pub fn project(folder: &Path, sources: &[Source]) -> String {
-    let notes = std::iter::once(brand::INSTRUCTIONS).chain(brand::agent::PROJECT_NOTES.split_whitespace());
+    let notes = std::iter::once(brand::INSTRUCTIONS);
     let found: Vec<String> = sources
         .iter()
         .filter(|source| !source.variables)

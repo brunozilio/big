@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn the_answer_keeps_only_what_the_content_declares() {
         kinds::declared_for_tests();
-        let answer = r#"Here: {"kind": "library", "fields": {"run": " bun dev ", "verify": ["bun test", ""], "e2eDirectory": "../out", "remote": "https://x/y", "rm": "x", "e2e": {"a": 1}}}"#;
+        let answer = r#"Here: {"kind": "library", "fields": {"run": " bun dev ", "verify": ["bun test", ""], "suiteFolder": "../out", "remote": "https://x/y", "rm": "x", "suite": {"a": 1}}}"#;
         let found = understood(answer, vec!["API_URL".into()]).expect("understood");
         assert_eq!(found.kind.as_deref(), Some("library"));
         assert_eq!(found.fields, BTreeMap::from([("run".into(), json!(["bun dev"])), ("verify".into(), json!(["bun test"]))]));

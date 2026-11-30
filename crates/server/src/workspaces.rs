@@ -126,9 +126,10 @@ pub async fn credentials(
     let key = format!("{}:{}", brand::connectors::MARKER.get(), random_id()?);
     let hub = &ctx.backend.connectors;
     let asked = json!({ "url": url });
-    let host = record.capabilities.iter().find(|capability| contracts::is_git_host(capability)).ok_or_else(missing)?;
-    let action = contracts::git_credentials_of(host);
-    let found = hub.call(&crate::calls::connection(&record), &record.settings, &action, &asked, &key).await?;
+    let lender = crate::calls::connection(&record);
+    let offered = hub.offered_to(&lender).await?;
+    let action = contracts::credential_action(&offered.actions).ok_or_else(missing)?;
+    let found = hub.call(&lender, &record.settings, action, &asked, &key).await?;
     let (user, password) =
         (found["username"].as_str().unwrap_or_default(), found["password"].as_str().unwrap_or_default());
     if user.is_empty() || password.is_empty() {

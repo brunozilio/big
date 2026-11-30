@@ -71,15 +71,15 @@ function BoundSource({ capability, binding }: { capability: string; binding: Bin
 }
 
 export function RemoteField({ field, value, bound, onChange }: { field: PlaceField; value: string; bound: Binding | undefined; onChange: (choice: RemoteChoice) => void }) {
-  const choices = useRemoteChoices(field.suggests)
-  const options = choices.map((choice) => ({ value: choice.repo.url ?? '', label: choice.repo.ref, icon: choice.icon }))
-  const current = value || choices.find(({ repo, connection }) => connection === bound?.connection && repo.ref === bound.value)?.repo.url || bound?.value || ''
+  const choices = useRemoteChoices(field)
+  const options = choices.map((choice) => ({ value: choice.remote.url, label: choice.remote.value, icon: choice.icon }))
+  const current = value || choices.find(({ remote, connection }) => connection === bound?.connection && remote.value === bound.value)?.remote.url || bound?.value || ''
   const known = options.some((option) => option.value === current)
   const saved = { value: current, label: bound?.label || bound?.value || refOf(current), icon: <RemoteLogo capability={field.suggests} connection={bound?.connection} /> }
   return (
     <Field label={field.label}>
       <Select label={field.label} className="w-full" value={current} options={current && !known ? [...options, saved] : options} placeholder={field.placeholder} onValueChange={(next) => {
-        const choice = choices.find(({ repo }) => repo.url === next)
+        const choice = choices.find(({ remote }) => remote.url === next)
         if (choice) onChange(choice)
       }} />
     </Field>

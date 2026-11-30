@@ -30,9 +30,9 @@ export function withAccess(repository: ApplicationRepository, readOnly: boolean)
   return readOnly ? { ...rest, readOnly: true } : rest
 }
 
-export function withRemote(repository: ApplicationRepository, field: PlaceField, { repo, connection }: RemoteChoice): ApplicationRepository {
-  const bound = field.suggests ? { [field.suggests]: { connection, value: repo.ref, label: repo.ref } } : {}
-  return { ...repository, [field.key]: repo.url ?? '', bindings: { ...repository.bindings, ...bound } }
+export function withRemote(repository: ApplicationRepository, field: PlaceField, { remote, connection }: RemoteChoice): ApplicationRepository {
+  const bound = field.suggests ? { [field.suggests]: { connection, value: remote.value, label: remote.value } } : {}
+  return { ...repository, [field.key]: remote.url, bindings: { ...repository.bindings, ...bound } }
 }
 
 export type Variable = [string, string]

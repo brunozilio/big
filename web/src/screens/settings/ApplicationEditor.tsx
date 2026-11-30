@@ -188,13 +188,13 @@ function useFolderActions(editing: Editing, own: BindingField[], kind: string | 
       void api().dirs(repository.directory).then((listing) => suggest(listing, repository.bindings)).catch(() => undefined)
     }
   }, [change, suggest, remote])
-  const onRemote = useCallback(({ repo, connection }: RemoteChoice) => {
+  const onRemote = useCallback(({ remote: chosen, connection }: RemoteChoice) => {
     if (!field || !remote) return
     const now = latest.current
-    const fresh = withRemote(blankRepository(), field, { repo, connection })
+    const fresh = withRemote(blankRepository(), field, { remote: chosen, connection })
     const bound = fresh.bindings ?? {}
     const add = (bindings: Bindings) => change({ type: 'remote', kind: now.kind, repository: { ...fresh, bindings } })
-    void suggested(repo.ref, now.own, bound, [repo.name, now.editing.name]).then(add, () => add(bound))
+    void suggested(chosen.value, now.own, bound, [chosen.name, now.editing.name]).then(add, () => add(bound))
   }, [change, field, remote])
   return { onFolder, onAdded, onRemote }
 }

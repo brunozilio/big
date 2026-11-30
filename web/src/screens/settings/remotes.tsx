@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '@/api'
-import type { CodeRepo } from '@/api/contract'
+import type { PlaceField, RemoteOption } from '@/api/contract'
 import { useStore } from '@/api/store'
 import { ProviderLogo } from '@/ui/domain'
 
 export interface RemoteChoice {
-  repo: CodeRepo
+  remote: RemoteOption
   connection: string
 }
 
@@ -25,24 +25,35 @@ export function RemoteLogo({ capability, connection }: { capability: string | un
   return provider ? <ProviderLogo logo={provider.logo} name={provider.name} size={15} /> : null
 }
 
-export function useRemoteChoices(capability: string | undefined, active = true): ShownRemote[] {
+function optionsOf(found: unknown, row: PlaceField['row']): RemoteOption[] {
+  if (!row || !Array.isArray(found)) return []
+  const text = (entry: Record<string, unknown>, key: string | undefined) => String((key && entry[key]) ?? '')
+  return found.map((entry) => ({ value: text(entry, row.value), name: text(entry, row.name ?? row.value), url: text(entry, row.url) })).filter((option) => option.url)
+}
+
+export function useRemoteChoices(field: PlaceField, active = true): ShownRemote[] {
+  const { suggests: capability, action } = field
+  const value = field.row?.value ?? ''
+  const name = field.row?.name ?? ''
+  const url = field.row?.url ?? ''
   const known = useStore((s) => s.connections)
   const [listed, setListed] = useState<RemoteChoice[]>([])
   const ids = (active ? (known?.connections ?? []) : []).filter((c) => capability && c.capabilities.includes(capability)).map((c) => c.id).join('|')
   useEffect(() => {
-    if (!ids) return
+    if (!ids || !action || !value) return
+    const row = { value, name: name || value, url }
     let alive = true
     const each = ids.split('|').map((connection) =>
-      api().call(connection, 'code.repos', {}).then((repos) => (repos as CodeRepo[]).filter((repo) => repo.url).map((repo) => ({ repo, connection })), () => []),
+      api().call(connection, action, {}).then((found) => optionsOf(found, row).map((remote) => ({ remote, connection })), () => []),
     )
     void Promise.all(each).then((all) => {
       if (!alive) return
-      const seen = new Set<string | null>()
-      setListed(all.flat().filter(({ repo }) => !seen.has(repo.url) && seen.add(repo.url)))
+      const seen = new Set<string>()
+      setListed(all.flat().filter(({ remote }) => !seen.has(remote.url) && seen.add(remote.url)))
     })
     return () => {
       alive = false
     }
-  }, [ids])
+  }, [ids, action, value, name, url])
   return listed.map((choice) => ({ ...choice, icon: <RemoteLogo capability={capability} connection={choice.connection} /> }))
 }

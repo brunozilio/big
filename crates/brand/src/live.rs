@@ -8,7 +8,7 @@ type Table = HashMap<&'static str, Slice>;
 type Listener = Box<dyn Fn() + Send + Sync>;
 
 const AT_ONCE: &[(&str, &[&str])] = &[
-    ("agent", &["mcp_defer_over", "parallel_agents", "project_notes", "undeclared_window"]),
+    ("agent", &["mcp_defer_over", "parallel_agents", "undeclared_window"]),
     ("attachments", &["limit_mb"]),
     (
         "auth",

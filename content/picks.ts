@@ -26,18 +26,4 @@ export type Resolve = {
   optional?: boolean;
 };
 
-export const PICKS: Pick[] = [
-  {
-    key: "branch",
-    capability: "code",
-    icon: "branch",
-    label: { en: "Choose branch", es: "Seleccionar rama", pt: "Selecionar branch" },
-    placeholder: { en: "Search branch", es: "Buscar rama", pt: "Buscar branch" },
-    empty: { en: "No branches found.", es: "No se encontraron ramas.", pt: "Nenhum branch encontrado." },
-    action: "code.branches",
-    args: { repo: "{bound}" },
-    scope: "repository",
-    row: { key: "name", title: "name", default: "default" },
-    becomes: "base",
-  },
-];
+export const PICKS: Pick[] = [];

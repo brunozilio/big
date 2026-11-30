@@ -18,10 +18,9 @@ fn item_of(id: &str, input: &Value) -> Value {
 }
 
 pub fn hosted_name(repository: &Value) -> String {
-    let bindings = repository["bindings"].as_object().into_iter().flatten();
-    let mut hosted = bindings.filter(|(capability, _)| connectors::contracts::is_git_host(capability));
-    let named = hosted.find_map(|(_, binding)| text(&binding["value"]).map(str::to_owned));
-    named.unwrap_or_default()
+    let capability = crate::kinds::named();
+    let bound = (!capability.is_empty()).then(|| text(&repository["bindings"][&capability]["value"])).flatten();
+    bound.map(str::to_owned).unwrap_or_default()
 }
 
 fn repository_of(repository: &Value) -> Value {

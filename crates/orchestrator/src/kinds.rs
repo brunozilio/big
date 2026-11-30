@@ -60,6 +60,10 @@ pub struct PlaceField {
     pub within: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub suggests: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub action: String,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub row: Value,
 }
 
 pub const LINES: &str = "lines";
@@ -192,7 +196,7 @@ mod tests {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places");
         let found = fields_in(Some(&fixture), Language::Portuguese);
         let keys: Vec<&str> = found.iter().map(|field| field.key.as_str()).collect();
-        assert_eq!(keys, ["remote", "run", "verify", "e2e", "e2eDirectory"]);
+        assert_eq!(keys, ["remote", "run", "verify", "suite", "suiteFolder"]);
         assert_eq!(found[1].label, "Rodar");
         assert_eq!(found[1].brief, "To run");
         assert_eq!(found[4].kind, SUBFOLDER);
@@ -217,8 +221,8 @@ mod tests {
         assert_eq!(clean("run", json!(" bun dev ")), Ok(Some(json!(["bun dev"]))));
         assert_eq!(clean("verify", json!(["bun test", " ", " lint "])), Ok(Some(json!(["bun test", "lint"]))));
         assert_eq!(clean("verify", json!([])), Ok(None));
-        assert_eq!(clean("e2eDirectory", json!("/e2e/")), Ok(Some(json!("e2e"))));
-        assert!(clean("e2eDirectory", json!("../fora")).is_err());
+        assert_eq!(clean("suiteFolder", json!("/suite/")), Ok(Some(json!("suite"))));
+        assert!(clean("suiteFolder", json!("../fora")).is_err());
         assert_eq!(clean("remote", json!(" https://x/y ")), Ok(Some(json!("https://x/y"))));
         assert_eq!(clean("mine", json!(" valor ")), Ok(Some(json!("valor"))));
         assert_eq!(clean("mine", json!({ "a": 1 })), Ok(Some(json!({ "a": 1 }))));
