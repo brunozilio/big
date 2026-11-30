@@ -1,7 +1,0 @@
-{
-  "ids": [
-    "action:mock-holidays/calendar.holidays",
-    "connector:mock-holidays"
-  ],
-  "schema_version": 1
-}
