@@ -171,12 +171,12 @@ mod tests {
 
     #[test]
     fn the_tools_a_model_can_reach_are_its_own_and_those_its_repl_declares() {
-        let offered = vec![spec("Read"), spec(REPL_TOOL), spec("has-dash"), spec("mcp__jira__ping")];
+        let offered = vec![spec("Read"), spec(REPL_TOOL), spec("has-dash"), spec("mcp__board__ping")];
         let shown = only(offered, false);
 
         let reached = within_reach(&shown);
 
-        for name in [REPL_TOOL, "Read", "has-dash", "mcp__jira__ping"] {
+        for name in [REPL_TOOL, "Read", "has-dash", "mcp__board__ping"] {
             assert!(reached.contains(&name.to_owned()), "{name} in {reached:?}");
         }
         assert_eq!(within_reach(&[spec("Bash")]), ["Bash"]);

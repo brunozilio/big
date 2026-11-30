@@ -47,7 +47,7 @@ mod tests {
     }
 
     fn records() -> Vec<ConnectionRecord> {
-        vec![record("erp-a", "purchasing"), record("erp-b", "purchasing"), record("jira", "tracker")]
+        vec![record("erp-a", "purchasing"), record("erp-b", "purchasing"), record("board", "desk")]
     }
 
     fn picked(connection: Option<&str>, bound: Option<&str>) -> Option<String> {
@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(picked(None, Some("erp-b")).as_deref(), Some("erp-b"));
         assert_eq!(picked(Some("erp-a"), Some("erp-b")).as_deref(), Some("erp-a"), "the workflow's choice wins");
         assert_eq!(
-            picked(None, Some("jira")).as_deref(),
+            picked(None, Some("board")).as_deref(),
             Some("erp-a"),
             "a connection without the capability is not used"
         );

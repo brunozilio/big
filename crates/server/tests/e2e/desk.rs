@@ -10,7 +10,7 @@ use connectors::{
 use domain::connection::{Capability, ConnectionId, ProviderKey};
 use serde_json::{Value, json};
 
-pub const KEY: &str = "tracker-fake";
+pub const KEY: &str = "desk-fake";
 pub const CONNECTION: &str = "trk";
 pub const STATUSES: [&str; 4] = ["A fazer", "Fazendo", "Revisando", "Feito"];
 const STAGES: [&str; 3] = ["Etapa 1", "Etapa 2", "Etapa 3"];
@@ -36,13 +36,13 @@ pub struct State {
 }
 
 #[derive(Debug, Default)]
-pub struct Tracker {
+pub struct Desk {
     state: Mutex<State>,
 }
 
-impl Tracker {
-    pub fn leaked() -> &'static Tracker {
-        Box::leak(Box::new(Tracker::default()))
+impl Desk {
+    pub fn leaked() -> &'static Desk {
+        Box::leak(Box::new(Desk::default()))
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -66,8 +66,8 @@ impl Tracker {
         state.events.push(ExternalEvent {
             id: format!("fake:{key}:status:{count}"),
             connection: ConnectionId::from(CONNECTION),
-            capability: Capability::from("tracker"),
-            kind: "tracker.status.changed".into(),
+            capability: Capability::from("desk"),
+            kind: "desk.status.changed".into(),
             subject: key.into(),
             data: json!({ "from": from, "to": to, "author": "Ana" }),
             at: jiff::Timestamp::now(),
@@ -82,7 +82,7 @@ fn text<'a>(args: &'a Value, name: &str) -> Result<&'a str, ActionError> {
 }
 
 fn summary(key: &str, issue: &Issue) -> Value {
-    json!({ "ref": key, "title": issue.title, "status": issue.status, "url": format!("https://tracker.test/{key}") })
+    json!({ "ref": key, "title": issue.title, "status": issue.status, "url": format!("https://desk.test/{key}") })
 }
 
 fn create(state: &mut State, args: &Value, key: &str) -> Result<Value, ActionError> {
@@ -151,8 +151,8 @@ fn comment(state: &mut State, args: &Value, key: &str) -> Result<Value, ActionEr
 
 fn answer(state: &mut State, action: &str, args: &Value, key: &str) -> Result<Value, ActionError> {
     match action {
-        "tracker.create_issue" => create(state, args, key),
-        "tracker.issue" => {
+        "desk.create_issue" => create(state, args, key),
+        "desk.issue" => {
             let reference = text(args, "issue")?;
             let issue = state.issues.get(reference).ok_or_else(|| ActionError::permanent("no issue"))?;
             let mut found = summary(reference, issue);
@@ -171,26 +171,26 @@ fn answer(state: &mut State, action: &str, args: &Value, key: &str) -> Result<Va
             );
             Ok(found)
         }
-        "tracker.transition" => transition(state, args),
-        "tracker.comment" => comment(state, args, key),
-        "tracker.set_impediment" => {
+        "desk.transition" => transition(state, args),
+        "desk.comment" => comment(state, args, key),
+        "desk.set_impediment" => {
             let on = args["on"].as_bool().unwrap_or(false);
             if let Some(issue) = state.issues.get_mut(text(args, "issue")?) {
                 issue.flagged = on;
             }
             Ok(json!({ "on": on, "reason": args["reason"] }))
         }
-        "tracker.statuses" => Ok(json!(
+        "desk.statuses" => Ok(json!(
             STATUSES
                 .iter()
                 .chain(STAGES.iter())
                 .map(|name| json!({ "id": name, "name": name, "category": null }))
                 .collect::<Vec<_>>()
         )),
-        "tracker.projects" => Ok(json!([{ "id": "1", "key": "K", "name": "Kanban" }])),
-        "tracker.schema" => Ok(schema()),
-        "tracker.fields" => Ok(json!([])),
-        "tracker.search" => {
+        "desk.projects" => Ok(json!([{ "id": "1", "key": "K", "name": "Kanban" }])),
+        "desk.schema" => Ok(schema()),
+        "desk.fields" => Ok(json!([])),
+        "desk.search" => {
             let issues: Vec<Value> = state.issues.iter().map(|(key, issue)| summary(key, issue)).collect();
             Ok(json!({ "issues": issues, "cursor": null }))
         }
@@ -199,17 +199,17 @@ fn answer(state: &mut State, action: &str, args: &Value, key: &str) -> Result<Va
         "tests.create_cycle" => Ok(json!({ "ref": "K-R1", "url": "" })),
         "tests.record" => Ok(json!({ "ref": "K-E1" })),
         "tests.finish_cycle" => Ok(json!({ "ref": args["cycle"], "status": "Done" })),
-        other => Err(ActionError::permanent(format!("the fake tracker does not know {other}"))),
+        other => Err(ActionError::permanent(format!("the fake desk does not know {other}"))),
     }
 }
 
 #[async_trait]
-impl Provider for Tracker {
+impl Provider for Desk {
     fn presentation(&self, _: domain::Language) -> connectors::Presentation {
         let declared = json!({ "picks": [{
-            "key": "issue", "capability": "tracker", "label": "Importar issue", "action": "tracker.search", "args": { "query": "{query}" },
+            "key": "issue", "capability": "desk", "label": "Importar issue", "action": "desk.search", "args": { "query": "{query}" },
             "list": "issues", "row": { "key": "ref", "title": "title" },
-            "becomes": { "source": "issue", "resolve": { "action": "tracker.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
+            "becomes": { "source": "issue", "resolve": { "action": "desk.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
         }] });
         serde_json::from_value(declared).unwrap_or_default()
     }
@@ -217,9 +217,9 @@ impl Provider for Tracker {
     fn descriptor(&self) -> ProviderDescriptor {
         ProviderDescriptor {
             key: ProviderKey::from(KEY),
-            name: "Tracker".into(),
+            name: "Desk".into(),
             logo: "<svg/>".into(),
-            capabilities: vec![Capability::from("tracker"), Capability::from("tests")],
+            capabilities: vec![Capability::from("desk"), Capability::from("tests")],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -229,7 +229,7 @@ impl Provider for Tracker {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [super::declared("tracker"), super::declared("tests")].concat(),
+            actions: [super::declared("desk"), super::declared("tests")].concat(),
         }
     }
 
@@ -254,7 +254,7 @@ impl Provider for Tracker {
 }
 
 #[async_trait]
-impl EventSource for Tracker {
+impl EventSource for Desk {
     async fn poll(
         &self,
         _: &dyn Http,

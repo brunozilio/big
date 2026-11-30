@@ -174,7 +174,7 @@ fn the_documented_full_example_reads_without_a_notice() {
         "fallbackModel": ["sonnet", "orb-5"],
         "agent": null,
         "jsonSchema": null,
-        "disabledMcpServers": ["sonar"],
+        "disabledMcpServers": ["meter"],
         "permissions": {
             "additionalDirectories": ["~/notes"]
         },
@@ -204,7 +204,7 @@ fn one_value_per_published_key() -> Vec<(&'static str, Value)> {
         ("escalationModel", json!("e")),
         ("fallbackModel", json!(["f"])),
         ("jsonSchema", json!({ "type": "object" })),
-        ("disabledMcpServers", json!(["sonar"])),
+        ("disabledMcpServers", json!(["meter"])),
         ("hooks", json!({ "Stop": [{ "hooks": [{ "type": "command", "command": "true" }] }] })),
         ("permissions", json!({ "additionalDirectories": ["~/notes"] })),
         ("scripts", json!({ "network": false })),

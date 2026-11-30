@@ -19,8 +19,8 @@ fn commands_parse_with_their_arguments() {
     assert_eq!(Command::parse("/rewind"), Some(Command::Rewind));
     assert_eq!(Command::parse("/undo"), Some(Command::Rewind));
     assert_eq!(Command::parse("/retry"), Some(Command::Retry));
-    assert_eq!(Command::parse("/mcp approve jira"), Some(Command::Mcp(McpCommand::Approve("jira".into()))));
-    assert_eq!(Command::parse("/mcp Deny  sonar"), Some(Command::Mcp(McpCommand::Deny("sonar".into()))));
+    assert_eq!(Command::parse("/mcp approve board"), Some(Command::Mcp(McpCommand::Approve("board".into()))));
+    assert_eq!(Command::parse("/mcp Deny  meter"), Some(Command::Mcp(McpCommand::Deny("meter".into()))));
     assert_eq!(Command::parse("/mcp approve"), None, "approve needs a name");
     assert_eq!(Command::parse("/mcp login linear"), Some(Command::Mcp(McpCommand::Login("linear".into()))));
     assert_eq!(Command::parse("/mcp logout linear"), Some(Command::Mcp(McpCommand::Logout("linear".into()))));

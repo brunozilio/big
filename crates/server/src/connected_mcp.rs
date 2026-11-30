@@ -69,7 +69,7 @@ mod tests {
     fn record(id: &str, label: &str, capabilities: &[&str], settings: serde_json::Value) -> ConnectionRecord {
         ConnectionRecord {
             id: id.to_owned(),
-            provider: if capabilities.contains(&MCP) { "mcp" } else { "jira" }.to_owned(),
+            provider: if capabilities.contains(&MCP) { "mcp" } else { "board" }.to_owned(),
             label: label.to_owned(),
             account: Some(label.to_owned()),
             capabilities: capabilities.iter().map(|name| (*name).to_owned()).collect(),
@@ -87,7 +87,7 @@ mod tests {
             (record("m1", "Linear Prod", &[MCP], json!({ "url": "https://linear.test/mcp" })), Some("at-1")),
             (record("m2", "Aberto", &[MCP], json!({ "url": "http://localhost:9/mcp" })), Some("")),
             (record("m3", "Sem token", &[MCP], json!({ "url": "https://gone.test/mcp" })), None),
-            (record("j1", "acme", &["tracker"], json!({ "url": "https://acme.test" })), Some("jt")),
+            (record("j1", "acme", &["desk"], json!({ "url": "https://acme.test" })), Some("jt")),
         ];
         for (record, token) in saved {
             store.save_connection(&record).expect("saved");

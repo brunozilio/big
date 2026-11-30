@@ -32,7 +32,7 @@ fn a_lineage_goes_in_and_comes_back(place: &Place) {
     let store = SqliteMemoryStore::new(place.open());
     let lineage = Lineage {
         trust: Trust::External,
-        sources: vec!["Mail inbox".into(), "Tracker issue".into()],
+        sources: vec!["Mail inbox".into(), "Desk issue".into()],
         label: Some("internal".into()),
     };
     let from_outside = Provenance { lineage: Some(lineage.clone()), ..by(5) };

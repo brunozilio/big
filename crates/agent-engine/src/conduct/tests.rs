@@ -17,16 +17,16 @@ fn a_chat_refusal_tells_the_model_what_the_user_said() {
         shipped(&declined.note("use notes.txt instead")),
         "The user did not allow Bash here and said what to do instead: use notes.txt instead"
     );
-    let workflow = Told::new(AskOutcome::Declined, Surface::Workflow, "x_tracker_link");
-    assert_eq!(shipped(&workflow), "x_tracker_link was refused by the person asked.");
+    let workflow = Told::new(AskOutcome::Declined, Surface::Workflow, "x_desk_link");
+    assert_eq!(shipped(&workflow), "x_desk_link was refused by the person asked.");
 }
 
 #[test]
 fn an_ask_whose_wait_ended_without_an_answer_expires() {
     let chat = shipped(&Told::new(AskOutcome::Expired, Surface::Chat, "Bash"));
     assert!(chat.contains("waiting for the user's answer") && chat.contains("Bash did not run"), "{chat}");
-    let workflow = shipped(&Told::new(AskOutcome::Expired, Surface::Workflow, "x_tracker_link"));
-    assert_eq!(workflow, "x_tracker_link was waiting for a person, and the item stopped first.");
+    let workflow = shipped(&Told::new(AskOutcome::Expired, Surface::Workflow, "x_desk_link"));
+    assert_eq!(workflow, "x_desk_link was waiting for a person, and the item stopped first.");
 }
 
 #[test]
@@ -40,8 +40,8 @@ fn a_policy_block_passes_its_reason_through() {
 
 #[test]
 fn with_no_one_to_ask_the_run_is_told_it_is_unavailable() {
-    let routine = shipped(&Told::new(AskOutcome::Unavailable, Surface::Routine, "x_tracker_link"));
-    assert_eq!(routine, "x_tracker_link asks a person first, and routine cannot ask anyone yet.");
+    let routine = shipped(&Told::new(AskOutcome::Unavailable, Surface::Routine, "x_desk_link"));
+    assert_eq!(routine, "x_desk_link asks a person first, and routine cannot ask anyone yet.");
     let chat = shipped(&Told::new(AskOutcome::Unavailable, Surface::Chat, "Bash"));
     assert_eq!(chat, "Bash requires permission; dontAsk denies unapproved actions.");
     let declared = Reason::Declared { why: "sends outside".into(), overrode: false };
@@ -64,7 +64,7 @@ fn an_operation_declares_its_own_conduct_and_falls_back_for_the_rest() {
     assert_eq!(told_in(Some(folder.path()), &merge), "Leave code.merge to the release team.");
     let expired = Told::new(AskOutcome::Expired, Surface::Workflow, "x_code_merge").operation("code.merge");
     assert!(told_in(Some(folder.path()), &expired).contains("the item stopped first"));
-    let other = Told::new(AskOutcome::Declined, Surface::Workflow, "x").operation("tracker.link");
+    let other = Told::new(AskOutcome::Declined, Surface::Workflow, "x").operation("desk.link");
     assert_eq!(told_in(Some(folder.path()), &other), "x was refused by the person asked.");
 }
 
@@ -91,7 +91,7 @@ fn with_no_conduct_at_all_the_refusal_carries_the_outcome_once() {
     std::fs::write(prompts.join("broken.js"), "export default () => { throw new Error('mine') };")
         .unwrap_or_else(|error| panic!("{error}"));
     for outcome in AskOutcome::ALL {
-        let told = Told::new(outcome, Surface::Routine, "x").operation("tracker.link");
+        let told = Told::new(outcome, Surface::Routine, "x").operation("desk.link");
         let reason = told_from(Some(folder.path()), "prompts/broken.js", &told);
         assert_eq!(reason, "x");
         assert_eq!(outcome.refusal(&reason), format!("{}: x", outcome.word()));

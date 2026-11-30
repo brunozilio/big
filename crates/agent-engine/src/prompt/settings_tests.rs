@@ -67,10 +67,10 @@ fn any_settings_file_can_turn_a_project_s_mcp_server_off() {
         std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
         std::fs::write(path, text).expect("write");
     };
-    write(repo.path().join(concat!(brand::dir!(), "/settings.json")), r#"{"disabledMcpServers": ["jira"]}"#);
-    write(home.path().join(concat!(brand::dir!(), "/settings.json")), r#"{"disabledMcpServers": ["sonar"]}"#);
+    write(repo.path().join(concat!(brand::dir!(), "/settings.json")), r#"{"disabledMcpServers": ["board"]}"#);
+    write(home.path().join(concat!(brand::dir!(), "/settings.json")), r#"{"disabledMcpServers": ["meter"]}"#);
     let approval = load(repo.path(), Some(home.path())).expect("settings").mcp_approval;
-    assert!(approval.disabled.contains(&"jira".to_owned()) && approval.disabled.contains(&"sonar".to_owned()));
+    assert!(approval.disabled.contains(&"board".to_owned()) && approval.disabled.contains(&"meter".to_owned()));
 }
 
 #[test]

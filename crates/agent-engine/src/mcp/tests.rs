@@ -225,9 +225,9 @@ fn brand_s_own_memory_search_runs_without_asking() {
     assert_eq!(tools[0].run(&input, &Workspace::new("/repo")), Outcome::ok("[4] Uses wgpu"));
 }
 
-struct Jira;
+struct Board;
 
-impl domain::mcp::McpEndpoint for Jira {
+impl domain::mcp::McpEndpoint for Board {
     fn handle(&self, message: &Value) -> Option<Value> {
         let tools = || {
             let object = json!({ "type": "object" });
@@ -238,23 +238,23 @@ impl domain::mcp::McpEndpoint for Jira {
                 json!({ "name": "comment", "inputSchema": object }),
             ]
         };
-        domain::mcp::respond(message, "jira", tools, |_, _| Ok(domain::mcp::text_result("ok", false)))
+        domain::mcp::respond(message, "board", tools, |_, _| Ok(domain::mcp::text_result("ok", false)))
     }
 }
 
 #[test]
 fn a_tool_its_server_marks_read_only_runs_without_asking_and_every_other_asks() {
     let mut request = PromptRequest::plain("/repo".into(), "hi", ModelOption::new("m", "M"));
-    request.host.credentials.mcp = vec![domain::mcp::LocalMcp::new("jira", Arc::new(Jira))];
+    request.host.credentials.mcp = vec![domain::mcp::LocalMcp::new("board", Arc::new(Board))];
     let http: Arc<dyn Http> = Arc::new(ScriptedHttp::new([]));
     let asking: Vec<(String, bool)> = tools(&request, &http).iter().map(|t| (t.spec().name, acts(&**t))).collect();
     assert_eq!(
         asking,
         [
-            ("mcp__jira__search".to_owned(), false),
-            ("mcp__jira__create".to_owned(), true),
-            ("mcp__jira__edit".to_owned(), true),
-            ("mcp__jira__comment".to_owned(), true),
+            ("mcp__board__search".to_owned(), false),
+            ("mcp__board__create".to_owned(), true),
+            ("mcp__board__edit".to_owned(), true),
+            ("mcp__board__comment".to_owned(), true),
         ]
     );
 }

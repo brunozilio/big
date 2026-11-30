@@ -212,13 +212,13 @@ mod tests {
     #[test]
     fn a_server_with_only_a_url_is_an_http_server() {
         let config = r#"{"mcpServers": {
-            "tracker": {"url": "https://mcp.example.com/mcp", "headers": {"X-Team": "a"}},
+            "desk": {"url": "https://mcp.example.com/mcp", "headers": {"X-Team": "a"}},
             "nothing": {}
         }}"#;
         assert_eq!(
             parse_config(config).expect("config"),
             vec![ServerSpec::Http {
-                name: "tracker".into(),
+                name: "desk".into(),
                 url: "https://mcp.example.com/mcp".into(),
                 headers: vec![("X-Team".into(), "a".into())],
                 client: ClientIdentity::default(),

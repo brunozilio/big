@@ -46,7 +46,7 @@ async fn lost_events_are_caught_and_without_a_listener_the_local_status_is_reapp
 }
 
 #[tokio::test]
-async fn a_status_the_item_moves_while_the_tracker_is_read_is_not_put_back() {
+async fn a_status_the_item_moves_while_the_desk_is_read_is_not_put_back() {
     let h = harness().await;
     standard_item(&h, "i1");
     h.view.set_policy("flow", declared(json!({ "status": { "rule": "local" } })));
@@ -244,7 +244,7 @@ fn planned(size: &str) -> WorkflowEvent {
 }
 
 #[tokio::test]
-async fn a_value_the_item_changes_while_the_tracker_is_read_is_neither_put_back_nor_adopted_over() {
+async fn a_value_the_item_changes_while_the_desk_is_read_is_neither_put_back_nor_adopted_over() {
     for rule in ["local", "remote", "event"] {
         let h = harness().await;
         standard_item(&h, "i1");

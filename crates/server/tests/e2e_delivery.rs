@@ -55,7 +55,7 @@ async fn develops_with_a_permission(server: &Server, id: &str) {
 
 async fn asks_changes_on_the_review(hub: &Hub, server: &Server, id: &str) {
     let review = server.until(id, "the review waits", |item| waiting_on(item, "review")).await;
-    assert_eq!(step(&review, "ci")["attempts"], 2, "the failed CI went back to develop: {review}");
+    assert_eq!(step(&review, "trial")["attempts"], 2, "the failed TRIAL went back to develop: {review}");
     assert_eq!(step(&review, "develop")["attempts"], 2);
     assert_eq!(review["output"]["key"], "acme/app#1");
     assert_eq!(review["status"], "Fazendo");
@@ -84,8 +84,8 @@ async fn an_item_without_an_issue_goes_from_the_plan_to_production_through_the_a
     assert_eq!(done["status"], "Feito");
     assert_eq!(done["output"]["done"], true);
 
-    assert_eq!(hub.tracker.state().created, 1);
-    assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo", "Feito"]);
+    assert_eq!(hub.desk.state().created, 1);
+    assert_eq!(hub.desk.statuses_of("K-101"), ["Fazendo", "Feito"]);
     assert_eq!(hub.forge.pulls_created(), 1);
     let reviews = hub.forge.reviews();
     let asked_changes = reviews.iter().find(|review| review.verdict == "request_changes").expect("changes");
@@ -98,7 +98,7 @@ async fn an_item_without_an_issue_goes_from_the_plan_to_production_through_the_a
     assert!(open.is_empty(), "every thread handed to the developer is resolved: {open:?}");
     assert_eq!(hub.forge.state().merges, 1);
     assert_eq!(hub.forge.state().deploy_reviews, ["approved"]);
-    let steps = server.get(&format!("/api/items/{id}/steps/ci")).await;
+    let steps = server.get(&format!("/api/items/{id}/steps/trial")).await;
     assert_eq!(steps["attempts"].as_array().map(Vec::len), Some(3));
     assert_eq!(steps["attempts"][0]["state"], "failed");
 }
@@ -106,7 +106,7 @@ async fn an_item_without_an_issue_goes_from_the_plan_to_production_through_the_a
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_from_an_existing_issue_moves_it_through_every_status_without_creating_another() {
     let hub = Hub::delivering();
-    hub.tracker.add_issue("K-7", "Corrigir o login", "Backlog");
+    hub.desk.add_issue("K-7", "Corrigir o login", "Backlog");
     let server = hub.start().await;
     let body =
         json!({ "text": "", "sources": [{ "kind": "issue", "connection": "trk", "subject": "K-7" }], "model": "auto", "attachments": [] });
@@ -116,8 +116,8 @@ async fn an_item_from_an_existing_issue_moves_it_through_every_status_without_cr
     approve_plan(&server, &id).await;
     approve_review_merge_and_deploy(&server, &id).await;
     server.until(&id, "the delivery", |item| item["group"] == "delivered").await;
-    assert_eq!(hub.tracker.state().created, 0);
-    assert_eq!(hub.tracker.statuses_of("K-7"), ["A fazer", "Fazendo", "Feito"]);
+    assert_eq!(hub.desk.state().created, 0);
+    assert_eq!(hub.desk.statuses_of("K-7"), ["A fazer", "Fazendo", "Feito"]);
 }
 
 async fn release_view_with(server: &Server, id: &str, kind: &str) -> serde_json::Value {
@@ -135,7 +135,7 @@ async fn release_view_with(server: &Server, id: &str, kind: &str) -> serde_json:
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rejected_deploy_asks_why_with_a_form_and_the_reason_reaches_the_pipeline_and_the_item() {
     let hub = Hub::delivering();
-    hub.tracker.add_issue("K-7", "Corrigir o login", "Backlog");
+    hub.desk.add_issue("K-7", "Corrigir o login", "Backlog");
     let server = hub.start().await;
     let body =
         json!({ "text": "", "sources": [{ "kind": "issue", "connection": "trk", "subject": "K-7" }], "model": "auto", "attachments": [] });

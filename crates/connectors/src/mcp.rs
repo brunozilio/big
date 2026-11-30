@@ -247,7 +247,7 @@ mod tests {
     }
 
     fn sites() -> Value {
-        json!([{"id": "0aeb9d87", "url": "https://minhaempresa.atlassian.net", "name": "minhaempresa", "scopes": ["read:jira-work"]}])
+        json!([{"id": "0aeb9d87", "url": "https://minhaempresa.notes.net", "name": "minhaempresa", "scopes": ["read:board-work"]}])
     }
 
     #[test]

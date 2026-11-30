@@ -143,79 +143,79 @@ mod tests {
 
     #[test]
     fn loaded_tools_keep_the_order_they_were_loaded_in() {
-        let specs = (0..25).map(|n| spec(&format!("mcp__jira__tool{n}"), "a Jira thing")).collect();
+        let specs = (0..25).map(|n| spec(&format!("mcp__board__tool{n}"), "a Board thing")).collect();
         let deferred = defer(specs).1.expect("deferred");
-        for name in ["mcp__jira__tool9", "mcp__jira__tool3", "mcp__jira__tool9"] {
+        for name in ["mcp__board__tool9", "mcp__board__tool3", "mcp__board__tool9"] {
             deferred.search(&format!("select:{name}"));
         }
         let loaded: Vec<String> = deferred.loaded().into_iter().map(|spec| spec.name).collect();
-        assert_eq!(loaded, ["mcp__jira__tool9", "mcp__jira__tool3"]);
+        assert_eq!(loaded, ["mcp__board__tool9", "mcp__board__tool3"]);
     }
 
     #[test]
     fn loading_more_tools_only_appends_and_a_fork_inherits_what_was_loaded() {
-        let specs = (0..25).map(|n| spec(&format!("mcp__jira__tool{n}"), "a Jira thing")).collect();
+        let specs = (0..25).map(|n| spec(&format!("mcp__board__tool{n}"), "a Board thing")).collect();
         let deferred = defer(specs).1.expect("deferred");
-        deferred.search("select:mcp__jira__tool7");
+        deferred.search("select:mcp__board__tool7");
         let before: Vec<ToolSpec> = deferred.loaded();
-        deferred.search("select:mcp__jira__tool1,mcp__jira__tool7");
+        deferred.search("select:mcp__board__tool1,mcp__board__tool7");
         let after = deferred.loaded();
         assert_eq!(after[..before.len()], before[..], "earlier tools keep their place");
         assert_eq!(after.len(), 2);
         let fork = deferred.inherited();
         assert_eq!(fork.loaded(), after);
-        fork.search("select:mcp__jira__tool2");
+        fork.search("select:mcp__board__tool2");
         assert_eq!(deferred.loaded().len(), 2, "the fork's loads stay its own");
     }
 
     #[test]
     fn many_mcp_tools_wait_until_searched_for() {
         let mut specs = vec![spec("Read", "read a file")];
-        specs.extend((0..25).map(|n| spec(&format!("mcp__jira__tool{n}"), "a Jira thing")));
-        specs.push(spec("mcp__jira__create_issue", "Create a Jira issue"));
+        specs.extend((0..25).map(|n| spec(&format!("mcp__board__tool{n}"), "a Board thing")));
+        specs.push(spec("mcp__board__create_issue", "Create a Board issue"));
         let (kept, deferred) = defer(specs);
         let deferred = deferred.expect("deferred");
         assert_eq!(kept.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Read"]);
-        assert!(deferred.announcement().contains("mcp__jira__create_issue"));
+        assert!(deferred.announcement().contains("mcp__board__create_issue"));
         assert!(deferred.loaded().is_empty());
 
         let found = deferred.search("create issue");
-        assert_eq!(found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["mcp__jira__create_issue"]);
-        assert!(deferred.is_loaded("mcp__jira__create_issue"));
-        assert_eq!(deferred.search("select:mcp__jira__tool3").len(), 1);
+        assert_eq!(found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["mcp__board__create_issue"]);
+        assert!(deferred.is_loaded("mcp__board__create_issue"));
+        assert_eq!(deferred.search("select:mcp__board__tool3").len(), 1);
         assert_eq!(deferred.loaded().len(), 2);
     }
 
     #[test]
     fn a_sub_agent_loads_only_what_it_may_use_and_never_its_parent_s() {
         let mut specs = vec![spec("Read", "")];
-        specs.extend((0..25).map(|n| spec(&format!("mcp__jira__tool{n}"), "")));
-        specs.push(spec("mcp__github__delete_repo", "Delete a repository"));
+        specs.extend((0..25).map(|n| spec(&format!("mcp__board__tool{n}"), "")));
+        specs.push(spec("mcp__forge__delete_repo", "Delete a repository"));
         let (_, deferred) = defer(specs);
         let parent = deferred.expect("deferred");
-        parent.search("select:mcp__github__delete_repo");
-        let child = parent.only(|name| name.starts_with("mcp__jira__"));
-        assert!(!child.is_loaded("mcp__github__delete_repo"), "the parent's loads stay the parent's");
-        assert!(child.search("select:mcp__github__delete_repo").is_empty(), "not a tool it may use");
-        assert_eq!(child.search("select:mcp__jira__tool1").len(), 1);
+        parent.search("select:mcp__forge__delete_repo");
+        let child = parent.only(|name| name.starts_with("mcp__board__"));
+        assert!(!child.is_loaded("mcp__forge__delete_repo"), "the parent's loads stay the parent's");
+        assert!(child.search("select:mcp__forge__delete_repo").is_empty(), "not a tool it may use");
+        assert_eq!(child.search("select:mcp__board__tool1").len(), 1);
     }
 
-    fn jira() -> Deferred {
-        let mut specs: Vec<ToolSpec> = (0..25).map(|n| spec(&format!("mcp__jira__tool{n}"), "")).collect();
+    fn board() -> Deferred {
+        let mut specs: Vec<ToolSpec> = (0..25).map(|n| spec(&format!("mcp__board__tool{n}"), "")).collect();
         specs.extend([
-            spec("mcp__jira__getJiraIssue", "Get a Jira issue by key. Reports how many comments it has."),
-            spec("mcp__jira__editJiraIssue", "Edit an existing Jira issue. Change status with transitionJiraIssue."),
-            spec("mcp__jira__transitionJiraIssue", "Move a Jira issue through its workflow."),
-            spec("mcp__jira__addCommentToJiraIssue", "Add a comment to a Jira issue."),
+            spec("mcp__board__getBoardIssue", "Get a Board issue by key. Reports how many comments it has."),
+            spec("mcp__board__editBoardIssue", "Edit an existing Board issue. Change status with transitionBoardIssue."),
+            spec("mcp__board__transitionBoardIssue", "Move a Board issue through its workflow."),
+            spec("mcp__board__addCommentToBoardIssue", "Add a comment to a Board issue."),
         ]);
         defer(specs).1.expect("deferred")
     }
 
     #[test]
     fn short_words_do_not_match_and_a_name_outweighs_a_description() {
-        let found = jira().search("transition de issue e jira");
-        assert_eq!(found[0].name, "mcp__jira__transitionJiraIssue", "{found:?}");
-        assert!(jira().search("e de").is_empty(), "words under three letters match nothing");
+        let found = board().search("transition de issue e board");
+        assert_eq!(found[0].name, "mcp__board__transitionBoardIssue", "{found:?}");
+        assert!(board().search("e de").is_empty(), "words under three letters match nothing");
     }
 
     #[test]

@@ -87,9 +87,9 @@ async fn a_restart_in_the_middle_of_develop_resumes_the_session_without_repeatin
     assert_eq!(runs[0].0, runs[1].0, "the same session was resumed");
     assert!(runs[1].1.contains("interrupted"), "{runs:?}");
     assert_eq!(hub.agents.runs_of("planner").len(), 1, "the plan is not redone");
-    assert_eq!(hub.tracker.state().created, 1);
+    assert_eq!(hub.desk.state().created, 1);
     assert_eq!(hub.forge.pulls_created(), 1);
-    assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo"]);
+    assert_eq!(hub.desk.statuses_of("K-101"), ["Fazendo"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -134,18 +134,18 @@ async fn a_restart_while_the_pipeline_runs_waits_for_the_same_run_and_goes_on() 
     let server = hub.start().await;
     let id = server.create(new_item()).await;
     server.approve_plan(&id).await;
-    server.until(&id, "the pipeline runs", |item| step(item, "ci")["state"] == "running").await;
+    server.until(&id, "the belt runs", |item| step(item, "trial")["state"] == "running").await;
     until_true("the run exists", || hub.forge.ci_runs() == 1).await;
     server.stop().await;
 
     hub.forge.finish_ci("passed");
     let server = hub.start().await;
-    let item = server.until(&id, "the review after the pipeline", |item| waiting_on(item, "review")).await;
-    assert_eq!(step(&item, "ci")["state"], "passed");
-    assert_eq!(step(&item, "ci")["attempts"], 1);
+    let item = server.until(&id, "the review after the belt", |item| waiting_on(item, "review")).await;
+    assert_eq!(step(&item, "trial")["state"], "passed");
+    assert_eq!(step(&item, "trial")["attempts"], 1);
     assert_eq!(hub.forge.ci_runs(), 1);
     assert_eq!(hub.forge.pulls_created(), 1);
-    assert_eq!(hub.tracker.state().created, 1);
+    assert_eq!(hub.desk.state().created, 1);
     assert_eq!(hub.agents.runs_of("developer").len(), 1);
 }
 
@@ -160,10 +160,10 @@ export default workflow({
     await ctx.status("Fazendo");
     const [child, moved] = await ctx.all([
       ctx.child("kid", { from: item.id }),
-      ctx.event("tracker.status.changed", { subject: item.origin.subject, to: "Pronto" }, { timeout: 120000 }),
+      ctx.event("desk.status.changed", { subject: item.origin.subject, to: "Pronto" }, { timeout: 120000 }),
     ]);
-    const late = await ctx.event("tracker.status.changed", { subject: "K-404" }, { timeout: 300 }).then(() => "chegou", (error) => error.kind);
-    await ctx.call("tracker", "comment", { issue: item.origin.subject, body: `filho: ${child}` });
+    const late = await ctx.event("desk.status.changed", { subject: "K-404" }, { timeout: 300 }).then(() => "chegou", (error) => error.kind);
+    await ctx.call("desk", "comment", { issue: item.origin.subject, body: `filho: ${child}` });
     return { child, to: moved.data.to, late };
   },
 });
@@ -186,7 +186,7 @@ async fn a_custom_workflow_with_all_child_and_event_timeouts_resumes_after_a_res
     let hub = Hub::new();
     hub.write("workflows/default.ts", FANOUT);
     hub.write("workflows/kid.ts", KID);
-    hub.tracker.add_issue("K-9", "Paralelo", "A fazer");
+    hub.desk.add_issue("K-9", "Paralelo", "A fazer");
     let server = hub.start().await;
     let body = json!({ "text": "Paralelo", "sources": [{ "kind": "issue", "connection": "trk", "subject": "K-9" }], "model": "auto", "attachments": [] });
     let id = server.create(body).await;
@@ -196,10 +196,10 @@ async fn a_custom_workflow_with_all_child_and_event_timeouts_resumes_after_a_res
     })
     .await
     .expect("the child started");
-    until_true("the tracker is polled", || hub.tracker.state().polls >= 2).await;
+    until_true("the desk is polled", || hub.desk.state().polls >= 2).await;
     server.stop().await;
 
-    hub.tracker.move_outside("K-9", "Pronto");
+    hub.desk.move_outside("K-9", "Pronto");
     let server = hub.start().await;
     until_true("the child waits again", || {
         server.handle.item(&child).expect("store").is_some_and(|kid| kid.pending_effects().count() == 1)
@@ -211,10 +211,10 @@ async fn a_custom_workflow_with_all_child_and_event_timeouts_resumes_after_a_res
     let ended = server.handle.item(&parent).expect("store").expect("item");
     let Some(domain::workflow::Ending::Finished { output, .. }) = ended.ending else { panic!("{ended:?}") };
     assert_eq!(output, json!({ "child": "go", "to": "Pronto", "late": "timeout" }));
-    assert_eq!(hub.tracker.state().comments_posted, 1);
+    assert_eq!(hub.desk.state().comments_posted, 1);
     server.stop().await;
     let server = hub.start().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(hub.tracker.state().comments_posted, 1, "a restart after the end repeats nothing");
+    assert_eq!(hub.desk.state().comments_posted, 1, "a restart after the end repeats nothing");
     assert_eq!(server.item(&id).await["group"], "delivered");
 }

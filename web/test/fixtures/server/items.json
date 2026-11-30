@@ -65,7 +65,7 @@
         "label": "Aprovação",
         "logo": "<svg/>",
         "provider": "Fake",
-        "requires": "tracker",
+        "requires": "desk",
         "seconds": 0,
         "state": "waiting_human"
       }

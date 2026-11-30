@@ -71,21 +71,21 @@ mod tests {
 
     fn named() -> Vec<(&'static str, &'static str)> {
         vec![
-            ("github.pr.merged", "github.pr.merged"),
-            ("code.pr.merged", "code.pr.merged"),
-            ("jira.issue.created", "jira.issue.created"),
-            ("tracker.issue.created", "tracker.issue.created"),
+            ("forge.bid.merged", "forge.bid.merged"),
+            ("code.bid.merged", "code.bid.merged"),
+            ("board.issue.created", "board.issue.created"),
+            ("desk.issue.created", "desk.issue.created"),
         ]
     }
 
     #[test]
     fn only_a_near_miss_of_a_declared_name_is_a_typo() {
-        assert_eq!(typo_among("jira.issue.creatd", named().into_iter()), Some("jira.issue.created"));
-        assert_eq!(typo_among("jiar.issue.created", named().into_iter()), Some("jira.issue.created"));
-        assert_eq!(typo_among("tracker.issue.creatd", named().into_iter()), Some("tracker.issue.created"));
-        assert_eq!(typo_among("gitlab.mr.merged", named().into_iter()), None);
-        assert_eq!(typo_among("gitlab.pr.merged", named().into_iter()), None);
-        assert_eq!(typo_among("jira.sprint.started", named().into_iter()), None);
+        assert_eq!(typo_among("board.issue.creatd", named().into_iter()), Some("board.issue.created"));
+        assert_eq!(typo_among("baord.issue.created", named().into_iter()), Some("board.issue.created"));
+        assert_eq!(typo_among("desk.issue.creatd", named().into_iter()), Some("desk.issue.created"));
+        assert_eq!(typo_among("depot.mr.merged", named().into_iter()), None);
+        assert_eq!(typo_among("depot.bid.merged", named().into_iter()), None);
+        assert_eq!(typo_among("board.sprint.started", named().into_iter()), None);
         assert_eq!(typo_among("billing.invoice.paid", named().into_iter()), None);
     }
 }

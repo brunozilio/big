@@ -23,7 +23,7 @@ import { workflow } from "sdk";
 export default workflow({
   name: "merging",
   async run(ctx) {
-    const merged = await ctx.call("code", "merge", { pr: 7, method: "squash" });
+    const merged = await ctx.call("code", "merge", { bid: 7, method: "squash" });
     return { merged: merged.merged };
   },
 });

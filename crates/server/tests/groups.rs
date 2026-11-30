@@ -43,7 +43,7 @@ async fn send(world: &World, cookie: &str, method: Method, path: &str, body: Opt
 fn connection(id: &str) -> ConnectionRecord {
     ConnectionRecord {
         id: id.to_owned(),
-        provider: "jira".to_owned(),
+        provider: "board".to_owned(),
         label: id.to_owned(),
         account: None,
         capabilities: Vec::new(),
@@ -90,13 +90,13 @@ async fn a_group_connection_is_seen_by_its_members_and_hidden_from_the_others() 
     let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
     send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
     world.store.set_member("a", &UserId("ana".into()), GroupRole::Member).expect("member");
-    world.store.save_connection(&connection("jira-a")).expect("saved");
-    world.store.set_owner(CONNECTION, "jira-a", "group:a").expect("owned by the group");
+    world.store.save_connection(&connection("board-a")).expect("saved");
+    world.store.set_owner(CONNECTION, "board-a", "group:a").expect("owned by the group");
     let (_, mine) = send(&world, &ana, Method::GET, "/api/connections", None).await;
-    assert!(mine.to_string().contains("jira-a"), "{mine}");
+    assert!(mine.to_string().contains("board-a"), "{mine}");
     let (_, theirs) = send(&world, &bia, Method::GET, "/api/connections", None).await;
-    assert!(!theirs.to_string().contains("jira-a"), "{theirs}");
-    let (status, _) = send(&world, &bia, Method::DELETE, "/api/connections/jira-a", None).await;
+    assert!(!theirs.to_string().contains("board-a"), "{theirs}");
+    let (status, _) = send(&world, &bia, Method::DELETE, "/api/connections/board-a", None).await;
     assert_eq!(status, 404);
 }
 
@@ -195,20 +195,20 @@ async fn a_grant_lets_another_group_see_the_connections_until_it_is_revoked() {
     }
     world.store.set_member("a", &UserId("ana".into()), GroupRole::Lead).expect("ana leads a");
     world.store.set_member("b", &UserId("bia".into()), GroupRole::Member).expect("bia in b");
-    world.store.save_connection(&connection("jira-a")).expect("saved");
-    world.store.set_owner(CONNECTION, "jira-a", "group:a").expect("owned by a");
+    world.store.save_connection(&connection("board-a")).expect("saved");
+    world.store.set_owner(CONNECTION, "board-a", "group:a").expect("owned by a");
     let (_, before) = send(&world, &bia, Method::GET, "/api/connections", None).await;
-    assert!(!before.to_string().contains("jira-a"), "{before}");
+    assert!(!before.to_string().contains("board-a"), "{before}");
     let (status, _) = send(&world, &bia, Method::PUT, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 403, "only a lead of the owner grants");
     let (status, granted) = send(&world, &ana, Method::PUT, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 200, "{granted}");
     let (_, after) = send(&world, &bia, Method::GET, "/api/connections", None).await;
-    assert!(after.to_string().contains("jira-a"), "{after}");
+    assert!(after.to_string().contains("board-a"), "{after}");
     let (status, _) = send(&world, &ana, Method::DELETE, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 204);
     let (_, revoked) = send(&world, &bia, Method::GET, "/api/connections", None).await;
-    assert!(!revoked.to_string().contains("jira-a"), "{revoked}");
+    assert!(!revoked.to_string().contains("board-a"), "{revoked}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -156,7 +156,7 @@ mod tests {
     fn record(id: &str) -> ConnectionRecord {
         ConnectionRecord {
             id: id.to_owned(),
-            provider: "jira".to_owned(),
+            provider: "board".to_owned(),
             label: id.to_owned(),
             account: None,
             capabilities: Vec::new(),
@@ -169,17 +169,17 @@ mod tests {
         let store = Store::in_memory(100).expect("store");
         let ana = UserId("ana".into());
         store.set_member("a", &ana, GroupRole::Member).expect("member");
-        store.save_connection(&record("group-jira")).expect("saved");
-        store.save_connection(&record("ana-jira")).expect("saved");
-        store.save_connection(&record("bia-jira")).expect("saved");
-        store.set_owner(CONNECTION, "group-jira", "group:a").expect("group owner");
-        store.set_owner(CONNECTION, "ana-jira", "ana").expect("person owner");
-        store.set_owner(CONNECTION, "bia-jira", "bia").expect("other owner");
+        store.save_connection(&record("group-board")).expect("saved");
+        store.save_connection(&record("ana-board")).expect("saved");
+        store.save_connection(&record("bia-board")).expect("saved");
+        store.set_owner(CONNECTION, "group-board", "group:a").expect("group owner");
+        store.set_owner(CONNECTION, "ana-board", "ana").expect("person owner");
+        store.set_owner(CONNECTION, "bia-board", "bia").expect("other owner");
         let visible: Vec<String> =
             store.connections_of("ana").expect("ana").into_iter().map(|record| record.id).collect();
         assert_eq!(visible.len(), 2);
-        assert!(visible.contains(&"ana-jira".to_owned()) && visible.contains(&"group-jira".to_owned()));
+        assert!(visible.contains(&"ana-board".to_owned()) && visible.contains(&"group-board".to_owned()));
         let bia: Vec<String> = store.connections_of("bia").expect("bia").into_iter().map(|record| record.id).collect();
-        assert_eq!(bia, vec!["bia-jira".to_owned()]);
+        assert_eq!(bia, vec!["bia-board".to_owned()]);
     }
 }

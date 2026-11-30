@@ -22,12 +22,12 @@ fn second_repo(hub: &Hub) -> std::path::PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_of_an_application_with_two_repositories_delivers_a_pull_request_in_each() {
+async fn an_item_of_an_application_with_two_repositories_delivers_a_proposal_in_each() {
     let hub = Hub::delivering();
     let api = second_repo(&hub);
     let server = hub.start().await;
     let application = json!({
-        "name": "Loja", "bindings": { "tracker": { "connection": "trk", "value": "K" }, "tests": { "connection": "trk", "value": "K" } },
+        "name": "Loja", "bindings": { "desk": { "connection": "trk", "value": "K" }, "tests": { "connection": "trk", "value": "K" } },
         "repositories": [
             { "directory": hub.repo(), "bindings": { "code": { "connection": CODE, "value": "acme/app" } }, "verify": ["test -f README.md"] },
             { "directory": api, "bindings": { "code": { "connection": CODE, "value": "acme/api" } }, "verify": ["test -f API.md"] },
@@ -69,12 +69,12 @@ async fn an_item_of_an_application_with_two_repositories_delivers_a_pull_request
         2,
         "the flow promotes develop into release: {routes:?}"
     );
-    assert_eq!(hub.forge.state().merges, 4, "each repository merges its pull request and its promotion");
+    assert_eq!(hub.forge.state().merges, 4, "each repository merges its proposal and its promotion");
     assert_eq!(hub.forge.state().deploy_reviews, ["approved", "approved"]);
     let checks = server.get(&format!("/api/items/{id}/steps/checks")).await;
     let logs = checks["blocks"][0]["commands"].to_string();
     assert!(logs.contains("README.md") && logs.contains("API.md"), "{checks}");
-    assert_eq!(step(&done, "ci")["state"], "passed");
-    let ci = server.get(&format!("/api/items/{id}/steps/ci")).await;
-    assert_eq!(ci["blocks"].as_array().map(Vec::len), Some(2), "{ci}");
+    assert_eq!(step(&done, "trial")["state"], "passed");
+    let trial = server.get(&format!("/api/items/{id}/steps/trial")).await;
+    assert_eq!(trial["blocks"].as_array().map(Vec::len), Some(2), "{trial}");
 }

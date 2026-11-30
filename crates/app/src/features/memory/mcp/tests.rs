@@ -97,7 +97,7 @@ fn a_run_never_gets_the_same_memory_twice_and_stops_searching_at_the_limit() {
     Viewer::default());
     assert!(text_of(&server, "clippy").contains("already in this conversation"), "recalled into the prompt");
     assert_eq!(text_of(&server, "run"), "[1] procedural: Run nextest for tests");
-    assert!(text_of(&server, "jira").starts_with("Nothing in this project's memory matches"));
+    assert!(text_of(&server, "board").starts_with("Nothing in this project's memory matches"));
     assert!(text_of(&server, "nextest").contains("searched memory 3 times"));
 }
 

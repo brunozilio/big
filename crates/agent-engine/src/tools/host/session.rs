@@ -134,12 +134,12 @@ mod tests {
         let mut workspace = Workspace::new(".");
         assert_eq!(call(&reach_of(&workspace), "deferred", &Value::Null), Ok(Value::Null));
         let spec = |name: String| ToolSpec { name, description: String::new(), schema: json!({ "type": "object" }) };
-        let specs = (0..25).map(|n| spec(format!("mcp__jira__tool{n}"))).collect();
+        let specs = (0..25).map(|n| spec(format!("mcp__board__tool{n}"))).collect();
         workspace.services.deferred = crate::tools::tool_search::defer(specs).1.map(std::sync::Arc::new);
         let reach = reach_of(&workspace);
         let listed = call(&reach, "deferred", &Value::Null).expect("deferred");
         assert_eq!(listed.as_array().map(Vec::len), Some(25));
-        let loaded = call(&reach, "load", &json!({ "names": ["mcp__jira__tool3", "nothing"] })).expect("load");
+        let loaded = call(&reach, "load", &json!({ "names": ["mcp__board__tool3", "nothing"] })).expect("load");
         assert_eq!(loaded["waiting"].as_array().map(Vec::len), Some(24));
         assert_eq!(call(&reach, "deferred", &Value::Null).expect("deferred")[3]["loaded"], true);
     }

@@ -50,11 +50,11 @@ mod tests {
     #[test]
     fn the_third_identical_call_with_nothing_changed_in_between_is_refused() {
         let mut repeats = Repeats::default();
-        assert!(repeats.admit("mcp__jira__getJiraIssue", r#"{"key":"KAN-1"}"#, true));
+        assert!(repeats.admit("mcp__board__getBoardIssue", r#"{"key":"KAN-1"}"#, true));
         assert!(repeats.admit("ToolSearch", r#"{"query":"x"}"#, false));
-        assert!(repeats.admit("mcp__jira__getJiraIssue", r#"{"key":"KAN-1"}"#, true));
-        assert!(!repeats.admit("mcp__jira__getJiraIssue", r#"{"key":"KAN-1"}"#, true));
-        assert!(repeats.admit("mcp__jira__getJiraIssue", r#"{"key":"KAN-2"}"#, true), "other input");
+        assert!(repeats.admit("mcp__board__getBoardIssue", r#"{"key":"KAN-1"}"#, true));
+        assert!(!repeats.admit("mcp__board__getBoardIssue", r#"{"key":"KAN-1"}"#, true));
+        assert!(repeats.admit("mcp__board__getBoardIssue", r#"{"key":"KAN-2"}"#, true), "other input");
     }
 
     #[test]
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn the_refusal_points_at_loading_another_tool() {
-        let text = refused("mcp__jira__getJiraIssue");
-        assert!(text.contains("mcp__jira__getJiraIssue") && text.contains("select:"), "{text}");
+        let text = refused("mcp__board__getBoardIssue");
+        assert!(text.contains("mcp__board__getBoardIssue") && text.contains("select:"), "{text}");
     }
 }

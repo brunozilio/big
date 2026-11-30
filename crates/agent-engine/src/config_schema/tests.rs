@@ -126,8 +126,8 @@ fn an_mcp_server_with_a_wrong_value_is_left_out_whole_and_the_others_kept() {
     let config = json!({
         "$schema": "https://example.com/mcp.schema.json",
         "mcpServers": {
-            "jira": { "type": "websocket", "url": "wss://jira" },
-            "github": { "command": "github-mcp", "args": ["--stdio"], "env": { "A": 1 } },
+            "sheet": { "type": "websocket", "url": "wss://sheet" },
+            "forge": { "command": "forge-mcp", "args": ["--stdio"], "env": { "A": 1 } },
             "docs": { "url": "https://docs.example.com/mcp", "timeout": 30 }
         }
     });
@@ -138,8 +138,8 @@ fn an_mcp_server_with_a_wrong_value_is_left_out_whole_and_the_others_kept() {
         checked.problems,
         [
             "mcpServers.docs.timeout: unknown key, ignored",
-            "mcpServers.github.env.A: expected string, found 1",
-            "mcpServers.jira.type: expected one of \"stdio\", \"http\", \"sse\", found \"websocket\"",
+            "mcpServers.forge.env.A: expected string, found 1",
+            "mcpServers.sheet.type: expected one of \"stdio\", \"http\", \"sse\", found \"websocket\"",
         ]
     );
     assert_eq!(
@@ -151,9 +151,9 @@ fn an_mcp_server_with_a_wrong_value_is_left_out_whole_and_the_others_kept() {
 
 #[test]
 fn a_file_that_is_not_an_object_is_left_out_whole() {
-    let checked = checked_mcp(json!(["jira"]));
+    let checked = checked_mcp(json!(["board"]));
 
-    assert_eq!(checked.problems, ["expected object, found [\"jira\"]"]);
+    assert_eq!(checked.problems, ["expected object, found [\"board\"]"]);
     assert_eq!(checked.value, json!({}));
 }
 

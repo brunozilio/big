@@ -46,10 +46,10 @@ mod tests {
 
     #[test]
     fn a_second_watch_of_the_same_call_is_refused() {
-        let active = [Active { id: "watch_3".into(), tool: "mcp__jira__get".into(), input: json!({ "key": "KAN-1" }) }];
-        let refused = duplicate("mcp__jira__get", &json!({ "key": "KAN-1" }), &active).expect("refused");
-        assert!(refused.starts_with("Not started: watch_3 already watches mcp__jira__get"), "{refused}");
-        assert_eq!(duplicate("mcp__jira__get", &json!({ "key": "KAN-2" }), &active), None);
+        let active = [Active { id: "watch_3".into(), tool: "mcp__board__get".into(), input: json!({ "key": "KAN-1" }) }];
+        let refused = duplicate("mcp__board__get", &json!({ "key": "KAN-1" }), &active).expect("refused");
+        assert!(refused.starts_with("Not started: watch_3 already watches mcp__board__get"), "{refused}");
+        assert_eq!(duplicate("mcp__board__get", &json!({ "key": "KAN-2" }), &active), None);
         assert_eq!(duplicate("Read", &json!({ "key": "KAN-1" }), &active), None);
     }
 }

@@ -124,8 +124,8 @@ mod tests {
     fn base() -> Value {
         json!({
             "name": "acme.ticket.opened",
-            "capability": "tracker",
-            "aliases": ["tracker.issue.created"],
+            "capability": "desk",
+            "aliases": ["desk.issue.created"],
             "schema": { "type": "object", "properties": { "title": { "type": "string" } } },
             "filters": ["title"]
         })
@@ -137,8 +137,8 @@ mod tests {
         assert_eq!(listed[0].cadence, POLL);
         assert_eq!(listed[0].backfill, NO_BACKFILL);
         assert_eq!(listed[0].label, "acme.ticket.opened");
-        assert!(listed[0].answers("tracker.issue.created"));
-        assert!(!listed[0].answers("tracker.issue"));
+        assert!(listed[0].answers("desk.issue.created"));
+        assert!(!listed[0].answers("desk.issue"));
         assert_eq!(listed[0].published(), "event:acme.ticket.opened");
         assert_eq!(read("acme", &Value::Null), Ok(Vec::new()));
     }

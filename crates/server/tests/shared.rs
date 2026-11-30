@@ -510,7 +510,7 @@ async fn someone_else_cannot_answer_an_agent_question_from_the_inbox() {
 async fn someone_else_cannot_answer_a_call_permission_from_the_inbox() {
     let tool = domain::mcp::served_name(
         &domain::mcp::connectors_server(),
-        &domain::mcp::connector_tool("Fake", "tracker.issue"),
+        &domain::mcp::connector_tool("Fake", "desk.issue"),
     );
     let rule = domain::permission::Rule::new(domain::permission::Grant::Tool(tool), domain::permission::Behavior::Ask);
     let list = domain::permission::Allowed::of([rule]);

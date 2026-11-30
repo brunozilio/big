@@ -81,7 +81,7 @@ fn cases() -> Vec<(&'static str, &'static str, Vec<Effect>, Access)> {
         ),
         ("Agent", "explore", vec![Effect::Spawn(SpawnKind::Agent)], Access::Reads),
         ("ScheduleWakeup", "later", vec![Effect::Spawn(SpawnKind::Schedule)], Access::Executes),
-        ("mcp__jira__search", "bug", vec![Effect::Remote { server: "jira".into() }], Access::Executes),
+        ("mcp__board__search", "bug", vec![Effect::Remote { server: "board".into() }], Access::Executes),
         (
             "mcp__probe__look",
             "site",
@@ -172,7 +172,7 @@ fn with_the_list_every_mode_asks_for_what_is_not_on_it_and_lets_through_what_is(
     let list = Allowed::of([
         Grant::Command("cargo test".into()),
         Grant::Site("*.gov.br".into()),
-        Grant::Tool("mcp__jira__*".into()),
+        Grant::Tool("mcp__board__*".into()),
     ]);
     let probe = device_server();
     let judged = |tool: &str, effects: Vec<Effect>, mode| {
@@ -199,13 +199,13 @@ fn with_the_list_every_mode_asks_for_what_is_not_on_it_and_lets_through_what_is(
             Outcome::Allow
         );
     }
-    let jira = || vec![Effect::Remote { server: "jira".into() }];
-    assert_eq!(judged("mcp__jira__search", jira(), PermissionMode::Auto), Outcome::Allow);
+    let board = || vec![Effect::Remote { server: "board".into() }];
+    assert_eq!(judged("mcp__board__search", board(), PermissionMode::Auto), Outcome::Allow);
     assert_eq!(
-        judged("mcp__github__merge", vec![Effect::Remote { server: "github".into() }], PermissionMode::Auto),
+        judged("mcp__forge__merge", vec![Effect::Remote { server: "forge".into() }], PermissionMode::Auto),
         Outcome::Ask
     );
-    assert_eq!(judged("mcp__jira__search", jira(), PermissionMode::Plan), Outcome::Deny);
+    assert_eq!(judged("mcp__board__search", board(), PermissionMode::Plan), Outcome::Deny);
     let edit = vec![Effect::WritePath(place("/work/rocket/src/a.rs"))];
     assert_eq!(judged("Write", edit, PermissionMode::Auto), Outcome::Allow);
 }
@@ -222,8 +222,8 @@ fn always_allowing_learns_the_command_prefix_the_site_or_the_tool() {
     let page = vec![Effect::Remote { server: probe }, Effect::Fetch { host: Some("www.gov.br".into()) }];
     assert_eq!(learned("mcp__p__open", page), [Grant::Site("www.gov.br".into())]);
     assert_eq!(
-        learned("mcp__jira__search", vec![Effect::Remote { server: "jira".into() }]),
-        [Grant::Tool("mcp__jira__search".into())]
+        learned("mcp__board__search", vec![Effect::Remote { server: "board".into() }]),
+        [Grant::Tool("mcp__board__search".into())]
     );
     let mut list = Allowed::default();
     assert!(list.add(Grant::Site("https://Docs.rs/serde".into())));
@@ -267,7 +267,7 @@ fn suggestions_are_read_from_rules_and_the_risky_ones_dropped() {
         {"rule":"Bash","why":"x"},
         {"rule":"Site(docs.rs)","why":"docs"},
         {"rule":"WebFetch(domain:*.gov.br)","why":"gov"},
-        {"rule":"mcp__tracker__*","why":"tracker"},
+        {"rule":"mcp__desk__*","why":"desk"},
         {"rule":"mcp__*","why":"x"},
         {"rule":"Bash(other test:*)","why":"repetida"}
     ]}"#;
@@ -275,7 +275,7 @@ fn suggestions_are_read_from_rules_and_the_risky_ones_dropped() {
     let rules: Vec<String> = parse_suggestions(answer, &runners).iter().map(|s| s.grant.rule()).collect();
     assert_eq!(
         rules,
-        ["Bash(tool verify run:*)", "Bash(other test:*)", "Site(docs.rs)", "Site(*.gov.br)", "mcp__tracker__*"]
+        ["Bash(tool verify run:*)", "Bash(other test:*)", "Site(docs.rs)", "Site(*.gov.br)", "mcp__desk__*"]
     );
     let lone = r#"{"rules":[{"rule":"Bash(tool:*)"}]}"#;
     assert_eq!(parse_suggestions(lone, &[]).len(), 1, "only a declared runner is refused alone");
@@ -285,10 +285,10 @@ fn suggestions_are_read_from_rules_and_the_risky_ones_dropped() {
 #[test]
 fn a_tool_rule_must_name_a_tool_and_a_new_rule_can_go_first() {
     let mut list = Allowed::of([Grant::Command("ls".into())]);
-    for bad in ["qualquer coisa", "mcp__", "mcp__jira", "mcp____x", "web fetch", "rm -rf"] {
+    for bad in ["qualquer coisa", "mcp__", "mcp__board", "mcp____x", "web fetch", "rm -rf"] {
         assert!(!list.add(Grant::Tool(bad.into())), "{bad}");
     }
-    for good in ["WebSearch", "mcp__jira__search", "mcp__atlassian__*", "mcp__big_probe__get_page*"] {
+    for good in ["WebSearch", "mcp__board__search", "mcp__notes__*", "mcp__big_probe__get_page*"] {
         assert!(list.add(Grant::Tool(good.into())), "{good}");
     }
     assert!(list.add_first(Grant::Site("docs.rs".into())));

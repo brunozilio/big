@@ -31,11 +31,11 @@ mod tests {
     use super::*;
 
     const SOURCE: &str = r#"export function provider() {
-  return { schema_version: 2, key: "acme", name: "Acme", capabilities: ["tracker"], auth: { kind: "token", fields: [], form: "bearer" }, actions: [] };
+  return { schema_version: 2, key: "acme", name: "Acme", capabilities: ["desk"], auth: { kind: "token", fields: [], form: "bearer" }, actions: [] };
 }
 export function events({ language }) {
-  return [{ name: "acme.ticket.opened", label: language === "en" ? "Ticket opened" : "Ticket aberto", capability: "tracker", source: "issue",
-    aliases: ["tracker.issue.created"], schema: { type: "object", properties: { title: { type: "string" } } }, filters: ["title"] }];
+  return [{ name: "acme.ticket.opened", label: language === "en" ? "Ticket opened" : "Ticket aberto", capability: "desk", source: "issue",
+    aliases: ["desk.issue.created"], schema: { type: "object", properties: { title: { type: "string" } } }, filters: ["title"] }];
 }
 export function poll() { return { events: [], cursor: "" }; }
 export function call() { return {}; }
@@ -62,7 +62,7 @@ export function accounts() { return []; }
         assert_eq!(event["name"], "acme.ticket.opened");
         assert_eq!(event["label"], "Ticket opened");
         assert_eq!(event["filters"], json!(["title"]));
-        assert_eq!(event["aliases"], json!(["tracker.issue.created"]));
+        assert_eq!(event["aliases"], json!(["desk.issue.created"]));
         assert_eq!((event["cadence"].as_str(), event["backfill"].as_str()), (Some("poll"), Some("none")));
         let platform = listed["platform"].as_array().expect("platform");
         assert!(platform.iter().any(|event| event["name"] == "item.step.finished"));

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 pub const KEY: &str = "forge-fake";
 pub const REPO: &str = "acme/app";
-const CI: &str = "ci";
+const TRIAL: &str = "trial";
 const DEPLOY: &str = "deploy";
 
 #[derive(Debug, Clone)]
@@ -26,7 +26,7 @@ pub struct Pull {
 
 #[derive(Debug, Clone)]
 pub struct Review {
-    pub pr: String,
+    pub bid: String,
     pub verdict: String,
     pub body: String,
     pub lines: Vec<Value>,
@@ -35,7 +35,7 @@ pub struct Review {
 #[derive(Debug, Clone)]
 pub struct Thread {
     pub id: String,
-    pub pr: String,
+    pub bid: String,
     pub path: Value,
     pub line: Value,
     pub body: Value,
@@ -45,7 +45,7 @@ pub struct Thread {
 #[derive(Debug, Clone)]
 pub struct Run {
     pub repo: String,
-    pub pipeline: String,
+    pub belt: String,
     pub head: String,
     pub state: String,
 }
@@ -54,7 +54,7 @@ pub struct Run {
 pub struct State {
     pub pulls: Vec<Pull>,
     pub runs: Vec<Run>,
-    pub ci: VecDeque<String>,
+    pub trial: VecDeque<String>,
     pub ci_running: bool,
     pub merges: usize,
     pub reviews: Vec<Review>,
@@ -87,17 +87,17 @@ impl Forge {
     }
 
     pub fn ci_runs(&self) -> usize {
-        self.state().runs.iter().filter(|run| run.pipeline == CI).count()
+        self.state().runs.iter().filter(|run| run.belt == TRIAL).count()
     }
 
     pub fn fail_next_ci(&self) {
-        self.state().ci.push_back("failed".into());
+        self.state().trial.push_back("failed".into());
     }
 
     pub fn finish_ci(&self, state: &str) {
         let mut kept = self.state();
         kept.ci_running = false;
-        for run in kept.runs.iter_mut().filter(|run| run.pipeline == CI && run.state == "running") {
+        for run in kept.runs.iter_mut().filter(|run| run.belt == TRIAL && run.state == "running") {
             state.clone_into(&mut run.state);
         }
     }
@@ -111,7 +111,7 @@ impl Forge {
 
     pub fn approve_deploy(&self) {
         let mut kept = self.state();
-        for run in kept.runs.iter_mut().filter(|run| run.pipeline == DEPLOY && run.state == "waiting") {
+        for run in kept.runs.iter_mut().filter(|run| run.belt == DEPLOY && run.state == "waiting") {
             run.state = "passed".into();
         }
     }
@@ -142,12 +142,12 @@ fn pull_json(pull: &Pull, created: bool) -> Value {
 }
 
 fn find<'a>(state: &'a mut State, args: &Value) -> Result<&'a mut Pull, ActionError> {
-    let wanted = text(args, "pr").unwrap_or_default().to_owned();
+    let wanted = text(args, "bid").unwrap_or_default().to_owned();
     state
         .pulls
         .iter_mut()
         .find(|pull| pull.reference == wanted)
-        .ok_or_else(|| ActionError::permanent("no pull request"))
+        .ok_or_else(|| ActionError::permanent("no proposal"))
 }
 
 fn open(state: &mut State, args: &Value) -> Value {
@@ -177,32 +177,32 @@ fn merge(state: &mut State, args: &Value) -> Result<Value, ActionError> {
     pull.sha = Some(sha.clone());
     let repo = pull.repo.clone();
     state.merges += 1;
-    state.runs.push(Run { repo, pipeline: DEPLOY.into(), head: sha.clone(), state: "waiting".into() });
+    state.runs.push(Run { repo, belt: DEPLOY.into(), head: sha.clone(), state: "waiting".into() });
     Ok(json!({ "merged": true, "sha": sha }))
 }
 
 fn review(state: &mut State, args: &Value) -> Value {
-    let pr = text(args, "pr").unwrap_or_default().to_owned();
+    let bid = text(args, "bid").unwrap_or_default().to_owned();
     let verdict = text(args, "verdict").unwrap_or("comment").to_owned();
     let lines = args["lines"].as_array().cloned().unwrap_or_default();
     if verdict != "approve" {
         for line in &lines {
             let id = format!("T{}", state.threads.len() + 1);
             let (path, at, body) = (line["path"].clone(), line["line"].clone(), line["body"].clone());
-            state.threads.push(Thread { id, pr: pr.clone(), path, line: at, body, resolved: false });
+            state.threads.push(Thread { id, bid: bid.clone(), path, line: at, body, resolved: false });
         }
     }
     let body = text(args, "body").unwrap_or_default().to_owned();
-    state.reviews.push(Review { pr, verdict: verdict.clone(), body, lines });
+    state.reviews.push(Review { bid, verdict: verdict.clone(), body, lines });
     json!({ "id": format!("R{}", state.reviews.len()), "verdict": verdict, "created": true })
 }
 
 fn threads(state: &State, args: &Value) -> Value {
-    let pr = text(args, "pr").unwrap_or_default();
+    let bid = text(args, "bid").unwrap_or_default();
     let listed: Vec<Value> = state
         .threads
         .iter()
-        .filter(|thread| thread.pr == pr)
+        .filter(|thread| thread.bid == bid)
         .map(|thread| {
             json!({ "thread": thread.id, "path": thread.path, "line": thread.line, "body": thread.body,
                 "resolved": thread.resolved, "outdated": false, "author": "você" })
@@ -223,13 +223,13 @@ fn resolve(state: &mut State, args: &Value) -> Value {
 }
 
 fn run_json(at: usize, run: &Run) -> Value {
-    json!({ "ref": format!("run-{at}"), "state": run.state, "pipeline": run.pipeline, "head": run.head,
+    json!({ "ref": format!("run-{at}"), "state": run.state, "belt": run.belt, "head": run.head,
         "url": format!("https://code.test/{}/runs/{at}", run.repo), "jobs": [] })
 }
 
-fn listed(state: &State, repo: &str, head: &str, pipeline: &str) -> Value {
+fn listed(state: &State, repo: &str, head: &str, belt: &str) -> Value {
     let found = state.runs.iter().enumerate().rev();
-    let chosen = found.filter(|(_, run)| run.repo == repo && run.head == head && run.pipeline == pipeline);
+    let chosen = found.filter(|(_, run)| run.repo == repo && run.head == head && run.belt == belt);
     Value::Array(chosen.map(|(at, run)| run_json(at, run)).collect())
 }
 
@@ -240,9 +240,9 @@ fn runs(state: &mut State, args: &Value) -> Value {
         return deploys;
     }
     let first = if state.ci_running { "running".to_owned() } else { "passed".to_owned() };
-    let outcome = state.ci.pop_front().unwrap_or(first);
-    state.runs.push(Run { repo: repo.clone(), pipeline: CI.into(), head: head.clone(), state: outcome });
-    listed(state, &repo, &head, CI)
+    let outcome = state.trial.pop_front().unwrap_or(first);
+    state.runs.push(Run { repo: repo.clone(), belt: TRIAL.into(), head: head.clone(), state: outcome });
+    listed(state, &repo, &head, TRIAL)
 }
 
 fn run_at<'a>(state: &'a mut State, args: &Value) -> Result<(usize, &'a mut Run), ActionError> {
@@ -254,7 +254,7 @@ fn run_at<'a>(state: &'a mut State, args: &Value) -> Result<(usize, &'a mut Run)
 
 fn pending(state: &mut State, args: &Value) -> Result<Value, ActionError> {
     let (_, run) = run_at(state, args)?;
-    if run.pipeline == DEPLOY && run.state == "waiting" {
+    if run.belt == DEPLOY && run.state == "waiting" {
         return Ok(json!([{ "id": "production", "environment": "production", "canApprove": true }]));
     }
     Ok(json!([]))
@@ -272,18 +272,18 @@ fn decide(state: &mut State, args: &Value) -> Result<Value, ActionError> {
 
 fn answer(state: &mut State, action: &str, args: &Value) -> Result<Value, ActionError> {
     match action {
-        "code.open_pull_request" => Ok(open(state, args)),
-        "code.pull_request" => find(state, args).map(|pull| pull_json(pull, false)),
+        "code.open_proposal" => Ok(open(state, args)),
+        "code.proposal" => find(state, args).map(|pull| pull_json(pull, false)),
         "code.merge" => merge(state, args),
         "code.submit_review" => Ok(review(state, args)),
         "code.review_comments" => Ok(threads(state, args)),
         "code.resolve_thread" => Ok(resolve(state, args)),
         "code.files_diff" => Ok(json!([])),
-        "pipelines.runs" => Ok(runs(state, args)),
-        "pipelines.run" => run_at(state, args).map(|(at, run)| run_json(at, run)),
-        "pipelines.job_log" => Ok(json!({ "text": "erro: um teste falhou" })),
-        "pipelines.pending_deployments" => pending(state, args),
-        "pipelines.review_deployment" => decide(state, args),
+        "belts.runs" => Ok(runs(state, args)),
+        "belts.run" => run_at(state, args).map(|(at, run)| run_json(at, run)),
+        "belts.job_log" => Ok(json!({ "text": "erro: um teste falhou" })),
+        "belts.pending_deployments" => pending(state, args),
+        "belts.review_deployment" => decide(state, args),
         other => Err(ActionError::permanent(format!("the fake forge does not know {other}"))),
     }
 }
@@ -295,7 +295,7 @@ impl Provider for Forge {
             key: ProviderKey::from(KEY),
             name: "Forge".into(),
             logo: "<svg/>".into(),
-            capabilities: vec![Capability::from("code"), Capability::from("pipelines")],
+            capabilities: vec![Capability::from("code"), Capability::from("belts")],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -305,7 +305,7 @@ impl Provider for Forge {
                 start_fields: Vec::new(),
                 dialect: Dialect::Form,
             }),
-            actions: [super::declared("code"), super::declared("pipelines")].concat(),
+            actions: [super::declared("code"), super::declared("belts")].concat(),
         }
     }
 

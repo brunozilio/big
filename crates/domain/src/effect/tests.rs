@@ -79,7 +79,7 @@ fn the_idempotency_key_reads_item_step_branch_seq_attempt() {
 #[test]
 fn effects_round_trip_through_json_with_a_type_tag() {
     let call = Call {
-        capability: "tracker".into(),
+        capability: "desk".into(),
         action: "transition".into(),
         connection: None,
         args: json!({"to": "Doing"}),

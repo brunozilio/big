@@ -112,11 +112,11 @@ async fn an_item_runs_waits_for_the_human_and_is_delivered() {
 
     let delivered = world.until("delivered", |item| item["group"] == "delivered").await;
     assert!(delivered["doneAt"].is_string());
-    assert_eq!(delivered["references"][0]["url"], "https://tracker.test/K-1", "the reference the step reported");
+    assert_eq!(delivered["references"][0]["url"], "https://desk.test/K-1", "the reference the step reported");
     assert_eq!(delivered["references"][0]["name"], "Fake");
     assert_eq!(delivered["output"]["key"], "o/r#3");
     assert_eq!(delivered["output"]["connection"], "c1");
-    assert!(world.provider.calls.lock().expect("calls").iter().any(|(action, _)| action == "tracker.issue"));
+    assert!(world.provider.calls.lock().expect("calls").iter().any(|(action, _)| action == "desk.issue"));
 
     let rerun = world.send(Method::POST, &format!("/api/items/{id}/rerun"), Some(json!({ "step": "approve" }))).await;
     assert_eq!(rerun.0, StatusCode::NO_CONTENT, "{}", rerun.1);
@@ -262,12 +262,12 @@ async fn connections_list_sign_in_with_a_device_choose_an_account_and_disconnect
     let listed = world.get("/api/connections").await;
     assert_eq!(listed["providers"][0]["key"], "fake");
     assert_eq!(listed["providers"][0]["signIn"], "device");
-    assert_eq!(listed["providers"][0]["group"], "tracker");
+    assert_eq!(listed["providers"][0]["group"], "desk");
     assert_eq!(
         listed["connections"][0],
         json!({
             "id": "c1", "provider": "fake", "label": "Fake", "account": "eu",
-            "capabilities": ["tracker", "code", "pipelines"], "status": "ok",
+            "capabilities": ["desk", "code", "belts"], "status": "ok",
         })
     );
     let bindings = &listed["providers"][1]["bindings"];
@@ -315,21 +315,21 @@ async fn the_page_s_calls_reach_the_connection_as_declared_and_come_back_as_answ
     let world = World::new().await;
     let call = |action: &str, args: Value| json!({ "action": action, "args": args });
     let send = |action: &str, args: Value| world.send(Method::POST, "/api/connections/c1/call", Some(call(action, args)));
-    let issue = send("tracker.issue", json!({ "issue": "K-1" })).await;
+    let issue = send("desk.issue", json!({ "issue": "K-1" })).await;
     assert_eq!(issue.0, StatusCode::OK, "{}", issue.1);
-    assert_eq!(issue.1["url"], "https://tracker.test/K-1");
+    assert_eq!(issue.1["url"], "https://desk.test/K-1");
     assert_eq!(issue.1["ref"], "K-1", "the connector's answer, not reshaped by the core");
-    let projects = send("tracker.projects", json!({})).await;
+    let projects = send("desk.projects", json!({})).await;
     assert_eq!(projects.0, StatusCode::OK, "{}", projects.1);
     assert_eq!(projects.1[1], json!({ "id": "2", "key": "OPS", "name": "Operações" }));
-    let files = send("code.files_diff", json!({ "pr": "o/r#3" })).await.1;
+    let files = send("code.files_diff", json!({ "bid": "o/r#3" })).await.1;
     assert_eq!(files[0]["path"], "a.rs");
     let sent = world.provider.calls.lock().expect("calls").clone();
-    assert!(sent.iter().any(|(action, args)| action == "tracker.issue" && args["issue"] == "K-1"));
+    assert!(sent.iter().any(|(action, args)| action == "desk.issue" && args["issue"] == "K-1"));
     let unknown = send("x.y", json!({})).await;
     assert_eq!(unknown.0, StatusCode::BAD_REQUEST);
     let missing =
-        world.send(Method::POST, "/api/connections/zz/call", Some(call("tracker.issue", json!({ "issue": "K" })))).await;
+        world.send(Method::POST, "/api/connections/zz/call", Some(call("desk.issue", json!({ "issue": "K" })))).await;
     assert_eq!(missing.0, StatusCode::NOT_FOUND);
 }
 
@@ -491,13 +491,13 @@ async fn a_connection_saved_without_its_choice_learns_the_only_one_and_a_sign_in
         provider: "picky".into(),
         label: "Picky".into(),
         account: Some("Picky".into()),
-        capabilities: vec!["tracker".into()],
+        capabilities: vec!["desk".into()],
         settings: json!({}),
     };
     world.store.save_connection(&record).expect("connection");
     let grant = connectors::Grant::bearer("tok");
     world.connectors.keeper().store().save(&domain::connection::ConnectionId::from("c2"), &grant).await.expect("grant");
-    let call = json!({ "action": "tracker.search", "args": { "query": "x" } });
+    let call = json!({ "action": "desk.search", "args": { "query": "x" } });
     let found = world.send(Method::POST, "/api/connections/c2/call", Some(call)).await;
     assert_eq!(found.0, StatusCode::OK, "{}", found.1);
     assert_eq!(found.1["issues"][0]["title"], "only.test");
@@ -584,7 +584,7 @@ async fn an_api_token_connects_without_a_browser_and_is_kept_without_expiry() {
     let listed = world.get("/api/connections").await;
     let web = listed["providers"].as_array().and_then(|all| all.iter().find(|p| p["key"] == "web")).cloned();
     let main = web.as_ref().map(|web| web["offers"].clone()).unwrap_or_default();
-    assert_eq!(main, json!({ "capabilities": ["tracker"], "actions": 1 }), "the main way says what it offers");
+    assert_eq!(main, json!({ "capabilities": ["desk"], "actions": 1 }), "the main way says what it offers");
     let alternative = web.map(|web| web["alternatives"][0].clone()).unwrap_or_default();
     assert_eq!(alternative["offers"], json!({ "capabilities": ["Código"], "actions": 1 }), "named by the connector");
     assert_eq!(alternative["signIn"], "token", "{alternative}");
@@ -620,9 +620,9 @@ async fn an_api_token_connects_without_a_browser_and_is_kept_without_expiry() {
         provider: domain::connection::ProviderKey::from("web"),
         label: record.label.clone(),
         account: String::new(),
-        capabilities: ["tracker", "code"].map(domain::connection::Capability::from).to_vec(),
+        capabilities: ["desk", "code"].map(domain::connection::Capability::from).to_vec(),
     };
-    let refused = world.connectors.call(&connection, &json!({}), "tracker.search", &json!({}), "k1").await;
+    let refused = world.connectors.call(&connection, &json!({}), "desk.search", &json!({}), "k1").await;
     assert!(refused.is_err_and(|error| error.message.contains("not offered")));
     assert!(world.connectors.call(&connection, &json!({}), "code.repos", &json!({}), "k2").await.is_ok());
 }
@@ -703,9 +703,9 @@ async fn a_new_item_needs_no_issue_and_keeps_the_base_branch_chosen_per_reposito
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its_repository() {
+async fn a_proposal_origin_is_read_through_the_code_connection_and_finds_its_repository() {
     let world = World::new().await;
-    let alone = json!({ "text": "", "sources": [{ "kind": "pull_request", "connection": "c1", "subject": "3" }] });
+    let alone = json!({ "text": "", "sources": [{ "kind": "proposal", "connection": "c1", "subject": "3" }] });
     let (status, item) = world.send(Method::POST, "/api/items", Some(alone.clone())).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(kept(&world, &item)["git"], json!({ "": { "base": "main", "head": "h" } }), "the only repository");
@@ -716,14 +716,14 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
 
     let (app, repository) = application(&world, "o/r").await;
     let body = json!({
-        "text": "", "sources": [{ "kind": "pull_request", "connection": null, "subject": "3" }],
+        "text": "", "sources": [{ "kind": "proposal", "connection": null, "subject": "3" }],
         "model": "auto", "attachments": [],
     });
     let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
-    assert_eq!(item["title"], "PR");
-    assert_eq!(item["workflow"], "reviews", "the workflow that accepts pull requests");
-    assert_eq!(item["sources"][0]["kind"], "pull_request");
+    assert_eq!(item["title"], "proposal");
+    assert_eq!(item["workflow"], "reviews", "the workflow that accepts proposals");
+    assert_eq!(item["sources"][0]["kind"], "proposal");
     assert_eq!(item["sources"][0]["key"], "o/r#3");
     assert_eq!(item["sources"][0]["repository"], repository);
     assert_eq!(item["output"]["key"], "o/r#3");
@@ -735,11 +735,11 @@ async fn a_pull_request_origin_is_read_through_the_code_connection_and_finds_its
     assert_eq!(input["git"][&repository]["head"], "h");
     assert!(input["issue"].is_null());
     let asked = world.provider.calls.lock().expect("calls").clone();
-    assert!(asked.iter().any(|(action, args)| action == "code.pull_request" && args["pr"] == "3"));
+    assert!(asked.iter().any(|(action, args)| action == "code.proposal" && args["bid"] == "3"));
 
     let chosen = json!({
         "text": "Revisar", "workflow": "default", "attachments": [],
-        "sources": [{ "kind": "pull_request", "subject": "3" }, { "kind": "issue", "connection": "c1", "subject": "K-1" }],
+        "sources": [{ "kind": "proposal", "subject": "3" }, { "kind": "issue", "connection": "c1", "subject": "K-1" }],
     });
     let (status, item) = world.send(Method::POST, "/api/items", Some(chosen)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
@@ -826,7 +826,7 @@ async fn btw_becomes_an_item_that_talks_in_the_application_folder_until_it_is_cl
     assert_eq!(asked.policy.permission, domain::PermissionMode::Plan);
     let waiting = world.until("talking", |item| item["group"] == "you").await;
     assert_eq!(waiting["status"], "Conversando");
-    assert!(kept(&world, &waiting).get("issue").is_none(), "no tracker issue");
+    assert!(kept(&world, &waiting).get("issue").is_none(), "no desk issue");
     let closed = json!({ "action": "close", "payload": null });
     let answered = world.send(Method::POST, &format!("/api/items/{id}/steps/aside/input"), Some(closed)).await;
     assert_eq!(answered.0, StatusCode::NO_CONTENT, "{}", answered.1);
@@ -997,7 +997,7 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
     assert_eq!(found.0, StatusCode::OK, "{}", found.1);
     assert_eq!(found.1, json!([{ "key": "K-1", "title": "Corrigir", "detail": "", "badge": false, "default": false, "muted": false }]));
     let sent = world.provider.calls.lock().expect("calls").clone();
-    assert!(sent.iter().any(|(action, args)| action == "tracker.search" && args["project"] == "OPS" && args["query"] == "corr"));
+    assert!(sent.iter().any(|(action, args)| action == "desk.search" && args["project"] == "OPS" && args["query"] == "corr"));
     let undeclared = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "branch", "query": "" })))).await;
     assert_eq!(undeclared.0, StatusCode::BAD_REQUEST);
     let unknown = world.send(Method::POST, "/api/connections/c1/call", Some(call(json!({ "pick": "nada" })))).await;

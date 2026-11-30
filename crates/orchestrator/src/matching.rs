@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn an_event_filter_looks_at_the_data_and_the_envelope() {
-        let event = json!({"kind": "pipelines.run.finished", "subject": "r1", "data": {"run": "r1", "to": "Feito"}});
+        let event = json!({"kind": "belts.run.finished", "subject": "r1", "data": {"run": "r1", "to": "Feito"}});
         assert!(event_matches(&json!({"run": "r1"}), &event));
         assert!(event_matches(&json!({"subject": "r1", "to": "Feito"}), &event));
         assert!(!event_matches(&json!({"run": "r2"}), &event));

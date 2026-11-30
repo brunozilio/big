@@ -3,9 +3,9 @@
     {
       "account": "eu",
       "capabilities": [
-        "tracker",
+        "desk",
         "code",
-        "pipelines"
+        "belts"
       ],
       "id": "c1",
       "label": "Fake",
@@ -22,7 +22,7 @@
       "custom": false,
       "description": "Sua conta Fake",
       "fields": [],
-      "group": "tracker",
+      "group": "desk",
       "key": "fake",
       "logo": "<svg/>",
       "multiple": true,
@@ -30,9 +30,9 @@
       "offers": {
         "actions": 14,
         "capabilities": [
-          "tracker",
+          "desk",
           "code",
-          "pipelines"
+          "belts"
         ]
       },
       "picks": [
@@ -41,7 +41,7 @@
           "becomes": {
             "source": "task"
           },
-          "capability": "tracker",
+          "capability": "desk",
           "empty": null,
           "excludes": [],
           "icon": null,
@@ -56,7 +56,7 @@
           "badge": null,
           "becomes": {
             "resolve": {
-              "action": "tracker.issue",
+              "action": "desk.issue",
               "args": {
                 "issue": "{subject}"
               },
@@ -67,7 +67,7 @@
             },
             "source": "issue"
           },
-          "capability": "tracker",
+          "capability": "desk",
           "empty": null,
           "excludes": [],
           "icon": null,
@@ -82,9 +82,9 @@
           "badge": null,
           "becomes": {
             "resolve": {
-              "action": "code.pull_request",
+              "action": "code.proposal",
               "args": {
-                "pr": "{subject}"
+                "bid": "{subject}"
               },
               "fields": {
                 "base": "base",
@@ -94,14 +94,14 @@
                 "title": "title"
               }
             },
-            "source": "pull_request"
+            "source": "proposal"
           },
           "capability": "code",
           "empty": null,
           "excludes": [],
           "icon": null,
           "key": "pull",
-          "label": "Importar pull request",
+          "label": "Importar proposal",
           "placeholder": null,
           "scope": "repository",
           "searches": false,
@@ -130,7 +130,7 @@
       "alternatives": [],
       "bindings": [
         {
-          "capability": "tracker",
+          "capability": "desk",
           "label": "Picky",
           "multiple": true,
           "order": 10,
@@ -156,7 +156,7 @@
       "custom": false,
       "description": "Sua conta Picky",
       "fields": [],
-      "group": "tracker",
+      "group": "desk",
       "key": "picky",
       "logo": "<svg/>",
       "multiple": true,
@@ -164,7 +164,7 @@
       "offers": {
         "actions": 1,
         "capabilities": [
-          "tracker"
+          "desk"
         ]
       },
       "picks": [],
@@ -219,7 +219,7 @@
           "offers": {
             "actions": 1,
             "capabilities": [
-              "tracker"
+              "desk"
             ]
           },
           "signIn": "oauth",
@@ -231,7 +231,7 @@
       "custom": false,
       "description": "Sua conta Web",
       "fields": [],
-      "group": "tracker",
+      "group": "desk",
       "key": "web",
       "logo": "<svg/>",
       "multiple": true,
@@ -239,7 +239,7 @@
       "offers": {
         "actions": 1,
         "capabilities": [
-          "tracker"
+          "desk"
         ]
       },
       "picks": [
@@ -269,7 +269,7 @@
       "custom": false,
       "description": "Sua conta Handoff",
       "fields": [],
-      "group": "tracker",
+      "group": "desk",
       "key": "handoff",
       "logo": "<svg/>",
       "multiple": true,
@@ -277,7 +277,7 @@
       "offers": {
         "actions": 1,
         "capabilities": [
-          "tracker"
+          "desk"
         ]
       },
       "picks": [],

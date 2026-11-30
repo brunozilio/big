@@ -136,14 +136,14 @@ mod tests {
     fn unattended_surfaces_follow_only_what_the_list_says_and_run_the_rest_as_before() {
         let list = Allowed::of([
             Rule::new(Grant::Tool("mcp__c__x_code_merge".into()), Behavior::Deny),
-            Rule::new(Grant::Tool("mcp__c__x_tracker_comment".into()), Behavior::Ask),
+            Rule::new(Grant::Tool("mcp__c__x_desk_comment".into()), Behavior::Ask),
         ]);
         let denied = PolicyEngine::unattended(&call("mcp__c__x_code_merge"), Some(&list));
         assert_eq!(denied.layer, Some(Layer::List));
         assert!(denied.verdict.denies());
-        let asked = PolicyEngine::unattended(&call("mcp__c__x_tracker_comment"), Some(&list));
+        let asked = PolicyEngine::unattended(&call("mcp__c__x_desk_comment"), Some(&list));
         assert_eq!(asked.verdict, Verdict::Ask { reason: Reason::Listed, rememberable: false });
-        assert_eq!(PolicyEngine::unattended(&call("mcp__c__x_tracker_issue"), Some(&list)), Decision::allow());
+        assert_eq!(PolicyEngine::unattended(&call("mcp__c__x_desk_issue"), Some(&list)), Decision::allow());
         assert_eq!(PolicyEngine::unattended(&call("mcp__c__x_code_merge"), None), Decision::allow());
     }
 

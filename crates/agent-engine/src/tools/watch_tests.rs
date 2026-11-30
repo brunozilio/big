@@ -13,7 +13,7 @@ struct Status {
 
 impl Tool for Status {
     fn spec(&self) -> ToolSpec {
-        ToolSpec { name: "mcp__jira__get".into(), description: String::new(), schema: json!({"type":"object"}) }
+        ToolSpec { name: "mcp__board__get".into(), description: String::new(), schema: json!({"type":"object"}) }
     }
 
     fn effects(&self, _input: &Value, _workspace: &Workspace) -> Vec<crate::tools::Effect> {
@@ -35,7 +35,7 @@ impl Tool for Status {
 }
 
 fn watching(until: Value) -> Watching {
-    let mut input = json!({ "tool": "mcp__jira__get", "path": "status", "description": "KAN-1" });
+    let mut input = json!({ "tool": "mcp__board__get", "path": "status", "description": "KAN-1" });
     if let (Some(input), Some(until)) = (input.as_object_mut(), until.as_object()) {
         input.extend(until.clone());
     }
@@ -91,7 +91,7 @@ fn a_stopped_watch_says_nothing_and_only_its_client_can_stop_it() {
     let (_dir, workspace) = workspace(9303);
     let tool = Arc::new(Status { answers: vec!["Open"], calls: AtomicUsize::new(0) });
     let id = start(watching(json!({ "equals": "Done" })), tool, &workspace);
-    assert_eq!(list(9303), [(id.clone(), "mcp__jira__get every 0s until `status` equals \"Done\"".to_owned())]);
+    assert_eq!(list(9303), [(id.clone(), "mcp__board__get every 0s until `status` equals \"Done\"".to_owned())]);
     assert_eq!(stop(9399, &id), None);
     assert!(stop(9303, &id).is_some());
     std::thread::sleep(Duration::from_millis(100));

@@ -243,7 +243,7 @@ mod tests {
 
 workflow({
   name: "plan",
-  triggers: [on("tracker.issue.created")],
+  triggers: [on("desk.issue.created")],
   async run(ctx, item) {
     const plan = await ctx.agent("planner", `planeje ${item.title}`);
     return { plan: plan.text };
@@ -346,7 +346,7 @@ workflow({
     const other = await ctx.agent("developer", "d");
     let failed = null;
     try {
-      await ctx.call("tracker", "issue", { issue: item.issue });
+      await ctx.call("desk", "issue", { issue: item.issue });
     } catch (error) {
       failed = String(error && error.message ? error.message : error);
     }
@@ -374,7 +374,7 @@ workflow({
                 { "$match": { "args": { "name": "planner" } }, "$replies": [{ "text": "um" }, { "text": "dois" }] },
                 { "$reply": { "text": "outro" } }
             ] },
-            "tracker.issue": { "$error": "fora do ar" },
+            "desk.issue": { "$error": "fora do ar" },
             "event": { "$unanswered": true },
             "*": { "action": "ok", "values": {}, "by": "ana" }
         }));
@@ -404,7 +404,7 @@ workflow({
 
     #[test]
     fn a_pattern_matches_part_of_an_object_and_any_element_of_a_list() {
-        let command = json!({ "kind": "wait.human", "args": { "view": [{ "type": "markdown" }, { "type": "review", "change": "PR-7" }] } });
+        let command = json!({ "kind": "wait.human", "args": { "view": [{ "type": "markdown" }, { "type": "review", "change": "proposal-7" }] } });
         assert!(matches(&json!({ "args": { "view": [{ "type": "review" }] } }), &command));
         assert!(!matches(&json!({ "args": { "view": [{ "type": "merge" }] } }), &command));
         assert!(!matches(&json!({ "step": "review" }), &command), "a missing field does not match");

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::trace::{Style, Trace, short};
 
-const DEFAULT_ITEM: &str = r#"{"id":"i1","title":"exemplo","issue":"T-1"}"#;
+const DEFAULT_ITEM: &str = r#"{"id":"i1","title":"exemplo"}"#;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {

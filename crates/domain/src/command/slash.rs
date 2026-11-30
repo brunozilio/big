@@ -63,7 +63,7 @@ mod tests {
     fn only_a_command_shaped_first_word_is_a_slash_name() {
         assert_eq!(slash_name("/mode sideways"), Some("mode"));
         assert_eq!(slash_name("  /plugin:review now"), Some("plugin:review"));
-        assert_eq!(slash_name("/mcp__jira__search bugs"), Some("mcp__jira__search"));
+        assert_eq!(slash_name("/mcp__board__search bugs"), Some("mcp__board__search"));
         assert_eq!(slash_name("/Users/me/notes.txt what is this?"), None, "a path is a prompt");
         assert_eq!(slash_name("/"), None);
         assert_eq!(slash_name("fix /tmp"), None);

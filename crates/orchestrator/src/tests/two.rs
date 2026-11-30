@@ -13,7 +13,7 @@ export default workflow({
   name: "leaking",
   async run(ctx) {
     const issue = await ctx.call("desk", "issue", { key: "K-1" });
-    const runs = await ctx.call("line", "runs", { pipeline: "deploy" });
+    const runs = await ctx.call("line", "runs", { belt: "deploy" });
     try {
       const sent = await ctx.call("code", "comment", { repository: "public", text: issue.title, runs: runs.count });
       return { sent: sent.n };
@@ -119,7 +119,7 @@ export default workflow({
   name: "twice",
   async run(ctx) {
     const issue = await ctx.call("desk", "issue", { key: "K-1" });
-    const runs = await ctx.call("line", "runs", { pipeline: "deploy" });
+    const runs = await ctx.call("line", "runs", { belt: "deploy" });
     const first = await ctx.call("code", "comment", { repository: "public", text: issue.title, runs: runs.count });
     const second = await ctx.call("code", "comment", { repository: "public", text: "again", runs: runs.count });
     return { first: first.n, second: second.n };

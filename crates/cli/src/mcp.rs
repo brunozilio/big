@@ -169,11 +169,11 @@ mod tests {
         let args = Args {
             resources: vec!["memory".into(), "browser".into()],
             project: Some("/repo".into()),
-            connection: Some("Jira Prod".into()),
+            connection: Some("Board Prod".into()),
         };
         let mut bridge = Bridge::new(args, data.path().to_path_buf());
         assert_eq!((bridge.resources.as_str(), bridge.project.as_str()), ("memory,browser", "/repo"));
-        assert_eq!(bridge.connection.as_deref(), Some("Jira Prod"));
+        assert_eq!(bridge.connection.as_deref(), Some("Board Prod"));
         let answer = bridge.relay(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#).expect("reply");
         assert_eq!(answer["id"], 1);
         assert!(answer["error"]["message"].as_str().unwrap_or_default().contains("not running"));

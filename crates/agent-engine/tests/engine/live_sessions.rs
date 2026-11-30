@@ -167,7 +167,7 @@ fn serving(project: &Project) -> PathBuf {
     let started = project.home.path().join("started");
     project.project_file("server.sh", SERVER);
     let args = [project.repo.path().join("server.sh").display().to_string(), started.display().to_string()];
-    let config = json!({"mcpServers": {"jira": {"command": "/bin/sh", "args": args}}});
+    let config = json!({"mcpServers": {"board": {"command": "/bin/sh", "args": args}}});
     project.project_file(&format!("{}/mcp.json", brand::DIR), &config.to_string());
     started
 }
@@ -185,7 +185,7 @@ fn running(pid: &str) -> bool {
 }
 
 fn offered(model: &ScriptedModel) -> bool {
-    agent_engine::tools::repl::within_reach(&model.asked()[0].tools).iter().any(|tool| tool == "mcp__jira__ping")
+    agent_engine::tools::repl::within_reach(&model.asked()[0].tools).iter().any(|tool| tool == "mcp__board__ping")
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn a_session_keeps_its_mcp_server_across_runs_and_closes_it_when_it_is_turned_of
     assert_eq!(pid.len(), 1, "started once for both runs");
     assert!(running(&pid[0]));
 
-    project.project_file(&format!("{}/settings.local.json", brand::DIR), r#"{"disabledMcpServers": ["jira"]}"#);
+    project.project_file(&format!("{}/settings.local.json", brand::DIR), r#"{"disabledMcpServers": ["board"]}"#);
     run(&engine, &project.request("three", Some(&session)));
 
     assert!(!offered(&project.models[2]), "turned off between runs");

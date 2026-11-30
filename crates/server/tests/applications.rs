@@ -44,7 +44,7 @@ async fn applications_are_created_changed_checked_and_removed() {
     let world = World::new().await;
     let (web, api) = (folder(&world, "web"), folder(&world, "api"));
     let body = json!({
-        "name": " Loja ", "bindings": { "tracker": { "connection": "c1", "value": "APP" } },
+        "name": " Loja ", "bindings": { "desk": { "connection": "c1", "value": "APP" } },
         "repositories": [
             { "bindings": { "code": { "connection": "c1", "value": "acme/web" } }, "directory": web, "run": [" bun api ", "bun web", ""],
               "verify": ["bun test", " "], "e2e": [" npx cypress run ", ""], "e2eDirectory": "/e2e/" },
@@ -97,7 +97,7 @@ async fn a_new_item_keeps_a_snapshot_of_its_application_and_its_space() {
     let world = World::new().await;
     let web = support::app_folder(world.dir.path(), "web");
     let body = json!({
-        "name": "Loja", "bindings": { "tracker": { "connection": "c1", "value": "APP" } },
+        "name": "Loja", "bindings": { "desk": { "connection": "c1", "value": "APP" } },
         "repositories": [{ "bindings": { "code": { "connection": "c1", "value": "acme/web" } }, "directory": web, "verify": ["true"] }],
         "env": { "API_TOKEN": "segredo" },
     });
@@ -113,7 +113,7 @@ async fn a_new_item_keeps_a_snapshot_of_its_application_and_its_space() {
     assert!(kept.input["application"].get("env").is_none(), "the variables stay with the application, not in the item");
     assert_eq!(
         kept.input["application"]["repositories"][0]["bindings"]["code"]["capabilities"],
-        json!(["tracker", "code", "pipelines"])
+        json!(["desk", "code", "belts"])
     );
     assert_eq!(kept.input["application"]["repositories"][0]["directory"], json!(web));
 

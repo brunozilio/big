@@ -48,12 +48,12 @@ async fn an_issue_moved_outside_is_put_back_and_a_deploy_approved_outside_lets_t
     let hub = Hub::delivering();
     let server = hub.start().await;
     let id = to_review(&server, "Mudanças por fora").await;
-    assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo"]);
-    hub.tracker.move_outside("K-101", "A fazer");
+    assert_eq!(hub.desk.statuses_of("K-101"), ["Fazendo"]);
+    hub.desk.move_outside("K-101", "A fazer");
     let put_back = ("status".to_owned(), "reapplied".to_owned());
     eventually("the status is put back", || reconciled(&server, &id).contains(&put_back)).await;
-    assert_eq!(hub.tracker.statuses_of("K-101"), ["Fazendo", "Fazendo"]);
-    assert_eq!(hub.tracker.state().issues["K-101"].status, "Fazendo");
+    assert_eq!(hub.desk.statuses_of("K-101"), ["Fazendo", "Fazendo"]);
+    assert_eq!(hub.desk.state().issues["K-101"].status, "Fazendo");
 
     server.input(&id, "review", "approve", json!({ "body": "", "lines": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
@@ -63,19 +63,19 @@ async fn an_issue_moved_outside_is_put_back_and_a_deploy_approved_outside_lets_t
     let done = server.until(&id, "the delivery", |item| item["group"] == "delivered").await;
     assert_eq!(done["status"], "Feito");
     assert!(hub.forge.state().deploy_reviews.is_empty(), "nobody approved through the API");
-    assert_eq!(hub.tracker.state().created, 1);
+    assert_eq!(hub.desk.state().created, 1);
     assert_eq!(hub.forge.pulls_created(), 1);
     assert_eq!(hub.forge.state().merges, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pull_request_closed_outside_reaches_the_item_by_event_and_the_merge_stops_with_you() {
+async fn a_proposal_closed_outside_reaches_the_item_by_event_and_the_merge_stops_with_you() {
     let hub = Hub::delivering();
     let server = hub.start().await;
-    let id = to_review(&server, "PR fechado").await;
+    let id = to_review(&server, "proposal fechado").await;
     hub.forge.close_pull("acme/app#1");
-    e2e::eventually(|| observed(&server, &id).iter().any(|kind| kind == "code.pr.closed").then_some(())).await;
-    assert!(observed(&server, &id).iter().any(|kind| kind == "code.pr.closed"), "{:?}", observed(&server, &id));
+    e2e::eventually(|| observed(&server, &id).iter().any(|kind| kind == "code.bid.closed").then_some(())).await;
+    assert!(observed(&server, &id).iter().any(|kind| kind == "code.bid.closed"), "{:?}", observed(&server, &id));
     server.input(&id, "review", "approve", json!({ "body": "", "lines": [] })).await;
     server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
     server.input(&id, "merge", "merge", json!({ "method": "squash" })).await;
@@ -88,48 +88,48 @@ async fn a_pull_request_closed_outside_reaches_the_item_by_event_and_the_merge_s
     );
     assert_eq!(hub.forge.state().merges, 0);
     assert_eq!(hub.forge.pulls_created(), 1);
-    assert_eq!(hub.tracker.state().created, 1);
+    assert_eq!(hub.desk.state().created, 1);
 }
 
 const LEAN: &str = r#"
 import { workflow, step, chat, markdown, actions } from "sdk";
 import { reconcile } from "../reconcile.js";
 
-const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+const proposal = { schema_version: 1, kind: "bid", url: "url", done: { merged: true }, source: "proposal", via: "code" };
 
 const plan = step({ name: "plan", async run(ctx) {
   const done = await ctx.agent("planner", `Planeje: ${ctx.item.title}`, { mode: "plan" });
   return ctx.pass({ session: done.session });
 } });
 const ticket = step({ name: "ticket", provides: "issue", async run(ctx) {
-  const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
+  const made = await ctx.call("desk", "create_issue", { project: "K", title: ctx.item.title });
   return ctx.pass({ issue: made.ref });
 } });
 const develop = step({ name: "develop", async run(ctx) {
   const done = await ctx.agent("developer", "Implemente", { worktree: ctx.item.branch ?? ctx.item.id });
   return ctx.pass({ session: done.session });
 } });
-const pr = step({ name: "pr", delivers: pullRequest, async run(ctx) {
-  const made = await ctx.call("code", "open_pull_request", { head: ctx.item.branch, title: ctx.item.title });
-  return ctx.pass({ pr: made.ref, url: made.url });
+const bid = step({ name: "bid", delivers: proposal, async run(ctx) {
+  const made = await ctx.call("code", "open_proposal", { head: ctx.item.branch, title: ctx.item.title });
+  return ctx.pass({ bid: made.ref, url: made.url });
 } });
 const merge = step({ name: "merge", async run(ctx) {
   await ctx.waitHuman([markdown("Integrar?"), actions(["merge"])]);
-  const opened = ctx.output("pr");
-  const done = await ctx.call("code", "merge", { pr: opened.pr });
-  return ctx.pass({ pr: opened.pr, url: opened.url, merged: done.merged });
+  const opened = ctx.output("bid");
+  const done = await ctx.call("code", "merge", { bid: opened.bid });
+  return ctx.pass({ bid: opened.bid, url: opened.url, merged: done.merged });
 } });
 
 export default workflow({
   name: "enxuto",
   reconcile,
   statuses: ["Etapa 1", "Etapa 2", "Etapa 3"],
-  steps: [plan({ status: "Etapa 1" }), ticket(), develop({ status: "Etapa 2" }), pr(), merge({ doneStatus: "Etapa 3" })],
+  steps: [plan({ status: "Etapa 1" }), ticket(), develop({ status: "Etapa 2" }), bid(), merge({ doneStatus: "Etapa 3" })],
 });
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_workflow_in_the_repository_changes_the_steps_and_the_statuses_sent_to_the_tracker() {
+async fn a_new_workflow_in_the_repository_changes_the_steps_and_the_statuses_sent_to_the_desk() {
     let hub = Hub::new();
     let server = hub.start().await;
     let old = to_review(&server, "Antes da troca").await;
@@ -139,20 +139,20 @@ async fn a_new_workflow_in_the_repository_changes_the_steps_and_the_statuses_sen
     let server = hub.start().await;
     let kept = server.until(&old, "the old item keeps its own workflow", |item| waiting_on(item, "review")).await;
     assert!(kept["impediment"].is_null(), "{kept}");
-    assert!(kept["steps"].as_array().is_some_and(|steps| steps.iter().any(|step| step["id"] == "ci")), "{kept}");
+    assert!(kept["steps"].as_array().is_some_and(|steps| steps.iter().any(|step| step["id"] == "trial")), "{kept}");
     let id = server.create(new_item("Depois da troca")).await;
     let created = server.item(&id).await;
     let ids: Vec<&str> =
         created["steps"].as_array().expect("steps").iter().filter_map(|step| step["id"].as_str()).collect();
-    assert_eq!(ids, ["plan", "ticket", "develop", "pr", "merge"]);
+    assert_eq!(ids, ["plan", "ticket", "develop", "bid", "merge"]);
     server.approve_plan(&id).await;
     let merging = server.until(&id, "the merge waits", |item| waiting_on(item, "merge")).await;
     assert_eq!(merging["status"], "Etapa 2");
     server.input(&id, "merge", "merge", json!({})).await;
     let done = server.until(&id, "the delivery", |item| item["group"] == "delivered").await;
     assert_eq!(done["status"], "Etapa 3");
-    assert_eq!((done["delivered"]["kind"].clone(), done["delivered"]["done"].clone()), (json!("pr"), json!(true)));
-    let sent = hub.tracker.statuses_of("K-102");
+    assert_eq!((done["delivered"]["kind"].clone(), done["delivered"]["done"].clone()), (json!("bid"), json!(true)));
+    let sent = hub.desk.statuses_of("K-102");
     assert!(sent.ends_with(&["Etapa 2".to_owned(), "Etapa 3".to_owned()]), "{sent:?}");
     assert!(sent.iter().all(|status| status.starts_with("Etapa")), "{sent:?}");
     assert_eq!(hub.forge.state().merges, 1);

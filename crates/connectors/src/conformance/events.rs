@@ -47,7 +47,7 @@ mod tests {
     fn spec() -> EventSpec {
         let declared = json!([{
             "name": "acme.ticket.opened",
-            "capability": "tracker",
+            "capability": "desk",
             "schema": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string" }, "kind": { "type": "string" } } },
             "filters": ["kind"]
         }]);

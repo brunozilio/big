@@ -27,13 +27,13 @@ fn the_lattice_reads_opaque_levels_and_refuses_a_repeated_one() {
 fn the_item_keeps_the_highest_label_it_read() {
     let lattice = levels("shadow");
     let reads = [
-        read("Tracker issue", Trust::External, Some("internal")),
+        read("Desk issue", Trust::External, Some("internal")),
         read("Vault record", Trust::System, Some("confidential")),
-        read("Tracker statuses", Trust::System, Some("public")),
+        read("Desk statuses", Trust::System, Some("public")),
     ];
     let mark = Mark::of(&lattice, &reads);
     assert_eq!((mark.label.as_deref(), mark.from.as_deref()), (Some("confidential"), Some("Vault record")));
-    assert_eq!(mark.external, ["Tracker issue"]);
+    assert_eq!(mark.external, ["Desk issue"]);
     assert!(mark.unlabelled.is_empty());
 }
 
@@ -122,8 +122,8 @@ fn an_item_reads_what_its_effects_recorded() {
     use crate::effect::{Call, Effect, EffectRequest, IdempotencyKey};
     use crate::workflow::{ItemId, WorkflowEvent, replay};
     let key = IdempotencyKey::new("i", "s", None, 1, 1);
-    let call = Call { capability: "tracker".into(), action: "tracker.issue".into(), connection: None, args: json!({}), operation: None };
-    let recorded = read("Tracker issue", Trust::External, Some("internal"));
+    let call = Call { capability: "desk".into(), action: "desk.issue".into(), connection: None, args: json!({}), operation: None };
+    let recorded = read("Desk issue", Trust::External, Some("internal"));
     let item = replay(&[
         WorkflowEvent::ItemCreated { id: ItemId::from("i"), workflow: "w".into(), parent: None, input: json!({}) },
         WorkflowEvent::StepStarted { step: "s".into(), branch: None },
@@ -131,7 +131,7 @@ fn an_item_reads_what_its_effects_recorded() {
         WorkflowEvent::EffectProgress { key: key.clone(), data: recorded.progress() },
     ]);
     assert_eq!(reads(&item), std::slice::from_ref(&recorded));
-    let unlabelled = read("Tracker issue", Trust::External, None);
+    let unlabelled = read("Desk issue", Trust::External, None);
     assert_eq!(unlabelled.progress()[READ]["label"], serde_json::Value::Null, "the absence is written");
     let item = crate::workflow::reduce(item, &WorkflowEvent::EffectProgress { key, data: unlabelled.progress() });
     assert_eq!(reads(&item), [unlabelled], "a later read without a label does not keep the old one");
@@ -143,14 +143,14 @@ fn the_third_property_is_the_one_that_joins_the_rule_of_two() {
         Levels::of(&json!({ "levels": ["public", "confidential"], "two": { "sensitiveFrom": "confidential" } }))
             .expect("levels");
     let reads =
-        [read("Tracker issue", Trust::External, None), read("Vault record", Trust::System, Some("confidential"))];
+        [read("Desk issue", Trust::External, None), read("Vault record", Trust::System, Some("confidential"))];
     let held = Held::of(&lattice, &reads);
-    assert_eq!(held.untrusted.as_deref(), Some("Tracker issue"));
+    assert_eq!(held.untrusted.as_deref(), Some("Desk issue"));
     assert_eq!(held.sensitive.as_deref(), Some("Vault record"));
     let comment = Next { tool: "code_comment", acts: true, ..Next::default() };
     let why = held.joined(&comment).expect("all three");
-    assert!(why.contains("from Tracker issue") && why.contains("from Vault record") && why.contains("by code_comment"));
-    let look = Next { tool: "tracker_issue", ..Next::default() };
+    assert!(why.contains("from Desk issue") && why.contains("from Vault record") && why.contains("by code_comment"));
+    let look = Next { tool: "desk_issue", ..Next::default() };
     assert_eq!(held.joined(&look), None, "a call that adds nothing joins nothing");
     let only_external = Held::of(&lattice, &reads[..1]);
     assert_eq!(only_external.joined(&comment), None, "two of three is allowed");

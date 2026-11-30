@@ -42,7 +42,7 @@ fn a_renamed_group_keeps_its_id_and_a_deleted_one_leaves_nothing_behind() {
     store.grant("group:a", "group:b").expect("granted");
     store.grant("group:b", "group:a").expect("granted back");
     store.set_service_owner("service:workflow:default", "group:a").expect("owned");
-    store.set_owner("connection", "jira-a", "group:a").expect("connection owned");
+    store.set_owner("connection", "board-a", "group:a").expect("connection owned");
     store.rename_group("a", "Outro nome").expect("renamed");
     assert!(store.group_names().expect("groups").contains(&("a".to_owned(), "Outro nome".to_owned())));
     store.delete_group("a").expect("deleted");
@@ -51,7 +51,7 @@ fn a_renamed_group_keeps_its_id_and_a_deleted_one_leaves_nothing_behind() {
     assert!(store.grants_from("group:b").expect("grants").is_empty());
     assert!(store.grantors_of("group:b").expect("grantors").is_empty());
     assert_eq!(store.service_owner("service:workflow:default").expect("owner"), Some("org".to_owned()));
-    assert_eq!(store.owner_of("connection", "jira-a").expect("owner"), "org");
+    assert_eq!(store.owner_of("connection", "board-a").expect("owner"), "org");
 }
 
 #[test]

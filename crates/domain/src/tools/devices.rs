@@ -78,7 +78,7 @@ mod tests {
         declare(&server);
         assert!(is_device(&server));
         assert!(is_device_effect(&Effect::Remote { server }));
-        assert!(!is_device_effect(&Effect::Remote { server: "jira".into() }));
+        assert!(!is_device_effect(&Effect::Remote { server: "board".into() }));
     }
 
     #[test]

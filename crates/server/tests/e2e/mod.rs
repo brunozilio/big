@@ -3,7 +3,7 @@
 pub mod agents;
 pub mod flow;
 pub mod forge;
-pub mod tracker;
+pub mod desk;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use tower::ServiceExt;
 
 use agents::Agents;
 use forge::Forge;
-use tracker::Tracker;
+use desk::Desk;
 
 pub const CODE: &str = "code";
 pub const PATIENCE: Duration = Duration::from_secs(180);
@@ -48,17 +48,17 @@ pub async fn eventually<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
 }
 
 pub const RECONCILE: &str = r#"
-const issue = { action: "tracker.issue", args: { issue: "$subject" } };
+const issue = { action: "desk.issue", args: { issue: "$subject" } };
 const finished = ["passed", "failed", "cancelled", "skipped"];
 export const reconcile = {
-  status: { on: "issue", local: "status", read: issue, remote: "/status", rule: "event", event: "tracker.status.changed",
-    reapply: { action: "tracker.transition", args: { issue: "$subject", status: "$local" } } },
-  impediment: { on: "issue", local: "impediment", read: issue, remote: "/impediment/on", rule: "local", event: "tracker.impediment.changed",
-    reapply: { action: "tracker.set_impediment", args: { issue: "$subject", on: "$local", reason: "$reason" } } },
-  pull_request: { on: "pull_request", local: "state", read: { action: "code.pull_request", args: { pr: "$subject" } }, remote: "/state",
-    event: { merged: "code.pr.merged", closed: "code.pr.closed", "*": "code.pr.updated" }, done: ["merged", "closed"] },
-  pipeline: { on: "run", local: "state", when: "waiting", read: { action: "pipelines.run", args: { run: "$subject" } }, remote: "/state",
-    event: Object.fromEntries([...finished.map((state) => [state, "pipelines.run.finished"]), ["waiting", "pipelines.deployment.waiting"]]), done: finished },
+  status: { on: "issue", local: "status", read: issue, remote: "/status", rule: "event", event: "desk.status.changed",
+    reapply: { action: "desk.transition", args: { issue: "$subject", status: "$local" } } },
+  impediment: { on: "issue", local: "impediment", read: issue, remote: "/impediment/on", rule: "local", event: "desk.impediment.changed",
+    reapply: { action: "desk.set_impediment", args: { issue: "$subject", on: "$local", reason: "$reason" } } },
+  proposal: { on: "proposal", local: "state", read: { action: "code.proposal", args: { bid: "$subject" } }, remote: "/state",
+    event: { merged: "code.bid.merged", closed: "code.bid.closed", "*": "code.bid.updated" }, done: ["merged", "closed"] },
+  belt: { on: "run", local: "state", when: "waiting", read: { action: "belts.run", args: { run: "$subject" } }, remote: "/state",
+    event: Object.fromEntries([...finished.map((state) => [state, "belts.run.finished"]), ["waiting", "belts.deployment.waiting"]]), done: finished },
 };
 "#;
 
@@ -67,7 +67,7 @@ import { workflow, step, chat, markdown, actions } from "sdk";
 import { reconcile } from "../reconcile.js";
 
 const talk = (s) => (s.session ? [chat(s.session)] : []);
-const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+const proposal = { schema_version: 1, kind: "bid", url: "url", done: { merged: true }, source: "proposal", via: "code" };
 
 const plan = step({
   name: "plan",
@@ -84,7 +84,7 @@ const ticket = step({
   async run(ctx) {
     const origin = ctx.item.origin;
     if (origin) return ctx.pass({ issue: origin.subject, created: false });
-    const made = await ctx.call("tracker", "create_issue", { project: "K", title: ctx.item.title });
+    const made = await ctx.call("desk", "create_issue", { project: "K", title: ctx.item.title });
     return ctx.pass({ issue: made.ref, created: true });
   },
 });
@@ -100,18 +100,18 @@ const develop = step({
 
 const open = step({
   name: "open",
-  delivers: pullRequest,
+  delivers: proposal,
   async run(ctx) {
-    const made = await ctx.call("code", "open_pull_request", { head: ctx.item.branch, title: ctx.item.title });
-    return ctx.pass({ pr: made.ref, url: made.url });
+    const made = await ctx.call("code", "open_proposal", { head: ctx.item.branch, title: ctx.item.title });
+    return ctx.pass({ bid: made.ref, url: made.url });
   },
 });
 
-const ci = step({
-  name: "ci",
+const trial = step({
+  name: "trial",
   async run(ctx) {
-    const listed = await ctx.call("pipelines", "runs", { ref: ctx.item.branch });
-    const target = { capability: "pipelines", action: "run", args: { run: listed[0].ref } };
+    const listed = await ctx.call("belts", "runs", { ref: ctx.item.branch });
+    const target = { capability: "belts", action: "run", args: { run: listed[0].ref } };
     const run = await ctx.poll(target, 50, { until: { state: ["passed", "failed"] } });
     return run.state === "passed" ? ctx.pass({ run: run.ref, state: run.state }) : ctx.fail({ error: run.state });
   },
@@ -130,8 +130,8 @@ const merge = step({
   async run(ctx) {
     await ctx.waitHuman([markdown("Integrar?"), actions(["merge"])]);
     const opened = ctx.output("open");
-    const done = await ctx.call("code", "merge", { pr: opened.pr });
-    return ctx.pass({ pr: opened.pr, url: opened.url, merged: done.merged, sha: done.sha });
+    const done = await ctx.call("code", "merge", { bid: opened.bid });
+    return ctx.pass({ bid: opened.bid, url: opened.url, merged: done.merged, sha: done.sha });
   },
 });
 
@@ -140,7 +140,7 @@ export default workflow({
   reconcile,
   accepts: ["issue", "text"],
   statuses: ["A fazer", "Fazendo", "Revisando", "Feito"],
-  steps: [plan(), ticket(), develop({ status: "Fazendo" }), open(), ci(), review(), merge({ doneStatus: "Feito" })],
+  steps: [plan(), ticket(), develop({ status: "Fazendo" }), open(), trial(), review(), merge({ doneStatus: "Feito" })],
 });
 "#;
 
@@ -151,7 +151,7 @@ pub const DEVELOPER: &str = "---\nname: developer\nlabel: Developer\navatar:\n  
 pub struct Hub {
     pub dir: tempfile::TempDir,
     pub forge: &'static Forge,
-    pub tracker: &'static Tracker,
+    pub desk: &'static Desk,
     pub agents: Agents,
 }
 
@@ -219,7 +219,7 @@ impl Hub {
         git(&repo, &["commit", "-qm", "início"]);
         git(&repo, &["branch", "develop"]);
         std::fs::create_dir_all(dir.path().join("data")).expect("data");
-        let hub = Hub { dir, forge: Forge::leaked(), tracker: Tracker::leaked(), agents: Agents::default() };
+        let hub = Hub { dir, forge: Forge::leaked(), desk: Desk::leaked(), agents: Agents::default() };
         hub.write("reconcile.js", RECONCILE);
         hub.write("workflows/default.ts", DELIVERY);
         hub.write("agents/planner.md", PLANNER);
@@ -247,15 +247,15 @@ impl Hub {
             provider: forge::KEY.into(),
             label: "Código".into(),
             account: Some("agente".into()),
-            capabilities: vec!["code".into(), "pipelines".into()],
+            capabilities: vec!["code".into(), "belts".into()],
             settings: json!({}),
         };
         let issues = ConnectionRecord {
-            id: tracker::CONNECTION.into(),
-            provider: tracker::KEY.into(),
+            id: desk::CONNECTION.into(),
+            provider: desk::KEY.into(),
             label: "Tarefas".into(),
             account: Some("agente".into()),
-            capabilities: vec!["tracker".into(), "tests".into()],
+            capabilities: vec!["desk".into(), "tests".into()],
             settings: json!({ "project": "K" }),
         };
         for record in [code, issues] {
@@ -271,12 +271,12 @@ impl Hub {
         let store = Arc::new(Store::open(&data.join("app.db"), 0).expect("store"));
         Hub::connections(&store);
         let tokens = Arc::new(MemoryTokenStore::new());
-        for id in [CODE, tracker::CONNECTION] {
+        for id in [CODE, desk::CONNECTION] {
             tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.expect("grant");
         }
         let http: Arc<dyn connectors::Http> = Arc::new(connectors::FakeHttp::new());
         let keeper = TokenKeeper::new(tokens, Arc::clone(&http), Arc::new(FixedClock::at_second(1_000)));
-        let fake: &'static dyn Provider = self.tracker;
+        let fake: &'static dyn Provider = self.desk;
         let forge: &'static dyn Provider = self.forge;
         let providers: Vec<Arc<dyn Provider>> =
             vec![Arc::new(connectors::providers::Shared(forge)), Arc::new(connectors::providers::Shared(fake))];

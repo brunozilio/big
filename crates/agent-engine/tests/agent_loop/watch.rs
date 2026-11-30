@@ -20,7 +20,7 @@ struct Issue {
 impl Tool for Issue {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: "mcp__jira__getIssue".into(),
+            name: "mcp__board__getIssue".into(),
             description: "Get an issue".into(),
             schema: json!({"type":"object"}),
         }
@@ -70,7 +70,7 @@ fn a_read_only_tool_is_checked_once_now_and_then_watched_without_the_model() {
     let calls = Arc::new(AtomicUsize::new(0));
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Em análise"] };
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![watch("w1", "mcp__jira__getIssue"), watch("w2", "Bash")]),
+        ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue"), watch("w2", "Bash")]),
         ScriptedModel::reply(vec![Block::Text("Watching.".into())]),
     ]);
     rig.run_with(&model, &mut vec![Message::user("tell me when KAN-1 is done")], vec![Box::new(issue)]).expect("run");
@@ -99,8 +99,8 @@ fn without_a_rule_a_tool_that_may_change_things_is_asked_about_every_time_and_a_
     let calls = Arc::new(AtomicUsize::new(0));
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Concluído"] };
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![watch("w1", "mcp__jira__getIssue")]),
-        ScriptedModel::reply(vec![watch("w2", "mcp__jira__getIssue")]),
+        ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue")]),
+        ScriptedModel::reply(vec![watch("w2", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![Block::Text("Done.".into())]),
     ]);
     let control = Arc::clone(&rig.control);
@@ -140,7 +140,7 @@ fn without_a_rule_a_tool_that_may_change_things_is_asked_about_every_time_and_a_
         })
         .collect();
     assert_eq!(asked.len(), 2, "a one-off Allow does not cover the next watch: {asked:?}");
-    assert!(asked[0].starts_with("mcp__jira__getIssue every 60s until"), "{asked:?}");
+    assert!(asked[0].starts_with("mcp__board__getIssue every 60s until"), "{asked:?}");
     let results = results(&rig);
     assert!(results[0].0 && results[0].1.contains("nothing is watched"), "{results:?}");
     assert!(!results[1].0 && results[1].1.starts_with("Already true on the first check"), "{results:?}");
@@ -158,7 +158,7 @@ fn watch_once(reviewer: domain::Reviewer, client: u64) -> (Rig, Arc<AtomicUsize>
     let calls = Arc::new(AtomicUsize::new(0));
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Em análise"] };
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![watch("w1", "mcp__jira__getIssue")]),
+        ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![Block::Text("Ok.".into())]),
     ]);
     let denier = deny_every_ask_after(&rig, 0);
@@ -210,8 +210,8 @@ fn allowing_a_tool_always_also_lets_a_watch_of_it_start_without_asking_again() {
     let calls = Arc::new(AtomicUsize::new(0));
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Em análise"] };
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![tool_use("g1", "mcp__jira__getIssue", json!({ "key": "KAN-1" }))]),
-        ScriptedModel::reply(vec![watch("w1", "mcp__jira__getIssue")]),
+        ScriptedModel::reply(vec![tool_use("g1", "mcp__board__getIssue", json!({ "key": "KAN-1" }))]),
+        ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![Block::Text("Watching.".into())]),
     ]);
     let control = Arc::clone(&rig.control);
@@ -250,9 +250,9 @@ fn after_starting_a_watch_the_run_cannot_schedule_wakeups_or_watch_the_same_call
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Em análise"] };
     let wakeup = json!({ "delaySeconds": 120, "prompt": "check KAN-1", "reason": "waiting" });
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![watch("w1", "mcp__jira__getIssue")]),
+        ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![tool_use("s1", "ScheduleWakeup", wakeup)]),
-        ScriptedModel::reply(vec![watch("w2", "mcp__jira__getIssue")]),
+        ScriptedModel::reply(vec![watch("w2", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![Block::Text("Waiting for the watch.".into())]),
     ]);
     rig.run_with(&model, &mut vec![Message::user("commit when KAN-1 is done")], vec![Box::new(issue)]).expect("run");
@@ -260,7 +260,7 @@ fn after_starting_a_watch_the_run_cannot_schedule_wakeups_or_watch_the_same_call
     let results = results(&rig);
     assert!(results[0].1.starts_with("Watching as watch_"), "{results:?}");
     assert!(results[1].0 && results[1].1.contains("already checks for you"), "{results:?}");
-    assert!(results[2].0 && results[2].1.contains("already watches mcp__jira__getIssue"), "{results:?}");
+    assert!(results[2].0 && results[2].1.contains("already watches mcp__board__getIssue"), "{results:?}");
     assert_eq!(calls.load(Ordering::Relaxed), 1, "neither refusal called the tool");
     assert!(agent_engine::tools::builtin::schedules::list(9403).is_empty(), "no wakeup was kept");
     agent_engine::tools::watch::forget_client(9403);

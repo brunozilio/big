@@ -46,11 +46,11 @@ const approve = step({
   name: "approve",
   label: "Aprovação",
   icon: "check",
-  requires: "tracker",
+  requires: "desk",
   view: () => [markdown("aprovado")],
   async run(ctx) {
     const answer = await ctx.waitHuman([markdown("Aprovar?"), actions(["approve"])]);
-    const issue = await ctx.call("tracker", "issue", { issue: "K-1" });
+    const issue = await ctx.call("desk", "issue", { issue: "K-1" });
     const references = [{ kind: "ticket", subject: issue.ref, url: issue.url, connection: "c1" }];
     return ctx.pass({ by: answer.action, issue: issue.ref, url: issue.url, change: "o/r#3", references });
   },
@@ -85,8 +85,8 @@ export default workflow({ name: "default", accepts: ["issue", "text"], branches,
 pub const REVIEWS: &str = r#"
 import { workflow, step } from "sdk";
 const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
-const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
-export default workflow({ name: "reviews", accepts: ["pull_request"], output: pullRequest, steps: [look()] });
+const proposal = { schema_version: 1, kind: "bid", url: "url", done: { merged: true }, source: "proposal", via: "code" };
+export default workflow({ name: "reviews", accepts: ["proposal"], output: proposal, steps: [look()] });
 "#;
 
 pub const BRANCHES: &str = r#"import { filled, slugOf } from "sdk/flow.js";
@@ -129,12 +129,12 @@ const ACTIONS: [&str; 13] = [
     "security.findings",
     "vault.lease",
     "code.repos",
-    "tracker.issue",
-    "tracker.search",
-    "tracker.projects",
-    "tracker.comment",
-    "tracker.create_issue",
-    "code.pull_request",
+    "desk.issue",
+    "desk.search",
+    "desk.projects",
+    "desk.comment",
+    "desk.create_issue",
+    "code.proposal",
     "code.files_diff",
     "code.review_comments",
 ];
@@ -143,16 +143,16 @@ const ACTIONS: [&str; 13] = [
 impl Provider for FakeProvider {
     fn presentation(&self, _: domain::Language) -> connectors::Presentation {
         let declared = json!({ "picks": [{
-            "key": "task", "capability": "tracker", "label": "Importar tarefa", "action": "tracker.search",
+            "key": "task", "capability": "desk", "label": "Importar tarefa", "action": "desk.search",
             "args": { "query": "{query}", "project": "{bound}" }, "list": "issues", "row": { "key": "ref", "title": "title" }, "becomes": { "source": "task" },
         }, {
-            "key": "issue", "capability": "tracker", "label": "Importar issue", "action": "tracker.search", "args": { "query": "{query}" },
+            "key": "issue", "capability": "desk", "label": "Importar issue", "action": "desk.search", "args": { "query": "{query}" },
             "list": "issues", "row": { "key": "ref", "title": "title" },
-            "becomes": { "source": "issue", "resolve": { "action": "tracker.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
+            "becomes": { "source": "issue", "resolve": { "action": "desk.issue", "args": { "issue": "{subject}" }, "fields": { "type": "type" }, "optional": true } },
         }, {
-            "key": "pull", "capability": "code", "label": "Importar pull request", "action": "code.pull_requests", "args": { "repo": "{bound}" },
+            "key": "pull", "capability": "code", "label": "Importar proposal", "action": "code.proposals", "args": { "repo": "{bound}" },
             "scope": "repository", "row": { "key": "ref", "title": "title" },
-            "becomes": { "source": "pull_request", "resolve": { "action": "code.pull_request", "args": { "pr": "{subject}" },
+            "becomes": { "source": "proposal", "resolve": { "action": "code.proposal", "args": { "bid": "{subject}" },
                 "fields": { "subject": "ref", "title": "title", "repo": "repo", "head": "head", "base": "base" } } },
         }] });
         serde_json::from_value(declared).unwrap_or_default()
@@ -163,7 +163,7 @@ impl Provider for FakeProvider {
             key: ProviderKey::from("fake"),
             name: "Fake".into(),
             logo: "<svg/>".into(),
-            capabilities: vec![Capability::from("tracker"), Capability::from("code"), Capability::from("pipelines")],
+            capabilities: vec![Capability::from("desk"), Capability::from("code"), Capability::from("belts")],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
                 client_secret: None,
@@ -175,7 +175,7 @@ impl Provider for FakeProvider {
             }),
             actions: ACTIONS
                 .iter()
-                .chain(["pipelines.run"].iter())
+                .chain(["belts.run"].iter())
                 .map(|name| ActionSpec::read(name, object(&[], &[]), json!({}), looked()))
                 .map(|spec| match spec.name.as_str() {
                     "code.review_comments" => ActionSpec { trust: Some(domain::label::Trust::External), ..spec },
@@ -195,20 +195,20 @@ impl Provider for FakeProvider {
     ) -> Result<Value, ActionError> {
         self.calls.lock().expect("lock").push((action.to_owned(), args.clone()));
         Ok(match action {
-            "tracker.issue" => {
-                json!({ "ref": "K-1", "url": "https://tracker.test/K-1", "title": "Corrigir", "status": "A fazer",
+            "desk.issue" => {
+                json!({ "ref": "K-1", "url": "https://desk.test/K-1", "title": "Corrigir", "status": "A fazer",
                 "type": "Bug", "description": "texto", "subtasks": [], "attachments": [], "comments": [] })
             }
-            "tracker.search" => json!({ "issues": [{ "ref": "K-1", "title": "Corrigir", "status": "A fazer" }] }),
+            "desk.search" => json!({ "issues": [{ "ref": "K-1", "title": "Corrigir", "status": "A fazer" }] }),
             "code.git_credentials" => json!({ "username": "x-access-token", "password": "segredo" }),
-            "tracker.projects" => json!([
-                { "id": "1", "key": "APP", "name": "Aplicativo", "avatar": "https://tracker.test/app.png" },
+            "desk.projects" => json!([
+                { "id": "1", "key": "APP", "name": "Aplicativo", "avatar": "https://desk.test/app.png" },
                 { "id": "2", "key": "OPS", "name": "Operações" },
             ]),
-            "tracker.comment" => json!({ "id": "9", "created": true }),
-            "tracker.create_issue" => json!({ "ref": "K-2", "url": "https://tracker.test/K-2", "status": "A fazer" }),
-            "code.pull_request" => {
-                json!({ "ref": "o/r#3", "repo": "o/r", "number": 3, "title": "PR", "url": "https://code.test/3", "state": "open", "head": "h", "base": "main", "reviews": [] })
+            "desk.comment" => json!({ "id": "9", "created": true }),
+            "desk.create_issue" => json!({ "ref": "K-2", "url": "https://desk.test/K-2", "status": "A fazer" }),
+            "code.proposal" => {
+                json!({ "ref": "o/r#3", "repo": "o/r", "number": 3, "title": "proposal", "url": "https://code.test/3", "state": "open", "head": "h", "base": "main", "reviews": [] })
             }
             "code.files_diff" => {
                 json!([{ "path": "a.rs", "change": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" }])
@@ -218,7 +218,7 @@ impl Provider for FakeProvider {
                 { "id": "10", "ref": "acme/web", "name": "web", "url": "https://code.test/acme/web",
                   "default_branch": "main", "private": true },
             ]),
-            "pipelines.run" => json!({ "ref": "o/r/runs/9", "pipeline": "CI", "state": "passed", "jobs": [] }),
+            "belts.run" => json!({ "ref": "o/r/runs/9", "belt": "TRIAL", "state": "passed", "jobs": [] }),
             "quality.report" => {
                 json!({ "status": "done", "gate": "passed", "conditions": [], "issues": [], "total": 0 })
             }
@@ -245,8 +245,8 @@ impl Provider for Picky {
         let mut descriptor = FakeProvider::default().descriptor();
         descriptor.key = ProviderKey::from("picky");
         descriptor.name = "Picky".into();
-        descriptor.capabilities = vec![Capability::from("tracker")];
-        descriptor.actions = vec![ActionSpec::read("tracker.search", object(&[], &[]), json!({}), looked())];
+        descriptor.capabilities = vec![Capability::from("desk")];
+        descriptor.actions = vec![ActionSpec::read("desk.search", object(&[], &[]), json!({}), looked())];
         descriptor
     }
 
@@ -268,7 +268,7 @@ impl Provider for Picky {
 
     fn presentation(&self, _: domain::Language) -> connectors::Presentation {
         let declared = json!({ "bindings": [
-            { "capability": "tracker", "scope": "application", "label": "Picky", "multiple": true, "section": "Planejamento", "order": 10 },
+            { "capability": "desk", "scope": "application", "label": "Picky", "multiple": true, "section": "Planejamento", "order": 10 },
             { "capability": "notes", "scope": "repository", "label": "Notas", "section": "Planejamento", "order": 10.5 },
             { "capability": "plain", "scope": "repository", "label": "Sem seção" },
         ] });
@@ -433,7 +433,7 @@ impl Provider for Web {
 
     fn offered(&self, method: Option<&str>) -> Option<connectors::Offered> {
         let (capability, action) =
-            if method == Some("api_token") { ("code", "code.repos") } else { ("tracker", "tracker.search") };
+            if method == Some("api_token") { ("code", "code.repos") } else { ("desk", "desk.search") };
         let actions: Vec<ActionSpec> = self.descriptor().actions.into_iter().filter(|spec| spec.name == action).collect();
         Some(connectors::Offered { capabilities: vec![Capability::from(capability)], actions })
     }
@@ -568,7 +568,7 @@ impl World {
                 provider: "fake".into(),
                 label: "Fake".into(),
                 account: Some("eu".into()),
-                capabilities: vec!["tracker".into(), "code".into(), "pipelines".into()],
+                capabilities: vec!["desk".into(), "code".into(), "belts".into()],
                 settings: json!({}),
             })
             .expect("connection");

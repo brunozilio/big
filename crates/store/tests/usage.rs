@@ -13,7 +13,7 @@ fn call<'a>(
     item: Option<&'a str>,
     ok: bool,
 ) -> ConnectorCall<'a> {
-    ConnectorCall { at, connection, action: "tracker.issue", origin, item, step: None, ok }
+    ConnectorCall { at, connection, action: "desk.issue", origin, item, step: None, ok }
 }
 
 fn row(connection: &str, origin: Option<&str>, attributed: bool, calls: u64, failed: u64) -> ConnectorCalls {

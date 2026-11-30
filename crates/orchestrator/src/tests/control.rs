@@ -358,13 +358,13 @@ async fn a_trigger_without_a_declared_source_names_the_capability_and_keeps_no_i
     let world = World::new();
     world.workflow(
         "reviews",
-        "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"reviews\", triggers: [on(\"code.pr.opened\")], async run(ctx) { return await ctx.waitHuman([]); } });",
+        "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"reviews\", triggers: [on(\"code.bid.opened\")], async run(ctx) { return await ctx.waitHuman([]); } });",
     );
     let kernel = world.start().await;
-    let mut opened = super::restart::event("p1", "code.pr.opened", json!({ "title": "Ajustar cache" }));
+    let mut opened = super::restart::event("p1", "code.bid.opened", json!({ "title": "Ajustar cache" }));
     opened.subject = "o/r#12".into();
     assert_eq!(kernel.trigger(&opened).expect("trigger"), 1);
-    assert_eq!(kernel.trigger(&opened).expect("trigger"), 0, "one item per pull request");
+    assert_eq!(kernel.trigger(&opened).expect("trigger"), 0, "one item per proposal");
     let items = kernel.items().expect("items");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Ajustar cache");

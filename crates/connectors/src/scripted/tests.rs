@@ -68,8 +68,8 @@ async fn an_error_thrown_by_the_script_keeps_its_class() {
     let http = FakeHttp::new().once(Method::Get, "/me", 401, r#"{"error":"invalid_token"}"#);
     let refused = provider.accounts(&http, &creds("at", json!({}))).await;
     assert_eq!(refused.map_err(|error| error.class), Err(crate::error::ErrorClass::Auth));
-    let unknown = provider.call(&http, &creds("at", json!({})), "tracker.issue", &json!({}), "k").await;
-    assert!(unknown.is_err_and(|error| error.message.contains("tracker.issue")));
+    let unknown = provider.call(&http, &creds("at", json!({})), "desk.issue", &json!({}), "k").await;
+    assert!(unknown.is_err_and(|error| error.message.contains("desk.issue")));
     let _ = HttpResponse::new(200, "");
 }
 

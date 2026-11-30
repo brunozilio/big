@@ -87,13 +87,13 @@ mod tests {
             { "name": "mine", "serves": [] },
             { "name": "", "serves": [] },
             { "serves": [] },
-            { "name": "jira", "serves": [{ "connector": "jira", "actions": ["tracker"] }] }
+            { "name": "board", "serves": [{ "connector": "board", "actions": ["desk"] }] }
         ]);
         let declared = kept(Some(found));
-        assert_eq!(names(&declared), "mine, jira");
+        assert_eq!(names(&declared), "mine, board");
         assert_eq!(
             declared[1].serves[0],
-            Serve::Connector { connector: "jira".into(), actions: vec!["tracker".into()], writes: true }
+            Serve::Connector { connector: "board".into(), actions: vec!["desk".into()], writes: true }
         );
     }
 }

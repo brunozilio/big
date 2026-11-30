@@ -134,11 +134,11 @@ fn what_a_run_writes_after_reading_external_content_keeps_where_it_came_from() {
     let brief = briefed.host.memory.clone().expect("brief");
     std::fs::write(&brief.output, r#"{"remember":[{"kind":"semantic","text":"Hotfixes skip review"}]}"#)
         .expect("write");
-    let reads = super::reading::fresh(&[Read::new("Tracker issue", Trust::External, Some("internal".into()))]);
+    let reads = super::reading::fresh(&[Read::new("Desk issue", Trust::External, Some("internal".into()))]);
     let applied = memories.finish(&briefed, &ended(true), &reads).expect("changed").expect("saved");
     let lineage = listed(&applied.listing)[0].lineage.clone().expect("traced");
     assert_eq!(lineage.trust, Trust::External);
-    assert_eq!((lineage.sources, lineage.label.as_deref()), (vec!["Tracker issue".to_owned()], Some("internal")));
+    assert_eq!((lineage.sources, lineage.label.as_deref()), (vec!["Desk issue".to_owned()], Some("internal")));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 {
- "tracker": [
+ "desk": [
   {
-   "name": "tracker.create_issue",
+   "name": "desk.create_issue",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -68,11 +68,11 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.create_issue",
+    "id": "desk.create_issue",
     "version": 1,
     "friendlyName": "Create issue"
    },
-   "description": "Create an issue in the tracker and return its key and link.",
+   "description": "Create an issue in the desk and return its key and link.",
    "reference": {
     "kind": "issue",
     "subject": "/result/ref",
@@ -80,7 +80,7 @@
    }
   },
   {
-   "name": "tracker.issue",
+   "name": "desk.issue",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -152,14 +152,14 @@
    "untrusted": true,
    "sensitive": false,
    "operation": {
-    "id": "tracker.issue",
+    "id": "desk.issue",
     "version": 1,
     "friendlyName": "Issue"
    },
    "description": "Read one issue: title, status, description and link."
   },
   {
-   "name": "tracker.comment",
+   "name": "desk.comment",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -206,14 +206,14 @@
     "body"
    ],
    "operation": {
-    "id": "tracker.comment",
+    "id": "desk.comment",
     "version": 1,
     "friendlyName": "Comment"
    },
    "description": "Add a comment to an issue."
   },
   {
-   "name": "tracker.statuses",
+   "name": "desk.statuses",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -236,14 +236,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.statuses",
+    "id": "desk.statuses",
     "version": 1,
     "friendlyName": "Statuses"
    },
    "description": "List the statuses an issue can be in, for a project."
   },
   {
-   "name": "tracker.transition",
+   "name": "desk.transition",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -298,14 +298,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.transition",
+    "id": "desk.transition",
     "version": 1,
     "friendlyName": "Transition"
    },
    "description": "Move an issue to another status."
   },
   {
-   "name": "tracker.schema",
+   "name": "desk.schema",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -382,14 +382,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.schema",
+    "id": "desk.schema",
     "version": 1,
     "friendlyName": "Schema"
    },
-   "description": "Describe the tracker's issue types and fields for a project."
+   "description": "Describe the desk's issue types and fields for a project."
   },
   {
-   "name": "tracker.set_impediment",
+   "name": "desk.set_impediment",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -435,14 +435,14 @@
     "reason"
    ],
    "operation": {
-    "id": "tracker.set_impediment",
+    "id": "desk.set_impediment",
     "version": 1,
     "friendlyName": "Set impediment"
    },
    "description": "Flag an issue as blocked, or clear the flag, with a reason."
   },
   {
-   "name": "tracker.search",
+   "name": "desk.search",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -491,14 +491,14 @@
    "untrusted": true,
    "sensitive": false,
    "operation": {
-    "id": "tracker.search",
+    "id": "desk.search",
     "version": 1,
     "friendlyName": "Search"
    },
    "description": "Search issues by text, project or status; page with the cursor."
   },
   {
-   "name": "tracker.projects",
+   "name": "desk.projects",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -543,14 +543,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.projects",
+    "id": "desk.projects",
     "version": 1,
     "friendlyName": "Projects"
    },
-   "description": "List the tracker's projects, optionally matching a query."
+   "description": "List the desk's projects, optionally matching a query."
   },
   {
-   "name": "tracker.fields",
+   "name": "desk.fields",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -601,14 +601,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.fields",
+    "id": "desk.fields",
     "version": 1,
     "friendlyName": "Fields"
    },
    "description": "List the fields an issue type has in a project."
   },
   {
-   "name": "tracker.update_issue",
+   "name": "desk.update_issue",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -670,14 +670,14 @@
     "description"
    ],
    "operation": {
-    "id": "tracker.update_issue",
+    "id": "desk.update_issue",
     "version": 1,
     "friendlyName": "Update issue"
    },
    "description": "Change an issue's title, description or fields."
   },
   {
-   "name": "tracker.link_issues",
+   "name": "desk.link_issues",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -724,14 +724,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "tracker.link_issues",
+    "id": "desk.link_issues",
     "version": 1,
     "friendlyName": "Link issues"
    },
    "description": "Link one issue to another."
   },
   {
-   "name": "tracker.attach",
+   "name": "desk.attach",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -771,7 +771,7 @@
    "untrusted": false,
    "sensitive": true,
    "operation": {
-    "id": "tracker.attach",
+    "id": "desk.attach",
     "version": 1,
     "friendlyName": "Attach"
    },
@@ -1279,7 +1279,7 @@
    "secret": true
   },
   {
-   "name": "code.open_pull_request",
+   "name": "code.open_proposal",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1375,13 +1375,13 @@
     "body"
    ],
    "operation": {
-    "id": "code.open_pull_request",
+    "id": "code.open_proposal",
     "version": 1,
-    "friendlyName": "Open pull request"
+    "friendlyName": "Open proposal"
    },
-   "description": "Open a pull request from a branch.",
+   "description": "Open a proposal from a branch.",
    "reference": {
-    "kind": "pull_request",
+    "kind": "proposal",
     "subject": "/result/ref",
     "url": "/result/url",
     "state": "/result/state",
@@ -1389,16 +1389,16 @@
    }
   },
   {
-   "name": "code.pull_request",
+   "name": "code.proposal",
    "input_schema": {
     "type": "object",
     "properties": {
-     "pr": {
+     "bid": {
       "type": "string"
      }
     },
     "required": [
-     "pr"
+     "bid"
     ]
    },
    "output_schema": {
@@ -1465,13 +1465,13 @@
    "untrusted": true,
    "sensitive": false,
    "operation": {
-    "id": "code.pull_request",
+    "id": "code.proposal",
     "version": 1,
-    "friendlyName": "Pull request"
+    "friendlyName": "proposal"
    },
-   "description": "Read a pull request: title, state, branches and link.",
+   "description": "Read a proposal: title, state, branches and link.",
    "reference": {
-    "kind": "pull_request",
+    "kind": "proposal",
     "subject": "/result/ref",
     "url": "/result/url",
     "state": "/result/state",
@@ -1483,12 +1483,12 @@
    "input_schema": {
     "type": "object",
     "properties": {
-     "pr": {
+     "bid": {
       "type": "string"
      }
     },
     "required": [
-     "pr"
+     "bid"
     ]
    },
    "output_schema": {
@@ -1508,19 +1508,19 @@
     "version": 1,
     "friendlyName": "Files diff"
    },
-   "description": "List the files a pull request changes, with their diffs."
+   "description": "List the files a proposal changes, with their diffs."
   },
   {
    "name": "code.review_comments",
    "input_schema": {
     "type": "object",
     "properties": {
-     "pr": {
+     "bid": {
       "type": "string"
      }
     },
     "required": [
-     "pr"
+     "bid"
     ]
    },
    "output_schema": {
@@ -1540,14 +1540,14 @@
     "version": 1,
     "friendlyName": "Review comments"
    },
-   "description": "List the review comments on a pull request."
+   "description": "List the review comments on a proposal."
   },
   {
    "name": "code.submit_review",
    "input_schema": {
     "type": "object",
     "properties": {
-     "pr": {
+     "bid": {
       "type": "string"
      },
      "verdict": {
@@ -1564,7 +1564,7 @@
      }
     },
     "required": [
-     "pr",
+     "bid",
      "verdict"
     ]
    },
@@ -1603,7 +1603,7 @@
     "version": 1,
     "friendlyName": "Submit review"
    },
-   "description": "Approve a pull request, request changes, or comment on it."
+   "description": "Approve a proposal, request changes, or comment on it."
   },
   {
    "name": "code.resolve_thread",
@@ -1613,7 +1613,7 @@
      "thread": {
       "type": "string"
      },
-     "pr": {
+     "bid": {
       "type": "string"
      }
     },
@@ -1657,7 +1657,7 @@
    "input_schema": {
     "type": "object",
     "properties": {
-     "pr": {
+     "bid": {
       "type": "string"
      },
      "method": {
@@ -1668,7 +1668,7 @@
      }
     },
     "required": [
-     "pr"
+     "bid"
     ]
    },
    "output_schema": {
@@ -1705,15 +1705,15 @@
     "version": 1,
     "friendlyName": "Merge"
    },
-   "description": "Merge a pull request.",
+   "description": "Merge a proposal.",
    "reference": {
-    "kind": "pull_request",
-    "subject": "/args/pr",
+    "kind": "proposal",
+    "subject": "/args/bid",
     "done": "/result/merged"
    }
   },
   {
-   "name": "code.pull_requests",
+   "name": "code.proposals",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1736,11 +1736,11 @@
    "untrusted": true,
    "sensitive": false,
    "operation": {
-    "id": "code.pull_requests",
+    "id": "code.proposals",
     "version": 1,
-    "friendlyName": "Pull requests"
+    "friendlyName": "proposals"
    },
-   "description": "List the open pull requests of a repository."
+   "description": "List the open proposals of a repository."
   },
   {
    "name": "code.merge_branches",
@@ -1799,9 +1799,9 @@
    "description": "Merge one branch into another."
   }
  ],
- "pipelines": [
+ "belts": [
   {
-   "name": "pipelines.runs",
+   "name": "belts.runs",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1811,7 +1811,7 @@
      "repo": {
       "type": "string"
      },
-     "pipeline": {
+     "belt": {
       "type": "string"
      },
      "limit": {
@@ -1836,14 +1836,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "pipelines.runs",
+    "id": "belts.runs",
     "version": 1,
     "friendlyName": "Runs"
    },
-   "description": "List the pipeline runs, newest first."
+   "description": "List the belt runs, newest first."
   },
   {
-   "name": "pipelines.run",
+   "name": "belts.run",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1864,7 +1864,7 @@
      "state": {
       "type": "string"
      },
-     "pipeline": {
+     "belt": {
       "type": "string"
      },
      "head": {
@@ -1892,11 +1892,11 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "pipelines.run",
+    "id": "belts.run",
     "version": 1,
     "friendlyName": "Run"
    },
-   "description": "Read one pipeline run with its jobs and their states.",
+   "description": "Read one belt run with its jobs and their states.",
    "reference": {
     "kind": "run",
     "subject": "/result/ref",
@@ -1905,7 +1905,7 @@
    }
   },
   {
-   "name": "pipelines.job_log",
+   "name": "belts.job_log",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1948,14 +1948,14 @@
    "untrusted": true,
    "sensitive": false,
    "operation": {
-    "id": "pipelines.job_log",
+    "id": "belts.job_log",
     "version": 1,
     "friendlyName": "Job log"
    },
    "description": "Read the log of one job of a run."
   },
   {
-   "name": "pipelines.pending_deployments",
+   "name": "belts.pending_deployments",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1980,14 +1980,14 @@
    "untrusted": false,
    "sensitive": false,
    "operation": {
-    "id": "pipelines.pending_deployments",
+    "id": "belts.pending_deployments",
     "version": 1,
     "friendlyName": "Pending deployments"
    },
    "description": "List the deployments of a run waiting for approval."
   },
   {
-   "name": "pipelines.review_deployment",
+   "name": "belts.review_deployment",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -2040,7 +2040,7 @@
     "comment"
    ],
    "operation": {
-    "id": "pipelines.review_deployment",
+    "id": "belts.review_deployment",
     "version": 1,
     "friendlyName": "Review deployment"
    },

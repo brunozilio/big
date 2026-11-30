@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 
 fn plan(until: Value) -> Plan {
-    let mut input = json!({ "tool": "mcp__jira__getIssue", "input": { "key": "KAN-1" }, "path": "fields.status.name" });
+    let mut input = json!({ "tool": "mcp__board__getIssue", "input": { "key": "KAN-1" }, "path": "fields.status.name" });
     if let (Some(input), Some(until)) = (input.as_object_mut(), until.as_object()) {
         input.extend(until.clone());
     }
@@ -17,14 +17,14 @@ fn issue(status: &str) -> String {
 #[test]
 fn a_plan_names_its_tool_its_pace_and_what_ends_it() {
     let plan = plan(json!({ "equals": ["Concluído", "Done"], "every_seconds": 120, "description": "KAN-1 done" }));
-    assert_eq!(plan.tool, "mcp__jira__getIssue");
+    assert_eq!(plan.tool, "mcp__board__getIssue");
     assert_eq!(plan.input, json!({ "key": "KAN-1" }));
     assert_eq!(plan.every, Duration::from_secs(120));
     assert_eq!(plan.until, Until::Equals(vec!["Concluído".into(), "Done".into()]));
     assert_eq!(plan.description, "KAN-1 done");
     assert_eq!(
         plan.explained(),
-        "mcp__jira__getIssue every 120s until `fields.status.name` equals \"Concluído\" or \"Done\""
+        "mcp__board__getIssue every 120s until `fields.status.name` equals \"Concluído\" or \"Done\""
     );
 }
 

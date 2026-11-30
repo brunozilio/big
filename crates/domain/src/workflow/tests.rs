@@ -396,7 +396,7 @@ fn observed(id: &str, subject: &str, to: &str, at: i64) -> WorkflowEvent {
     WorkflowEvent::ExternalObserved(Observed {
         id: id.into(),
         connection: "c1".into(),
-        kind: "tracker.status.changed".into(),
+        kind: "desk.status.changed".into(),
         subject: subject.into(),
         data: json!({"to": to}),
         at,

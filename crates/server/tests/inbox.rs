@@ -13,7 +13,7 @@ use support::World;
 fn asking_before_the_issue_is_read() {
     let tool = domain::mcp::served_name(
         &domain::mcp::connectors_server(),
-        &domain::mcp::connector_tool("Fake", "tracker.issue"),
+        &domain::mcp::connector_tool("Fake", "desk.issue"),
     );
     let list = Allowed::of([Rule::new(Grant::Tool(tool), Behavior::Ask)]);
     allowed::install(list, Arc::new(|_: &Allowed| {}));

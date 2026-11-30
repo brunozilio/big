@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn the_capability_is_the_prefix_of_an_action() {
-        assert_eq!(Capability::of_action("tracker.transition"), Some(Capability::from("tracker")));
+        assert_eq!(Capability::of_action("desk.transition"), Some(Capability::from("desk")));
         assert_eq!(Capability::of_action("plain"), None);
         assert_eq!(Capability::of_action(".x"), None);
     }
@@ -88,13 +88,13 @@ mod tests {
         let code = Capability::from("code");
         assert_eq!(all.iter().filter(|c| c.offers(&code)).count(), 2);
         assert_eq!(default_for(&all, &code).map(|c| c.id.as_str()), Some("one"));
-        assert!(default_for(&all, &Capability::from("tracker")).is_none());
+        assert!(default_for(&all, &Capability::from("desk")).is_none());
     }
 
     #[test]
     fn ids_serialize_as_plain_strings() {
-        let text = serde_json::to_string(&connection("c1", &["tracker"])).unwrap_or_default();
+        let text = serde_json::to_string(&connection("c1", &["desk"])).unwrap_or_default();
         assert!(text.contains("\"id\":\"c1\""));
-        assert!(text.contains("\"capabilities\":[\"tracker\"]"));
+        assert!(text.contains("\"capabilities\":[\"desk\"]"));
     }
 }

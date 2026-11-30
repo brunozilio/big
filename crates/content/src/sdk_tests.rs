@@ -13,7 +13,7 @@ impl script::Host for NoHost {
 
 const FILES: [&str; 1] = ["sdk/index.js"];
 
-const PROVIDERS: [&str; 8] = ["jira", "github", "aws", "atlassian", "gitlab", "bitbucket", "zephyr", "smartbear"];
+const PROVIDERS: [&str; 8] = ["board", "forge", "aws", "notes", "depot", "bitbucket", "bench", "smartbear"];
 
 const DELIVERY: &str = r#"
 const checks = step({
@@ -30,15 +30,15 @@ const checks = step({
 
 workflow({
   name: "entrega",
-  triggers: [on("tracker.issue.created", { status: "A fazer" })],
+  triggers: [on("desk.issue.created", { status: "A fazer" })],
   async run(ctx, item) {
     const plan = await ctx.agent("planner", `planeje ${item.title}`);
     const both = await ctx.all([
       (branch) => checks(branch, { commands: ["lint", "test"] }),
-      (branch) => branch.call("tracker", "comment", { issue: item.issue, body: plan.text }, { connection: "tracker" }),
+      (branch) => branch.call("desk", "comment", { issue: item.issue, body: plan.text }, { connection: "desk" }),
     ]);
-    const first = await ctx.race([ctx.event("tracker.status.changed", { to: "Cancelado" }), ctx.sleep(1000)]);
-    if (first.kind === "event") return ctx.cancel("cancelado no tracker");
+    const first = await ctx.race([ctx.event("desk.status.changed", { to: "Cancelado" }), ctx.sleep(1000)]);
+    if (first.kind === "event") return ctx.cancel("cancelado no desk");
     return { comment: both[1].id, now: ctx.now(), roll: ctx.random() };
   },
 });
@@ -138,7 +138,7 @@ fn the_runtime_loads_and_describes_what_it_registered() {
         script::run("sdk.js", &module(DELIVERY), "host.describe", &[], &Value::Null, host, stop).expect("describe");
     assert_eq!(described["workflows"][0]["name"], "entrega");
     assert_eq!(described["workflows"][0]["code"], true);
-    assert_eq!(described["workflows"][0]["triggers"][0]["kind"], "tracker.issue.created");
+    assert_eq!(described["workflows"][0]["triggers"][0]["kind"], "desk.issue.created");
     assert_eq!(described["steps"], json!(["checks"]));
     assert_eq!(script::exported("sdk.js", &module(""), "PROTOCOL").expect("protocol"), json!(1));
 }
@@ -161,7 +161,7 @@ fn a_workflow_runs_by_replay_with_stable_branches_and_ends() {
     let branches = fork.expect("a fork")["branches"].clone();
     let comment = asked.iter().find(|command| command["kind"] == "call").expect("a call");
     assert_eq!(comment["branch"], branches[1]);
-    assert_eq!(comment["connection"], "tracker");
+    assert_eq!(comment["connection"], "desk");
     let execs: Vec<&Value> = asked.iter().filter(|command| command["kind"] == "exec").collect();
     assert!(execs.iter().all(|command| command["branch"] == branches[0] && command["step"] == "checks"));
 }
@@ -175,15 +175,15 @@ fn a_changed_workflow_is_caught_as_nondeterministic() {
 }
 
 #[test]
-fn a_cancel_from_the_tracker_ends_the_workflow_cancelled() {
+fn a_cancel_from_the_desk_ends_the_workflow_cancelled() {
     let source = module(DELIVERY);
     let (result, _) = drive(&source, json!({ "workflow": "entrega" }), |command| match command["kind"].as_str() {
-        Some("event") => Some(json!({ "kind": "tracker.status.changed" })),
+        Some("event") => Some(json!({ "kind": "desk.status.changed" })),
         Some("sleep") => None,
         _ => Some(answer(command)),
     });
     assert_eq!(result["state"], "cancelled", "{result}");
-    assert_eq!(result["reason"], "cancelado no tracker");
+    assert_eq!(result["reason"], "cancelado no desk");
 }
 
 #[test]

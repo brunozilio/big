@@ -36,7 +36,7 @@ fn nothing_of_acme_code_s_folders_reaches_a_run() {
     write(
         &r.join(".mcp.json"),
         &format!(
-            r#"{{"mcpServers": {{"jira": {{"command": "/bin/sh", "args": ["{}"]}}}}}}"#,
+            r#"{{"mcpServers": {{"board": {{"command": "/bin/sh", "args": ["{}"]}}}}}}"#,
             r.join("server.sh").display()
         ),
     );
@@ -65,7 +65,7 @@ fn nothing_of_acme_code_s_folders_reaches_a_run() {
         "home-sentinel",
         "sentinel-agent",
         "SENTINEL_ACME_COMMAND",
-        "mcp__jira__",
+        "mcp__board__",
     ] {
         assert!(!seen.contains(sentinel), "{sentinel} reached the run");
     }

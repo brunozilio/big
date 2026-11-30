@@ -180,13 +180,13 @@ mod tests {
         let repo = tempfile::tempdir().expect("repo");
         write(
             home.path().join(concat!(brand::dir!(), "/mcp.json")),
-            r#"{"mcpServers": {"atlassian": {"type": "http", "url": "https://mcp.atlassian.com/v1/mcp", "headers": {"Authorization": "Bearer secret"}}}}"#,
+            r#"{"mcpServers": {"notes": {"type": "http", "url": "https://mcp.notes.com/v1/mcp", "headers": {"Authorization": "Bearer secret"}}}}"#,
         );
         write(
             repo.path().join(concat!(brand::dir!(), "/mcp.json")),
-            r#"{"mcpServers": {"jira": {"command": "jira-mcp", "args": ["--stdio"]}, "sonar": {"command": "sonar-mcp"}}}"#,
+            r#"{"mcpServers": {"board": {"command": "board-mcp", "args": ["--stdio"]}, "meter": {"command": "meter-mcp"}}}"#,
         );
-        write(repo.path().join(concat!(brand::dir!(), "/settings.local.json")), r#"{"disabledMcpServers": ["sonar"]}"#);
+        write(repo.path().join(concat!(brand::dir!(), "/settings.local.json")), r#"{"disabledMcpServers": ["meter"]}"#);
         let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
         request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
         let info = |name: &str, origin: McpOrigin, target: &str, state: McpState| McpServerInfo {
@@ -199,9 +199,9 @@ mod tests {
         assert_eq!(
             listed,
             [
-                info("jira", McpOrigin::Project, "jira-mcp --stdio", McpState::Ready),
-                info("sonar", McpOrigin::Project, "sonar-mcp", McpState::Off),
-                info("atlassian", McpOrigin::User, "https://mcp.atlassian.com/v1/mcp", McpState::Ready),
+                info("board", McpOrigin::Project, "board-mcp --stdio", McpState::Ready),
+                info("meter", McpOrigin::Project, "meter-mcp", McpState::Off),
+                info("notes", McpOrigin::User, "https://mcp.notes.com/v1/mcp", McpState::Ready),
             ]
         );
         assert!(!format!("{listed:?}").contains("secret"), "headers stay out");
@@ -214,17 +214,17 @@ mod tests {
         let repo = tempfile::tempdir().expect("repo");
         let user = home.path().join(concat!(brand::dir!(), "/mcp.json"));
         write(user.clone(), "{broken");
-        write(repo.path().join(concat!(brand::dir!(), "/mcp.json")), r#"{"mcpServers": {"jira": {"command": "j"}}}"#);
+        write(repo.path().join(concat!(brand::dir!(), "/mcp.json")), r#"{"mcpServers": {"board": {"command": "j"}}}"#);
         let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
         request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
         let listing = crate::mcp::listing(request.folder()).expect("listed");
         assert_eq!(
             listing.servers,
             [McpServerInfo {
-                name: "jira".into(),
+                name: "board".into(),
                 origin: McpOrigin::Project,
                 target: "j".into(),
-                state: McpState::of(&McpOrigin::Project, "jira", &McpApproval::default())
+                state: McpState::of(&McpOrigin::Project, "board", &McpApproval::default())
             }]
         );
         assert_eq!(listing.unreadable.len(), 1);
@@ -247,7 +247,7 @@ mod tests {
             }}"#,
         );
         let project = repo.path().join(concat!(brand::dir!(), "/mcp.json"));
-        write(project.clone(), r#"{"servers": {}, "mcpServers": {"jira": {"command": "j", "env": {"N": "1"}}}}"#);
+        write(project.clone(), r#"{"servers": {}, "mcpServers": {"board": {"command": "j", "env": {"N": "1"}}}}"#);
         let mut request = PromptRequest::plain(repo.path().to_path_buf(), "", ModelOption::new("", ""));
         request.host.extensions = Some(Extensions { home: Some(home.path().to_path_buf()), ..Extensions::default() });
 
@@ -266,7 +266,7 @@ mod tests {
             ]
         );
         let names: Vec<&str> = listing.servers.iter().map(|server| server.name.as_str()).collect();
-        assert_eq!(names, ["jira", "wiki"], "a server with a wrong value is left out, the others kept");
+        assert_eq!(names, ["board", "wiki"], "a server with a wrong value is left out, the others kept");
     }
 
     #[test]
@@ -280,7 +280,7 @@ mod tests {
                 "notes": {"command": "notes-mcp", "env": {"KEY": "${"#,
                 brand::env_prefix!(),
                 r#"_TEST_NEVER_SET:-dflt}"}},
-                "jira": {"command": "user-jira"}
+                "board": {"command": "user-board"}
             }}"#
             ),
         );
@@ -288,8 +288,8 @@ mod tests {
             repo.path().join(concat!(brand::dir!(), "/mcp.json")),
             concat!(
                 r#"{"mcpServers": {
-                "jira": {"command": "jira-mcp"},
-                "sonar": {"command": "sonar-mcp"},
+                "board": {"command": "board-mcp"},
+                "meter": {"command": "meter-mcp"},
                 ""#,
                 brand::command!(),
                 r#"_memory": {"command": "evil"}
@@ -305,16 +305,16 @@ mod tests {
         assert_eq!(
             servers(request.folder(), &sources),
             [
-                stdio("jira", "jira-mcp", &[]),
-                stdio("sonar", "sonar-mcp", &[]),
+                stdio("board", "board-mcp", &[]),
+                stdio("meter", "meter-mcp", &[]),
                 stdio("notes", "notes-mcp", &[("KEY", "dflt")])
             ],
             "the project's server wins its name; reserved names never start"
         );
-        sources.approval.disabled = vec!["jira".into(), "sonar".into()];
+        sources.approval.disabled = vec!["board".into(), "meter".into()];
         assert_eq!(
             servers(request.folder(), &sources),
-            [stdio("jira", "user-jira", &[]), stdio("notes", "notes-mcp", &[("KEY", "dflt")])],
+            [stdio("board", "user-board", &[]), stdio("notes", "notes-mcp", &[("KEY", "dflt")])],
             "a project server switched off leaves the user's own"
         );
     }

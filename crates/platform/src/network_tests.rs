@@ -79,14 +79,14 @@ async fn asked(no_proxy: &str) -> Option<String> {
     let (proxy, seen) = listening();
     let settings = Settings { https_proxy: Some(proxy), no_proxy: no_proxy.to_owned(), ..Settings::default() };
     let client = settings.applied(reqwest::Client::builder()).build().expect("client");
-    let _ = client.get("https://sonar.corp.invalid/api").send().await;
+    let _ = client.get("https://meter.corp.invalid/api").send().await;
     seen.recv_timeout(std::time::Duration::from_millis(300)).ok()
 }
 
 #[tokio::test]
 async fn an_https_request_tunnels_through_the_proxy() {
     let first = asked("").await.unwrap_or_default();
-    assert!(first.starts_with("CONNECT sonar.corp.invalid:443"), "{first}");
+    assert!(first.starts_with("CONNECT meter.corp.invalid:443"), "{first}");
 }
 
 #[tokio::test]

@@ -72,39 +72,39 @@ mod tests {
     #[test]
     fn a_project_server_starts_unless_it_is_turned_off() {
         let mut approval = McpApproval::default();
-        assert!(approval.allows("jira"), "the project's mcp.json is the configuration");
-        approval.read(&json!({"disabledMcpServers": ["jira"]}));
-        assert!(!approval.allows("jira") && approval.allows("sonar"));
+        assert!(approval.allows("board"), "the project's mcp.json is the configuration");
+        approval.read(&json!({"disabledMcpServers": ["board"]}));
+        assert!(!approval.allows("board") && approval.allows("meter"));
     }
 
     #[test]
     fn variables_are_filled_in_with_defaults() {
         let lookup = |name: &str| (name == "TOKEN").then(|| "s3cret".to_owned());
         let config = json!({"headers": {"Authorization": "Bearer ${TOKEN}"},
-            "args": ["${HOST:-sonar.local}", "${MISSING}", "${broken"], "port": 9});
+            "args": ["${HOST:-meter.local}", "${MISSING}", "${broken"], "port": 9});
         assert_eq!(
             expand(config, &lookup),
             json!({"headers": {"Authorization": "Bearer s3cret"},
-                "args": ["sonar.local", "${MISSING}", "${broken"], "port": 9})
+                "args": ["meter.local", "${MISSING}", "${broken"], "port": 9})
         );
     }
 
     #[test]
     fn a_server_s_state_says_why_it_does_or_does_not_start() {
         let mut approval = McpApproval::default();
-        approval.read(&json!({"disabledMcpServers": ["sonar"]}));
+        approval.read(&json!({"disabledMcpServers": ["meter"]}));
         assert_eq!(
-            McpState::of(&McpOrigin::Project, "jira", &approval),
+            McpState::of(&McpOrigin::Project, "board", &approval),
             McpState::Ready,
             "a project's mcp.json counts"
         );
-        assert_eq!(McpState::of(&McpOrigin::Project, "sonar", &approval), McpState::Off);
+        assert_eq!(McpState::of(&McpOrigin::Project, "meter", &approval), McpState::Off);
         assert_eq!(McpState::of(&McpOrigin::User, "new", &approval), McpState::Ready);
     }
 
     #[test]
     fn the_platform_s_prefixes_are_not_free() {
-        assert!(is_free_name("jira"));
+        assert!(is_free_name("board"));
         assert!(!is_free_name(concat!(brand::command!(), "_memory")));
     }
 }

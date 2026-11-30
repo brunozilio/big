@@ -237,66 +237,66 @@ mod tests {
     fn record() -> ConnectionRecord {
         ConnectionRecord {
             id: "c1".into(),
-            provider: "jira".into(),
-            label: "Jira".into(),
+            provider: "board".into(),
+            label: "Board".into(),
             account: None,
-            capabilities: vec!["tracker".into()],
+            capabilities: vec!["desk".into()],
             settings: json!({}),
         }
     }
 
     #[test]
     fn only_offered_actions_are_taken_and_writes_only_when_allowed() {
-        let issue = ActionSpec::read("tracker.issue", json!({}), json!({}), looked());
-        let create = ActionSpec::write("tracker.create_issue", json!({}), json!({}), Idempotency::Lookup, changed());
+        let issue = ActionSpec::read("desk.issue", json!({}), json!({}), looked());
+        let create = ActionSpec::write("desk.create_issue", json!({}), json!({}), Idempotency::Lookup, changed());
         let diff = ActionSpec::read("code.files_diff", json!({}), json!({}), looked());
         let none: [String; 0] = [];
         let reading = Wanted { provider: "*", actions: &none, writes: false, connection: None };
         assert!(reading.takes(&record(), &issue));
         assert!(!reading.takes(&record(), &create));
         assert!(!reading.takes(&record(), &diff));
-        let tracker = ["tracker".to_owned()];
-        let writing = Wanted { provider: "jira", actions: &tracker, writes: true, connection: None };
+        let desk = ["desk".to_owned()];
+        let writing = Wanted { provider: "board", actions: &desk, writes: true, connection: None };
         assert!(writing.takes(&record(), &create));
-        let secret = ActionSpec::read("tracker.token", json!({}), json!({}), looked()).secret();
+        let secret = ActionSpec::read("desk.token", json!({}), json!({}), looked()).secret();
         assert!(!writing.takes(&record(), &secret));
         let host_only = ActionSpec {
             visibility: Visibility::Host,
-            ..ActionSpec::read("tracker.sync", json!({}), json!({}), looked())
+            ..ActionSpec::read("desk.sync", json!({}), json!({}), looked())
         };
         assert!(!writing.takes(&record(), &host_only), "an action meant for the host never reaches the model");
-        let only = ["tracker.issue".to_owned()];
-        assert!(!Wanted { provider: "jira", actions: &only, writes: true, connection: None }.takes(&record(), &create));
+        let only = ["desk.issue".to_owned()];
+        assert!(!Wanted { provider: "board", actions: &only, writes: true, connection: None }.takes(&record(), &create));
     }
 
     #[test]
     fn a_connection_is_chosen_by_id_name_or_slug() {
         let chosen = |connection: &str| {
             let wanted = Wanted { provider: "*", actions: &[], writes: true, connection: Some(connection) };
-            wanted.reaches(&ConnectionRecord { label: "Jira Prod".into(), ..record() })
+            wanted.reaches(&ConnectionRecord { label: "Board Prod".into(), ..record() })
         };
-        assert!(chosen("c1") && chosen(" jira prod ") && chosen("jira-prod"));
-        assert!(!chosen("jira"));
-        let other = Wanted { provider: "github", actions: &[], writes: true, connection: None };
+        assert!(chosen("c1") && chosen(" board prod ") && chosen("board-prod"));
+        assert!(!chosen("board"));
+        let other = Wanted { provider: "forge", actions: &[], writes: true, connection: None };
         assert!(!other.reaches(&record()));
     }
 
     #[test]
     fn the_action_s_own_description_leads_and_writes_are_flagged() {
-        let mut issue = ActionSpec::read("tracker.issue", json!({ "type": "object" }), json!({}), looked());
-        let tool = definition("jira_tracker_issue", "Jira", &record(), &issue);
-        assert_eq!(tool["description"], "Run `tracker.issue`. Through the Jira connection \"Jira\".");
+        let mut issue = ActionSpec::read("desk.issue", json!({ "type": "object" }), json!({}), looked());
+        let tool = definition("board_desk_issue", "Board", &record(), &issue);
+        assert_eq!(tool["description"], "Run `desk.issue`. Through the Board connection \"Board\".");
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         issue.description = "Read one issue.".into();
         issue.writes = true;
-        let tool = definition("jira_tracker_issue", "Jira", &record(), &issue);
-        assert_eq!(tool["description"], "Read one issue. Through the Jira connection \"Jira\". It changes data there.");
+        let tool = definition("board_desk_issue", "Board", &record(), &issue);
+        assert_eq!(tool["description"], "Read one issue. Through the Board connection \"Board\". It changes data there.");
         assert_eq!(tool["annotations"]["readOnlyHint"], false);
     }
 
     #[test]
     fn a_tool_is_named_by_its_connection_and_action_within_the_limit() {
-        assert_eq!(connector_tool("Jira Prod", "tracker.issue"), "jira-prod_tracker_issue");
+        assert_eq!(connector_tool("Board Prod", "desk.issue"), "board-prod_desk_issue");
         assert_eq!(connector_tool(&"x".repeat(80), "a.b").len(), domain::mcp::CONNECTOR_TOOL_LIMIT);
     }
 }

@@ -73,7 +73,7 @@ const ACTIONS: [&str; 20] = [
     "desk.create_issue",
     "desk.update_issue",
     "desk.link_issues",
-    "code.open_pull_request",
+    "code.open_proposal",
     "line.runs",
     "window.create",
     "window.update",
@@ -416,13 +416,13 @@ export function branches(asked) {
 
 pub const DELIVERING: &str = r#"import { step } from "sdk";
 
-export const pullRequest = { schema_version: 1, kind: "pr", url: "url", done: { merged: true }, source: "pull_request", via: "code" };
+export const proposal = { schema_version: 1, kind: "bid", url: "url", done: { merged: true }, source: "proposal", via: "code" };
 
 export const open = step({
   name: "open",
-  delivers: pullRequest,
+  delivers: proposal,
   async run(ctx) {
-    return ctx.pass({ pr: "o/r#1", url: "https://code.test/1" });
+    return ctx.pass({ bid: "o/r#1", url: "https://code.test/1" });
   },
 });
 "#;

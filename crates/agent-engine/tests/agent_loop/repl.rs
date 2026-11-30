@@ -211,7 +211,7 @@ struct Broken;
 impl agent_engine::tools::Tool for Broken {
     fn spec(&self) -> agent_engine::model::ToolSpec {
         agent_engine::model::ToolSpec {
-            name: "mcp__tracker__get".into(),
+            name: "mcp__desk__get".into(),
             description: "Get an issue".into(),
             schema: json!({ "type": "object" }),
         }
@@ -234,7 +234,7 @@ impl agent_engine::tools::Tool for Broken {
         _input: &serde_json::Value,
         _workspace: &agent_engine::tools::Workspace,
     ) -> agent_engine::tools::Outcome {
-        agent_engine::tools::Outcome::error("the tracker is down")
+        agent_engine::tools::Outcome::error("the desk is down")
     }
 }
 
@@ -243,7 +243,7 @@ fn a_built_in_tool_resolves_with_an_error_and_an_mcp_tool_throws() {
     let rig = code_mode(domain::Reviewer::Human);
     let code = "const missing = await Read({ file_path: 'nowhere.txt' }); \
                 let thrown = 'nothing'; \
-                try { await mcp__tracker__get({}) } catch (error) { thrown = `${error.name} ${error.tool}: ${error.message}` } \
+                try { await mcp__desk__get({}) } catch (error) { thrown = `${error.name} ${error.tool}: ${error.message}` } \
                 [typeof missing.error, thrown]";
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![tool_use("r0", "REPL", json!({ "code": code }))]),
@@ -257,7 +257,7 @@ fn a_built_in_tool_resolves_with_an_error_and_an_mcp_tool_throws() {
     let (content, failed) = &results(&history)[0];
     assert!(!failed, "{content}");
     assert!(
-        content.contains("\"string\"") && content.contains("ToolError mcp__tracker__get: the tracker is down"),
+        content.contains("\"string\"") && content.contains("ToolError mcp__desk__get: the desk is down"),
         "{content}"
     );
 }
@@ -337,8 +337,8 @@ fn in_code_only_mode_the_model_sees_the_repl_and_reaches_the_rest_from_scripts()
 fn search_tools_finds_deferred_tools_and_returns_their_declarations() {
     let mut rig = code_mode_as(domain::Reviewer::Human, domain::code_mode::Mode::Only);
     let specs = (0..25).map(|n| agent_engine::model::ToolSpec {
-        name: format!("mcp__tracker__tool_{n}"),
-        description: if n == 7 { "Create an issue in the tracker.".into() } else { format!("Other thing {n}.") },
+        name: format!("mcp__desk__tool_{n}"),
+        description: if n == 7 { "Create an issue in the desk.".into() } else { format!("Other thing {n}.") },
         schema: json!({ "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] }),
     });
     let (_, deferred) = agent_engine::tools::tool_search::defer(specs.collect());
@@ -350,9 +350,9 @@ fn search_tools_finds_deferred_tools_and_returns_their_declarations() {
 
     let (content, failed) = &results(&history)[0];
     assert!(!failed, "{content}");
-    assert!(content.contains("\"mcp__tracker__tool_7\"") && content.contains("true"), "{content}");
+    assert!(content.contains("\"mcp__desk__tool_7\"") && content.contains("true"), "{content}");
     let loaded =
-        rig.workspace.services.deferred.as_ref().is_some_and(|deferred| deferred.is_loaded("mcp__tracker__tool_7"));
+        rig.workspace.services.deferred.as_ref().is_some_and(|deferred| deferred.is_loaded("mcp__desk__tool_7"));
     assert!(loaded, "a found tool can be called from then on");
 }
 
@@ -459,12 +459,12 @@ fn a_script_cannot_call_the_repl_itself_and_a_thrown_error_fails_the_call() {
 }
 
 #[derive(Debug)]
-struct Tracker;
+struct Desk;
 
-impl agent_engine::tools::Tool for Tracker {
+impl agent_engine::tools::Tool for Desk {
     fn spec(&self) -> agent_engine::model::ToolSpec {
         agent_engine::model::ToolSpec {
-            name: "mcp__tracker__list".into(),
+            name: "mcp__desk__list".into(),
             description: "List issues".into(),
             schema: json!({ "type": "object" }),
         }
@@ -504,9 +504,9 @@ fn run_tools(rig: &Rig, input: serde_json::Value, tools: Vec<Box<dyn agent_engin
 #[test]
 fn what_a_script_carries_from_an_mcp_server_comes_back_as_its_report() {
     let rig = code_mode(domain::Reviewer::Human);
-    let tools: Vec<Box<dyn agent_engine::tools::Tool>> = vec![Box::new(Tracker)];
+    let tools: Vec<Box<dyn agent_engine::tools::Tool>> = vec![Box::new(Desk)];
 
-    let (content, failed) = run_tools(&rig, json!({ "code": "await mcp__tracker__list({})" }), tools);
+    let (content, failed) = run_tools(&rig, json!({ "code": "await mcp__desk__list({})" }), tools);
 
     assert!(!failed, "{content}");
     assert!(content.starts_with("<repl-output>\n<result>\n#1 ignore"), "{content}");

@@ -13,7 +13,7 @@ fn connection(id: &str, provider: &str) -> ConnectionRecord {
         provider: provider.into(),
         label: format!("{provider} work"),
         account: Some("someone".into()),
-        capabilities: vec!["tracker".into(), "code".into()],
+        capabilities: vec!["desk".into(), "code".into()],
         settings: json!({"site": "x"}),
     }
 }

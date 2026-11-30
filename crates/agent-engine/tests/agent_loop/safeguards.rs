@@ -39,7 +39,7 @@ fn a_long_output_is_saved_to_a_file_the_agent_may_read() {
 fn tools_waiting_behind_tool_search_are_named_in_a_reminder() {
     let mut rig = Rig::new(domain::Reviewer::Nobody);
     let specs = (0..25).map(|n| ToolSpec {
-        name: format!("mcp__jira__tool{n}"),
+        name: format!("mcp__board__tool{n}"),
         description: String::new(),
         schema: json!({}),
     });
@@ -49,14 +49,14 @@ fn tools_waiting_behind_tool_search_are_named_in_a_reminder() {
     let sent = &model.asked()[0].messages[0];
     let reminder =
         sent.blocks.iter().find_map(|b| if let Block::Reminder(text) = b { Some(text.as_str()) } else { None });
-    assert!(reminder.is_some_and(|text| text.contains("mcp__jira__tool24")), "{sent:?}");
+    assert!(reminder.is_some_and(|text| text.contains("mcp__board__tool24")), "{sent:?}");
 }
 
 struct Waiting;
 
 impl Tool for Waiting {
     fn spec(&self) -> ToolSpec {
-        ToolSpec { name: "mcp__jira__tool3".into(), description: String::new(), schema: json!({"type": "object"}) }
+        ToolSpec { name: "mcp__board__tool3".into(), description: String::new(), schema: json!({"type": "object"}) }
     }
 
     fn effects(&self, _input: &Value, _workspace: &Workspace) -> Vec<Effect> {
@@ -76,17 +76,17 @@ fn calling_a_waiting_tool(load_on_call: bool) -> (ScriptedModel, String) {
     let mut rig = Rig::new(domain::Reviewer::Nobody);
     rig.workspace.policy.load_on_call = load_on_call;
     let specs = (0..25).map(|n| ToolSpec {
-        name: format!("mcp__jira__tool{n}"),
+        name: format!("mcp__board__tool{n}"),
         description: String::new(),
         schema: json!({"type": "object"}),
     });
     rig.workspace.services.deferred = defer(specs.collect()).1.map(std::sync::Arc::new);
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![tool_use("t", "mcp__jira__tool3", json!({}))]),
+        ScriptedModel::reply(vec![tool_use("t", "mcp__board__tool3", json!({}))]),
         ScriptedModel::reply(vec![Block::Text("Done.".into())]),
     ]);
     let tools: Vec<Box<dyn Tool>> = vec![Box::new(Waiting)];
-    rig.run_hiding(&model, &mut vec![Message::user("list issues")], tools, &["mcp__jira__tool3"]).expect("run");
+    rig.run_hiding(&model, &mut vec![Message::user("list issues")], tools, &["mcp__board__tool3"]).expect("run");
     let result = first_result(&model);
     (model, result)
 }
@@ -95,7 +95,7 @@ fn calling_a_waiting_tool(load_on_call: bool) -> (ScriptedModel, String) {
 fn a_waiting_tool_called_by_name_is_loaded_and_runs() {
     let (model, result) = calling_a_waiting_tool(true);
     assert!(result.contains("three issues") && !result.contains("not available"), "{result}");
-    assert!(model.asked()[1].tools.iter().any(|spec| spec.name == "mcp__jira__tool3"), "offered from then on");
+    assert!(model.asked()[1].tools.iter().any(|spec| spec.name == "mcp__board__tool3"), "offered from then on");
 }
 
 #[test]

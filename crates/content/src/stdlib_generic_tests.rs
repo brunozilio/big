@@ -12,7 +12,7 @@ export default workflow({
     draft({ agent: "drafter", fields: (item) => ({ cliente: "Ana", pedido: item.title }) }),
     review({ onChanges: "draft", approveLabel: "Aprovar" }),
     act({ capability: "email", action: "send", args: (item, ctx) => ({ to: "ana@cliente.test", subject: item.title, body: ctx.output("draft").draft }) }),
-    deliver({ capability: "tracker", action: "comment", args: (item, ctx) => ({ issue: "SAC-12", body: ctx.output("draft").draft }) }),
+    deliver({ capability: "desk", action: "comment", args: (item, ctx) => ({ issue: "SAC-12", body: ctx.output("draft").draft }) }),
   ],
 });
 "#;
@@ -68,7 +68,7 @@ fn a_draft_reviewed_acted_on_and_delivered_runs_without_any_code_connector() {
         .iter()
         .filter_map(|command| Some((command["args"]["capability"].as_str()?, command["args"]["action"].as_str()?)))
         .collect();
-    assert!(used.contains(&("email", "send")) && used.contains(&("tracker", "comment")), "{used:?}");
+    assert!(used.contains(&("email", "send")) && used.contains(&("desk", "comment")), "{used:?}");
     assert!(used.iter().all(|(capability, _)| !["code", "pipelines"].contains(capability)));
     assert!(of_kind(&asked, "exec").is_empty(), "nothing runs in a repository");
     let sent = calls.iter().find(|command| command["args"]["action"] == "send").expect("sent");

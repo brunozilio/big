@@ -39,7 +39,7 @@ mod tests {
     use super::*;
 
     const STRICT: &str = r#"export function provider() {
-  return { schema_version: 2, name: "Strict", capabilities: ["tracker"], auth: { kind: "token", fields: [] }, actions: [],
+  return { schema_version: 2, name: "Strict", capabilities: ["desk"], auth: { kind: "token", fields: [] }, actions: [],
     requires: { regions: ["eu-central-1", "eu-west-1"], retentionDays: 30 } };
 }
 export function call() { return null; }
@@ -65,12 +65,12 @@ export function call() { return null; }
             provider: "strict".into(),
             label: "Strict".into(),
             account: None,
-            capabilities: vec!["tracker".into()],
+            capabilities: vec!["desk".into()],
             settings: json!({}),
         };
         store.save_connection(&record).expect("connection");
         let mut application = Application { id: "a1".into(), name: "Web".into(), ..Application::default() };
-        application.bindings.insert("tracker".into(), Binding::new("c-strict", "APP"));
+        application.bindings.insert("desk".into(), Binding::new("c-strict", "APP"));
         application.requires =
             Requires { regions: Some(vec!["eu".into()]), retention_days: Some(90), ..Requires::default() };
         store.save_application(&application).expect("application");

@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
   "keys": [
-    { "command": { "seq": 1, "kind": "call", "args": { "capability": "code", "action": "merge" } }, "key": "code.merge" },
+    { "command": { "seq": 1, "kind": "call", "args": { "capability": "desk", "action": "close" } }, "key": "desk.close" },
     { "command": { "seq": 1, "kind": "call", "args": {} }, "key": "." },
     { "command": { "seq": 1, "kind": "call" }, "key": "." },
-    { "command": { "seq": 1, "kind": "agent", "args": { "capability": "code", "action": "merge" } }, "key": "agent" },
+    { "command": { "seq": 1, "kind": "agent", "args": { "capability": "desk", "action": "close" } }, "key": "agent" },
     { "command": { "seq": 1, "kind": "wait.human" }, "key": "wait.human" },
     { "command": { "seq": 1 }, "key": "" }
   ],
   "matches": [
-    { "pattern": { "args": { "name": "planner" } }, "actual": { "kind": "agent", "args": { "name": "planner", "prompt": "x" } }, "matches": true },
-    { "pattern": { "args": { "name": "planner" } }, "actual": { "kind": "agent", "args": { "name": "developer" } }, "matches": false },
-    { "pattern": { "step": "review" }, "actual": { "kind": "agent" }, "matches": false },
+    { "pattern": { "args": { "name": "writer" } }, "actual": { "kind": "agent", "args": { "name": "writer", "prompt": "x" } }, "matches": true },
+    { "pattern": { "args": { "name": "writer" } }, "actual": { "kind": "agent", "args": { "name": "reader" } }, "matches": false },
+    { "pattern": { "step": "read" }, "actual": { "kind": "agent" }, "matches": false },
     { "pattern": { "step": null }, "actual": { "kind": "agent" }, "matches": false },
     { "pattern": { "step": null }, "actual": { "step": null }, "matches": true },
     { "pattern": { "toString": "x" }, "actual": {}, "matches": false },
-    { "pattern": { "view": [{ "type": "review" }] }, "actual": { "view": [{ "type": "markdown" }, { "type": "review", "change": "PR-7" }] }, "matches": true },
-    { "pattern": { "view": [{ "type": "merge" }] }, "actual": { "view": [{ "type": "markdown" }, { "type": "review" }] }, "matches": false },
+    { "pattern": { "view": [{ "type": "form" }] }, "actual": { "view": [{ "type": "markdown" }, { "type": "form", "id": "R-7" }] }, "matches": true },
+    { "pattern": { "view": [{ "type": "table" }] }, "actual": { "view": [{ "type": "markdown" }, { "type": "form" }] }, "matches": false },
     { "pattern": { "view": [] }, "actual": { "view": [1, 2] }, "matches": true },
     { "pattern": { "view": [] }, "actual": { "view": {} }, "matches": false },
     { "pattern": { "args": {} }, "actual": { "args": [] }, "matches": false },
@@ -33,11 +33,11 @@
   "cases": [
     {
       "name": "the lookup tries capability.action, then the kind, then *",
-      "fixtures": { "replies": { "code.merge": { "merged": true }, "call": "by kind", "*": "anything" } },
+      "fixtures": { "replies": { "desk.close": { "closed": true }, "call": "by kind", "*": "anything" } },
       "steps": [
-        { "command": { "seq": 1, "kind": "call", "args": { "capability": "code", "action": "merge" } }, "ok": { "merged": true } },
-        { "command": { "seq": 2, "kind": "call", "args": { "capability": "code", "action": "open_pull_request" } }, "ok": "by kind" },
-        { "command": { "seq": 3, "kind": "agent", "args": { "name": "planner" } }, "ok": "anything" },
+        { "command": { "seq": 1, "kind": "call", "args": { "capability": "desk", "action": "close" } }, "ok": { "closed": true } },
+        { "command": { "seq": 2, "kind": "call", "args": { "capability": "desk", "action": "open_case" } }, "ok": "by kind" },
+        { "command": { "seq": 3, "kind": "agent", "args": { "name": "writer" } }, "ok": "anything" },
         { "command": { "seq": 4 }, "ok": "anything" }
       ]
     },
@@ -45,7 +45,7 @@
       "name": "a command no key reaches is named, also when its kind is an inherited name",
       "fixtures": { "replies": { "agent": { "text": "x" } } },
       "steps": [
-        { "command": { "seq": 1, "kind": "call", "args": { "capability": "code", "action": "merge" } }, "fails": "no fixture for `code.merge`" },
+        { "command": { "seq": 1, "kind": "call", "args": { "capability": "desk", "action": "close" } }, "fails": "no fixture for `desk.close`" },
         { "command": { "seq": 2, "kind": "constructor" }, "fails": "no fixture for `constructor`" },
         { "command": { "seq": 3, "kind": "toString" }, "fails": "no fixture for `toString`" },
         { "command": { "seq": 4, "kind": "agent" }, "ok": { "text": "x" } }
@@ -108,19 +108,19 @@
         "replies": {
           "agent": {
             "$when": [
-              { "$match": { "args": { "name": "planner" } }, "$replies": [{ "text": "p1" }, { "text": "p2" }] },
+              { "$match": { "args": { "name": "writer" } }, "$replies": [{ "text": "p1" }, { "text": "p2" }] },
               { "$match": { "args": { "name": "reviewer" } }, "$replies": [{ "text": "r1" }, { "text": "r2" }] },
-              { "$match": { "args": { "name": "planner", "extra": true } }, "$reply": "never" },
+              { "$match": { "args": { "name": "writer", "extra": true } }, "$reply": "never" },
               { "$reply": { "text": "outro" } }
             ]
           }
         }
       },
       "steps": [
-        { "command": { "seq": 1, "kind": "agent", "args": { "name": "planner", "extra": true } }, "ok": { "text": "p1" } },
+        { "command": { "seq": 1, "kind": "agent", "args": { "name": "writer", "extra": true } }, "ok": { "text": "p1" } },
         { "command": { "seq": 2, "kind": "agent", "args": { "name": "reviewer" } }, "ok": { "text": "r1" } },
-        { "command": { "seq": 3, "kind": "agent", "args": { "name": "developer" } }, "ok": { "text": "outro" } },
-        { "command": { "seq": 4, "kind": "agent", "args": { "name": "planner" } }, "ok": { "text": "p2" } },
+        { "command": { "seq": 3, "kind": "agent", "args": { "name": "reader" } }, "ok": { "text": "outro" } },
+        { "command": { "seq": 4, "kind": "agent", "args": { "name": "writer" } }, "ok": { "text": "p2" } },
         { "command": { "seq": 5, "kind": "agent", "args": { "name": "reviewer" } }, "ok": { "text": "r2" } },
         { "command": { "seq": 6, "kind": "agent" }, "ok": { "text": "outro" } }
       ]
@@ -131,8 +131,8 @@
         "replies": {
           "wait.human": {
             "$when": [
-              { "$match": { "args": { "view": [{ "type": "review" }] } }, "$error": { "kind": "transient", "message": "ocupado" } },
-              { "$match": { "args": { "view": [{ "type": "merge" }] } }, "$unanswered": true },
+              { "$match": { "args": { "view": [{ "type": "form" }] } }, "$error": { "kind": "transient", "message": "ocupado" } },
+              { "$match": { "args": { "view": [{ "type": "table" }] } }, "$unanswered": true },
               { "$match": { "step": "plan" }, "$when": [{ "$match": { "args": { "view": [] } }, "$reply": "plano" }] },
               { "x": 1 }
             ]
@@ -140,8 +140,8 @@
         }
       },
       "steps": [
-        { "command": { "seq": 1, "kind": "wait.human", "args": { "view": [{ "type": "markdown" }, { "type": "review", "change": "PR-7" }] } }, "error": { "kind": "transient", "message": "ocupado" } },
-        { "command": { "seq": 2, "kind": "wait.human", "args": { "view": [{ "type": "merge" }] } }, "unanswered": true },
+        { "command": { "seq": 1, "kind": "wait.human", "args": { "view": [{ "type": "markdown" }, { "type": "form", "id": "R-7" }] } }, "error": { "kind": "transient", "message": "ocupado" } },
+        { "command": { "seq": 2, "kind": "wait.human", "args": { "view": [{ "type": "table" }] } }, "unanswered": true },
         { "command": { "seq": 3, "kind": "wait.human", "step": "plan", "args": { "view": [] } }, "ok": "plano" },
         { "command": { "seq": 4, "kind": "wait.human", "step": "plan" }, "fails": "no $when rule of `wait.human/2` matches" },
         { "command": { "seq": 5, "kind": "wait.human", "args": {} }, "ok": { "x": 1 } }
@@ -158,7 +158,7 @@
       "name": "no rule matching is named",
       "fixtures": { "replies": { "agent": { "$when": [{ "$match": { "args": { "name": "zz" } }, "$reply": {} }] } } },
       "steps": [
-        { "command": { "seq": 1, "kind": "agent", "args": { "name": "planner" } }, "fails": "no $when rule of `agent` matches" }
+        { "command": { "seq": 1, "kind": "agent", "args": { "name": "writer" } }, "fails": "no $when rule of `agent` matches" }
       ]
     },
     {

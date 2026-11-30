@@ -217,8 +217,8 @@ mod tests {
 
     #[test]
     fn a_refusal_names_the_policy_and_a_missing_person() {
-        let told = unasked(ASKED, "x_tracker_create");
-        assert!(told.starts_with("unavailable: x_tracker_create asks a person first"), "{told}");
+        let told = unasked(ASKED, "x_desk_create");
+        assert!(told.starts_with("unavailable: x_desk_create asks a person first"), "{told}");
     }
 
     #[test]
@@ -238,7 +238,7 @@ mod tests {
     fn the_floor_refuses_what_it_would_ask_a_person_for_when_no_one_is_there() {
         let floor = Floor::default();
         let effects: [Effect; 0] = [];
-        let hidden = Call { tool: "x_tracker_comment", subject: "tracker.comment ok\u{202E}exe", effects: &effects };
+        let hidden = Call { tool: "x_desk_comment", subject: "desk.comment ok\u{202E}exe", effects: &effects };
         let Verdict::Deny(reason) = decide_under(&floor, ASKED, &hidden) else {
             panic!("a hidden character is never sent unattended");
         };

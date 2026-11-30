@@ -39,7 +39,7 @@ mod tests {
         assert_eq!(budget_reached(&reason), Some(Reached { scope: Scope::Run, spent_usd: 0.52, limit_usd: 0.5 }));
         let person = budget_reached(&reached(Scope::Person, 31_400_000, 30_000_000)).expect("person");
         assert_eq!((person.scope, person.limit_usd), (Scope::Person, 30.0));
-        assert_eq!(budget_reached("connect an account for tracker"), None);
+        assert_eq!(budget_reached("connect an account for desk"), None);
         assert_eq!(budget_reached("cost ceiling reached: galaxy spent $1 of $2"), None);
     }
 }

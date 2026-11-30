@@ -63,7 +63,7 @@ mod tests {
     fn record(id: &str, label: &str) -> ConnectionRecord {
         ConnectionRecord {
             id: id.into(),
-            provider: "tracker-x".into(),
+            provider: "desk-x".into(),
             label: label.into(),
             account: None,
             capabilities: Vec::new(),
@@ -83,7 +83,7 @@ mod tests {
         assert_eq!(listed[0]["id"], "c2");
         assert_eq!(listed[0]["name"], "c2", "a connection gone from the store keeps its id");
         assert_eq!(listed[1]["name"], "Acme");
-        assert_eq!(listed[1]["provider"], "tracker-x");
+        assert_eq!(listed[1]["provider"], "desk-x");
         assert_eq!((listed[1]["calls"].as_u64(), listed[1]["failed"].as_u64()), (Some(6), Some(1)));
         assert_eq!(listed[1]["byOrigin"], json!({ "step": 4 }));
         assert_eq!(listed.len(), 2, "a connection the person cannot see is left out");

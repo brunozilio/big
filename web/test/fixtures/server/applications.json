@@ -1,7 +1,7 @@
 [
   {
     "bindings": {
-      "tracker": {
+      "desk": {
         "connection": "c1",
         "value": "APP"
       }

@@ -34,17 +34,17 @@ fn a_project_server_reaches_a_run_until_it_is_turned_off() {
     let repo = tempfile::tempdir().expect("repo");
     std::fs::write(repo.path().join("server.sh"), SERVER).expect("server");
     let config = format!(
-        r#"{{"mcpServers": {{"jira": {{"command": "/bin/sh", "args": ["{}"]}}}}}}"#,
+        r#"{{"mcpServers": {{"board": {{"command": "/bin/sh", "args": ["{}"]}}}}}}"#,
         repo.path().join("server.sh").display()
     );
     std::fs::create_dir_all(repo.path().join(brand::DIR)).expect("dir");
     std::fs::write(repo.path().join(concat!(brand::dir!(), "/mcp.json")), config).expect("config");
-    assert!(offered(repo.path()).contains(&"mcp__jira__ping".to_owned()), "the project's mcp.json is enough");
+    assert!(offered(repo.path()).contains(&"mcp__board__ping".to_owned()), "the project's mcp.json is enough");
 
     std::fs::write(
         repo.path().join(concat!(brand::dir!(), "/settings.local.json")),
-        r#"{"disabledMcpServers": ["jira"]}"#,
+        r#"{"disabledMcpServers": ["board"]}"#,
     )
     .expect("turn off");
-    assert!(!offered(repo.path()).iter().any(|name| name.starts_with("mcp__jira__")), "turned off");
+    assert!(!offered(repo.path()).iter().any(|name| name.starts_with("mcp__board__")), "turned off");
 }

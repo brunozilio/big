@@ -123,7 +123,7 @@ fn a_side_question_talks_in_the_application_folder_until_the_person_closes_it() 
     let statuses: Vec<&Value> =
         of_kind(&asked, "status.set").into_iter().map(|command| &command["args"]["name"]).collect();
     assert_eq!(statuses, [&json!("Conversando"), &json!("Feito")]);
-    assert!(of_kind(&asked, "call").is_empty(), "no tracker, no pull request");
+    assert!(of_kind(&asked, "call").is_empty(), "no desk, no proposal");
 }
 
 const ASKING: &str = r#"

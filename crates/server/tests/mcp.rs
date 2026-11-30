@@ -116,8 +116,8 @@ async fn the_content_declares_the_resources_and_a_connection_s_actions_become_to
         .as_array()
         .map(|tools| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
-    assert!(names.contains(&"fake_tracker_issue".to_owned()), "{names:?}");
-    let issue = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "fake_tracker_issue", "arguments": { "issue": "BIG-1" } } });
+    assert!(names.contains(&"fake_desk_issue".to_owned()), "{names:?}");
+    let issue = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "fake_desk_issue", "arguments": { "issue": "BIG-1" } } });
     let (_, _, answer) = asked(&world, &connectors, Some(&token), None, &issue).await;
     assert_eq!(answer["result"]["isError"], json!(false), "{answer}");
 }
@@ -131,7 +131,7 @@ async fn a_connection_s_tools_are_the_actions_of_the_way_it_signed_in_with() {
             provider: "web".into(),
             label: label.into(),
             account: Some(label.into()),
-            capabilities: vec!["tracker".into(), "code".into()],
+            capabilities: vec!["desk".into(), "code".into()],
             settings: json!({}),
         };
         world.store.save_connection(&record).expect("connection");
@@ -148,7 +148,7 @@ async fn a_connection_s_tools_are_the_actions_of_the_way_it_signed_in_with() {
         .map(|tools| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
     let web: Vec<&str> = names.iter().map(String::as_str).filter(|name| name.starts_with("web-")).collect();
-    assert_eq!(web, ["web-login_tracker_search", "web-token_code_repos"], "{tools}");
+    assert_eq!(web, ["web-login_desk_search", "web-token_code_repos"], "{tools}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

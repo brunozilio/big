@@ -19,7 +19,7 @@ struct Issue {
 impl Tool for Issue {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: "mcp__jira__getIssue".into(),
+            name: "mcp__board__getIssue".into(),
             description: "Get an issue".into(),
             schema: json!({"type":"object"}),
         }
@@ -45,7 +45,7 @@ impl Tool for Issue {
 
 fn hooks(event: &str, command: &str) -> Hooks {
     Hooks::parse(
-        &json!({event: [{"matcher": "mcp__jira__getIssue", "hooks": [{"type": "command", "command": command}]}]}),
+        &json!({event: [{"matcher": "mcp__board__getIssue", "hooks": [{"type": "command", "command": command}]}]}),
     )
     .expect("hooks")
 }
@@ -59,7 +59,7 @@ fn watched(client: u64, hooks: Hooks) -> (Vec<(bool, String)>, usize) {
     let watch = tool_use(
         "w1",
         "Watch",
-        json!({ "tool": "mcp__jira__getIssue", "input": { "key": "KAN-1" }, "contains": "token", "every_seconds": 60 }),
+        json!({ "tool": "mcp__board__getIssue", "input": { "key": "KAN-1" }, "contains": "token", "every_seconds": 60 }),
     );
     let model =
         ScriptedModel::new([ScriptedModel::reply(vec![watch]), ScriptedModel::reply(vec![Block::Text("Ok.".into())])]);
@@ -79,10 +79,10 @@ fn watched(client: u64, hooks: Hooks) -> (Vec<(bool, String)>, usize) {
 #[cfg(unix)]
 #[test]
 fn a_hook_that_blocks_the_watched_tool_blocks_the_watch_before_the_tool_is_called() {
-    let (results, calls) = watched(9411, hooks("PreToolUse", "echo 'jira is off limits' >&2; exit 2"));
+    let (results, calls) = watched(9411, hooks("PreToolUse", "echo 'board is off limits' >&2; exit 2"));
 
     assert!(results[0].0, "{results:?}");
-    assert!(results[0].1.contains("Hook blocked mcp__jira__getIssue: jira is off limits"), "{results:?}");
+    assert!(results[0].1.contains("Hook blocked mcp__board__getIssue: board is off limits"), "{results:?}");
     assert_eq!(calls, 0, "a blocked tool is never called");
 }
 

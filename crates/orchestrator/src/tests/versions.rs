@@ -66,9 +66,9 @@ fn a_workflow_without_output_inherits_what_its_steps_deliver_and_its_own_output_
     write(&repo, "kit/steps.js", super::DELIVERING);
     let script = Script::load(&resources, "lean").expect("loads");
     let output = script.output.clone().expect("inherited from the delivering step");
-    assert_eq!((output.kind.as_str(), output.via.as_deref()), ("pr", Some("code")));
+    assert_eq!((output.kind.as_str(), output.via.as_deref()), ("bid", Some("code")));
     assert_eq!(output.done.get("merged"), Some(&serde_json::json!(true)));
-    assert_eq!(script.described["workflows"][0]["output"]["kind"], "pr");
+    assert_eq!(script.described["workflows"][0]["output"]["kind"], "bid");
     let own = inherited.replace("name: \"lean\",", "name: \"lean\", output: { kind: \"report\", audience: \"me\" },");
     let (repo, resources) = repo_with("lean", &own);
     write(&repo, "kit/steps.js", super::DELIVERING);
