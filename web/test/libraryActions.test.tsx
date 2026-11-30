@@ -14,8 +14,8 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-const PROPOSED = 'agents/planner.ts'
-const APPROVED = 'agents/developer.ts'
+const PROPOSED = 'agents/editor.ts'
+const APPROVED = 'agents/writer.ts'
 
 function serve() {
   const library = mockLibrary()
@@ -41,19 +41,19 @@ describe('ações declaradas pelo conteúdo', () => {
   test('um item mostra as ações que o conteúdo declara e agir pode levar a outro caminho', async () => {
     const { acted } = serve()
     show(`/settings/library?item=${PROPOSED}`)
-    const panel = await within(document.body).findByRole('dialog', { name: 'Planner' })
+    const panel = await within(document.body).findByRole('dialog', { name: 'Editor' })
     const approve = within(panel).getByRole('button', { name: 'Aprovar' })
     expect(approve.getAttribute('title')).toBe('Entra no banco')
     fireEvent.click(approve)
     await waitFor(() => expect(acted).toEqual([{ path: PROPOSED, action: 'approve' }]))
-    await within(document.body).findByRole('dialog', { name: 'Developer' })
+    await within(document.body).findByRole('dialog', { name: 'Writer' })
     expect(within(document.body).queryByRole('button', { name: 'Aprovar' })).toBeNull()
   })
 
   test('com alterações por salvar, agir salva antes', async () => {
     const { acted, library } = serve()
     show(`/settings/library?item=${PROPOSED}`)
-    const panel = await within(document.body).findByRole('dialog', { name: 'Planner' })
+    const panel = await within(document.body).findByRole('dialog', { name: 'Editor' })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Nome' }), { target: { value: 'Planejador' } })
     fireEvent.click(within(panel).getByRole('button', { name: 'Aprovar' }))
     await waitFor(() => expect(acted).toHaveLength(1))

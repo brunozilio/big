@@ -39,8 +39,8 @@ describe('editor de agentes', () => {
   test('a busca diz só o que faz, o ícone vem antes do nome e o chat fica sempre aberto', async () => {
     serve()
     localStorage.setItem('library.chat', 'closed')
-    const view = show('/settings/library?item=agents/planner.ts')
-    const panel = await opened('Planner')
+    const view = show('/settings/library?item=agents/editor.ts')
+    const panel = await opened('Editor')
     expect((view.container.querySelector('input') as HTMLInputElement).placeholder).toBe('Pesquisar')
     expect(panel.getByRole('region', { name: 'Assistente' })).toBeTruthy()
     const icon = panel.getByRole('combobox', { name: 'Ícone' })
@@ -54,8 +54,8 @@ describe('editor de agentes', () => {
     serve()
     const copied: string[] = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } })
-    show('/settings/library?item=agents/planner.ts')
-    const panel = await opened('Planner')
+    show('/settings/library?item=agents/editor.ts')
+    const panel = await opened('Editor')
     fireEvent.click(panel.getByRole('combobox', { name: 'Ferramentas' }))
     const list = within(await within(document.body).findByRole('listbox', { name: 'Ferramentas' }))
     expect(list.getByText('create_page')).toBeTruthy()
@@ -66,8 +66,8 @@ describe('editor de agentes', () => {
 
   test('criar uma skill pelo campo já a escolhe', async () => {
     serve()
-    show('/settings/library?item=agents/planner.ts')
-    const panel = await opened('Planner')
+    show('/settings/library?item=agents/editor.ts')
+    const panel = await opened('Editor')
     fireEvent.click(panel.getByRole('combobox', { name: 'Skills' }))
     fireEvent.click(await within(document.body).findByRole('option', { name: 'Criar skill' }))
     const name = within(await within(document.body).findByRole('dialog', { name: 'Criar skill' })).getByRole('textbox', { name: 'Nome' })
@@ -79,16 +79,16 @@ describe('editor de agentes', () => {
   test('um agente que se declara observador aparece nos observadores dos outros', () => {
     const library = mockLibrary()
     library.save('agents/reviewer.ts', { values: { invocation: ['observer'] }, body: null })
-    const field = library.shown('agents/planner.ts').fields?.find((one) => one.key === 'observer')
+    const field = library.shown('agents/editor.ts').fields?.find((one) => one.key === 'observer')
     expect(field?.options).toEqual(['observer', 'reviewer'])
   })
 
   test('citar no prompt escolhe a ferramenta, sem confundir palavra comum com ferramenta', () => {
-    const names = ['Read', 'WebFetch', 'mcp__notes__create_page', 'code-review']
+    const names = ['Read', 'WebFetch', 'mcp__notes__create_page', 'proofread']
     expect(mentioned(names, 'Read the code before changing.')).toEqual([])
-    expect(mentioned(names, 'Use `Read`, WebFetch and mcp__notes__create_page, then /code-review')).toEqual(names)
+    expect(mentioned(names, 'Use `Read`, WebFetch and mcp__notes__create_page, then /proofread')).toEqual(names)
     expect(mentioned(names, 'mcp__notes__create_pages')).toEqual([])
-    const item = mockLibrary().shown('agents/planner.ts')
+    const item = mockLibrary().shown('agents/editor.ts')
     const before = { ...draftOf(item), body: 'a' }
     const next = withMentions(item.fields ?? [], before, { ...before, body: 'a `Bash` mcp__notes__create_page `verify`' }, { tools: ['mcp__notes__create_page'] })
     expect(next.values.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash', 'mcp__notes__create_page'])
@@ -102,8 +102,8 @@ describe('contexto no chat', () => {
     const { asks, api } = serve()
     const [item] = await api.items()
     setItems(() => [item])
-    show('/settings/library?item=agents/planner.ts')
-    const panel = await opened('Planner')
+    show('/settings/library?item=agents/editor.ts')
+    const panel = await opened('Editor')
     const chat = within(panel.getByRole('region', { name: 'Assistente' }))
     const file = new File(['x'], 'nota.md', { type: 'text/markdown' })
     fireEvent.change(panel.getByRole('region', { name: 'Assistente' }).querySelector('input[type=file]') as HTMLInputElement, { target: { files: [file] } })
@@ -143,7 +143,7 @@ describe('arquivos da skill', () => {
 })
 
 describe('ajuda no código do workflow', () => {
-  const hints = mockLibrary().hints('workflows/default.ts', 'steps: [\n    plan(),\n  ],')
+  const hints = mockLibrary().hints('workflows/default.ts', 'steps: [\n    outline(),\n  ],')
   const at = (marked: string) => {
     const pos = marked.indexOf('|')
     const state = EditorState.create({ doc: marked.replace('|', ''), extensions: [javascript({ typescript: true })] })
@@ -158,13 +158,13 @@ describe('ajuda no código do workflow', () => {
   test('completa campos, gatilhos, etapas, agentes e categorias no lugar certo', () => {
     expect(labels('workflow({ | })')).toContain('accepts')
     expect(labels('workflow({ na| })')).toContain('name')
-    expect(labels('workflow({ accepts: ["|"] })')).toEqual(['issue', 'text', 'pull_request'])
+    expect(labels('workflow({ accepts: ["|"] })')).toEqual(['record', 'text'])
     expect(labels('workflow({ triggers: [on("|")] })')).toContain('desk.record.created')
     expect(labels('workflow({ triggers: [|] })')).toEqual(['on'])
-    expect(labels('workflow({ steps: [ pl| ] })')).toEqual(['plan', 'develop', 'checks', 'pr', 'review', 'merge'])
-    expect(labels('workflow({ steps: [plan({ agent: "|" })] })')).toEqual(['planner', 'developer', 'reviewer'])
-    expect(labels('workflow({ steps: [plan({ status: { category: "|" } })] })')).toEqual(['todo', 'doing', 'done'])
-    expect(labels('workflow({ steps: [plan({ | })] })')).toContain('agent')
+    expect(labels('workflow({ steps: [ ou| ] })')).toEqual(['outline', 'write', 'check', 'present', 'approve', 'deliver'])
+    expect(labels('workflow({ steps: [outline({ agent: "|" })] })')).toEqual(['editor', 'writer', 'reviewer'])
+    expect(labels('workflow({ steps: [outline({ status: { category: "|" } })] })')).toEqual(['todo', 'doing', 'done'])
+    expect(labels('workflow({ steps: [outline({ | })] })')).toContain('agent')
   })
 
   test('a ajuda vale no fim de um código que ainda não foi lido inteiro', () => {
@@ -176,7 +176,7 @@ describe('ajuda no código do workflow', () => {
     const state = EditorState.create({ doc, extensions: [javascript({ typescript: true })] })
     Date.now = now
     expect(syntaxTree(state).length).toBeLessThan(doc.length)
-    expect(completionsAt(hints, new CompletionContext(state, doc.length - 5, true))?.options.map((option) => option.label)).toEqual(['issue', 'text', 'pull_request'])
+    expect(completionsAt(hints, new CompletionContext(state, doc.length - 5, true))?.options.map((option) => option.label)).toEqual(['record', 'text'])
   })
 
   test('passar o mouse explica o campo, a chamada e o valor', () => {
@@ -187,7 +187,7 @@ describe('ajuda no código do workflow', () => {
     expect(info('workflow({ |name: "a" })')).toBe('Nome do workflow, único')
     expect(info('work|flow({})')).toBe('Declara o workflow')
     expect(info('on("de|sk.record.created")')).toBe('Sample · Registro criado · { type, status }')
-    expect(info('workflow({ steps: [plan({ ag|ent: "x" })] })')).toBe('Agente que faz o trabalho')
+    expect(info('workflow({ steps: [outline({ ag|ent: "x" })] })')).toBe('Agente que faz o trabalho')
   })
 
   test('o campo já declarado sai da lista, e passar o mouse na chamada mostra tudo o que ela aceita', () => {
@@ -200,7 +200,7 @@ describe('ajuda no código do workflow', () => {
     }
     expect(listed('work|flow({})')).toEqual(hints.find((hint) => hint.name === 'workflow')!.fields!.map((field) => field.name))
     expect(listed('workflow({ triggers: [o|n("schedule")] })')).toHaveLength(14)
-    expect(listed('workflow({ st|eps: [] })')).toEqual(['plan', 'develop', 'checks', 'pr', 'review', 'merge'])
+    expect(listed('workflow({ st|eps: [] })')).toEqual(['outline', 'write', 'check', 'present', 'approve', 'deliver'])
   })
 
   test('quebrar a linha abre as opções do lugar', async () => {
@@ -217,19 +217,19 @@ describe('ajuda no código do workflow', () => {
       return found
     }
     expect(await opened('workflow({', '\n})')).toContain('triggers')
-    expect(await opened('workflow({ steps: [', '\n] })')).toContain('merge')
+    expect(await opened('workflow({ steps: [', '\n] })')).toContain('deliver')
     expect(await opened('workflow({ triggers: [', '\n] })')).toEqual(['on'])
   })
 
   test('escolher uma etapa que não foi importada acrescenta o import', () => {
-    const merge = hints.find((hint) => hint.name === 'merge')!
+    const deliver = hints.find((hint) => hint.name === 'deliver')!
     const added = (doc: string) => {
       const { state } = at(`${doc}|`)
-      const change = importChange(state, merge)
+      const change = importChange(state, deliver)
       return change && `${doc.slice(0, change.from)}${change.insert}${doc.slice(change.from)}`
     }
-    expect(added('import { plan } from "sdk/steps";')).toBe('import { plan, merge } from "sdk/steps";')
-    expect(added('import { workflow } from "sdk";')).toBe('import { workflow } from "sdk";\nimport { merge } from "sdk/steps";')
-    expect(added('import { merge } from "sdk/steps";')).toBeNull()
+    expect(added('import { outline } from "sdk/steps";')).toBe('import { outline, deliver } from "sdk/steps";')
+    expect(added('import { workflow } from "sdk";')).toBe('import { workflow } from "sdk";\nimport { deliver } from "sdk/steps";')
+    expect(added('import { deliver } from "sdk/steps";')).toBeNull()
   })
 })

@@ -44,33 +44,33 @@ function code(section: string, path: string, title: string, description: string,
 }
 
 const WORKFLOW = `import { workflow, on } from "sdk";
-import { plan, develop, checks, pr, review, merge } from "sdk/steps";
+import { outline, write, check, present, approve, deliver } from "sdk/steps";
 
 export default workflow({
   name: "entrega",
-  accepts: ["issue", "text"],
+  accepts: ["record", "text"],
   triggers: [on("desk.record.created")],
   steps: [
-    plan({ agent: "planner", status: { category: "todo" } }),
-    develop({ agent: "developer", status: { category: "doing" } }),
-    checks({ agent: "verifier", onFail: "develop", retries: 3 }),
-    pr(),
-    review({ agent: "reviewer", onChanges: "develop" }),
-    merge({ method: "squash" }),
+    outline({ agent: "editor", status: { category: "todo" } }),
+    write({ agent: "writer", status: { category: "doing" } }),
+    check({ agent: "verifier", onFail: "write", retries: 3 }),
+    present(),
+    approve({ agent: "reviewer", onChanges: "write" }),
+    deliver({ channel: "email" }),
   ],
 });
 `
 
 function initial(): Kept[] {
   return [
-    agent('planner', 'Planner', 'Turns an item into a delivery plan the Developer can carry out.', 'triangle', '#e94b9b', ['Read', 'Grep', 'Glob'], 'You are the Planner.\n\n## What you receive\n- The item: title, description and acceptance criteria.\n\n## How to work\n1. **Understand the request.**\n2. **Actually read the code.**\n3. **Write the plan.**\n'),
-    agent('developer', 'Developer', "Implements an item's plan on its branch, with tests, until the checks pass.", 'squircle', '#3b82f6', ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write'], 'You are the Developer.\n\n## How to work\n1. **Read before changing.**\n2. **Change in small steps.**\n3. **Test.**\n'),
-    agent('reviewer', 'Reviewer', 'Reviews the change like a careful colleague and asks for what is missing.', 'circle', '#4fb39c', ['Read', 'Grep', 'Glob'], 'You are the Reviewer.\n'),
-    skill('verify', 'Verify that a change does what it should by driving the real flow.', '**Verification is runtime observation.**\n\n## Find the change\n\n```bash\ngit diff --stat\n```\n', ['skills/verify/examples/cli.md']),
-    skill('code-review', 'Review the current changes for correctness bugs.', '# Code review\n'),
-    { ...code('prompts', 'prompts/chore-title.js', 'chore-title', '', ''), body: 'You are naming a coding session so the user can pick it out of a long list.\n' },
+    agent('editor', 'Editor', 'Turns an item into an outline the Writer can follow.', 'triangle', '#e94b9b', ['Read', 'Grep', 'Glob'], 'You are the Editor.\n\n## What you receive\n- The item: title and description.\n\n## How to work\n1. **Understand the request.**\n2. **Read the sources.**\n3. **Write the outline.**\n'),
+    agent('writer', 'Writer', "Writes what an item's outline asks for and fixes it until the check passes.", 'squircle', '#3b82f6', ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write'], 'You are the Writer.\n\n## How to work\n1. **Read before changing.**\n2. **Change in small steps.**\n3. **Check.**\n'),
+    agent('reviewer', 'Reviewer', 'Reads the draft like a careful colleague and asks for what is missing.', 'circle', '#4fb39c', ['Read', 'Grep', 'Glob'], 'You are the Reviewer.\n'),
+    skill('verify', 'Verify that a change does what it should by driving the real flow.', '**Verification is runtime observation.**\n\n## Find the change\n\n```bash\nls -t | head\n```\n', ['skills/verify/examples/cli.md']),
+    skill('proofread', 'Read the current draft for mistakes.', '# Proofread\n'),
+    { ...code('prompts', 'prompts/chore-title.js', 'chore-title', '', ''), body: 'You are naming a session so the user can pick it out of a long list.\n' },
     code('prompts', 'prompts/system.js', 'system', '', 'const role = `You are an interactive agent.`;\n\nexport default function ({ tools }) {\n  return [role, tools].join("\\n\\n");\n}\n'),
-    code('workflows', 'workflows/default.ts', 'entrega', 'plan → develop → checks → pr → review → merge', WORKFLOW),
+    code('workflows', 'workflows/default.ts', 'entrega', 'outline → write → check → present → approve → deliver', WORKFLOW),
   ]
 }
 
@@ -146,7 +146,7 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
       name: 'workflow', from: 'sdk', info: 'Declara o workflow',
       fields: [
         { name: 'name', type: 'string', info: 'Nome do workflow, único' },
-        { name: 'accepts', type: 'string[]', info: 'De onde um item pode começar', values: [{ value: 'issue' }, { value: 'text' }, { value: 'pull_request' }] },
+        { name: 'accepts', type: 'string[]', info: 'De onde um item pode começar', values: [{ value: 'record' }, { value: 'text' }] },
         { name: 'triggers', type: 'on(...)[]', info: 'Eventos que iniciam um item sozinhos' },
         { name: 'steps', type: 'step()[]', info: 'Etapas que o item percorre, em ordem' },
         { name: 'default', type: 'boolean', info: 'Usado quando o item não escolhe outro' },
@@ -161,12 +161,12 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
       ],
     },
     { name: 'on', from: 'sdk', within: 'triggers', info: 'Um evento que inicia um item: on(evento, filtro)', values: EVENTS },
-    step('plan', 'Planejar', [agent, status]),
-    step('develop', 'Desenvolver', [agent, status]),
-    step('checks', 'Verificar', [agent, back, retries]),
-    step('pr', 'Abrir a proposta', []),
-    step('review', 'Revisar', [agent, { name: 'onChanges', type: 'string', info: 'Etapa para onde volta quando pedem mudanças', values: steps }]),
-    step('merge', 'Integrar', [{ name: 'method', type: 'string', info: 'Como a mudança é integrada', values: [{ value: 'squash' }, { value: 'merge' }, { value: 'rebase' }] }]),
+    step('outline', 'Esboçar', [agent, status]),
+    step('write', 'Escrever', [agent, status]),
+    step('check', 'Verificar', [agent, back, retries]),
+    step('present', 'Apresentar', []),
+    step('approve', 'Aprovar', [agent, { name: 'onChanges', type: 'string', info: 'Etapa para onde volta quando pedem mudanças', values: steps }]),
+    step('deliver', 'Entregar', [{ name: 'channel', type: 'string', info: 'Por onde o resultado é entregue', values: [{ value: 'email' }, { value: 'post' }, { value: 'file' }] }]),
   ]
 }
 
