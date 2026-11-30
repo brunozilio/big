@@ -138,8 +138,7 @@ describe('adaptador mock', () => {
     expect(new Set(quality).size).toBe(1)
     expect(listed.repositoryKinds?.map((k) => k.key)).toEqual(['application', 'library', 'configuration', 'infrastructure', 'tests'])
     expect(listed.repositoryKinds?.every((k) => k.label !== '')).toBe(true)
-    expect(isLiveEvent({ type: 'connections', connections: listed })).toBe(true)
-    expect(isLiveEvent({ type: 'connections', connections: { ...listed, repositoryKinds: [{ key: 'x' }] } })).toBe(false)
+    expect(isLiveEvent({ type: 'connections' })).toBe(true)
   })
 
   test('criar item a partir de issue pula a etapa do tracker', async () => {

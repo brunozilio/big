@@ -8,8 +8,6 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 const strOrNull = (v: unknown) => v === null || str(v)
 const arr = <T>(v: unknown, each: (x: unknown) => x is T): v is T[] => Array.isArray(v) && v.every(each)
-const isRepositoryKind = (v: unknown): v is { key: string; label: string } => obj(v) && str(v.key) && str(v.label)
-const isPlaceField = (v: unknown): v is { key: string; type: string; label: string } => obj(v) && str(v.key) && str(v.type) && str(v.label)
 
 export function isItem(v: unknown): v is Item {
   if (!obj(v)) return false
@@ -120,10 +118,9 @@ export function isLiveEvent(v: unknown): v is LiveEvent {
       return str(v.session) && str(v.status)
     case 'session.suggestion':
       return str(v.session) && (v.suggestion === null || str(v.suggestion))
-    case 'connections':
-      return obj(v.connections) && Array.isArray(v.connections.providers) && Array.isArray(v.connections.connections) && (v.connections.repositoryKinds === undefined || arr(v.connections.repositoryKinds, isRepositoryKind)) && (v.connections.repositoryFields === undefined || arr(v.connections.repositoryFields, isPlaceField))
     case 'branding':
       return obj(v.branding) && str(v.branding.name) && (v.branding.language === undefined || ['en', 'es', 'pt-BR'].includes(String(v.branding.language)))
+    case 'connections':
     case 'resync':
       return true
     default:

@@ -237,3 +237,37 @@ async fn rules_saved_with_the_old_account_names_are_read_with_the_stable_ids() {
     let kept = orchestrator::ai_routing::book(&world.store, Vec::new()).expect("kept");
     assert_eq!(kept.rules[0].uses, [Use::Account(key.clone())], "the new names are saved");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn people_and_groups_are_searched_in_pages_and_a_chosen_one_keeps_its_name_off_the_first_page() {
+    let Rig { world, boss, ana, key, .. } = rig().await;
+    for n in 0..260 {
+        world.store.create_group(&format!("z{n:03}"), &format!("Zona {n:03}")).expect("group");
+    }
+    let path = "/api/ai/routing/values?field=group&q=ZONA&limit=100";
+    assert_eq!(send(&world, &ana, Method::GET, path, None).await.0, 403);
+    let (mut ids, mut next) = (Vec::new(), String::new());
+    loop {
+        let (status, page) = send(&world, &boss, Method::GET, &format!("{path}&cursor={next}"), None).await;
+        assert_eq!(status, 200, "{page}");
+        ids.extend(page["items"].as_array().into_iter().flatten().map(|item| item["id"].to_string()));
+        let Some(cursor) = page["next"].as_str() else { break };
+        next = cursor.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    }
+    let mut unique = ids.clone();
+    unique.dedup();
+    assert_eq!((ids.len(), unique.len()), (260, 260));
+    assert_eq!(send(&world, &boss, Method::GET, "/api/ai/routing/values?field=role", None).await.0, 404);
+    let when = json!([{ "field": "group", "values": ["z259"] }]);
+    let put = |body: Value| send(&world, &boss, Method::PUT, "/api/ai/routing", Some(body));
+    let (status, saved) = put(book(vec![rule("far", when, &[&key])])).await;
+    assert_eq!(status, 200, "{saved}");
+    let shown = field(&saved, "group");
+    assert_eq!(shown["search"], true);
+    let values = shown["values"].as_array().expect("values");
+    assert!(values.len() <= 51, "only a page and what is chosen: {}", values.len());
+    assert!(values.contains(&json!({ "id": "z259", "label": "Zona 259" })), "{shown}");
+    assert_eq!(field(&saved, "role")["search"], false);
+    let gone = json!([{ "field": "group", "values": ["z999"] }]);
+    assert_eq!(put(book(vec![rule("far", gone, &[&key])])).await.0, 400);
+}

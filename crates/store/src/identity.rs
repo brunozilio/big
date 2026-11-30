@@ -16,14 +16,6 @@ pub struct Passkey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Person {
-    pub principal: Principal,
-    pub created: i64,
-    pub seen: i64,
-    pub sessions: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodeCheck {
     Matched,
     Wrong,
@@ -57,10 +49,6 @@ impl Store {
 
     pub fn user_by_email(&self, email: &str) -> Result<Option<Principal>> {
         self.principal_where("SELECT id, email, name FROM users WHERE email = ?1", email)
-    }
-
-    pub fn user_ids(&self) -> Result<Vec<String>> {
-        self.read(|conn| Ok(conn.all("SELECT id FROM users", &[])?))
     }
 
     pub fn user(&self, id: &UserId) -> Result<Option<Principal>> {
@@ -101,26 +89,6 @@ impl Store {
                 args![token, now],
             )?;
             Ok(row.as_ref().map(principal).transpose()?)
-        })
-    }
-
-    pub fn people(&self, now: i64) -> Result<Vec<Person>> {
-        self.read(|conn| {
-            let rows = conn.query(
-                "SELECT u.id, u.email, u.name, u.created, u.seen,
-                        (SELECT COUNT(*) FROM auth_sessions s WHERE s.\"user\" = u.id AND s.expires > ?1)
-                 FROM users u ORDER BY COALESCE(u.email, ''), u.id",
-                args![now],
-            )?;
-            let people = rows.iter().map(|row| {
-                Ok(Person {
-                    principal: principal(row)?,
-                    created: row.get(3)?,
-                    seen: row.get(4)?,
-                    sessions: row.get(5)?,
-                })
-            });
-            Ok(people.collect::<database::Result<_>>()?)
         })
     }
 

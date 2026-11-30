@@ -1,12 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use domain::Language;
-use domain::principal::UserId;
-use domain::routing_rules::{self, Choice, Facts, FieldSpec, Known, RoutingBook, Run, Upgrade, read_fields, reading};
+use domain::principal::{Principal, UserId};
+use domain::routing_rules::{
+    self, Choice, Facts, FieldSpec, Known, RoutingBook, Run, Upgrade, ValuesFrom, read_fields, reading,
+};
 use domain::tenancy::Owner;
 use domain::workflow::{ItemId, WorkItem};
 use serde_json::{Map, Value, json};
+use brand::directory::{MOST_PAGE, PAGE};
 use store::Store;
+use store::directory_pages::{GroupsIn, Page, PeopleIn, Search, limit_of};
+use store::groups::Group;
 use store::ownership::APPLICATION;
 
 pub const FILE: &str = "routing-fields.ts";
@@ -15,6 +20,8 @@ const EXPORT: &str = "fields";
 pub const PERSON_ID: &str = "person.id";
 pub const PERSON_GROUPS: &str = "person.groups";
 pub const ROLE: &str = "role";
+const PEOPLE: &str = "people";
+const GROUPS: &str = "groups";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
@@ -28,7 +35,6 @@ pub struct Catalog<'a> {
     pub store: &'a Store,
     pub workflows: Vec<String>,
     pub language: Language,
-    pub now: i64,
 }
 
 pub fn declared() -> Vec<FieldSpec> {
@@ -82,22 +88,86 @@ fn unnamed(language: Language, local: bool) -> &'static str {
     }
 }
 
-fn people(catalog: &Catalog<'_>) -> store::Result<Value> {
-    let people = catalog.store.people(catalog.now)?;
-    Ok(Value::Array(
-        people
-            .into_iter()
-            .map(|person| {
-                let principal = person.principal;
-                let label = [principal.name.trim(), principal.email.trim()]
-                    .into_iter()
-                    .find(|text| !text.is_empty())
-                    .unwrap_or_else(|| unnamed(catalog.language, principal.user.is_local()))
-                    .to_owned();
-                json!({ "id": principal.user.as_str(), "label": label, "email": principal.email })
-            })
-            .collect(),
-    ))
+fn person_item(catalog: &Catalog<'_>, principal: &Principal) -> Value {
+    let label = [principal.name.trim(), principal.email.trim()]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .unwrap_or_else(|| unnamed(catalog.language, principal.user.is_local()))
+        .to_owned();
+    json!({ "id": principal.user.as_str(), "label": label, "email": principal.email })
+}
+
+fn group_item(group: &Group) -> Value {
+    json!({ "id": group.id, "label": group.name })
+}
+
+fn mapped<T>(page: Page<T>, shown: impl Fn(&T) -> Value) -> Page<Value> {
+    Page { items: page.items.iter().map(shown).collect(), next: page.next }
+}
+
+fn searched(catalog: &Catalog<'_>, path: &str, search: &Search) -> store::Result<Option<Page<Value>>> {
+    Ok(match path {
+        PEOPLE => {
+            let page = catalog.store.people_page(PeopleIn::Directory, search)?;
+            Some(mapped(page, |entry| person_item(catalog, &entry.principal)))
+        }
+        GROUPS => Some(mapped(catalog.store.groups_page(GroupsIn::Directory, search)?, group_item)),
+        _ => None,
+    })
+}
+
+fn named(catalog: &Catalog<'_>, path: &str, value: &str) -> store::Result<Vec<Value>> {
+    let direct = match path {
+        PEOPLE => {
+            let by_id = catalog.store.user(&UserId(value.to_owned()))?;
+            let by_email = catalog.store.user_by_email(value)?;
+            by_id.into_iter().chain(by_email).map(|person| person_item(catalog, &person)).collect()
+        }
+        _ => catalog.store.group(value)?.iter().map(group_item).collect::<Vec<_>>(),
+    };
+    let search = Search { text: value.to_owned(), after: None, limit: limit_of(Some(usize::MAX), PAGE, MOST_PAGE) };
+    let found = searched(catalog, path, &search)?.map(|page| page.items).unwrap_or_default();
+    Ok(direct.into_iter().chain(found).collect())
+}
+
+fn first(catalog: &Catalog<'_>, path: &str) -> store::Result<Value> {
+    let search = Search { limit: limit_of(None, PAGE, MOST_PAGE), ..Search::default() };
+    Ok(Value::Array(searched(catalog, path, &search)?.map(|page| page.items).unwrap_or_default()))
+}
+
+fn paged_path(field: &FieldSpec) -> Option<&str> {
+    match &field.values {
+        ValuesFrom::Catalog { path, .. } if [PEOPLE, GROUPS].contains(&path.as_str()) => Some(path),
+        _ => None,
+    }
+}
+
+fn choices_of(catalog: &Catalog<'_>, field: &FieldSpec, path: &str, items: Vec<Value>) -> Vec<Choice> {
+    routing_rules::choices(&json!({ path: items }), field, catalog.language)
+}
+
+pub fn searchable(field: &FieldSpec) -> bool {
+    paged_path(field).is_some()
+}
+
+pub fn values_page(catalog: &Catalog<'_>, field: &FieldSpec, search: &Search) -> store::Result<Option<Page<Choice>>> {
+    let Some(path) = paged_path(field) else { return Ok(None) };
+    let page = searched(catalog, path, search)?;
+    Ok(page.map(|page| Page { items: choices_of(catalog, field, path, page.items), next: page.next }))
+}
+
+pub fn chosen(catalog: &Catalog<'_>, field: &FieldSpec, book: &RoutingBook) -> store::Result<Vec<Choice>> {
+    let Some(path) = paged_path(field) else { return Ok(Vec::new()) };
+    let mut kept: Vec<Choice> = Vec::new();
+    let conditions = book.rules.iter().flat_map(|rule| &rule.when).filter(|condition| condition.field == field.key);
+    for value in conditions.flat_map(|condition| &condition.values) {
+        if kept.iter().any(|choice| choice.id == *value) {
+            continue;
+        }
+        let items = named(catalog, path, value)?;
+        kept.extend(choices_of(catalog, field, path, items).into_iter().find(|choice| choice.id == *value));
+    }
+    Ok(kept)
 }
 
 fn tiers(language: Language) -> Value {
@@ -139,8 +209,8 @@ pub fn agents_in(folders: &[PathBuf]) -> Value {
 pub fn catalog_document(catalog: &Catalog<'_>) -> store::Result<Value> {
     let applications = catalog.store.applications()?;
     Ok(json!({
-        "people": people(catalog)?,
-        "groups": listing(catalog.store.group_names()?),
+        "people": first(catalog, PEOPLE)?,
+        "groups": first(catalog, GROUPS)?,
         "tiers": tiers(catalog.language),
         "applications": listing(applications.iter().map(|found| (found.id.clone(), found.name.clone()))),
         "workflows": listing(catalog.workflows.iter().map(|name| (name.clone(), name.clone()))),
@@ -161,8 +231,16 @@ pub fn listed(catalog: &Catalog<'_>, fields: &[FieldSpec]) -> store::Result<Vec<
         .collect())
 }
 
-pub fn known(catalog: &Catalog<'_>, accounts: Vec<String>) -> store::Result<Known> {
-    known_by(catalog, accounts, &declared())
+pub fn known(catalog: &Catalog<'_>, accounts: Vec<String>, book: &RoutingBook) -> store::Result<Known> {
+    let declared = declared();
+    let mut known = known_by(catalog, accounts, &declared)?;
+    for field in &declared {
+        let used = chosen(catalog, field, book)?;
+        if let Some((_, values)) = known.fields.iter_mut().find(|(key, _)| *key == field.key) {
+            values.extend(used.into_iter().map(|choice| choice.id));
+        }
+    }
+    Ok(known)
 }
 
 pub fn known_by(catalog: &Catalog<'_>, accounts: Vec<String>, fields: &[FieldSpec]) -> store::Result<Known> {

@@ -17,9 +17,10 @@ const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 fn groups() -> Router<Ctx> {
     Router::new()
-        .route("/api/admin/service-accounts", put(crate::groups::assign_service))
+        .route("/api/admin/service-accounts", get(crate::groups::services).put(crate::groups::assign_service))
         .route("/api/groups", get(crate::groups::list).post(crate::groups::create))
         .route("/api/ai/routing", get(crate::ai_routing::get).put(crate::ai_routing::put))
+        .route("/api/ai/routing/values", get(crate::ai_routing::values))
         .route("/api/groups/{group}", patch(crate::groups::rename).delete(crate::groups::remove))
         .route("/api/groups/{group}/members/{user}", put(crate::groups::set_member).delete(crate::groups::remove_member))
         .route("/api/groups/{group}/grants/{to}", put(crate::groups::grant).delete(crate::groups::revoke))
@@ -126,7 +127,6 @@ fn api() -> Router<Ctx> {
         .route("/api/admin/audit/export", get(crate::audit::export))
         .route("/api/admin/audit/facets", get(crate::audit::facets))
         .route("/api/admin/audit/verify", get(crate::audit::verify))
-        .route("/api/admin/people", get(crate::people::list).post(crate::auth::add_person))
         .route("/api/admin/people/{id}/password", put(crate::auth::reset_password))
         .route("/api/admin/people/{id}/roles", put(crate::people::assign))
         .route("/api/admin/roles", get(crate::people::roles))

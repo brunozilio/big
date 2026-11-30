@@ -87,7 +87,7 @@ export function applyLive(e: LiveEvent) {
       set((s) => (s.sessions[e.session] ? { sessions: { ...s.sessions, [e.session]: { ...s.sessions[e.session], suggestion: e.suggestion } } } : {}))
       return
     case 'connections':
-      set({ connections: e.connections })
+      refreshConnections()
       refreshModels()
       return
     case 'branding':
@@ -96,6 +96,16 @@ export function applyLive(e: LiveEvent) {
     case 'resync':
       void reload(api())
   }
+}
+
+let asked = 0
+
+function refreshConnections() {
+  const mine = ++asked
+  api()
+    .connections()
+    .then((connections) => mine === asked && set({ connections }))
+    .catch(() => undefined)
 }
 
 function applyStatus(id: string, status: Session['status']) {

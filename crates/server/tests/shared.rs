@@ -145,7 +145,7 @@ async fn the_server_clones_only_https_repositories() {
 async fn only_an_administrator_lists_people_and_signs_them_out() {
     let world = shared_world().await;
     let ana = signed(&world, "ana");
-    let (status, _) = send(&world, Some(&ana), Method::GET, "/api/admin/people", None).await;
+    let (status, _) = send(&world, Some(&ana), Method::GET, "/api/admin/directory/people", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = send(&world, Some(&ana), Method::PUT, "/api/branding", Some(json!({ "language": "es" }))).await;
     assert_eq!(status, StatusCode::OK);
@@ -218,8 +218,8 @@ async fn a_person_changes_their_own_password_only_knowing_the_current_one() {
 async fn only_an_administrator_adds_people_or_sets_their_password() {
     let world = shared_world().await;
     let ana = signed(&world, "ana");
-    let added = json!({ "login": "dora", "name": "Dora", "password": "a long secret" });
-    let (status, _) = send(&world, Some(&ana), Method::POST, "/api/admin/people", Some(added)).await;
+    let added = json!({ "email": "dora", "name": "Dora", "password": "a long secret" });
+    let (status, _) = send(&world, Some(&ana), Method::POST, "/api/admin/directory/people", Some(added)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let reset = json!({ "password": "a long secret" });
     let (status, _) = send(&world, Some(&ana), Method::PUT, "/api/admin/people/u-ana/password", Some(reset)).await;

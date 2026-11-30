@@ -88,12 +88,12 @@ export interface SelectOption {
   copy?: string
 }
 
-export function Select({ value, onValueChange, options, placeholder, className, size = 'md', label, leading, look, onSearch, onMore, hint }: { value: string; onValueChange: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; size?: 'sm' | 'md'; label?: string; leading?: ReactNode; look?: PickerLook; onSearch?: (query: string) => void; onMore?: () => void; hint?: string }) {
-  return <ChipPicker value={value} onChange={onValueChange} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size={size} look={look ?? (size === 'sm' ? 'chip' : 'field')} leading={leading} className={className} onSearch={onSearch} onMore={onMore} hint={hint} />
+export function Select({ value, onValueChange, options, placeholder, className, size = 'md', label, leading, look, onSearch, onMore, hint, chosen }: { value: string; onValueChange: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; size?: 'sm' | 'md'; label?: string; leading?: ReactNode; look?: PickerLook; onSearch?: (query: string) => void; onMore?: () => void; hint?: string; chosen?: SelectOption[] }) {
+  return <ChipPicker value={value} onChange={onValueChange} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size={size} look={look ?? (size === 'sm' ? 'chip' : 'field')} leading={leading} className={className} onSearch={onSearch} onMore={onMore} hint={hint} chosen={chosen} />
 }
 
-export function MultiSelect({ values, onToggle, options, placeholder, className, label, onSearch, hint, actions }: { values: readonly string[]; onToggle: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; label?: string; onSearch?: (query: string) => void; hint?: string; actions?: PickerAction[] }) {
-  return <ChipPicker value="" many={values} onChange={onToggle} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size="md" look="field" className={className} onSearch={onSearch} hint={hint} actions={actions} />
+export function MultiSelect({ values, onToggle, options, placeholder, className, label, onSearch, hint, actions, chosen, onMore }: { values: readonly string[]; onToggle: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; label?: string; onSearch?: (query: string) => void; hint?: string; actions?: PickerAction[]; chosen?: SelectOption[]; onMore?: () => void }) {
+  return <ChipPicker value="" many={values} onChange={onToggle} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size="md" look="field" className={className} onSearch={onSearch} hint={hint} actions={actions} chosen={chosen} onMore={onMore} />
 }
 
 export function SegmentedControl<T extends string>({ value, onChange, options, className, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode; badge?: ReactNode }[]; className?: string; size?: 'sm' | 'md' }) {

@@ -1,4 +1,4 @@
-import type { AiAccount, AiChoice, AiCondition, AiPool, AiRouting, AiRoutingChange, AiRule, AiUse } from '@/api/settingsContract'
+import type { AiAccount, AiChoice, AiCondition, AiField, AiPool, AiRouting, AiRoutingChange, AiRule, AiUse } from '@/api/settingsContract'
 import type { T } from '@/i18n'
 
 export const DEFAULT_MODEL = '*'
@@ -117,9 +117,21 @@ export function spreadLabel(rule: AiRule, routing: AiRouting, t: T): string {
   return routing.spreads.find((s) => s.key === rule.spread)?.label ?? t('routing.gone')
 }
 
+const learned = new Map<string, Map<string, string>>()
+
+export function learn(field: string, choices: readonly AiChoice[]) {
+  const known = learned.get(field) ?? new Map<string, string>()
+  for (const choice of choices) known.set(choice.id, choice.label)
+  learned.set(field, known)
+}
+
+export function valueLabel(field: AiField | undefined, id: string): string | undefined {
+  return field?.values.find((v) => v.id === id)?.label ?? (field && learned.get(field.key)?.get(id))
+}
+
 export function conditionText(condition: AiCondition, routing: AiRouting, t: T): string {
   const field = routing.fields.find((f) => f.key === condition.field)
-  const values = condition.values.map((id) => field?.values.find((v) => v.id === id)?.label ?? t('routing.gone'))
+  const values = condition.values.map((id) => valueLabel(field, id) ?? t('routing.gone'))
   return `${field?.label ?? t('routing.gone')}: ${values.join(', ')}`
 }
 

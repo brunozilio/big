@@ -15,7 +15,7 @@ use axum::routing::{delete, get, post, put};
 use serde_json::json;
 
 pub use gate::gate;
-pub use password::{add_person, reset_password};
+pub use password::reset_password;
 pub(crate) use password::{bad_login, hashed, missing as no_person, taken};
 
 use crate::error::{ApiResult, json as reply};

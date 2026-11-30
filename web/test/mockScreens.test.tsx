@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
 import { mockApi } from '../src/api/mock'
@@ -8,7 +8,7 @@ import { AccountPanel } from '../src/screens/login/Account'
 import { Run } from '../src/screens/run/Run'
 import { DevicesView } from '../src/screens/settings/Devices'
 import { MemoryView } from '../src/screens/settings/Memory'
-import { accountName, PeopleView } from '../src/screens/settings/People'
+import { accountName, PeopleView, ServiceAccounts } from '../src/screens/settings/People'
 import { PermissionsView } from '../src/screens/settings/Permissions'
 import { TooltipProvider } from '../src/ui/overlay'
 
@@ -52,6 +52,18 @@ describe('telas no modo mock', () => {
     const t = ((key: string, vars?: { name?: string }) => `${key}:${vars?.name ?? ''}`) as never
     expect(accountName('service:workflow:nf-pedido', t)).toBe('directory.accountWorkflow:nf-pedido')
     expect(accountName('service:agent:developer', t)).toBe('directory.accountAgent:developer')
+  })
+
+  test('o dono da conta de serviço é buscado no servidor e o escolhido mantém o nome', async () => {
+    const view = shown(<ServiceAccounts />)
+    const owner = await view.findByRole('combobox', { name: 'Dono de Fluxo default' }, wait)
+    expect(owner.textContent).toContain('Loja')
+    fireEvent.keyDown(owner, { key: 'Enter' })
+    fireEvent.change(await view.findByRole('textbox', { name: /^Dono de Fluxo default/ }), { target: { value: 'vendas sul' } })
+    expect(owner.textContent).toContain('Loja')
+    fireEvent.keyDown(await view.findByRole('option', { name: 'Vendas Sul' }, wait), { key: 'Enter' })
+    await waitFor(() => expect(view.getByRole('combobox', { name: 'Dono de Fluxo default' }).textContent).toContain('Vendas Sul'), wait)
+    expect(reached).toEqual([])
   })
 
   test('memória carrega do mock', async () => {

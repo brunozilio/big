@@ -348,7 +348,7 @@ mod tests {
         assert!(allowed(&standing, Method::POST, "/api/items/i-1/steps/review/input"));
         assert!(!allowed(&standing, Method::PUT, "/api/library/item"));
         assert!(!allowed(&standing, Method::POST, "/api/library/item"));
-        assert!(!allowed(&standing, Method::GET, "/api/admin/people"));
+        assert!(!allowed(&standing, Method::GET, "/api/admin/directory/people"));
     }
 
     #[test]

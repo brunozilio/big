@@ -10,7 +10,7 @@ use domain::tenancy::GroupRole;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use store::Store;
-use store::directory_pages::{Cursor, Entry, GroupsIn, Page, PeopleIn, Search};
+use store::directory_pages::{Cursor, Entry, GroupsIn, Page, PeopleIn, Search, limit_of};
 
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::state::Ctx;
@@ -57,6 +57,7 @@ fn person_reply(ctx: &Ctx, user: &UserId, me: &Principal) -> ApiResult<Response>
     let (entry, sessions) = found.ok_or_else(crate::auth::no_person)?;
     let mut shown = entry_json(&entry, me);
     shown["sessions"] = json!(sessions);
+    shown["standing"] = crate::people::standing_json(ctx, user, &entry.principal.email)?;
     Ok(reply(shown))
 }
 
@@ -64,16 +65,7 @@ fn bad_page() -> ApiError {
     ApiError::bad(said("That page does not exist.", "Esa página no existe.", "Essa página não existe."))
 }
 
-fn size(text: &str, fallback: usize) -> usize {
-    text.trim().parse().ok().filter(|size| *size > 0).unwrap_or(fallback)
-}
-
-pub fn limit_of(asked: Option<usize>, page: &str, most: &str) -> usize {
-    let page = size(page, 50);
-    asked.unwrap_or(page).clamp(1, size(most, page).max(page))
-}
-
-fn cursor_of(text: &str) -> ApiResult<Option<Cursor>> {
+pub(crate) fn cursor_of(text: &str) -> ApiResult<Option<Cursor>> {
     if text.is_empty() {
         return Ok(None);
     }
@@ -123,7 +115,7 @@ impl Asked {
     }
 }
 
-fn page_json<T>(page: Page<T>, shown: impl Fn(&T) -> Value) -> Response {
+pub(crate) fn page_json<T>(page: Page<T>, shown: impl Fn(&T) -> Value) -> Response {
     let items: Vec<Value> = page.items.iter().map(shown).collect();
     let next = page.next.map(|cursor| json!([cursor.key, cursor.id]).to_string());
     reply(json!({ "items": items, "next": next }))

@@ -170,11 +170,7 @@ export interface Group {
 export interface ServiceAccount {
   key: string
   owner: string
-}
-
-export interface GroupListing {
-  groups: Group[]
-  serviceAccounts: ServiceAccount[]
+  ownerName: string | null
 }
 
 export interface DirectoryPage<T> {
@@ -277,6 +273,7 @@ export interface AiField {
   key: string
   label: string
   values: AiChoice[]
+  search?: boolean
 }
 
 export interface AiSpread {
@@ -344,11 +341,12 @@ export interface SettingsApi {
   removeGroupMember(group: string, person: string): Promise<void>
   setPersonPassword(id: string, password: string): Promise<void>
   signOutPerson(id: string): Promise<void>
-  groups(): Promise<GroupListing>
+  serviceAccounts(): Promise<ServiceAccount[]>
   grantGroup(group: string, to: string): Promise<Group>
   revokeGroup(group: string, to: string): Promise<void>
   assignServiceAccount(key: string, owner: string): Promise<void>
   aiRouting(): Promise<AiRouting>
+  aiRoutingValues(field: string, ask: DirectoryAsk): Promise<DirectoryPage<AiChoice>>
   saveAiRouting(change: AiRoutingChange): Promise<AiRouting>
   artifactText(source: string): Promise<string>
 }
@@ -394,8 +392,8 @@ export const SETTINGS_ROUTES = {
   groupPerson: (id: string, person: string) => `${directoryGroup(id)}/people/${encodeURIComponent(person)}`,
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,
-  groups: '/api/groups',
   grant: (id: string, to: string) => `${group(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',
   aiRouting: '/api/ai/routing',
+  aiRoutingValues: (field: string, ask: DirectoryAsk = {}) => `/api/ai/routing/values${asked({ field, ...ask })}`,
 }

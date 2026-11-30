@@ -43,6 +43,12 @@ impl Store {
         })
     }
 
+    pub fn is_external(&self, user: &UserId) -> Result<bool> {
+        let found: Option<i64> =
+            self.read(|conn| Ok(conn.one("SELECT external FROM users WHERE id = ?1", args![user.as_str()])?))?;
+        Ok(found == Some(1))
+    }
+
     pub fn mark_external(&self, user: &UserId) -> Result<()> {
         self.write(|conn| {
             conn.execute("UPDATE users SET external = 1 WHERE id = ?1", args![user.as_str()])?;

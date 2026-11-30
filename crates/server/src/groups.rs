@@ -73,12 +73,7 @@ pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal
             groups.push(group_json(&ctx, &id, &name)?);
         }
     }
-    let accounts: Vec<Value> = if access.org_admin {
-        store.service_accounts()?.into_iter().map(|(key, owner)| json!({ "key": key, "owner": owner })).collect()
-    } else {
-        Vec::new()
-    };
-    Ok(reply(json!({ "groups": groups, "serviceAccounts": accounts })))
+    Ok(reply(json!({ "groups": groups })))
 }
 
 pub async fn create(
@@ -176,6 +171,24 @@ pub async fn remove_member(
 
 fn group_label(ctx: &Ctx, group: &str) -> ApiResult<String> {
     Ok(ctx.backend.store.group(group)?.map(|found| found.name).unwrap_or_default())
+}
+
+fn owner_name(ctx: &Ctx, owner: &str) -> ApiResult<Option<String>> {
+    match Owner::parse(owner) {
+        Some(Owner::Group(group)) => Ok(ctx.backend.store.group(&group)?.map(|found| found.name)),
+        Some(_) => Ok(None),
+        None => Ok(ctx.backend.store.user(&UserId(owner.to_owned()))?.map(|person| {
+            if person.name.trim().is_empty() { person.email } else { person.name }
+        })),
+    }
+}
+
+pub async fn services(State(ctx): State<Ctx>) -> ApiResult<Response> {
+    let mut accounts = Vec::new();
+    for (key, owner) in ctx.backend.store.service_accounts()? {
+        accounts.push(json!({ "key": key, "ownerName": owner_name(&ctx, &owner)?, "owner": owner }));
+    }
+    Ok(reply(Value::Array(accounts)))
 }
 
 pub async fn assign_service(

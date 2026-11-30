@@ -53,8 +53,9 @@ async function opened() {
 }
 
 async function pick(view: View, scope: HTMLElement, name: string, option: RegExp | string) {
+  await waitFor(() => expect(view.queryByRole('listbox')).toBeNull(), wait)
   fireEvent.keyDown(within(scope).getByRole('combobox', { name }), { key: 'Enter' })
-  fireEvent.keyDown(await view.findByRole('option', { name: option }), { key: 'Enter' })
+  fireEvent.keyDown(await view.findByRole('option', { name: option }, wait), { key: 'Enter' })
 }
 
 function rules(view: View): HTMLElement {
@@ -169,6 +170,24 @@ describe('provedores de IA no modo mock', () => {
       use: [{ account: 'acct-claude' }, { pool: pool?.id }],
       spread: 'headroom',
     })
+  })
+
+  test('a pessoa fora da primeira página é buscada no servidor e mantém o nome antes e depois de salvar', async () => {
+    const { api, view } = await opened()
+    expect((await api.aiRouting()).fields.find((f) => f.key === 'person')?.values).toHaveLength(50)
+    fireEvent.click(view.getByRole('button', { name: /^Loja planeja com Opus/ }))
+    const editor = rule(view, 'r-store-plans')
+    fireEvent.click(within(editor).getByRole('button', { name: 'Condição' }))
+    fireEvent.keyDown(within(editor).getByRole('combobox', { name: 'Pessoa' }), { key: 'Enter' })
+    fireEvent.change(await view.findByRole('textbox', { name: /^Pessoa/ }, wait), { target: { value: 'yara teixeira' } })
+    fireEvent.keyDown(await view.findByRole('option', { name: 'Yara Teixeira' }, wait), { key: 'Enter' })
+    await waitFor(() => expect(within(editor).getByRole('combobox', { name: 'Pessoa', hidden: true }).textContent).toContain('Yara Teixeira'), wait)
+    const option = view.queryAllByRole('option')[0]
+    if (option) fireEvent.keyDown(option, { key: 'Escape' })
+    await saved(view)
+    const person = (await api.aiRouting()).fields.find((f) => f.key === 'person')
+    expect(person?.values).toHaveLength(51)
+    expect(person?.values[50]?.label).toBe('Yara Teixeira')
   })
 
   test('o limite fica na conta e sai com o mesmo salvar', async () => {

@@ -21,7 +21,7 @@ fn seen(store: &Store, owner: &str) -> Facts {
 }
 
 fn catalog(store: &Store) -> Catalog<'_> {
-    Catalog { store, workflows: vec!["flow".into()], language: Language::English, now: 0 }
+    Catalog { store, workflows: vec!["flow".into()], language: Language::English }
 }
 
 fn choice(id: &str, label: &str) -> Choice {

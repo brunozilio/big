@@ -49,11 +49,12 @@ export function settingsHttp(call: Call, fetcher: Fetch, signedOut: (error: unkn
     removeGroupMember: (group, person) => call('DELETE', R.groupPerson(group, person)),
     setPersonPassword: (id, password) => call('PUT', R.personPassword(id), { password }),
     signOutPerson: (id) => call('DELETE', R.personSessions(id)),
-    groups: () => call('GET', R.groups),
+    serviceAccounts: () => call('GET', R.serviceAccounts),
     grantGroup: (group, to) => call('PUT', R.grant(group, to)),
     revokeGroup: (group, to) => call('DELETE', R.grant(group, to)),
     assignServiceAccount: (key, owner) => call('PUT', R.serviceAccounts, { key, owner }),
     aiRouting: () => call('GET', R.aiRouting),
+    aiRoutingValues: (field, ask) => call('GET', R.aiRoutingValues(field, ask)),
     saveAiRouting: (change) => call('PUT', R.aiRouting, change),
     artifactText: (source) => fetcher(source).then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText)))),
   }

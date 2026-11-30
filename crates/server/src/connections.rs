@@ -222,15 +222,7 @@ pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
 }
 
 pub fn announce(shared: &Shared) {
-    let mut owners = vec![domain::principal::LOCAL_USER.to_owned()];
-    owners.extend(shared.backend.store.user_ids().unwrap_or_default());
-    owners.sort();
-    owners.dedup();
-    for owner in owners {
-        if let Ok(listed) = listing(shared, &owner) {
-            shared.live.connections(&owner, listed);
-        }
-    }
+    shared.live.connections();
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> ApiResult<T> + Send + 'static) -> ApiResult<T> {

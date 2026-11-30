@@ -448,3 +448,38 @@ async fn in_shared_mode_only_an_administrator_writes_the_directory_and_who_signs
     assert_eq!(signed_in.name, "Caio");
     assert!(signed_in.user.as_str().starts_with("u-"), "{signed_in:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_of_the_external_directory_gets_no_password_from_anyone_while_a_local_one_does() {
+    let world = group_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    world.store.mark_external(&UserId("ana".into())).expect("ana came from sso");
+    let wanted = json!({ "password": "a long secret" });
+    let (status, said) = send(&world, &boss, Method::PUT, "/api/admin/people/ana/password", Some(wanted.clone())).await;
+    assert_eq!(status, 400, "{said}");
+    let own = json!({ "current": "", "password": "a long secret" });
+    let (status, said) = send(&world, &ana, Method::PUT, "/api/account/password", Some(own.clone())).await;
+    assert_eq!(status, 400, "{said}");
+    assert!(world.store.password_of(&UserId("ana".into())).expect("read").is_none());
+    let (status, _) = send(&world, &bia, Method::PUT, "/api/account/password", Some(own)).await;
+    assert_eq!(status, 204);
+    let (status, _) = send(&world, &boss, Method::PUT, "/api/admin/people/bia/password", Some(wanted)).await;
+    assert_eq!(status, 204);
+    assert!(world.store.password_of(&UserId("bia".into())).expect("read").is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn service_accounts_say_the_name_of_their_owner() {
+    let world = group_world().await;
+    let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
+    world.store.create_group("a", "Grupo A").expect("group");
+    world.store.set_service_owner("service:workflow:x", "group:a").expect("owned");
+    world.store.set_service_owner("service:workflow:y", "org").expect("owned");
+    let path = "/api/admin/service-accounts";
+    assert_eq!(send(&world, &ana, Method::GET, path, None).await.0, 403);
+    let (_, listed) = send(&world, &boss, Method::GET, path, None).await;
+    let find = |key: &str| listed.as_array().and_then(|all| all.iter().find(|found| found["key"] == key)).cloned();
+    let named = json!({ "key": "service:workflow:x", "owner": "group:a", "ownerName": "Grupo A" });
+    assert_eq!(find("service:workflow:x"), Some(named), "{listed}");
+    assert_eq!(find("service:workflow:y").expect("y")["ownerName"], Value::Null, "{listed}");
+}

@@ -1,10 +1,12 @@
-import { useId, type ReactNode } from 'react'
-import type { AiCondition, AiPool, AiRouting, AiRule } from '@/api/settingsContract'
+import { useId, useState, type ReactNode } from 'react'
+import { api } from '@/api'
+import type { AiChoice, AiCondition, AiField, AiPool, AiRouting, AiRule } from '@/api/settingsContract'
 import { Button, IconButton } from '@/ui/button'
 import { Input, MultiSelect, SegmentedControl, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-import { DEFAULT_MODEL, modelsFor, whenText } from './aiRules'
+import { DEFAULT_MODEL, learn, modelsFor, valueLabel, whenText } from './aiRules'
+import { type Load, useDebounced, usePaged } from './directoryPaged'
 import { RefList, useRefLook } from './AiRefList'
 
 function Labeled({ label, children, id }: { label: string; children: ReactNode; id?: string }) {
@@ -14,6 +16,28 @@ function Labeled({ label, children, id }: { label: string; children: ReactNode; 
       {children}
     </div>
   )
+}
+
+function FoundValues({ field, values, onToggle }: { field: AiField; values: string[]; onToggle: (id: string) => void }) {
+  const t = useT()
+  const [asked, setAsked] = useState(false)
+  const [query, setQuery] = useState('')
+  const load: Load<AiChoice> = (ask) =>
+    api()
+      .aiRoutingValues(field.key, ask)
+      .then((page) => {
+        learn(field.key, page.items)
+        return page
+      })
+  const paged = usePaged(`values-${field.key}`, useDebounced(query), 0, load, asked)
+  const option = (choice: AiChoice) => ({ value: choice.id, label: choice.label })
+  const chosen = values.map((id) => ({ value: id, label: valueLabel(field, id) ?? t('routing.gone') }))
+  const hint = paged.failed ? t('directory.loadFailed') : asked && !paged.loading && paged.items.length === 0 ? t('directory.none') : undefined
+  const search = (text: string) => {
+    setAsked(true)
+    setQuery(text)
+  }
+  return <MultiSelect label={field.label} placeholder={field.label} values={values} options={paged.items.map(option)} chosen={chosen} className="min-w-0 flex-1" onToggle={onToggle} onSearch={search} onMore={paged.more} hint={hint} />
 }
 
 function ConditionRow({ condition, routing, onChange, onRemove }: { condition: AiCondition; routing: AiRouting; onChange: (condition: AiCondition) => void; onRemove: () => void }) {
@@ -26,7 +50,11 @@ function ConditionRow({ condition, routing, onChange, onRemove }: { condition: A
   return (
     <li className="flex items-start gap-2">
       <Select size="sm" label={t('routing.field')} value={condition.field} options={fieldOptions} className="mt-1.5 shrink-0" onValueChange={(key) => onChange({ field: key, values: [] })} />
-      <MultiSelect label={label} placeholder={label} values={condition.values} options={valueOptions} className="min-w-0 flex-1" onToggle={toggle} />
+      {field?.search ? (
+        <FoundValues key={field.key} field={field} values={condition.values} onToggle={toggle} />
+      ) : (
+        <MultiSelect label={label} placeholder={label} values={condition.values} options={valueOptions} className="min-w-0 flex-1" onToggle={toggle} />
+      )}
       <IconButton size="sm" className="mt-1.5" tooltip={t('routing.remove')} aria-label={t('routing.removeNamed', { name: label })} onClick={onRemove}>
         <Icon name="close" size={13} />
       </IconButton>

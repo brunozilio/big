@@ -49,6 +49,15 @@ pub enum GroupsIn<'a> {
     UnsharedBy(&'a str),
 }
 
+fn size(text: &str, fallback: usize) -> usize {
+    text.trim().parse().ok().filter(|size| *size > 0).unwrap_or(fallback)
+}
+
+pub fn limit_of(asked: Option<usize>, page: &str, most: &str) -> usize {
+    let page = size(page, 50);
+    asked.unwrap_or(page).clamp(1, size(most, page).max(page))
+}
+
 pub fn folded(text: &str) -> String {
     text.trim().nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }

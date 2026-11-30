@@ -1073,7 +1073,7 @@ export type LiveEvent =
   | { type: 'session.status'; session: string; status: SessionStatus }
   | { type: 'session.suggestion'; session: string; suggestion: string | null }
   | { type: 'session.work'; session: string; work: SessionWork }
-  | { type: 'connections'; connections: Connections }
+  | { type: 'connections' }
   | { type: 'branding'; branding: Branding }
   | { type: 'resync' }
 

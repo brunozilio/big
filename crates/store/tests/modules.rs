@@ -108,10 +108,10 @@ fn people_count_their_open_sessions(fresh: Fresh) {
     store.ensure_user(&ana, 1).expect("user");
     store.open_session("t1", &ana.user, 1, 100).expect("open");
     store.open_session("t2", &ana.user, 1, 5).expect("open");
-    let people = store.people(10).expect("people");
-    assert_eq!(people.iter().map(|person| person.sessions).collect::<Vec<_>>(), [1]);
+    let (_, sessions) = store.person_entry(&ana.user, 10).expect("read").expect("ana");
+    assert_eq!(sessions, 1);
     assert_eq!(store.close_sessions_of(&ana.user).expect("close"), 2);
-    assert_eq!(store.user_ids().expect("ids"), ["u-ana"]);
+    assert_eq!(store.person_entry(&ana.user, 10).expect("read").expect("ana").1, 0);
 }
 
 fn a_git_token_names_its_owner_and_connection(fresh: Fresh) {

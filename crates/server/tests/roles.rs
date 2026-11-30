@@ -101,13 +101,13 @@ async fn an_administrator_gives_a_declared_role_to_a_person() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, body) = send(&world, &boss, Method::PUT, "/api/admin/people/u-bia/roles", Some(given)).await;
     assert!(status.is_success(), "{body}");
-    let (_, people) = send(&world, &boss, Method::GET, "/api/admin/people", None).await;
-    let bia_row = people.as_array().and_then(|all| all.iter().find(|row| row["id"] == "u-bia").cloned());
-    let bia_row = bia_row.expect("bia is listed");
-    assert_eq!(bia_row["assigned"], json!([author()]), "{bia_row}");
-    assert_eq!(bia_row["admin"], false);
-    let boss_row = people.as_array().and_then(|all| all.iter().find(|row| row["email"] == "boss").cloned());
-    assert_eq!(boss_row.expect("boss")["admin"], true);
+    let (_, bia_row) = send(&world, &boss, Method::GET, "/api/admin/directory/people/u-bia", None).await;
+    assert_eq!(bia_row["standing"]["assigned"], json!([author()]), "{bia_row}");
+    assert_eq!(bia_row["standing"]["admin"], false);
+    let (_, page) = send(&world, &boss, Method::GET, "/api/admin/directory/people?q=boss", None).await;
+    let boss_id = page["items"][0]["id"].as_str().expect("boss is listed");
+    let (_, boss_row) = send(&world, &boss, Method::GET, &format!("/api/admin/directory/people/{boss_id}"), None).await;
+    assert_eq!(boss_row["standing"]["admin"], true, "{boss_row}");
     let (status, _) = send(&world, &bia, Method::GET, "/api/library", None).await;
     assert_eq!(status, StatusCode::OK);
 }

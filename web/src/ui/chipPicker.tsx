@@ -145,6 +145,7 @@ export interface PickerProps<T extends string> {
   onMore?: () => void
   hint?: string
   many?: readonly string[]
+  chosen?: ChipOption<T>[]
 }
 
 const NEAR_END_PX = 96
@@ -158,12 +159,12 @@ function joined<T extends string>(options: ChipOption<T>[], many: readonly strin
   return picked.length === 0 ? undefined : { value: picked.map((o) => o.value).join(','), label: picked.map(textOf).join(', ') }
 }
 
-export function ChipPicker<T extends string>({ value, options, onChange, label, placeholder, empty, look = 'chip', size = 'sm', leading, className, actions = [], side, onSearch, onMore, hint, many }: PickerProps<T>) {
+export function ChipPicker<T extends string>({ value, options, onChange, label, placeholder, empty, look = 'chip', size = 'sm', leading, className, actions = [], side, onSearch, onMore, hint, many, chosen = [] }: PickerProps<T>) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [lit, setLit] = useState(0)
-  const current = many ? undefined : options.find((option) => option.value === value)
-  const shownCurrent = many ? joined(options, many) : current
+  const current = many ? undefined : [...options, ...chosen].find((option) => option.value === value)
+  const shownCurrent = many ? joined(chosen.length > 0 ? chosen : options, many) : current
   const isChosen = (option: ChipOption<T>) => (many ? many.includes(option.value) : option.value === value)
   const shown = onSearch ? options : matching(options, query)
   const numbered = !onSearch && options.length <= SHORTCUTS

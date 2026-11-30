@@ -238,7 +238,7 @@ export function mockApi(options: MockOptions = {}): Api {
     const entered = p?.custom ? { fields: Object.fromEntries(p.fields.filter((field) => !field.secret).map((field) => [field.name, f.fields[field.name] || (field.name === 'label' ? label : '')])) } : {}
     const c = { id: held?.id ?? `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [], ...entered, ...(f.pasted && p?.capabilities.includes('ai') ? { way: 'api' as const } : {}) }
     connect(c)
-    publish({ type: 'connections', connections: wireConnections() })
+    publish({ type: 'connections' })
     const { way: _w, ...shown } = c
     return { ...shown, status: 'ok' }
   }
@@ -362,7 +362,7 @@ export function mockApi(options: MockOptions = {}): Api {
     pollSignIn,
     disconnect: (id) => wait(() => {
       disconnect(id)
-      publish({ type: 'connections', connections: wireConnections() })
+      publish({ type: 'connections' })
     }),
     models: () => wait(wireModels),
     usage: (days) => wait(() => usageFixture(days, new Date())),

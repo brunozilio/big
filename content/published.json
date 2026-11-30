@@ -142,6 +142,7 @@
     "route:/api/agents/{name}/kill",
     "route:/api/ai/routing",
     "route:/api/ai/routing/preview",
+    "route:/api/ai/routing/values",
     "route:/api/applications",
     "route:/api/applications/{id}",
     "route:/api/artifacts/{id}",

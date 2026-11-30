@@ -5,7 +5,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use domain::principal::{Principal, UserId, normalized_login};
 use serde::Deserialize;
-use serde_json::json;
 use store::Store;
 
 use super::email::closed;
@@ -26,14 +25,6 @@ pub struct Entered {
 pub struct Changed {
     #[serde(default)]
     current: String,
-    password: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Added {
-    login: String,
-    #[serde(default)]
-    name: String,
     password: String,
 }
 
@@ -84,6 +75,17 @@ pub(crate) fn taken() -> ApiError {
 
 pub(crate) fn missing() -> ApiError {
     ApiError::missing(said("This person does not exist.", "Esta persona no existe.", "Essa pessoa não existe."))
+}
+
+fn local_only(store: &Store, user: &UserId) -> ApiResult<()> {
+    if !store.is_external(user)? {
+        return Ok(());
+    }
+    Err(ApiError::bad(said(
+        "This person signs in through the external directory and has no password here.",
+        "Esta persona entra por el directorio externo y no tiene contraseña aquí.",
+        "Essa pessoa entra pelo diretório externo e não tem senha aqui.",
+    )))
 }
 
 pub(crate) fn hashed(password: &str) -> ApiResult<String> {
@@ -145,6 +147,7 @@ pub async fn change(
     Json(changed): Json<Changed>,
 ) -> ApiResult<Response> {
     let store = &ctx.backend.store;
+    local_only(store, &person.user)?;
     let stored = store.password_of(&person.user)?;
     if stored.is_some() && !matches(stored, changed.current).await {
         return Err(wrong_current());
@@ -152,20 +155,6 @@ pub async fn change(
     store.set_password(&person.user, &hashed(&changed.password)?, settings::now())?;
     tracing::info!(target: "audit", user = %person.user, "auth.password_changed");
     Ok(done())
-}
-
-pub async fn add_person(State(ctx): State<Ctx>, Json(added): Json<Added>) -> ApiResult<Response> {
-    let login = normalized_login(&added.login).ok_or_else(bad_login)?;
-    let hash = hashed(&added.password)?;
-    let user = UserId(format!("u-{}", uuid::Uuid::new_v4().simple()));
-    let wanted = Principal { user: user.clone(), email: login, name: added.name.trim().to_owned() };
-    let store = &ctx.backend.store;
-    if store.user_by_email(&wanted.email)?.is_some() || !store.add_user(&wanted, settings::now())? {
-        return Err(taken());
-    }
-    store.set_password(&user, &hash, settings::now())?;
-    tracing::info!(target: "audit", user = %user, "auth.person_added");
-    Ok(reply(json!({ "id": user })))
 }
 
 pub async fn reset_password(
@@ -176,6 +165,7 @@ pub async fn reset_password(
     let user = UserId(id);
     let store = &ctx.backend.store;
     store.user(&user)?.ok_or_else(missing)?;
+    local_only(store, &user)?;
     store.set_password(&user, &hashed(&reset.password)?, settings::now())?;
     store.close_sessions_of(&user)?;
     tracing::info!(target: "audit", user = %user, "auth.password_reset_by_admin");

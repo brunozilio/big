@@ -504,6 +504,10 @@
     {
       "from": "route:/api/admin/directory",
       "to": "route:/api/admin/directory/people"
+    },
+    {
+      "from": "route:/api/admin/people",
+      "to": "route:/api/admin/directory/people"
     }
   ]
 }

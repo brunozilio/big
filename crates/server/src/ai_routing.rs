@@ -1,16 +1,17 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::{Extension, Json};
 use domain::Language;
 use domain::principal::Principal;
-use domain::routing_rules::{self, AccountSetting, AiRule, Facts, Pool, RoutingBook, Run, Spread, Use};
+use domain::routing_rules::{self, AccountSetting, AiRule, Choice, Facts, Pool, RoutingBook, Run, Spread, Use};
 use orchestrator::ai_routing::Catalog;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use store::Store;
+use store::directory_pages::{Search, limit_of};
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::state::{Ctx, Shared};
@@ -177,20 +178,29 @@ fn catalog(shared: &Shared) -> Catalog<'_> {
         store: &shared.backend.store,
         workflows: shared.backend.orchestrator.workflows(),
         language: shared.language(),
-        now: crate::auth::settings::now(),
     }
 }
 
-fn fields_json(catalog: &Catalog<'_>) -> ApiResult<Vec<Value>> {
-    let listed = orchestrator::ai_routing::listed(catalog, &orchestrator::ai_routing::declared())?;
-    Ok(listed
-        .into_iter()
-        .map(|field| {
-            let values: Vec<Value> =
-                field.values.into_iter().map(|choice| json!({ "id": choice.id, "label": choice.label })).collect();
-            json!({ "key": field.key, "label": field.label, "values": values })
-        })
-        .collect())
+fn choice_json(choice: &Choice) -> Value {
+    json!({ "id": choice.id, "label": choice.label })
+}
+
+fn fields_json(catalog: &Catalog<'_>, book: &RoutingBook) -> ApiResult<Vec<Value>> {
+    let declared = orchestrator::ai_routing::declared();
+    let listed = orchestrator::ai_routing::listed(catalog, &declared)?;
+    let mut shown = Vec::new();
+    for (spec, field) in declared.iter().zip(listed) {
+        let mut values = field.values;
+        for choice in orchestrator::ai_routing::chosen(catalog, spec, book)? {
+            if !values.iter().any(|known| known.id == choice.id) {
+                values.push(choice);
+            }
+        }
+        let values: Vec<Value> = values.iter().map(choice_json).collect();
+        let search = orchestrator::ai_routing::searchable(spec);
+        shown.push(json!({ "key": field.key, "label": field.label, "values": values, "search": search }));
+    }
+    Ok(shown)
 }
 
 fn spreads_json(language: Language) -> Vec<Value> {
@@ -204,7 +214,7 @@ fn listing(shared: &Shared, book: &RoutingBook, accounts: &[app::RoutingAccount]
     let seen = seen(shared);
     let shown: Vec<Value> = accounts.iter().map(|account| account_json(&seen, book, account)).collect();
     Ok(json!({
-        "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared))?,
+        "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared), book)?,
         "spreads": spreads_json(seen.language),
     }))
 }
@@ -219,6 +229,40 @@ pub async fn get(State(ctx): State<Ctx>, Extension(person): Extension<Principal>
     let shared = Arc::clone(&ctx);
     let listed = tokio::task::spawn_blocking(move || current(&shared)).await.map_err(ApiError::failed)??;
     Ok(reply(listed))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Asked {
+    field: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    cursor: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+pub async fn values(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Query(asked): Query<Asked>,
+) -> ApiResult<Response> {
+    admin(&ctx, &person)?;
+    let limit = limit_of(asked.limit, brand::directory::PAGE, brand::directory::MOST_PAGE);
+    let search = Search { text: asked.q, after: crate::directory::cursor_of(&asked.cursor)?, limit };
+    let declared = orchestrator::ai_routing::declared();
+    let page = match declared.iter().find(|field| field.key == asked.field) {
+        Some(field) => orchestrator::ai_routing::values_page(&catalog(&ctx), field, &search)?,
+        None => None,
+    };
+    let page = page.ok_or_else(|| {
+        ApiError::missing(said(
+            "This condition has no values to search.",
+            "Esta condición no tiene valores para buscar.",
+            "Essa condição não tem valores para buscar.",
+        ))
+    })?;
+    Ok(crate::directory::page_json(page, choice_json))
 }
 
 fn invalid(error: &routing_rules::Invalid) -> ApiError {
@@ -293,7 +337,7 @@ fn saved(shared: &Shared, person: &Principal, body: Body) -> ApiResult<Value> {
     let book = tidy(body);
     let accounts = shared.backend.client.ai_accounts();
     let ids = accounts.iter().map(|account| account.id.clone()).collect();
-    let known = orchestrator::ai_routing::known(&catalog(shared), ids)?;
+    let known = orchestrator::ai_routing::known(&catalog(shared), ids, &book)?;
     routing_rules::validate(&book, &known).map_err(|error| invalid(&error))?;
     shared.backend.store.set_ai_routing(&book)?;
     tracing::info!(

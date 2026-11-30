@@ -137,8 +137,8 @@ impl Live {
         self.publish(&json!({ "type": "session.status", "session": session, "status": status }));
     }
 
-    pub fn connections(&self, owner: &str, connections: Value) {
-        self.publish_for(owner, &json!({ "type": "connections", "connections": connections }));
+    pub fn connections(&self) {
+        self.publish(&json!({ "type": "connections" }));
     }
 
     pub fn branding(&self, owner: &str, branding: Value) {

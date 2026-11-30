@@ -1,5 +1,5 @@
 import { ApiError } from '../http'
-import type { DirectoryAsk, DirectoryGroup, DirectoryPage, DirectoryPerson, DirectoryPersonDetail, Group, GroupListing, GroupRole, GroupsAsk, PeopleAsk, ServiceAccount, SettingsApi } from '../settingsContract'
+import type { AiChoice, DirectoryAsk, DirectoryGroup, DirectoryPage, DirectoryPerson, DirectoryPersonDetail, Group, GroupRole, GroupsAsk, PeopleAsk, ServiceAccount, SettingsApi } from '../settingsContract'
 import { say } from './say'
 
 type Wait = <T>(value: () => T) => Promise<T>
@@ -17,7 +17,7 @@ export interface DirectoryState {
   me: string
   people: Entry[]
   groups: KeptGroup[]
-  accounts: ServiceAccount[]
+  accounts: Pick<ServiceAccount, 'key' | 'owner'>[]
   made: number
 }
 
@@ -243,13 +243,20 @@ export function listedGroup(kept: KeptGroup): Group {
   return structuredClone({ id: kept.id, name: kept.name, members: kept.people.map((member) => ({ user: member.person, role: member.role })), grantsTo: kept.grantsTo })
 }
 
-export function groupListing(state: DirectoryState): GroupListing {
-  return { groups: state.groups.map(listedGroup), serviceAccounts: structuredClone(state.accounts) }
+export function accountsOf(state: DirectoryState): ServiceAccount[] {
+  return state.accounts.map((account) => ({ ...account, ownerName: state.groups.find((kept) => `group:${kept.id}` === account.owner)?.name ?? null }))
 }
 
-export function directoryChoices(state: DirectoryState, unnamed: (id: string) => string): { people: { id: string; label: string }[]; groups: { id: string; label: string }[] } {
-  return {
-    people: state.people.map((entry) => ({ id: entry.id, label: entry.name || entry.email || unnamed(entry.id) })),
-    groups: state.groups.map((kept) => ({ id: kept.id, label: kept.name })),
+export function choicesPage(state: DirectoryState, of: 'person' | 'group', ask: DirectoryAsk, unnamed: (id: string) => string): DirectoryPage<AiChoice> {
+  if (of === 'group') {
+    const page = groupsPage(state, ask)
+    return { ...page, items: page.items.map((kept) => ({ id: kept.id, label: kept.name })) }
   }
+  const page = peoplePage(state, ask)
+  return { ...page, items: page.items.map((entry) => ({ id: entry.id, label: entry.name || entry.email || unnamed(entry.id) })) }
+}
+
+export function chosenChoices(state: DirectoryState, of: 'person' | 'group', ids: string[]): AiChoice[] {
+  const rows = of === 'group' ? state.groups : state.people
+  return rows.filter((row) => ids.includes(row.id)).map((row) => ({ id: row.id, label: row.name }))
 }

@@ -14,7 +14,7 @@ import type {
   Shelf,
   SignedPerson,
 } from '../settingsContract'
-import { directoryApi, groupListing, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
+import { accountsOf, directoryApi, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
 import { routingApi } from './routing'
 import { say } from './say'
 
@@ -148,9 +148,9 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
   }
 }
 
-function groupsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'groups' | 'grantGroup' | 'revokeGroup' | 'assignServiceAccount'> {
+function groupsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'serviceAccounts' | 'grantGroup' | 'revokeGroup' | 'assignServiceAccount'> {
   return {
-    groups: () => wait(() => groupListing(state)),
+    serviceAccounts: () => wait(() => accountsOf(state)),
     grantGroup: (id, to) =>
       wait(() => {
         const group = groupOf(state, id)
