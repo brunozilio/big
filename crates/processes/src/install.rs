@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use super::download::PACE;
+use super::keep::{self, Held, Kept};
 use super::launch::RETRY;
 use super::steps;
 
@@ -51,6 +53,7 @@ pub enum State {
     Installed,
     Installing,
     Failed(String),
+    Paused(Option<String>),
     Absent,
 }
 
@@ -90,6 +93,7 @@ struct Installation {
     waiting: AtomicUsize,
     received: AtomicU64,
     total: Option<u64>,
+    unwanted: AtomicBool,
 }
 
 type Known = Arc<Mutex<HashMap<String, Arc<Installation>>>>;
@@ -112,6 +116,7 @@ pub fn stated(state: &State) -> serde_json::Value {
         State::Installed => serde_json::json!({ "state": "installed" }),
         State::Installing => serde_json::json!({ "state": "installing" }),
         State::Failed(reason) => serde_json::json!({ "state": "failed", "reason": reason }),
+        State::Paused(reason) => serde_json::json!({ "state": "paused", "reason": reason }),
         State::Absent => serde_json::json!({ "state": "absent" }),
     }
 }
@@ -138,6 +143,14 @@ impl Installs {
     pub fn retrying_after(mut self, retry: Duration) -> Self {
         self.retry = retry;
         self
+    }
+
+    pub fn again(&self, plugin: &str, name: &str) {
+        let Ok(mut known) = self.known.lock() else { return };
+        let key = format!("{plugin}/{name}");
+        if known.get(&key).is_some_and(|installation| installation.failed_at().is_some()) {
+            known.remove(&key);
+        }
     }
 
     pub fn folder(&self, plugin: &str) -> Result<PathBuf, String> {
@@ -212,7 +225,10 @@ impl Installs {
             .flatten()
             .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| !name.starts_with('.'))
+            .filter_map(|name| match keep::name_of(&name) {
+                Some(kept) => Some(kept.to_owned()),
+                None => (!name.starts_with('.')).then_some(name),
+            })
             .collect();
         let known = self.known.lock().map_err(|_| "the installs are unavailable")?;
         names.extend(known.keys().filter_map(|key| key.strip_prefix(&prefix)).map(str::to_owned));
@@ -229,6 +245,12 @@ impl Installs {
         let known = self.known_as(plugin, &name);
         let state = self.state_of(known.as_deref(), home.is_dir());
         let (received, total) = known.map_or((0, None), |installation| installation.amounts());
+        let kept = (state == State::Absent).then(|| keep::found(&keep::folder(&home))).flatten();
+        let (state, received, total) = match kept {
+            Some(Kept { busy: true, received, total, .. }) => (State::Installing, received, total),
+            Some(Kept { reason, received, total, .. }) => (State::Paused(reason), received, total),
+            None => (state, received, total),
+        };
         Listed { name, state, received, total, files }
     }
 
@@ -237,10 +259,13 @@ impl Installs {
             return Err(format!("{plugin}/{name} is not an install's name"));
         }
         let removed = self.known.lock().map_err(|_| "the installs are unavailable")?.remove(&format!("{plugin}/{name}"));
-        if let Some(installation) = removed {
-            installation.stop.store(true, Ordering::Relaxed);
-        }
         let home = self.root.join(plugin).join(name);
+        if let Some(installation) = removed.filter(|installation| installation.running()) {
+            installation.unwanted.store(true, Ordering::Relaxed);
+            installation.stop.store(true, Ordering::Relaxed);
+        } else {
+            keep::discard(&keep::folder(&home))?;
+        }
         match std::fs::remove_dir_all(&home) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("cannot remove {}: {error}", home.display()))
@@ -290,17 +315,31 @@ impl Installs {
         let server = name.to_owned();
         let work = move || {
             let Begun { key, steps, home, program } = begun;
+            let kept = keep::folder(&home);
             let installing = || {
-                let watched = steps::Watched { stop: &installation.stop, received: &installation.received };
-                steps::install(&*fetch, &steps, &home, &program, &watched)
+                let held = Held::take(&kept, installation.total)?;
+                let watched = steps::Watched { stop: &installation.stop, received: &installation.received, kept: &kept, pace: PACE };
+                let installed = steps::install(&*fetch, &steps, &home, &program, &watched);
+                held.ended(installed.as_ref().err().filter(|_| !installation.stop.load(Ordering::Relaxed)));
+                installed
             };
             let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(installing)) {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(reason)) => Err(format!("Could not install {server}: {reason}")),
                 Err(_) => Err(format!("Could not install {server}: the installer crashed.")),
             };
+            let unwanted = installation.unwanted.load(Ordering::Relaxed);
+            let over = outcome.is_ok() || unwanted;
+            if let Err(error) = if over { keep::discard(&kept) } else { Ok(()) } {
+                tracing::warn!(install = key, error, "what an install downloaded was left behind");
+            }
+            if outcome.is_ok() && unwanted {
+                let _ = std::fs::remove_dir_all(&home);
+            }
             if outcome.is_err() && installation.stop.load(Ordering::Relaxed) {
                 forget(&known, &key, &installation);
+            } else if let Err(reason) = &outcome {
+                tracing::warn!(install = key, reason, "an install failed");
             }
             installation.finish(outcome);
         };
@@ -354,6 +393,7 @@ impl Installation {
             waiting: AtomicUsize::new(0),
             received: AtomicU64::new(0),
             total,
+            unwanted: AtomicBool::new(false),
         }
     }
 

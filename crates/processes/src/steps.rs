@@ -2,21 +2,22 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::time::Duration;
 
 use platform::{Bounds, Ended};
-use sha2::{Digest, Sha256};
 
+use super::download::{self, Asked};
 use super::install::{Archive, Fetch, Step};
 
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const OUTPUT: usize = 64 * 1024;
-const QUIET: Duration = Duration::from_secs(60);
 
 pub(crate) struct Watched<'a> {
     pub stop: &'a AtomicBool,
     pub received: &'a AtomicU64,
+    pub kept: &'a Path,
+    pub pace: download::Pace,
 }
 
 pub(crate) fn install(fetch: &dyn Fetch, steps: &[Step], home: &Path, program: &Path, watched: &Watched<'_>) -> Result<(), String> {
@@ -53,18 +54,14 @@ fn target(staging: &Path, program: &Path, to: Option<&str>) -> Result<std::path:
 
 fn run_step(fetch: &dyn Fetch, step: &Step, staging: &Path, program: &Path, watched: &Watched<'_>) -> Result<(), String> {
     match step {
-        Step::Download { url, sha256, archive, to, headers, .. } => {
+        Step::Download { url, sha256, archive, to, headers, bytes } => {
             let saved = target(staging, program, to.as_deref())?;
             if let Some(parent) = saved.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
             }
-            let (status, body) = fetch.get(url, headers)?;
-            if status != 200 {
-                return Err(format!("{url} answered {status}"));
-            }
-            let counted = Counted { inner: Stoppable { inner: body, stop: watched.stop }, received: watched.received };
-            let body = Patient { inner: counted, quiet: QUIET };
-            unpack(body, *archive, sha256, staging, &saved).map_err(|error| format!("{url}: {error}"))
+            let asked = Asked { url, sha256, headers, bytes: *bytes };
+            let whole = download::whole(fetch, &asked, watched)?;
+            unpack(&whole, *archive, staging, &saved).map_err(|error| format!("{url}: {error}"))
         }
         Step::Run { command, args, env } => {
             let found = super::process::which(command).ok_or_else(|| format!("it needs `{command}` on PATH"))?;
@@ -138,106 +135,26 @@ fn executable(program: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn unpack(body: impl io::Read, archive: Archive, sha256: &str, staging: &Path, program: &Path) -> Result<(), String> {
+fn unpack(whole: &Path, archive: Archive, staging: &Path, program: &Path) -> Result<(), String> {
     let saved = |error: io::Error| format!("cannot save the download: {error}");
-    let mut body = Hashed { inner: body, hash: Sha256::new() };
+    let open = || File::open(whole).map_err(saved);
     match archive {
-        Archive::Gzip | Archive::None => {
-            let mut file = File::create(program).map_err(saved)?;
-            let copied = match archive {
-                Archive::Gzip => io::copy(&mut flate2::read::GzDecoder::new(&mut body), &mut file),
-                _ => io::copy(&mut body, &mut file),
-            };
-            copied.map_err(saved)?;
-            drop(file);
-            if let Err(error) = body.matches(sha256) {
-                std::fs::remove_file(program).map_err(saved)?;
-                return Err(error);
+        Archive::None => {
+            let _ = std::fs::remove_file(program);
+            if std::fs::hard_link(whole, program).is_err() {
+                std::fs::copy(whole, program).map_err(saved)?;
             }
         }
-        Archive::Zip => {
-            let path = staging.join(".download.zip");
-            io::copy(&mut body, &mut File::create(&path).map_err(saved)?).map_err(saved)?;
-            let unpacked = body.matches(sha256).and_then(|()| {
-                zip::ZipArchive::new(File::open(&path).map_err(saved)?)
-                    .map_err(|error| format!("not a zip: {error}"))?
-                    .extract(staging)
-                    .map_err(|error| format!("cannot unpack: {error}"))
-            });
-            std::fs::remove_file(&path).map_err(saved)?;
-            unpacked?;
+        Archive::Gzip => {
+            let mut body = flate2::read::GzDecoder::new(io::BufReader::new(open()?));
+            io::copy(&mut body, &mut File::create(program).map_err(saved)?).map_err(saved)?;
         }
+        Archive::Zip => zip::ZipArchive::new(open()?)
+            .map_err(|error| format!("not a zip: {error}"))?
+            .extract(staging)
+            .map_err(|error| format!("cannot unpack: {error}"))?,
     }
     Ok(())
-}
-
-struct Hashed<R> {
-    inner: R,
-    hash: Sha256,
-}
-
-impl<R: io::Read> Hashed<R> {
-    fn matches(mut self, sha256: &str) -> Result<(), String> {
-        io::copy(&mut self, &mut io::sink()).map_err(|error| format!("cannot read the download: {error}"))?;
-        let found = format!("{:x}", self.hash.finalize());
-        if found == sha256 {
-            Ok(())
-        } else {
-            Err(format!("its checksum is {found}, not the expected {sha256}; nothing was installed"))
-        }
-    }
-}
-
-impl<R: io::Read> io::Read for Hashed<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        self.hash.update(&buf[..read]);
-        Ok(read)
-    }
-}
-
-struct Stoppable<'a, R> {
-    inner: R,
-    stop: &'a AtomicBool,
-}
-
-impl<R: io::Read> io::Read for Stoppable<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err(io::Error::other("it was stopped"));
-        }
-        self.inner.read(buf)
-    }
-}
-
-struct Counted<'a, R> {
-    inner: R,
-    received: &'a AtomicU64,
-}
-
-impl<R: io::Read> io::Read for Counted<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        self.received.fetch_add(u64::try_from(read).unwrap_or(u64::MAX), Ordering::Relaxed);
-        Ok(read)
-    }
-}
-
-struct Patient<R> {
-    inner: R,
-    quiet: Duration,
-}
-
-impl<R: io::Read> io::Read for Patient<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let started = std::time::Instant::now();
-        loop {
-            match self.inner.read(buf) {
-                Err(error) if error.kind() == io::ErrorKind::TimedOut && started.elapsed() < self.quiet => {}
-                other => return other,
-            }
-        }
-    }
 }
 
 #[cfg(test)]

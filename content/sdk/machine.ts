@@ -1,6 +1,6 @@
 export type Texts = string | { en: string; es?: string; "pt-BR"?: string };
 
-export type InstallState = { state: "installed" | "installing" | "absent" | "failed"; reason?: string };
+export type InstallState = { state: "installed" | "installing" | "paused" | "absent" | "failed"; reason?: string };
 
 export type Download = { url: string; sha256: string; archive: "gzip" | "zip" | "none"; to?: string | null; headers?: [string, string][]; bytes?: number | null };
 
@@ -151,7 +151,7 @@ export const surface = {
   download: { url: true, sha256: true, archive: true, to: true, headers: true, bytes: true } satisfies Names<Download>,
   archive: { gzip: true, zip: true, none: true } satisfies Record<Download["archive"], true>,
   run: { command: true, args: true, env: true } satisfies Names<RunStep>,
-  installState: { installed: true, installing: true, absent: true, failed: true } satisfies Record<InstallState["state"], true>,
+  installState: { installed: true, installing: true, paused: true, absent: true, failed: true } satisfies Record<InstallState["state"], true>,
   installStatus: { state: true, reason: true, program: true, received: true, total: true } satisfies Names<InstallStatus>,
   installListed: { state: true, reason: true, name: true, received: true, total: true, files: true } satisfies Names<InstallListed>,
   processState: { running: true, starting: true, failed: true, absent: true } satisfies Record<ProcessState, true>,
