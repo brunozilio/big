@@ -7,6 +7,7 @@ import { Input, Select } from '@/ui/form'
 import { useT } from '@/i18n'
 import { accountName, BUSIEST, parsedCap, type Setting, usageOf } from './aiRules'
 import { accountsOf, ConnectionCard } from './ConnectionCard'
+import { LocalCards, useLocalModels } from './LocalModels'
 
 function WindowPick({ account, setting, onSetting }: { account: AiAccount; setting: Setting; onSetting: (setting: Setting) => void }) {
   const t = useT()
@@ -70,6 +71,7 @@ interface Props {
 export function AccountsSection({ accounts, settingOf, onSetting, onConnect }: Props) {
   const t = useT()
   const data = useStore((s) => s.connections)
+  const { locals, actions } = useLocalModels()
   if (!data) return <GridSkeleton groups={1} />
   const providers = data.providers.filter((p: Provider) => p.ai)
   return (
@@ -83,6 +85,7 @@ export function AccountsSection({ accounts, settingOf, onSetting, onConnect }: P
             <div key={p.key} data-ai-provider={p.key}>
               <ConnectionCard provider={p} accounts={accountsOf(p, data.connections)} onConnect={onConnect} />
               <ProviderAccounts provider={p} accounts={(accounts ?? []).filter((a) => a.provider === p.key)} settingOf={settingOf} onSetting={onSetting} />
+              <LocalCards provider={p} locals={locals} actions={actions} />
             </div>
           ))}
         </div>

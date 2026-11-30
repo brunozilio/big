@@ -4,6 +4,7 @@ mod catalog;
 pub mod gate;
 mod limits;
 mod listed;
+mod locals;
 mod port;
 pub(crate) mod redirect;
 pub mod routing;
@@ -21,6 +22,7 @@ use domain::provider::{ModelProvider, ProviderAccount, ProviderKey, clean_key, k
 use llm_providers::Config;
 
 pub use self::account::{BrowserSignIn, SignIn};
+pub(crate) use self::locals::local_models;
 pub use self::catalog::{ModelCatalog, ProviderCatalog};
 pub use self::port::{Ports, SystemPorts};
 pub use self::store::{FileProviderStore, InMemoryProviderStore, ProviderStore};

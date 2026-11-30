@@ -388,6 +388,22 @@ export interface AiRoutingChange {
   accounts: AiAccountSetting[]
 }
 
+export interface LocalModel {
+  provider: string
+  key: string
+  name: string
+  detail: string
+  state: 'installed' | 'installing' | 'paused' | 'failed' | 'absent'
+  reason: string | null
+  received: number
+  total: number | null
+  bytes: number | null
+}
+
+export interface LocalModels {
+  locals: LocalModel[]
+}
+
 export interface SettingsApi {
   authMethods(): Promise<AuthMethods>
   me(): Promise<Me | null>
@@ -442,6 +458,9 @@ export interface SettingsApi {
   assignServiceAccount(key: string, owner: string): Promise<void>
   aiRouting(): Promise<AiRouting>
   aiRoutingValues(field: string, ask: DirectoryAsk): Promise<DirectoryPage<AiChoice>>
+  localModels(): Promise<LocalModels>
+  resumeLocalModel(provider: string, key: string): Promise<LocalModels>
+  removeLocalModel(provider: string, key: string): Promise<void>
   saveAiRouting(change: AiRoutingChange): Promise<AiRouting>
   artifactText(source: string): Promise<string>
 }
@@ -455,6 +474,7 @@ function asked(ask: object): string {
   return text ? `?${text}` : ''
 }
 
+const localModel = (provider: string, key: string) => `/api/ai/locals/${encodeURIComponent(provider)}/${encodeURIComponent(key)}`
 const directoryPerson = (id: string) => `/api/admin/directory/people/${encodeURIComponent(id)}`
 const directoryGroup = (id: string) => `/api/admin/directory/groups/${encodeURIComponent(id)}`
 
@@ -497,6 +517,9 @@ export const SETTINGS_ROUTES = {
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,
   grant: (id: string, to: string) => `${group(id)}/grants/${encodeURIComponent(to)}`,
   serviceAccounts: '/api/admin/service-accounts',
+  localModels: '/api/ai/locals',
+  localModel,
+  resumeLocalModel: (provider: string, key: string) => `${localModel(provider, key)}/resume`,
   aiRouting: '/api/ai/routing',
   aiRoutingValues: (field: string, ask: DirectoryAsk = {}) => `/api/ai/routing/values${asked({ field, ...ask })}`,
 }

@@ -466,6 +466,23 @@ impl Provider for ScriptedProvider {
         let picked: Option<String> = self.quiet("tierModel", asked);
         picked.map(|picked| picked.trim().to_owned()).filter(|picked| !picked.is_empty())
     }
+    fn locals(&self, language: Language) -> Vec<crate::locals::Local> {
+        self.quiet("locals", json!({ "language": language.code() }))
+    }
+    fn resume_local(&self, key: &str, config: &Config, host: &dyn Host) -> Result<(), ProviderError> {
+        if !self.offers("resumeLocal") {
+            return Err(ProviderError::Invalid(format!("{} cannot continue a model by itself", self.name)));
+        }
+        let local = Local { provider: self.id, signing_in: true };
+        let asked = sign_in::Asked { function: "resumeLocal", input: json!({ "key": key, "config": config }) };
+        sign_in::run(&self.script, local, asked, host).map(|_| ())
+    }
+    fn remove_local(&self, key: &str) -> Result<(), ProviderError> {
+        if !self.offers("removeLocal") {
+            return Err(ProviderError::Invalid(format!("{} does not remove models", self.name)));
+        }
+        self.invoke("removeLocal", json!({ "key": key })).map(|_| ())
+    }
     fn serves_listed(&self) -> bool {
         self.serves_all
     }
@@ -628,7 +645,9 @@ impl Provider for ScriptedProvider {
         if !self.offers("signIn") {
             return Err(ProviderError::Invalid(format!("{} connects with an API key", self.name)));
         }
-        let config: Config = serde_json::from_value(sign_in::run(&self.script, Local { provider: self.id, signing_in: true }, host)?)
+        let local = Local { provider: self.id, signing_in: true };
+        let asked = sign_in::Asked { function: "signIn", input: json!({ "fields": host.fields() }) };
+        let config: Config = serde_json::from_value(sign_in::run(&self.script, local, asked, host)?)
             .map_err(|error| ProviderError::Invalid(format!("{} sign-in: {error}", self.id)))?;
         config.validate(self)?;
         Ok(config)

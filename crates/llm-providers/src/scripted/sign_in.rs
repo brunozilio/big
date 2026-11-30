@@ -134,12 +134,16 @@ impl Desk {
     }
 }
 
-pub fn run(script: &Script, local: Local, host: &dyn Host) -> Result<Value, ProviderError> {
+pub struct Asked {
+    pub function: &'static str,
+    pub input: Value,
+}
+
+pub fn run(script: &Script, local: Local, asked: Asked, host: &dyn Host) -> Result<Value, ProviderError> {
     let (calls, requests) = channel::<Call>();
     let remote: Arc<dyn script::Host> = Arc::new(Remote { calls, local });
     let script = script.clone();
-    let input = json!({ "fields": host.fields() });
-    let worker = std::thread::spawn(move || script.invoke("signIn", input, remote));
+    let worker = std::thread::spawn(move || script.invoke(asked.function, asked.input, remote));
     let mut desk = Desk::default();
     while let Ok(call) = requests.recv() {
         let answer = desk.answer(host, &call.function, &call.arguments).map_err(|error| encoded(&error));

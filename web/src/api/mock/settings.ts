@@ -16,6 +16,7 @@ import type {
 import { auditExport, auditFacets, auditPage, auditVerify } from './audit'
 import { accountsOf, directoryApi, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
 import { mockPermissions } from './permissions'
+import { localsApi } from './locals'
 import { routingApi } from './routing'
 import { say } from './say'
 
@@ -208,6 +209,7 @@ export function mockSettings(wait: Wait, applications: () => Application[]): Set
     ...accessApi(wait),
     ...directoryApi(directory, wait),
     ...groupsApi(directory, wait),
+    ...localsApi(wait),
     ...routingApi(wait, directory),
     audit: (query) => wait(() => auditPage(query)),
     auditFacets: () => wait(auditFacets),

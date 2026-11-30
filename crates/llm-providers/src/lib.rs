@@ -6,6 +6,7 @@ pub mod catalog;
 mod config;
 mod data_handling;
 pub mod limits;
+pub mod locals;
 pub mod model;
 pub mod oauth;
 mod owners;
@@ -126,6 +127,18 @@ pub trait Provider: Sync {
 
     fn tier_pick(&self, _tier: (&str, Option<&str>), _way: &str, _models: &[ModelOption]) -> Option<String> {
         None
+    }
+
+    fn locals(&self, _language: domain::Language) -> Vec<locals::Local> {
+        Vec::new()
+    }
+
+    fn resume_local(&self, _key: &str, _config: &Config, _host: &dyn Host) -> Result<(), ProviderError> {
+        Err(ProviderError::Invalid(format!("{} keeps no models on this machine", self.name())))
+    }
+
+    fn remove_local(&self, _key: &str) -> Result<(), ProviderError> {
+        Err(ProviderError::Invalid(format!("{} keeps no models on this machine", self.name())))
     }
 
     fn serves_listed(&self) -> bool {

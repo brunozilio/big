@@ -80,6 +80,10 @@ impl ProviderClient {
         self.ready()?.transport.models()
     }
 
+    pub fn current(&self) -> Result<Config, ModelError> {
+        self.ready()?.transport.config(false)
+    }
+
     pub fn limits(&self, language: domain::Language) -> Result<Option<domain::billing::PlanUsage>, ModelError> {
         self.ready()?.transport.limits(language)
     }

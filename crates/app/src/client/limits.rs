@@ -13,6 +13,18 @@ impl Client {
         self.services.providers.plan_limits(language)
     }
 
+    pub fn local_models(&self, language: domain::Language) -> Vec<(domain::ModelProvider, llm_providers::locals::Local)> {
+        crate::providers::local_models(language)
+    }
+
+    pub fn resume_local(&self, provider: domain::ModelProvider, key: &str) -> Result<(), String> {
+        self.services.providers.resume_local(provider, key)
+    }
+
+    pub fn remove_local(&self, provider: domain::ModelProvider, key: &str) -> Result<(), String> {
+        self.services.providers.remove_local(provider, key)
+    }
+
     pub fn ai_accounts(&self) -> Vec<RoutingAccount> {
         self.services.providers.routing_accounts()
     }

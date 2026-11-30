@@ -63,6 +63,9 @@ export function settingsHttp(call: Call, text: (path: string) => Promise<string>
     assignServiceAccount: (key, owner) => call('PUT', R.serviceAccounts, { key, owner }),
     aiRouting: () => call('GET', R.aiRouting),
     aiRoutingValues: (field, ask) => call('GET', R.aiRoutingValues(field, ask)),
+    localModels: () => call('GET', R.localModels),
+    resumeLocalModel: (provider, key) => call('POST', R.resumeLocalModel(provider, key)),
+    removeLocalModel: (provider, key) => call('DELETE', R.localModel(provider, key)),
     saveAiRouting: (change) => call('PUT', R.aiRouting, change),
     artifactText: (source) => fetcher(source).then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText)))),
   }

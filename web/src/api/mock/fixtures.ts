@@ -104,6 +104,7 @@ export const providers = (): MockProvider[] => [
   },
   { key: 'kiro', name: 'Kiro', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Kiro' }), logo: drawn('kiro'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Kiro Pro · AWS IAM Identity Center'] },
   { key: 'antigravity', name: 'Antigravity', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Antigravity' }), logo: drawn('antigravity'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Google One AI Pro · ti@acme.com.br'] },
+  { key: 'local', name: 'Local', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Local' }), logo: drawn('local'), signIn: 'device', fields: [{ name: 'model', label: say('localModel'), kind: 'text', mono: true, placeholder: 'acme/Qwen3-8B' }], multiple: true, capabilities: ['ai'], accounts: ['ana'] },
 ]
 
 export const initialConnections = (): ConnectionState[] => [
@@ -117,6 +118,7 @@ export const initialConnections = (): ConnectionState[] => [
   { id: 'c-copilot', provider: 'copilot', label: 'Copilot Business', account: 'Copilot Business · acme', capabilities: ['ai'], status: 'error' },
   { id: 'c-grok-api', provider: 'grok', label: 'xAI API', account: 'API key · acme', capabilities: ['ai'], way: 'api' },
   { id: 'c-kiro', provider: 'kiro', label: 'Kiro', account: 'Kiro Pro · bruno@acme.com.br', capabilities: ['ai'], status: 'blocked', reason: say('personalNotUsed', { name: 'Kiro' }) },
+  { id: 'c-local', provider: 'local', label: 'Local', account: 'ana', capabilities: ['ai'] },
   { id: 'c-mcp', provider: 'mcp', label: 'Linear', account: 'Linear', capabilities: ['mcp'], fields: { url: 'https://mcp.linear.app/mcp', label: 'Linear' } },
   { id: 'c-mcp-docs', provider: 'mcp', label: 'Docs', account: 'Docs', capabilities: ['mcp'], status: 'error', fields: { url: 'http://localhost:9/mcp', label: 'Docs' } },
 ]

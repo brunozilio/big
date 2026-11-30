@@ -44,6 +44,12 @@ impl SignIn for BrowserSignIn {
     }
 }
 
+pub(super) fn without_browser<T>(work: impl FnOnce(&dyn Host) -> Result<T, ProviderError>) -> Result<T, ProviderError> {
+    let mut open = |_: String, _: Option<String>| {};
+    let host = NetHost { open: Mutex::new(&mut open), stop: Arc::default(), back: None, fields: &serde_json::Value::Null };
+    work(&host)
+}
+
 struct NetHost<'a> {
     open: Mutex<&'a mut dyn FnMut(String, Option<String>)>,
     stop: Arc<AtomicBool>,

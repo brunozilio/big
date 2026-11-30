@@ -127,5 +127,9 @@ fn install(local: &Local, name: &str, arguments: &Value) -> Result<Value, String
     let signing_in = local.signing_in;
     let consent = move |change: Change, _: &str| change == Change::Remove || signing_in;
     let asked = Asked { plugin: local.provider, consent: &consent, wait: INSTALL_WAIT, stop: &NEVER };
-    processes::install_call(installs()?, name, arguments, &asked)
+    let installs = installs()?;
+    if let Some(wanted) = arguments["name"].as_str().filter(|_| signing_in && name == "run") {
+        installs.again(local.provider, wanted);
+    }
+    processes::install_call(installs, name, arguments, &asked)
 }
