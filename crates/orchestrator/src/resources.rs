@@ -110,7 +110,7 @@ impl Resources {
         let mut names: Vec<String> = Vec::new();
         let mut add = |file: &str| {
             let Some(name) = file.strip_suffix(".ts").or_else(|| file.strip_suffix(".js")) else { return };
-            if !name.contains('/') && !name.ends_with(".d") && !names.iter().any(|known| known == name) {
+            if !name.contains('/') && !name.ends_with(".d") && !name.ends_with(".test") && !names.iter().any(|known| known == name) {
                 names.push(name.to_owned());
             }
         };

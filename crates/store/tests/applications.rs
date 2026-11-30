@@ -67,10 +67,10 @@ fn a_space_with_no_repository_and_a_dev_application_saved_before_both_load(fresh
     let finance = Application {
         id: "fin".into(),
         name: "Financeiro".into(),
-        bindings: Bindings::from([("purchasing".into(), Binding::new("c-erp", "ACME"))]),
+        bindings: Bindings::from([("books".into(), Binding::new("c-books", "ACME"))]),
         instructions: "Pague só com pedido aprovado.".into(),
         skills: vec!["conciliacao".into()],
-        workflow: "invoice-match".into(),
+        workflow: "settle".into(),
         ..Application::default()
     };
     store.save_application(&finance).expect("saved");

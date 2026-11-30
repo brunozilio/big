@@ -532,6 +532,7 @@ fn repo_with(dir: &Path, extra: &[(&str, &str)]) -> PathBuf {
 pub struct Extra {
     pub providers: Vec<Arc<dyn Provider>>,
     pub connections: Vec<ConnectionRecord>,
+    pub files: Vec<(&'static str, &'static str)>,
 }
 
 impl World {
@@ -544,7 +545,7 @@ impl World {
     }
 
     pub async fn equipped(more: Extra) -> World {
-        World::built(&[], script(), more).await
+        World::built(&more.files.clone(), script(), more).await
     }
 
     async fn built(extra: &[(&str, &str)], script: Vec<EngineEvent>, more: Extra) -> World {

@@ -1,7 +1,7 @@
 use domain::label::Trust;
 use serde_json::json;
 
-use super::{installed, loaded};
+use super::{FIXTURE, installed};
 use crate::descriptor::ActionSpec;
 use crate::provider::Provider;
 
@@ -31,5 +31,7 @@ fn a_connector_declares_trust_levels_and_a_label_read_from_the_result() {
     assert!(send.risky() && !get.risky());
     assert_eq!(labelled.labelled("notes.get", &json!({ "secret": true })).as_deref(), Some("confidential"));
     assert_eq!(labelled.labelled("notes.get", &json!({ "secret": false })), None);
-    assert_eq!(loaded("quick").labelled("notes.get", &json!({})), None, "no labels export, no label");
+    let (_folder, plain) = installed("plain", FIXTURE);
+    let plain = plain.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(plain.labelled("notes.list", &json!({})), None, "no labels export, no label");
 }

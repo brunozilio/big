@@ -13,7 +13,7 @@ fn connector(relative: &str) -> bool {
 }
 
 fn top_level(relative: &str) -> bool {
-    !relative.contains('/') && (relative.ends_with(".ts") || relative.ends_with(".js"))
+    !relative.contains('/') && !relative.ends_with(".test.ts") && (relative.ends_with(".ts") || relative.ends_with(".js"))
 }
 
 fn json(relative: &str) -> bool {

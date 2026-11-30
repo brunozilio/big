@@ -2,57 +2,69 @@ use serde_json::{Value, json};
 
 use super::{drive, of_kind, source};
 
-const PATH: &str = "workflows/invoice-match.ts";
+const PATH: &str = "workflows/counted.ts";
 
-fn matching() -> String {
-    let text = crate::builtin_text(PATH).expect("the example is built in");
-    let plain = script::typescript::plain(PATH, &text).expect("it compiles");
+const COUNTED: &str = r#"
+import { workflow } from "sdk";
+import { wait, act, verify, review, deliver } from "sdk/steps/general.js";
+
+type Entry = { owner: string; total: number };
+
+const held = (ctx): { entry: Entry; record: Entry } => ctx.output("documents").result;
+
+export default workflow({
+  name: "conferencia",
+  steps: [
+    wait({ id: "hold", onReturn: true, human: "Corrija o registro.", continueLabel: "Conferir de novo" }),
+    act({
+      id: "documents",
+      run: async (item, ctx) => {
+        const entry: Entry = await ctx.call("books", "entry", { entry: item.title });
+        return { entry, record: await ctx.call("books", "record", { entry: item.title }) };
+      },
+    }),
+    verify({
+      id: "match",
+      criterion: [
+        { name: "Mesmo dono", check: (_item, ctx) => ({ met: held(ctx).entry.owner === held(ctx).record.owner, reason: "" }) },
+        { name: "Total", check: (_item, ctx) => ({ met: held(ctx).entry.total === held(ctx).record.total, reason: "" }) },
+      ],
+      onFail: "hold",
+      retries: 2,
+    }),
+    review({ id: "approval", of: "match", onChanges: "hold" }),
+    act({ id: "keep", capability: "books", action: "keep", args: (item) => ({ entry: item.title }) }),
+    deliver({ capability: "books", action: "settle", args: (item) => ({ entry: item.title }) }),
+  ],
+});
+"#;
+
+fn counted() -> String {
+    let plain = script::typescript::plain(PATH, COUNTED).expect("it compiles");
     source(PATH, &plain)
 }
 
-fn invoice_item(number: &str) -> Value {
-    json!({ "id": format!("nf{number}"), "workflow": "nf-pedido", "title": format!("Conferir NF {number}"), "labels": [],
-        "branch": null, "issue": null, "input": null })
+fn item() -> Value {
+    json!({ "id": "e7", "workflow": "conferencia", "title": "7", "labels": [], "branch": null, "issue": null, "input": null })
 }
 
-fn party() -> Value {
-    json!({ "document": "12.345.678/0001-90", "name": "Metalúrgica Andrade Ltda" })
-}
-
-fn invoice(number: &str, sheet: f64) -> Value {
-    json!({ "number": number, "series": "1", "issuer": party(), "order": "4500012345", "total": 840.0 + sheet * 10.0,
-        "lines": [
-            { "code": "PAR-M8", "description": "Parafuso sextavado M8 x 30", "quantity": 2000, "unit_price": 0.42 },
-            { "code": "CHP-3", "description": "Chapa de aço 3 mm", "quantity": 10, "unit_price": sheet }
-        ] })
-}
-
-fn order(sheet: f64) -> Value {
-    json!({ "number": "4500012345", "status": "approved", "tolerance": 0.02, "supplier": party(), "total": 840.0 + sheet * 10.0,
-        "lines": [
-            { "code": "PAR-M8", "description": "Parafuso sextavado M8 x 30", "quantity": 2000, "unit_price": 0.42, "received": 2000 },
-            { "code": "CHP-3", "description": "Chapa de aço 3 mm", "quantity": 10, "unit_price": sheet, "received": 10 }
-        ] })
-}
-
-struct Purchasing {
-    invoice: Value,
-    orders: Vec<Value>,
+struct Books {
+    records: Vec<f64>,
     read: usize,
 }
 
-impl Purchasing {
+impl Books {
     fn reply(&mut self, command: &Value) -> Option<Value> {
         let args = &command["args"];
         match command["kind"].as_str()? {
             "call" => Some(match args["action"].as_str()? {
-                "invoice" => self.invoice.clone(),
-                "order" => {
+                "entry" => json!({ "owner": "ana", "total": 10.0 }),
+                "record" => {
                     self.read += 1;
-                    self.orders[(self.read - 1).min(self.orders.len() - 1)].clone()
+                    let total = self.records[(self.read - 1).min(self.records.len() - 1)];
+                    json!({ "owner": "ana", "total": total })
                 }
-                "match" => json!({ "invoice": args["args"]["invoice"], "status": "matched" }),
-                "release" => json!({ "invoice": args["args"]["invoice"], "status": "released", "due": "2026-12-26" }),
+                "keep" | "settle" => json!({ "entry": args["args"]["entry"], "status": "done" }),
                 _ => json!({}),
             }),
             "wait.human" => {
@@ -76,35 +88,33 @@ fn actions(asked: &[Value]) -> Vec<&str> {
 }
 
 #[test]
-fn an_invoice_that_matches_its_order_is_approved_by_a_person_and_released() {
-    let mut books = Purchasing { invoice: invoice("4521", 389.9), orders: vec![order(389.9)], read: 0 };
-    let (result, asked) = drive(&matching(), &invoice_item("4521"), |command| books.reply(command));
+fn what_meets_its_criteria_is_still_approved_by_a_person_before_it_is_delivered() {
+    let mut books = Books { records: vec![10.0], read: 0 };
+    let (result, asked) = drive(&counted(), &item(), |command| books.reply(command));
     assert_eq!(result["state"], "completed", "{result}");
-    assert_eq!(actions(&asked), ["invoice", "order", "match", "release"]);
-    let asked_invoice = &of_kind(&asked, "call")[0]["args"]["args"]["invoice"];
-    assert_eq!(asked_invoice, "4521");
+    assert_eq!(actions(&asked), ["entry", "record", "keep", "settle"]);
     let humans = of_kind(&asked, "wait.human");
-    assert_eq!(humans.len(), 1, "green criteria are a floor: a person still approves the payment");
+    assert_eq!(humans.len(), 1, "green criteria are a floor: a person still approves");
     let shown = humans[0]["args"]["view"].to_string();
-    assert!(shown.contains("✓ Preço") && shown.contains("✓ Mesmo fornecedor"), "{shown}");
+    assert!(shown.contains("✓ Total") && shown.contains("✓ Mesmo dono"), "{shown}");
     assert!(of_kind(&asked, "exec").is_empty() && of_kind(&asked, "agent").is_empty(), "no repository check, no agent");
 }
 
 #[test]
-fn a_price_off_the_tolerance_waits_for_a_fix_and_is_checked_again() {
-    let mut books = Purchasing { invoice: invoice("4533", 412.5), orders: vec![order(389.9), order(412.5)], read: 0 };
-    let (result, asked) = drive(&matching(), &invoice_item("4533"), |command| books.reply(command));
+fn an_unmet_criterion_waits_for_a_fix_and_is_checked_again() {
+    let mut books = Books { records: vec![9.0, 10.0], read: 0 };
+    let (result, asked) = drive(&counted(), &item(), |command| books.reply(command));
     assert_eq!(result["state"], "completed", "{result}");
-    assert_eq!(actions(&asked), ["invoice", "order", "invoice", "order", "match", "release"]);
+    assert_eq!(actions(&asked), ["entry", "record", "entry", "record", "keep", "settle"]);
     let first = of_kind(&asked, "wait.human")[0]["args"]["view"].to_string();
     assert!(first.contains("Conferir de novo"), "{first}");
 }
 
 #[test]
-fn an_invoice_that_never_matches_stops_after_its_retries_and_asks_a_person() {
-    let mut books = Purchasing { invoice: invoice("4533", 412.5), orders: vec![order(389.9)], read: 0 };
+fn a_criterion_never_met_stops_after_its_retries_and_asks_a_person() {
+    let mut books = Books { records: vec![9.0], read: 0 };
     let mut decided = false;
-    let (result, asked) = drive(&matching(), &invoice_item("4533"), |command| {
+    let (result, asked) = drive(&counted(), &item(), |command| {
         let view = command["args"]["view"].to_string();
         if command["kind"] == "wait.human" && view.contains("\"cancel\"") {
             decided = true;
@@ -114,6 +124,6 @@ fn an_invoice_that_never_matches_stops_after_its_retries_and_asks_a_person() {
     });
     assert!(decided, "the retries ran out and a person decides");
     assert_eq!(result["state"], "cancelled", "{result}");
-    assert_eq!(actions(&asked).iter().filter(|action| **action == "order").count(), 3, "first try and two retries");
-    assert!(!actions(&asked).contains(&"release"));
+    assert_eq!(actions(&asked).iter().filter(|action| **action == "record").count(), 3, "first try and two retries");
+    assert!(!actions(&asked).contains(&"settle"));
 }

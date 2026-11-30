@@ -76,12 +76,30 @@ async fn an_agent_whose_bound_repository_has_no_folder_still_fails_as_before() {
     assert_eq!(world.engine.runs(), 0);
 }
 
+const CHECKED: &str = r#"
+import { workflow } from "sdk";
+import { wait, act, verify, review, deliver } from "sdk/steps/general.js";
+
+export default workflow({
+  name: "conferencia",
+  steps: [
+    wait({ id: "hold", onReturn: true, human: "Corrija." }),
+    act({ id: "entry", run: () => ({ total: 1 }) }),
+    verify({ id: "check", criterion: [{ name: "Total", check: () => ({ met: true, reason: "" }) }], onFail: "hold", retries: 2 }),
+    review({ id: "approval", of: "check", onChanges: "hold" }),
+    act({ id: "record", capability: "window", action: "get", args: { change: "GMUD-1" } }),
+    deliver({ capability: "desk", action: "comment", args: { issue: "SAC-12", body: "ok" } }),
+  ],
+});
+"#;
+
 #[tokio::test(flavor = "multi_thread")]
-async fn the_invoice_and_order_example_loads_with_its_declared_criterion() {
+async fn a_workflow_that_verifies_by_criteria_loads_with_its_declared_criterion() {
     let world = World::new();
+    world.workflow("checked", CHECKED);
     let kernel = world.start().await;
-    let script = kernel.shared.script("invoice-match").expect("the example compiles");
-    assert_eq!(script.target, json!({ "workflow": "nf-pedido" }));
+    let script = kernel.shared.script("checked").expect("it compiles");
+    assert_eq!(script.target, json!({ "workflow": "conferencia" }));
     let steps = script.described["workflows"][0]["steps"].as_array().cloned().unwrap_or_default();
     let kinds: Vec<&str> = steps.iter().filter_map(|step| step["step"].as_str()).collect();
     assert_eq!(kinds, ["wait", "act", "verify", "assess", "act", "deliver"]);

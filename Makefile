@@ -26,3 +26,5 @@ check:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo run -p xtask -- lint
 	cd web && bun run typecheck && bun test
+	web/node_modules/.bin/tsc --noEmit -p .
+	bun test content --pass-with-no-tests

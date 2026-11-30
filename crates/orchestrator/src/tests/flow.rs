@@ -234,15 +234,16 @@ async fn an_unchanged_step_is_viewed_again_without_running_the_script() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_built_in_workflow_loads_and_describes_its_steps() {
+async fn every_built_in_workflow_loads_and_describes_its_steps() {
     let world = World::new();
+    world.workflow("mine", OVERRIDE);
     let kernel = world.start().await;
-    assert!(kernel.workflows().contains(&"invoice-match".to_owned()));
-    let shared = &kernel.shared;
-    let script = shared.script("invoice-match").expect("the built-in workflow compiles");
-    assert_eq!(script.target, json!({ "workflow": "nf-pedido" }));
-    let steps = script.described["workflows"][0]["steps"].as_array().map(Vec::len);
-    assert_eq!(steps, Some(6));
+    let names = kernel.workflows();
+    assert!(names.contains(&"mine".to_owned()));
+    for name in names {
+        let script = kernel.shared.script(&name).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(script.described["workflows"][0]["steps"].is_array(), "{name}");
+    }
 }
 
 const TEAM: &str = r#"

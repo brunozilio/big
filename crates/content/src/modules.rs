@@ -235,7 +235,9 @@ pub(crate) fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
         }
         if path.is_dir() {
             walk(root, &path, found);
-        } else if let Ok(relative) = path.strip_prefix(root) {
+        } else if let Ok(relative) = path.strip_prefix(root)
+            && !super::is_test(&path)
+        {
             found.push(relative.to_string_lossy().replace('\\', "/"));
         }
     }

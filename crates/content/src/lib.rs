@@ -150,6 +150,10 @@ pub fn disabled(path: &str) -> bool {
     embedded::DISABLED.iter().any(|item| path.strip_prefix(item).is_some_and(|rest| rest.starts_with('/')))
 }
 
+pub(crate) fn is_test(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".test.ts")
+}
+
 pub fn paths() -> Vec<&'static str> {
     embedded::FILES.iter().map(|(file, _)| *file).chain(place::linked_files().iter().copied()).collect()
 }
@@ -192,6 +196,21 @@ mod tests {
             assert!(shipped(&inside).is_none(), "{item} is still read");
         }
         assert!(!disabled("providers/any/index.ts"));
+    }
+
+    #[test]
+    fn the_tests_beside_a_plugin_are_not_content() {
+        let folder = tempfile::tempdir().expect("folder");
+        for path in ["things/a/index.ts", "things/a/a.test.ts"] {
+            let file = override_path(folder.path(), path).expect("plain");
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+            std::fs::write(file, "export const a = 1;\n").expect("write");
+        }
+        assert_eq!(listed_in(Some(folder.path()), "things/"), ["things/a/index.ts"]);
+        for prefix in ["connectors/", "workflows/"] {
+            assert!(listed(prefix).iter().all(|path| !is_test(Path::new(path))));
+        }
+        assert!(paths().iter().all(|path| !is_test(Path::new(path))));
     }
 
     #[test]

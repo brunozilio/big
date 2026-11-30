@@ -10,9 +10,9 @@ mod configured;
 mod identity;
 mod labelled;
 mod mcp;
-mod microsoft;
-mod mock_purchasing;
-mod quick;
+mod remembered;
+mod signed_in;
+mod spoken_socket;
 
 pub fn loaded(key: &str) -> ScriptedProvider {
     let entry = format!("{FOLDER}{key}/{ENTRY}");
@@ -154,7 +154,7 @@ fn every_shipped_connector_loads_at_the_current_contract_and_declares_each_actio
     }
 }
 
-const FIXTURE: &str = r#"import { looks, object, read, write } from "sdk/connectors/contracts.ts";
+pub const FIXTURE: &str = r#"import { looks, object, read, write } from "sdk/connectors/contracts.ts";
 export function provider() {
   const share = { effects: ["send-external", "pii"], risk: "medium", reversible: false, untrusted: false, sensitive: true, recipients: ["to"], freeText: ["body"], permission: { default: "ask", alwaysAsk: true } };
   return { schema_version: 2, name: "Fixture", capabilities: ["notes"], auth: { kind: "token", fields: [] },

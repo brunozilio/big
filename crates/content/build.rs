@@ -11,7 +11,7 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
         }
         if path.is_dir() {
             walk(&path, files);
-        } else {
+        } else if !path.to_string_lossy().ends_with(".test.ts") {
             files.push(path);
         }
     }

@@ -6,14 +6,26 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use support::World;
 
+const DRAFTED: &str = r#"import { workflow } from "sdk";
+export default workflow({ schema_version: 1, name: "drafted", steps: [] });
+"#;
+
+fn with_a_drafted_workflow() {
+    let folder = tempfile::tempdir().map(tempfile::TempDir::keep).expect("folder");
+    std::fs::create_dir_all(folder.join("workflows")).expect("workflows");
+    std::fs::write(folder.join("workflows/drafted.ts"), DRAFTED).expect("drafted");
+    let _ = content::use_folder(folder);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_library_lists_what_the_content_declares_and_opens_an_agent_as_a_form() {
+    with_a_drafted_workflow();
     let world = World::new().await;
     let listed = world.get("/api/library").await;
     let keys: Vec<&str> =
         listed["sections"].as_array().into_iter().flatten().filter_map(|section| section["key"].as_str()).collect();
     assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "tools", "styles", "scripts"]);
-    let drafted = json!({ "path": "workflows/invoice-match.ts", "source": "steps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
+    let drafted = json!({ "path": "workflows/drafted.ts", "source": "steps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
     let (status, steps) = world.send(Method::POST, "/api/library/outline", Some(drafted)).await;
     assert_eq!((status, &steps[0]["agent"]), (StatusCode::OK, &json!("drafter")));
     let opened = world.get("/api/library/item?path=agents/drafter.ts").await;
@@ -71,8 +83,9 @@ async fn a_chat_request_takes_files_and_items_and_refuses_what_it_cannot_find() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workflow_s_code_is_explained_and_the_tools_of_the_connections_are_listed() {
+    with_a_drafted_workflow();
     let world = World::new().await;
-    let drafted = json!({ "path": "workflows/invoice-match.ts", "source": "" });
+    let drafted = json!({ "path": "workflows/drafted.ts", "source": "" });
     let (status, calls) = world.send(Method::POST, "/api/library/hints", Some(drafted)).await;
     assert_eq!(status, StatusCode::OK, "{calls}");
     let named = |name: &str| calls.as_array().into_iter().flatten().find(|call| call["name"] == name).cloned();

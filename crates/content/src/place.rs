@@ -159,7 +159,7 @@ fn gather(layer: &Layer, dir: &Path, found: &mut Vec<String>) {
         }
         if path.is_dir() {
             gather(layer, &path, found);
-        } else {
+        } else if !super::is_test(&path) {
             found.push(relative);
         }
     }

@@ -366,7 +366,7 @@ async fn in_shared_mode_a_personal_sign_in_the_connector_declares_shared_stays_o
     server::force_auth_mode(server::AuthMode::Shared);
     let providers: Vec<std::sync::Arc<dyn connectors::Provider>> =
         vec![std::sync::Arc::new(Declared("pairing", true)), std::sync::Arc::new(Declared("lonely", false))];
-    let world = World::equipped(support::Extra { providers, connections: Vec::new() }).await;
+    let world = World::equipped(support::Extra { providers, ..support::Extra::default() }).await;
     let ana = administrator(&world, "ana");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let providers = listed["providers"].as_array().cloned().unwrap_or_default();
