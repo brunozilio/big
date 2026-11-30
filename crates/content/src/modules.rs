@@ -72,12 +72,14 @@ pub fn shared_path(spec: &str) -> Option<String> {
     rest.strip_prefix('/').filter(|rest| !rest.is_empty()).map(|_| spec.to_owned())
 }
 
-fn missing(spec: &str, from: &str, installed: bool) -> String {
+fn missing(spec: &str, from: &str, sdk: bool, content: bool) -> String {
     let unfound = format!("the import {spec} of {from} was not found");
-    if installed || sdk_path(spec).is_none() {
-        return unfound;
-    }
-    format!("{unfound}: {}", super::missing(super::SDK))
+    let part = match sdk_path(spec) {
+        Some(_) if !sdk => super::SDK,
+        None if !content && shared_path(spec).is_some() => super::CONTENT,
+        _ => return unfound,
+    };
+    format!("{unfound}: {}", super::missing(part))
 }
 
 pub struct Walk<'a> {
@@ -111,7 +113,7 @@ impl<'a> Walk<'a> {
         let candidates = self.source.candidates(&base);
         let exists = |candidate: &str| self.source.exists(candidate);
         let found = super::retired::resolve(&self.retired, &candidates, &exists, from)
-            .ok_or_else(|| missing(spec, from, super::sdk_installed()))?;
+            .ok_or_else(|| missing(spec, from, super::sdk_installed(), super::content_installed()))?;
         Ok(super::moved::bridged(&self.moved, &found, names, from, &exists))
     }
 
@@ -293,10 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn an_import_of_the_sdk_that_is_not_installed_says_so() {
-        assert!(missing("sdk/flow.js", "workflows/a.ts", false).contains("sdk install <repository> --path sdk"));
-        for (spec, installed) in [("sdk/flow.js", true), ("./flow.js", false)] {
-            assert!(missing(spec, "workflows/a.ts", installed).ends_with("was not found"));
+    fn an_import_of_a_part_that_is_not_installed_says_which_one() {
+        let told = |spec: &str, sdk, content| missing(spec, "workflows/a.ts", sdk, content);
+        assert!(told("sdk/flow.js", false, true).contains("--path sdk"));
+        assert!(told("workflows/steps", true, false).contains("--path content"));
+        for (spec, sdk, content) in [("sdk/flow.js", true, false), ("workflows/steps", false, true), ("./flow.js", false, false)] {
+            assert!(told(spec, sdk, content).ends_with("was not found"), "{spec}");
         }
     }
 

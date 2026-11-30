@@ -148,7 +148,7 @@ impl Orchestrator {
         if parent.is_none() {
             match self.shared.script_within(&input, workflow) {
                 Ok(script) => crate::branches::stamp(&script, id.as_str(), &mut input),
-                Err(error) if !content::sdk_installed() => return Err(error),
+                Err(error) if !(content::sdk_installed() && content::content_installed()) => return Err(error),
                 Err(error) => tracing::warn!(%error, "the workflow's branch rule could not be read"),
             }
         }
