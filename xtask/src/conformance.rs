@@ -1,24 +1,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::published::{Core, Plugins};
-
-fn published(root: &Path, plugins: Plugins) -> Result<(Core, Plugins), Box<dyn std::error::Error>> {
-    Ok((crate::routes::routes(root)?, plugins))
-}
-
 pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let ran = crate::harness::ran(root)?;
-    let (core, plugins) = published(root, ran.ids)?;
     let mut found = ran.findings;
-    found.extend(crate::published::findings(root, &core, &plugins)?);
+    found.extend(crate::published::findings(root, &ran.ids)?);
     Ok(found)
 }
 
 pub fn run(root: &Path, publish: bool) -> Result<(), Box<dyn std::error::Error>> {
     if publish {
-        let (core, plugins) = published(root, crate::harness::ran(root)?.ids)?;
-        let added: BTreeMap<String, usize> = crate::published::publish(root, &core, &plugins)?;
+        let plugins = crate::harness::ran(root)?.ids;
+        let added: BTreeMap<String, usize> = crate::published::publish(root, &plugins)?;
         for (ledger, added) in added {
             println!("conformance: {added} new published id(s) in {ledger}");
         }

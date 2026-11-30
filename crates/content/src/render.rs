@@ -37,8 +37,8 @@ fn rendered() -> &'static Mutex<HashMap<u64, Value>> {
     CACHE.get_or_init(Default::default)
 }
 
-fn values() -> &'static Mutex<HashMap<u64, Option<Value>>> {
-    static CACHE: OnceLock<Mutex<HashMap<u64, Option<Value>>>> = OnceLock::new();
+fn values() -> &'static Mutex<HashMap<u64, Result<Value, String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<u64, Result<Value, String>>>> = OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
@@ -113,11 +113,16 @@ fn evaluated(folder: Option<&Path>, path: &str, source: &str, export: &str) -> O
     let (entry, modules) = super::modules_with(folder, path, source)
         .inspect_err(|error| tracing::warn!(%error, path, "the file does not load"))
         .ok()?;
-    let cached = key_of(&modules, &[&entry, export]);
+    evaluated_in(&modules, &entry, export).ok()
+}
+
+fn evaluated_in(modules: &[(String, String)], entry: &str, export: &str) -> Result<Value, String> {
+    let cached = key_of(modules, &[entry, export]);
     if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
         return found;
     }
-    let found = script::exported_in(&modules, &entry, export).ok().filter(|value| !value.is_null());
+    let found = script::exported_in(modules, entry, export)
+        .and_then(|value| if value.is_null() { Err(format!("it does not export {export}")) } else { Ok(value) });
     if let Ok(mut cache) = values().lock() {
         cache.insert(cached, found.clone());
     }
@@ -133,6 +138,14 @@ pub fn layer_values(path: &str, export: &str) -> Vec<Value> {
     super::layers(path).iter().filter_map(|source| evaluated(None, path, source, export)).collect()
 }
 
+pub fn layer_results(path: &str, export: &str) -> Vec<Result<Value, String>> {
+    let read = |source: &String| {
+        let (entry, modules) = super::modules_with(None, path, source)?;
+        evaluated_in(&modules, &entry, export)
+    };
+    super::layers(path).iter().map(read).collect()
+}
+
 pub fn exports(path: &str, export: &str) -> bool {
     let folder = super::folder();
     let folder = folder.as_deref();
@@ -146,13 +159,13 @@ pub fn exports(path: &str, export: &str) -> bool {
     let Ok((entry, modules)) = super::modules_with(folder, path, &source) else { return false };
     let cached = key_of(&modules, &[&entry, export, "exports"]);
     if let Some(found) = values().lock().ok().and_then(|cache| cache.get(&cached).cloned()) {
-        return found.is_some();
+        return found.is_ok();
     }
-    let found = script::exports_in(&modules, &entry, export).then_some(Value::Bool(true));
+    let found = script::exports_in(&modules, &entry, export).then_some(Value::Bool(true)).ok_or_else(String::new);
     if let Ok(mut cache) = values().lock() {
         cache.insert(cached, found.clone());
     }
-    found.is_some()
+    found.is_ok()
 }
 
 #[cfg(test)]

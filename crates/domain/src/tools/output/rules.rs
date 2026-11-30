@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 
 use regex::{Regex, RegexSet};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::invoked::{Wrappers, invocations, peeled_program};
 use super::repeats::Repeats;
 
-pub const FILE: &str = "shell-output.json";
+pub const FILE: &str = "shell/output.ts";
+pub const EXPORT: &str = "output";
 
 const SCHEMA_VERSION: u64 = 1;
 const WORTH_FILTERING: usize = 400;
@@ -95,8 +97,8 @@ fn compiled(declared: Declared) -> Result<Filter, String> {
     })
 }
 
-fn layer(text: &str) -> Result<Layer, String> {
-    let layer: Layer = serde_json::from_str(text).map_err(|error| error.to_string())?;
+fn layer(declared: &Value) -> Result<Layer, String> {
+    let layer = Layer::deserialize(declared).map_err(|error| error.to_string())?;
     match layer.schema_version {
         Some(version) if version > SCHEMA_VERSION => {
             Err(format!("schema_version {version} is newer than the {SCHEMA_VERSION} this version reads"))
@@ -106,11 +108,11 @@ fn layer(text: &str) -> Result<Layer, String> {
 }
 
 impl Rules {
-    pub fn read(layers: &[String]) -> (Self, Vec<String>) {
+    pub fn read(layers: &[Result<Value, String>]) -> (Self, Vec<String>) {
         let mut rules = Self::default();
         let mut problems = Vec::new();
-        for text in layers {
-            let layer = match layer(text) {
+        for declared in layers {
+            let layer = match declared.as_ref().map_err(String::clone).and_then(layer) {
                 Ok(layer) => layer,
                 Err(error) => {
                     problems.push(format!("{FILE} does not load: {error}"));
@@ -194,8 +196,12 @@ mod tests {
     }"#;
     const PLATFORM: &str = r#"{ "schema_version": 1, "plain_env": { "NO_COLOR": "1" }, "filters": [{ "name": "maker", "commands": ["other"] }] }"#;
 
+    fn declared(text: &str) -> Result<Value, String> {
+        serde_json::from_str(text).map_err(|error| error.to_string())
+    }
+
     fn rules() -> Rules {
-        let (rules, problems) = Rules::read(&[LINKED.into(), PLATFORM.into()]);
+        let (rules, problems) = Rules::read(&[declared(LINKED), declared(PLATFORM)]);
         assert!(problems.is_empty(), "{problems:?}");
         rules
     }
@@ -252,7 +258,7 @@ mod tests {
     #[test]
     fn a_broken_newer_or_wrong_pattern_is_left_out_and_named() {
         let bad = r#"{ "filters": [{ "name": "a", "commands": ["a"], "noise": ["("] }, { "name": "b", "commands": ["b"], "noise": ["^n"] }] }"#;
-        let layers = ["nope".to_owned(), r#"{ "schema_version": 9 }"#.into(), bad.into()];
+        let layers = [declared("nope"), declared(r#"{ "schema_version": 9 }"#), declared(bad)];
         let (rules, problems) = Rules::read(&layers);
         assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(rules.filter("b", &"n123\n".repeat(90)).is_some(), "the good filter of that layer stays");

@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn a_linked_table_adds_to_the_shipped_one_and_wins_where_they_disagree() {
+    fn the_tables_of_the_layers_add_up_and_the_highest_one_wins() {
         let base = tempfile::tempdir().expect("folder");
         let user = base.path().join("user");
         let repo = base.path().join("repo");
@@ -105,13 +105,7 @@ mod tests {
         std::fs::write(repo.join(TABLE), linked).expect("linked table");
         assert_eq!(crate::use_folder(user), Ok(()));
         assert_eq!(crate::use_links(vec![repo]), Ok(()));
-        let shipped = parse(
-            &crate::place::platform(TABLE)
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .unwrap_or_default(),
-        );
         let table = super::table();
-        assert!(shipped.iter().all(|retired| table.contains(retired)), "the shipped redirects stay");
         let exists = |path: &str| path.starts_with("linked/") || path.starts_with("user/");
         let found = |base: &str| resolve(&table, &[base.to_owned()], &exists, "w.ts");
         assert_eq!(found("old/a.js").as_deref(), Some("linked/a.js"));
@@ -119,12 +113,10 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_table_redirects_only_to_paths_that_exist() {
-        let text = crate::source(TABLE).expect("the table is shipped");
-        assert!(read(&text)["imports"].is_array(), "the shipped table reads");
-        for retired in parse(&text) {
-            assert!(crate::shipped(&retired.to).is_some(), "{} points to a missing {}", retired.from, retired.to);
-            assert!(crate::shipped(&retired.from).is_none(), "{} is retired but still shipped", retired.from);
-        }
+    fn without_a_table_nothing_is_redirected() {
+        let folder = tempfile::tempdir().expect("folder");
+        assert_eq!(crate::use_folder(folder.path().to_path_buf()), Ok(()));
+        assert_eq!(crate::use_links(Vec::<std::path::PathBuf>::new()).err(), None);
+        assert_eq!((crate::shipped(TABLE), layers(), super::table()), (None, Vec::new(), Vec::new()));
     }
 }

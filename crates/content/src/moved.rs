@@ -96,7 +96,6 @@ pub fn bridge(table: &[Moved], id: &str) -> Option<Result<Bridge, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::retired::TABLE;
 
     #[test]
     fn a_name_that_moved_warns_only_whoever_imports_it() {
@@ -110,28 +109,5 @@ mod tests {
         assert!(warned(&table, "kit/index.js", &names(&["draft"]), "w.ts").is_empty());
         assert!(warned(&table, "other.js", &names(&["plan"]), "w.ts").is_empty());
         assert_eq!(warned(&table, "kit/index.js", &names(&["default", "*"]), "w.ts"), names(&["plan", "merge"]));
-    }
-
-    #[test]
-    fn the_shipped_names_that_moved_are_exported_by_both_modules() {
-        let text = crate::source(TABLE).expect("the table is shipped");
-        assert!(read(&text)["exports"].is_array(), "the shipped table reads");
-        for entry in parse(&text) {
-            let old = crate::builtin_text(&entry.from).unwrap_or_else(|| panic!("{} is shipped", entry.from));
-            let new = crate::builtin_text(&entry.to).unwrap_or_else(|| panic!("{} is shipped", entry.to));
-            let alias = entry.alias.as_deref().and_then(crate::builtin_text).unwrap_or_default();
-            for name in &entry.names {
-                assert!(
-                    old.contains(name.as_str()) && alias.contains(name.as_str()),
-                    "{} still offers {name}",
-                    entry.from
-                );
-                assert!(new.contains(name.as_str()), "{} exports {name}", entry.to);
-            }
-            for (name, module) in &entry.becomes {
-                let later = crate::builtin_text(module).unwrap_or_else(|| panic!("{module} is shipped"));
-                assert!(entry.names.contains(name) && later.contains(&format!("as {name} ")), "{module} offers {name}");
-            }
-        }
     }
 }

@@ -11,7 +11,6 @@ mod history;
 mod lint;
 mod provider_names;
 mod published;
-mod routes;
 mod test_blocks;
 mod web;
 mod web_mock;

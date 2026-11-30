@@ -3,13 +3,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-pub const LEDGER: &str = "content/published.json";
-pub const RETIRED: &str = "content/retired.json";
 const PLUGINS: &str = "content/connectors";
 const FILE: &str = "published.json";
-const CORE_KIND: &str = "route:";
 
-pub type Core = BTreeSet<String>;
 pub type Plugins = BTreeMap<String, BTreeSet<String>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,10 +68,6 @@ pub fn ids_of(text: &str) -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
-fn core_ids_of(text: &str) -> Result<BTreeSet<String>, String> {
-    Ok(ids_of(text)?.into_iter().filter(|id| id.starts_with(CORE_KIND)).collect())
-}
-
 fn retired_entry(entry: &Value) -> Result<Retired, String> {
     let shown = || format!("the retired id {entry}");
     let from =
@@ -93,17 +85,13 @@ fn retired_entry(entry: &Value) -> Result<Retired, String> {
     Ok(Retired { from: from.to_owned(), to })
 }
 
-fn retired_in(text: &str, field: &str) -> Result<Vec<Retired>, String> {
+pub fn retired_of(text: &str) -> Result<Vec<Retired>, String> {
     let value: Value = serde_json::from_str(text).map_err(|error| format!("the retired ids do not read: {error}"))?;
-    match value.get(field) {
+    match value.get("retired") {
         None => Ok(Vec::new()),
         Some(Value::Array(listed)) => listed.iter().map(retired_entry).collect(),
-        Some(_) => Err(format!("{field} is not a list")),
+        Some(_) => Err("retired is not a list".into()),
     }
-}
-
-pub fn retired_of(text: &str) -> Result<Vec<Retired>, String> {
-    retired_in(text, "ids")
 }
 
 pub fn ledger_text(ids: &BTreeSet<String>, retired: Option<&Value>) -> String {
@@ -127,19 +115,6 @@ fn ledger_of(folder: &str) -> String {
     format!("{PLUGINS}/{folder}/{FILE}")
 }
 
-fn core_findings(root: &Path, current: &Core) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let ledger = ids_of(&read(root, LEDGER)?)?;
-    let retired = retired_of(&read(root, RETIRED)?)?;
-    let before = crate::history::committed(root, LEDGER, core_ids_of)?;
-    let retired_at = format!("{RETIRED} (ids)");
-    let given =
-        Ledgers { path: LEDGER, retired_at: &retired_at, current, ledger: &ledger, before: &before, retired: &retired };
-    let mut found = check(&given);
-    let strange = ledger.iter().chain(retired.iter().map(|entry| &entry.from)).filter(|id| !id.starts_with(CORE_KIND));
-    found.extend(strange.map(|id| format!("published-id {id}: belongs to the {FILE} beside its plugin, not to {LEDGER}")));
-    Ok(found)
-}
-
 fn plugin_findings(
     root: &Path,
     folder: &str,
@@ -148,7 +123,7 @@ fn plugin_findings(
     let path = ledger_of(folder);
     let text = held(root, &path)?;
     let ledger = ids_of(&text).map_err(|why| format!("{path}: {why}"))?;
-    let retired = retired_in(&text, "retired").map_err(|why| format!("{path}: {why}"))?;
+    let retired = retired_of(&text).map_err(|why| format!("{path}: {why}"))?;
     let before = crate::history::committed(root, &path, ids_of)?;
     let retired_at = format!("{path} (retired)");
     Ok(check(&Ledgers {
@@ -161,8 +136,8 @@ fn plugin_findings(
     }))
 }
 
-pub fn findings(root: &Path, core: &Core, plugins: &Plugins) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let mut found = core_findings(root, core)?;
+pub fn findings(root: &Path, plugins: &Plugins) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut found = Vec::new();
     for (folder, current) in plugins {
         found.extend(plugin_findings(root, folder, current)?);
     }
@@ -179,12 +154,8 @@ fn grown(root: &Path, path: &str, current: &BTreeSet<String>) -> Result<usize, B
     Ok(ledger.len() - before)
 }
 
-pub fn publish(
-    root: &Path,
-    core: &Core,
-    plugins: &Plugins,
-) -> Result<BTreeMap<String, usize>, Box<dyn std::error::Error>> {
-    let mut added = BTreeMap::from([(LEDGER.to_owned(), grown(root, LEDGER, core)?)]);
+pub fn publish(root: &Path, plugins: &Plugins) -> Result<BTreeMap<String, usize>, Box<dyn std::error::Error>> {
+    let mut added = BTreeMap::new();
     for (folder, current) in plugins {
         let path = ledger_of(folder);
         added.insert(path.clone(), grown(root, &path, current)?);

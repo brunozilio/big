@@ -1,13 +1,14 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use domain::output::{FILE, Rules};
+use domain::output::{EXPORT, FILE, Rules};
+use serde_json::Value;
 
-type Read = (Vec<String>, Arc<Rules>);
+type Read = (Vec<Result<Value, String>>, Arc<Rules>);
 
 static READ: Mutex<Option<Read>> = Mutex::new(None);
 
 pub fn rules() -> Arc<Rules> {
-    let layers = content::layers(FILE);
+    let layers = content::layer_results(FILE, EXPORT);
     let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((known, rules)) = read.as_ref()
         && *known == layers
@@ -29,8 +30,8 @@ mod tests {
 
     #[test]
     fn the_shipped_rules_read_whole_and_know_git_s_noise() {
-        let shipped = content::builtin_text(FILE).expect("shipped");
-        let (rules, problems) = Rules::read(&[shipped]);
+        let shipped = content::value_in(None, FILE, EXPORT).expect("shipped");
+        let (rules, problems) = Rules::read(&[Ok(shipped)]);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(rules.plain_env().collect::<Vec<_>>(), [("CLICOLOR", "0"), ("NO_COLOR", "1")]);
         let noise = [
@@ -45,5 +46,26 @@ mod tests {
         assert_eq!(filtered.text, state.join("\n"));
         assert_eq!((filtered.hidden, filtered.by), (20, vec!["git".to_owned()]));
         assert_eq!(filtered.hides, ["hints", "progress"]);
+    }
+
+    #[test]
+    fn each_layer_adds_its_rules_and_a_broken_one_is_left_out() {
+        let base = tempfile::tempdir().expect("base");
+        let layers = ["broken", "empty", "good"].map(|name| base.path().join(name));
+        let sources = [
+            "throw new Error('no');",
+            "export const other = {};",
+            "import type { ShellOutput } from \"sdk/shell.ts\";\nexport const output: ShellOutput = { plain_env: { MAKER_COLOR: \"0\" } };",
+        ];
+        for (layer, source) in layers.iter().zip(sources) {
+            let file = layer.join(FILE);
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+            std::fs::write(file, source).expect("write");
+        }
+        assert!(content::use_links(layers.to_vec()).is_ok());
+        let read = content::layer_results(FILE, EXPORT);
+        assert_eq!(read.iter().filter(|layer| layer.is_err()).count(), 2, "{read:?}");
+        let rules = rules();
+        assert_eq!(rules.plain_env().collect::<Vec<_>>(), [("CLICOLOR", "0"), ("MAKER_COLOR", "0"), ("NO_COLOR", "1")]);
     }
 }
