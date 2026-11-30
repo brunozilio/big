@@ -145,6 +145,7 @@ fn taken(client: u64, id: &str) -> Option<Shell> {
 }
 
 pub fn kill_client(client: u64) {
+    super::follow::forget_client(client);
     let leaving: Vec<Shell> = {
         let mut shells = lock();
         let ids: Vec<String> =

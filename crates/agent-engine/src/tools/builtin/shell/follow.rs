@@ -1,6 +1,9 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 
+use platform::sync::Locked;
 use serde_json::Value;
 
 use super::shells::{self, Watch};
@@ -39,13 +42,27 @@ impl Follow {
     }
 }
 
+fn last() -> std::sync::MutexGuard<'static, HashMap<(u64, String), String>> {
+    static LAST: OnceLock<Mutex<HashMap<(u64, String), String>>> = OnceLock::new();
+    LAST.get_or_init(Mutex::default).locked()
+}
+
+fn replaced(client: u64, id: &str) {
+    shells::kill(client, id);
+    crate::tools::inbox::withdraw(client, &shells::ended_source(id));
+}
+
+pub(super) fn forget_client(client: u64) {
+    last().retain(|(owner, _), _| *owner != client);
+}
+
 pub fn start(workspace: &Workspace, run: &Follow) -> String {
     let client = workspace.credentials.client;
     let label = run.label(&workspace.cwd);
-    let stale = shells::list(client).into_iter().filter(|(_, command, _)| *command == label);
-    for (id, _, _) in stale.collect::<Vec<_>>() {
-        shells::kill(client, &id);
-        crate::tools::inbox::withdraw(client, &shells::ended_source(&id));
+    let key = (client, label.clone());
+    let stale = last().remove(&key);
+    if let Some(id) = stale {
+        replaced(client, &id);
     }
     let started = workspace.launched(platform::shell(&run.command)).and_then(|mut shell| {
         shell.current_dir(&run.folder).envs(run.env.iter().cloned()).stdin(Stdio::null());
@@ -54,6 +71,10 @@ pub fn start(workspace: &Workspace, run: &Follow) -> String {
     match started {
         Ok(id) => {
             shells::watch(id.clone(), client, Watch::End);
+            let beside = last().insert(key, id.clone());
+            if let Some(beside) = beside {
+                replaced(client, &beside);
+            }
             format!("Started {label} as {id} for this change; its result will reach you when it ends.")
         }
         Err(error) => {
@@ -158,18 +179,36 @@ mod running {
 
     #[test]
     fn a_finished_result_not_yet_delivered_is_withdrawn_when_a_newer_run_comes() {
-        let (_dir, workspace) = of(9_353, &["store"]);
-        let first = id(&run(&workspace, "echo done", "store"));
+        withdrawn(9_353, "echo done");
+    }
+
+    #[test]
+    fn a_run_that_printed_nothing_is_withdrawn_the_same_way() {
+        withdrawn(9_355, "true");
+    }
+
+    #[test]
+    fn a_command_the_agent_itself_left_running_is_not_taken_for_an_earlier_run() {
+        let (_dir, workspace) = of(9_356, &[]);
+        let own = shells::start(&workspace, "sleep 30", &mut platform::shell("sleep 30")).expect("own");
+        run(&workspace, "sleep 30", "");
+        assert!(shells::owned(9_356, &own));
+        shells::kill_client(9_356);
+    }
+
+    fn withdrawn(client: u64, command: &str) {
+        let (_dir, workspace) = of(client, &["store"]);
+        let first = id(&run(&workspace, command, "store"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while !shells::told_of_end(&first) {
             assert!(std::time::Instant::now() < deadline, "the first run never ended");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        run(&workspace, "echo done", "store");
-        let notices = crate::tools::inbox::take(9_353);
+        run(&workspace, command, "store");
+        let notices = crate::tools::inbox::take(client);
         let stale = shells::ended_source(&first);
         assert!(notices.iter().all(|notice| notice.source != stale), "{notices:?}");
-        shells::kill_client(9_353);
-        crate::tools::inbox::forget_client(9_353);
+        shells::kill_client(client);
+        crate::tools::inbox::forget_client(client);
     }
 }

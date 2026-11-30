@@ -35,41 +35,49 @@ pub(crate) fn watch(id: String, client: u64, what: Watch) {
         let mut exited = None;
         loop {
             std::thread::sleep(if exited.is_some() { SETTLING } else { EVERY });
-            let (new, exit, command) = {
+            let ended = {
                 let mut shells = lock();
                 let Some(shell) = shells.get_mut(&id) else { return };
                 let exit = refresh(shell).filter(|_| settled(shell, &mut exited));
-                let kept = platform::sync::Locked::locked(&*shell.output);
-                let dropped = shell.dropped.load(std::sync::atomic::Ordering::Relaxed);
-                let from = seen.saturating_sub(dropped).min(kept.len());
-                let new = String::from_utf8_lossy(&kept[from..]).into_owned();
-                seen = dropped + kept.len();
-                (new, exit, shell.command.clone())
-            };
-            let source = match what {
-                Watch::Lines => format!("monitor {id}"),
-                Watch::End => ended_source(&id),
-            };
-            if what == Watch::Lines {
-                partial.push_str(&new);
-                let complete = partial.rfind('\n').map(|at| partial.drain(..=at).collect::<String>());
-                let text = match (complete, exit.is_some()) {
-                    (Some(lines), false) => lines,
-                    (Some(lines), true) => format!("{lines}{}", std::mem::take(&mut partial)),
-                    (None, true) => std::mem::take(&mut partial),
-                    (None, false) => String::new(),
+                let new = {
+                    let kept = platform::sync::Locked::locked(&*shell.output);
+                    let dropped = shell.dropped.load(std::sync::atomic::Ordering::Relaxed);
+                    let from = seen.saturating_sub(dropped).min(kept.len());
+                    seen = dropped + kept.len();
+                    String::from_utf8_lossy(&kept[from..]).into_owned()
                 };
-                if !text.trim().is_empty() {
-                    inbox::push(client, Notice::new(&source, crate::tools::clip(text.trim_end(), BATCH)));
-                }
-            }
-            if let Some(exit) = exit {
-                inbox::push(client, Notice::new(source, format!("`{command}` finished ({exit}).")));
+                tell(client, &id, what, &mut partial, &new, exit.as_deref().map(|exit| (exit, shell.command.as_str())));
+                exit.is_some()
+            };
+            if ended {
                 told(&id, what, seen);
                 return;
             }
         }
     });
+}
+
+fn tell(client: u64, id: &str, what: Watch, partial: &mut String, new: &str, ended: Option<(&str, &str)>) {
+    let source = match what {
+        Watch::Lines => format!("monitor {id}"),
+        Watch::End => ended_source(id),
+    };
+    if what == Watch::Lines {
+        partial.push_str(new);
+        let complete = partial.rfind('\n').map(|at| partial.drain(..=at).collect::<String>());
+        let text = match (complete, ended.is_some()) {
+            (Some(lines), false) => lines,
+            (Some(lines), true) => format!("{lines}{}", std::mem::take(partial)),
+            (None, true) => std::mem::take(partial),
+            (None, false) => String::new(),
+        };
+        if !text.trim().is_empty() {
+            inbox::push(client, Notice::new(&source, crate::tools::clip(text.trim_end(), BATCH)));
+        }
+    }
+    if let Some((exit, command)) = ended {
+        inbox::push(client, Notice::new(source, format!("`{command}` finished ({exit}).")));
+    }
 }
 
 fn told(id: &str, what: Watch, seen: usize) {
