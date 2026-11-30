@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { surface, type AgentMachine, type InstallEffect, type ProviderMachine, type UninstallEffect } from '../../content/sdk/machine'
+import { surface, type AgentMachine, type InstallEffect, type ProviderMachine, type UninstallEffect } from '../../sdk/sdk/machine'
 
 function removed(ctx: AgentMachine, effects: (InstallEffect | UninstallEffect)[]): string[] {
   const named = effects.flatMap((effect) => ('uninstall' in effect ? [effect.uninstall.name] : []))

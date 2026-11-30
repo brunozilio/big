@@ -1,4 +1,4 @@
-import type { ShellOutput } from "../sdk/shell.ts";
+import type { ShellOutput } from "sdk/shell.ts";
 
 export const output: ShellOutput = {
   schema_version: 1,

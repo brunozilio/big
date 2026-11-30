@@ -31,7 +31,7 @@ mod tests {
 
     #[test]
     fn the_published_types_are_the_purposes_of_the_app() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content").join(super::FILE);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk").join(super::FILE);
         if std::env::var_os(UPDATE).is_some() {
             std::fs::write(path, super::types()).expect("the types");
             return;
@@ -39,7 +39,7 @@ mod tests {
         let committed = std::fs::read_to_string(path).unwrap_or_default();
         assert!(
             committed == super::types(),
-            "content/{} is not what the app reads now: run `cargo run -p xtask -- schemas`",
+            "sdk/{} is not what the app reads now: run `cargo run -p xtask -- schemas`",
             super::FILE
         );
     }

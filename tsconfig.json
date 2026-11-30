@@ -10,11 +10,11 @@
     "types": ["bun"],
     "typeRoots": ["./web/node_modules/@types", "./web/node_modules"],
     "paths": {
-      "sdk": ["./content/sdk/index.js"],
+      "sdk": ["./sdk/sdk/index.js"],
       "workflows/steps": ["./content/workflows/steps/index.js"],
       "workflows/steps/*": ["./content/workflows/steps/*"],
-      "sdk/*": ["./content/sdk/*"]
+      "sdk/*": ["./sdk/sdk/*"]
     }
   },
-  "include": ["plugin-tests", "content/**/*.test.ts"]
+  "include": ["plugin-tests", "content/**/*.test.ts", "sdk/**/*.test.ts"]
 }

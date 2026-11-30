@@ -11,12 +11,12 @@ export type Target = { workflow: string } | { step: string; options?: unknown };
 const targetOf = (named: string | Target): Target => (typeof named === "string" ? { workflow: named } : named);
 
 async function activated(named: string | Target, item: any, journal: unknown[]): Promise<any> {
-  const { host } = await import("../content/sdk/index.js");
+  const { host } = await import("../sdk/sdk/index.js");
   return plain(await host.activate(plain({ item, journal, start: 1000, seed: item.id, target: targetOf(named) })));
 }
 
 export async function described(name: string): Promise<any> {
-  const { host } = await import("../content/sdk/index.js");
+  const { host } = await import("../sdk/sdk/index.js");
   return plain(host.describe()).workflows.find((found: any) => found.name === name);
 }
 

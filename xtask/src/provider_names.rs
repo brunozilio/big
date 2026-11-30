@@ -128,12 +128,12 @@ const SPOKEN: [&str; 13] = [
     "content/prompts",
     "content/repl",
     "content/scripts",
-    "content/sdk",
     "content/shell",
     "content/skills",
     "content/tool-notes",
     "content/tools",
     "content/workflows",
+    "sdk",
     "web/src",
 ];
 

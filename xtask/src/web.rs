@@ -106,7 +106,7 @@ pub fn schemas() -> Result<(), Failure> {
         .env("UPDATE_SCHEMAS", "1")
         .status()?;
     if status.success() {
-        println!("schemas: content/sdk/tiers.ts written");
+        println!("schemas: sdk/sdk/tiers.ts written");
         Ok(())
     } else {
         Err(format!("`{cargo} test -p agent-engine --lib {test}` failed ({status})").into())

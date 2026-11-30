@@ -1,7 +1,7 @@
 use std::path::Path;
 
 fn scripted(path: &str) -> bool {
-    path.starts_with("content/") && [".ts", ".js"].iter().any(|extension| path.ends_with(extension))
+    (path.starts_with("content/") || path.starts_with("sdk/")) && [".ts", ".js"].iter().any(|extension| path.ends_with(extension))
 }
 
 pub fn checked(path: &str) -> bool {

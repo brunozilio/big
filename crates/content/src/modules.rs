@@ -72,6 +72,14 @@ pub fn shared_path(spec: &str) -> Option<String> {
     rest.strip_prefix('/').filter(|rest| !rest.is_empty()).map(|_| spec.to_owned())
 }
 
+fn missing(spec: &str, from: &str, installed: bool) -> String {
+    let unfound = format!("the import {spec} of {from} was not found");
+    if installed || sdk_path(spec).is_none() {
+        return unfound;
+    }
+    format!("{unfound}: the SDK is not installed (`{} sdk install`)", brand::COMMAND)
+}
+
 pub struct Walk<'a> {
     source: &'a dyn Source,
     retired: Vec<super::retired::Retired>,
@@ -103,7 +111,7 @@ impl<'a> Walk<'a> {
         let candidates = self.source.candidates(&base);
         let exists = |candidate: &str| self.source.exists(candidate);
         let found = super::retired::resolve(&self.retired, &candidates, &exists, from)
-            .ok_or_else(|| format!("the import {spec} of {from} was not found"))?;
+            .ok_or_else(|| missing(spec, from, super::sdk_installed()))?;
         Ok(super::moved::bridged(&self.moved, &found, names, from, &exists))
     }
 
@@ -189,7 +197,7 @@ pub fn modules_in(folder: Option<&Path>, entry: &str) -> Result<Vec<(String, Str
 
 fn layer_roots(folder: Option<&Path>) -> Vec<PathBuf> {
     let live = (super::mode() == super::Mode::Live).then(|| super::live_root().to_path_buf());
-    folder.map(Path::to_path_buf).into_iter().chain(super::links().iter().cloned()).chain(live).collect()
+    folder.map(Path::to_path_buf).into_iter().chain(super::links().iter().cloned()).chain(live).chain(super::repository_root().map(Path::to_path_buf)).collect()
 }
 
 fn content_path(folder: Option<&Path>, file: &Path) -> Option<String> {
@@ -282,6 +290,14 @@ mod tests {
         let file = folder.join(path);
         std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
         std::fs::write(file, text).expect("write");
+    }
+
+    #[test]
+    fn an_import_of_the_sdk_that_is_not_installed_says_so() {
+        assert!(missing("sdk/flow.js", "workflows/a.ts", false).contains("sdk install"));
+        for (spec, installed) in [("sdk/flow.js", true), ("./flow.js", false)] {
+            assert!(missing(spec, "workflows/a.ts", installed).ends_with("was not found"));
+        }
     }
 
     #[test]

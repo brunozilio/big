@@ -243,7 +243,29 @@ pub(crate) fn platform(path: &str) -> Option<Cow<'static, [u8]>> {
     {
         return Some(Cow::Owned(bytes));
     }
-    super::builtin(path).map(Cow::Borrowed)
+    super::builtin(path).map(Cow::Borrowed).or_else(|| repository(path).map(Cow::Owned))
+}
+
+pub fn repository_root() -> Option<&'static Path> {
+    let root = Path::new(super::embedded::SDK);
+    (cfg!(debug_assertions) && root.is_dir()).then_some(root)
+}
+
+fn repository(path: &str) -> Option<Vec<u8>> {
+    let owned = path.strip_prefix(super::SDK).is_some_and(|rest| rest.starts_with('/'));
+    let file = super::override_path(repository_root().filter(|_| owned)?, path)?;
+    std::fs::read(file).ok()
+}
+
+pub fn repository_files() -> &'static [&'static str] {
+    static FILES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    FILES.get_or_init(|| {
+        let Some(root) = repository_root() else { return Vec::new() };
+        let mut found = Vec::new();
+        super::modules::walk(root, &root.join(super::SDK), &mut found);
+        found.sort();
+        found.into_iter().map(|path| &*Box::leak(path.into_boxed_str())).collect()
+    })
 }
 
 pub fn live_paths(prefix: &str) -> Vec<String> {
