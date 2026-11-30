@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub use check::{Invalid, Known, validate};
 pub use fields::{Choice, FieldSpec, FixedValue, Said, ValuesFrom, at, choices, facts_of, read_fields, reading};
-pub use legacy::{Upgrade, upgraded};
+pub use legacy::{Upgrade, Upgraded, upgraded};
 pub use resolve::{Check, Turn, resolve};
 pub use said::{refusal, skip_said, spread_said};
 
@@ -53,38 +53,79 @@ impl Condition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", from = "RawUse")]
-pub enum Use {
+#[serde(rename_all = "lowercase")]
+pub enum Target {
     Account(String),
     Pool(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RawUse")]
+pub struct Use {
+    #[serde(flatten)]
+    pub target: Target,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cap: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+}
+
 impl Use {
+    pub fn of(target: Target) -> Self {
+        Self { target, cap: None, window: None }
+    }
+
     pub fn account(id: &str) -> Self {
-        Self::Account(id.to_owned())
+        Self::of(Target::Account(id.to_owned()))
     }
 
     pub fn pool(id: &str) -> Self {
-        Self::Pool(id.to_owned())
+        Self::of(Target::Pool(id.to_owned()))
+    }
+
+    #[must_use]
+    pub fn limited(mut self, cap: Option<u32>, window: Option<&str>) -> Self {
+        self.cap = cap;
+        self.window = window.map(str::to_owned);
+        self
     }
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum RawUse {
-    Account { account: String },
-    Pool { pool: String },
+    Account {
+        account: String,
+        #[serde(default)]
+        cap: Option<u32>,
+        #[serde(default)]
+        window: Option<String>,
+    },
+    Pool {
+        pool: String,
+        #[serde(default)]
+        cap: Option<u32>,
+        #[serde(default)]
+        window: Option<String>,
+    },
     Former(String),
 }
 
 impl From<RawUse> for Use {
     fn from(raw: RawUse) -> Self {
         match raw {
-            RawUse::Account { account } => Self::Account(account),
-            RawUse::Pool { pool } => Self::Pool(pool),
+            RawUse::Account { account, cap, window } => Self { target: Target::Account(account), cap, window },
+            RawUse::Pool { pool, cap, window } => Self { target: Target::Pool(pool), cap, window },
             RawUse::Former(text) => legacy::former_use(&text),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub account: &'a str,
+    pub cap: Option<u32>,
+    pub window: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,67 +169,30 @@ pub struct Pool {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AccountSetting {
-    #[serde(alias = "ref")]
-    pub account: String,
-    #[serde(default)]
-    pub usage_cap: Option<u32>,
-    #[serde(default)]
-    pub window: Option<String>,
-}
-
-impl AccountSetting {
-    pub fn capped(account: &str, cap: Option<u32>) -> Self {
-        Self { account: account.to_owned(), usage_cap: cap, window: None }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutingBook {
     #[serde(default)]
     pub rules: Vec<AiRule>,
     #[serde(default)]
     pub pools: Vec<Pool>,
-    #[serde(default)]
-    pub accounts: Vec<AccountSetting>,
 }
 
 impl RoutingBook {
-    pub fn setting(&self, account: &str) -> Option<&AccountSetting> {
-        self.accounts.iter().find(|setting| setting.account == account)
-    }
-
-    pub fn cap(&self, account: &str) -> Option<u32> {
-        self.setting(account).and_then(|setting| setting.usage_cap)
-    }
-
-    pub fn window(&self, account: &str) -> Option<&str> {
-        self.setting(account).and_then(|setting| setting.window.as_deref())
-    }
-
-    pub fn expand(&self, uses: &[Use]) -> Vec<String> {
-        let mut accounts: Vec<String> = Vec::new();
-        for entry in uses {
-            let more = match entry {
-                Use::Account(id) => vec![id.clone()],
-                Use::Pool(id) => {
-                    self.pools.iter().find(|pool| pool.id == *id).map(|pool| pool.accounts.clone()).unwrap_or_default()
-                }
+    pub fn expand<'a>(&'a self, uses: &'a [Use]) -> Vec<Entry<'a>> {
+        let mut entries: Vec<Entry<'a>> = Vec::new();
+        for used in uses {
+            let accounts: &[String] = match &used.target {
+                Target::Account(id) => std::slice::from_ref(id),
+                Target::Pool(id) => self.pools.iter().find(|pool| pool.id == *id).map_or(&[], |pool| &pool.accounts),
             };
-            for account in more {
-                if !accounts.contains(&account) {
-                    accounts.push(account);
-                }
-            }
+            entries.extend(accounts.iter().map(|account| Entry { account, cap: used.cap, window: used.window.as_deref() }));
         }
-        accounts
+        entries
     }
 
     pub fn wants_fresh_usage(&self, near: f64, used: &dyn Fn(&str, Option<&str>) -> Option<f64>) -> bool {
-        self.accounts.iter().any(|setting| {
-            let cap = setting.usage_cap.map(f64::from);
-            cap.zip(used(&setting.account, setting.window.as_deref())).is_some_and(|(cap, used)| used >= cap - near)
+        self.rules.iter().flat_map(|rule| self.expand(&rule.uses)).any(|entry| {
+            let cap = entry.cap.map(f64::from);
+            cap.zip(used(entry.account, entry.window)).is_some_and(|(cap, used)| used >= cap - near)
         })
     }
 }

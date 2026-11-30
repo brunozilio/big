@@ -5,7 +5,7 @@ pub type Turn<'a> = dyn Fn(&str) -> u64 + 'a;
 
 struct Kept {
     account: String,
-    standing: Standing,
+    headroom: f64,
 }
 
 fn usable(
@@ -16,23 +16,24 @@ fn usable(
     routing: &mut Routing,
 ) -> Vec<Kept> {
     let mut kept: Vec<Kept> = Vec::new();
-    for account in book.expand(&rule.uses) {
-        if routing.accounts.contains(&account) {
+    for entry in book.expand(&rule.uses) {
+        let account = entry.account.to_owned();
+        if routing.accounts.contains(&account) || kept.iter().any(|known| known.account == account) {
             continue;
         }
         let standing = check(model, &account);
-        match standing.skip(book.cap(&account), book.window(&account)) {
+        match standing.skip(entry.cap, entry.window) {
             Some(skip) if !routing.skipped.iter().any(|skipped| skipped.account == account) => {
                 routing.skipped.push(Skipped { account, rule: rule.id.clone(), skip });
             }
             Some(_) => {}
-            None => kept.push(Kept { account, standing }),
+            None => kept.push(Kept { account, headroom: standing.headroom(entry.cap, entry.window) }),
         }
     }
     kept
 }
 
-fn spread(mut kept: Vec<Kept>, book: &RoutingBook, rule: &AiRule, turn: &Turn<'_>) -> Vec<String> {
+fn spread(mut kept: Vec<Kept>, rule: &AiRule, turn: &Turn<'_>) -> Vec<String> {
     match rule.spread {
         Spread::Order => {}
         Spread::Rotate if !kept.is_empty() => {
@@ -41,10 +42,7 @@ fn spread(mut kept: Vec<Kept>, book: &RoutingBook, rule: &AiRule, turn: &Turn<'_
             kept.rotate_left(start);
         }
         Spread::Rotate => {}
-        Spread::Headroom => {
-            let room = |kept: &Kept| kept.standing.headroom(book.cap(&kept.account), book.window(&kept.account));
-            kept.sort_by(|a, b| room(b).total_cmp(&room(a)));
-        }
+        Spread::Headroom => kept.sort_by(|a, b| b.headroom.total_cmp(&a.headroom)),
     }
     kept.into_iter().map(|kept| kept.account).collect()
 }
@@ -60,7 +58,7 @@ pub fn resolve(book: &RoutingBook, facts: &Facts, check: &Check<'_>, turn: &Turn
             routing.rotated.push(rule.id.clone());
         }
         let kept = usable(book, rule, rule.model.as_deref(), check, &mut routing);
-        let more = spread(kept, book, rule, turn);
+        let more = spread(kept, rule, turn);
         if more.is_empty() {
             continue;
         }

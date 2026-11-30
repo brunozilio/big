@@ -6,7 +6,7 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use domain::Language;
 use domain::principal::Principal;
-use domain::routing_rules::{self, AccountSetting, AiRule, Choice, Facts, Pool, RoutingBook, Run, Spread, Use};
+use domain::routing_rules::{self, AiRule, Choice, Facts, Pool, RoutingBook, Run, Spread, Target, Use};
 use orchestrator::ai_routing::Catalog;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -146,7 +146,7 @@ fn seen(shared: &Shared) -> Seen {
     Seen { language: shared.language(), summaries: crate::ai::listed(shared), models }
 }
 
-fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) -> Value {
+fn account_json(seen: &Seen, account: &app::RoutingAccount) -> Value {
     let summary = seen.summaries.iter().find(|summary| summary.provider == account.provider);
     let name = summary.map_or_else(
         || account.provider.id().to_owned(),
@@ -154,7 +154,6 @@ fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) 
     );
     let (status, reason) = status(account, seen.language);
     let (way, way_label) = app::way_shown(account.provider, &account.way, seen.language);
-    let window = book.window(&account.id);
     let windows: Vec<Value> = account
         .windows
         .iter()
@@ -169,8 +168,8 @@ fn account_json(seen: &Seen, book: &RoutingBook, account: &app::RoutingAccount) 
     let mut shown = json!({
         "id": account.id, "provider": account.provider.id(), "providerName": name,
         "label": app::account_shown(account.provider, &account.label),
-        "way": way, "wayLabel": way_label, "status": status, "usageCap": book.cap(&account.id), "window": window,
-        "usage": routing_rules::used_in(&account.windows, window), "windows": windows, "models": models,
+        "way": way, "wayLabel": way_label, "status": status,
+        "usage": routing_rules::used_in(&account.windows, None), "windows": windows, "models": models,
     });
     if let Some(reason) = reason {
         shown["reason"] = json!(reason);
@@ -217,7 +216,7 @@ fn spreads_json(language: Language) -> Vec<Value> {
 
 fn listing(shared: &Shared, book: &RoutingBook, accounts: &[app::RoutingAccount]) -> ApiResult<Value> {
     let seen = seen(shared);
-    let shown: Vec<Value> = accounts.iter().map(|account| account_json(&seen, book, account)).collect();
+    let shown: Vec<Value> = accounts.iter().map(|account| account_json(&seen, account)).collect();
     Ok(json!({
         "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared), book)?,
         "spreads": spreads_json(seen.language),
@@ -280,39 +279,25 @@ fn trimmed(text: &str) -> String {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SettingBody {
-    id: String,
-    #[serde(default)]
-    usage_cap: Option<u32>,
-    #[serde(default)]
-    window: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct Body {
     #[serde(default)]
     rules: Vec<AiRule>,
     #[serde(default)]
     pools: Vec<Pool>,
-    #[serde(default)]
-    accounts: Vec<SettingBody>,
 }
 
 fn tidy_use(entry: Use) -> Option<Use> {
-    let (id, pool) = match entry {
-        Use::Account(id) => (trimmed(&id), false),
-        Use::Pool(id) => (trimmed(&id), true),
+    let target = match &entry.target {
+        Target::Account(id) => Target::Account(trimmed(id)),
+        Target::Pool(id) => Target::Pool(trimmed(id)),
     };
-    match (id.is_empty(), pool) {
-        (true, _) => None,
-        (false, true) => Some(Use::Pool(id)),
-        (false, false) => Some(Use::Account(id)),
-    }
+    let (Target::Account(id) | Target::Pool(id)) = &target;
+    let window = entry.window.as_deref().map(str::trim).filter(|window| !window.is_empty());
+    (!id.is_empty()).then(|| Use::of(target.clone()).limited(entry.cap, window))
 }
 
 fn tidy(body: Body) -> RoutingBook {
-    let mut book = RoutingBook { rules: body.rules, pools: body.pools, accounts: Vec::new() };
+    let mut book = RoutingBook { rules: body.rules, pools: body.pools };
     for rule in &mut book.rules {
         rule.id = trimmed(&rule.id);
         rule.model = rule.model.take().map(|model| trimmed(&model)).filter(|model| !model.is_empty());
@@ -326,15 +311,6 @@ fn tidy(body: Body) -> RoutingBook {
         pool.id = trimmed(&pool.id);
         pool.accounts = pool.accounts.iter().map(|account| trimmed(account)).filter(|a| !a.is_empty()).collect();
     }
-    book.accounts = body
-        .accounts
-        .into_iter()
-        .map(|setting| AccountSetting {
-            account: trimmed(&setting.id),
-            usage_cap: setting.usage_cap,
-            window: setting.window.map(|window| trimmed(&window)).filter(|window| !window.is_empty()),
-        })
-        .collect();
     book
 }
 

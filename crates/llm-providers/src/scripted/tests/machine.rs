@@ -19,6 +19,15 @@ export function fields(_, ctx) {
   try { ctx.install.run({ name: "tool", program: "tool", steps: [] }); return [{ name: "installed" }]; }
   catch (error) { return [{ name: String(error.message ?? error) }]; }
 }
+export function locals({ language }, ctx) {
+  return ctx.install.list().map((item) => ({ key: item.name, name: `${item.name} ${language}`, state: item.state, run: null, extra: 1 }));
+}
+export function resumeLocal({ key, config }, ctx) {
+  const asked = ctx.http.get({ url: "https://hub.test/files", headers: [["authorization", `Bearer ${config.auth.access_token}`]] });
+  const steps = [{ run: { command: "/bin/sh", args: ["-c", `echo ${asked.status} > more`] } }];
+  ctx.install.run({ name: key, program: "more", steps });
+}
+export function removeLocal({ key }, ctx) { ctx.install.remove({ name: key }); }
 export function signIn(_, ctx) {
   const ran = ctx.install.run({ name: "tool", program: "tool", steps: [{ run: { command: "/bin/sh", args: ["-c", "echo hi > tool"] } }] });
   return { auth: { access_token: ran.state, refresh_token: "", account_id: "", expires_at: null } };
@@ -57,6 +66,23 @@ fn a_slow_answer_keeps_the_server(hosted: &crate::scripted::ScriptedProvider, co
 }
 
 #[cfg(unix)]
+fn a_model_kept_here_is_listed_continued_and_removed(hosted: &crate::scripted::ScriptedProvider, config: Config) {
+    let names = || -> Vec<(String, String)> {
+        hosted.locals(domain::Language::English).into_iter().map(|local| (local.name, local.state)).collect()
+    };
+    let tool = ("tool en".to_owned(), "installed".to_owned());
+    assert_eq!(names(), vec![tool.clone()]);
+    let host = crate::testing::ScriptedHost::new([(200, "{}".to_owned())], []);
+    hosted.resume_local("more", &config, &host).expect("continued with the signed-in account, without a new sign-in");
+    assert_eq!(names(), vec![("more en".to_owned(), "installed".to_owned()), tool.clone()]);
+    hosted.remove_local("more").expect("removed");
+    assert_eq!(names(), vec![tool]);
+    let bare = fixture("bare", &[("index.ts", "export function provider() { return { id: 'bare', name: 'Bare', access: 'code' }; }")]);
+    assert!(bare.locals(domain::Language::English).is_empty());
+    assert!(bare.resume_local("x", &config, &host).is_err() && bare.remove_local("x").is_err());
+}
+
+#[cfg(unix)]
 #[test]
 fn a_provider_starts_its_own_server_in_its_data_folder_lists_what_it_installed_and_installs_only_while_signing_in() {
     let data = tempfile::tempdir().expect("data");
@@ -83,6 +109,7 @@ fn a_provider_starts_its_own_server_in_its_data_folder_lists_what_it_installed_a
     assert!(refused[0]["name"].as_str().is_some_and(|said| said.contains("not approved")), "{refused}");
     let host = crate::testing::ScriptedHost::new([], []);
     let signed = hosted.sign_in(&host).expect("signed in");
+    let signed_config = signed.clone();
     assert_eq!(signed.auth.map(|auth| auth.access_token), Some("installed".to_owned()));
 
     let call = hosted.catalog(&config, "");
@@ -91,6 +118,8 @@ fn a_provider_starts_its_own_server_in_its_data_folder_lists_what_it_installed_a
     let shown: Vec<(String, String)> =
         page.models.iter().map(|model| (model.id.clone(), model.label.clone())).collect();
     assert_eq!(shown, vec![("hosted:tool".to_owned(), "installed tool".to_owned())]);
+
+    a_model_kept_here_is_listed_continued_and_removed(&hosted, signed_config);
     assert_eq!(listed["listed"][0]["files"][0]["bytes"], Value::from(3));
 }
 

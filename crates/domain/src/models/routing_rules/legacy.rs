@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{AccountSetting, AiRule, Condition, Pool, RoutingBook, Spread, Use};
+use super::{AiRule, Condition, Pool, RoutingBook, Spread, Target, Use};
 
 const OLD_CAP: u32 = 90;
 const OLD_POOL: &str = "pool:";
@@ -33,8 +33,29 @@ impl Upgrade {
 
 pub(super) fn former_use(text: &str) -> Use {
     match text.strip_prefix(OLD_POOL) {
-        Some(pool) => Use::Pool(pool.to_owned()),
-        None => Use::Account(text.to_owned()),
+        Some(pool) => Use::pool(pool),
+        None => Use::account(text),
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountSetting {
+    #[serde(alias = "ref")]
+    account: String,
+    #[serde(default)]
+    usage_cap: Option<u32>,
+    #[serde(default)]
+    window: Option<String>,
+}
+
+impl AccountSetting {
+    fn limits(&self) -> bool {
+        self.usage_cap.is_some() || self.window.is_some()
+    }
+
+    fn onto(&self, entry: Use) -> Use {
+        entry.limited(self.usage_cap, self.window.as_deref())
     }
 }
 
@@ -114,7 +135,7 @@ fn split(old: OldRule, upgrade: &Upgrade) -> Vec<(u8, AiRule)> {
 fn lower_cap(accounts: &mut Vec<AccountSetting>, account: &str, cap: u32) {
     match accounts.iter_mut().find(|setting| setting.account == account) {
         Some(setting) => setting.usage_cap = Some(setting.usage_cap.map_or(cap, |own| own.min(cap))),
-        None => accounts.push(AccountSetting::capped(account, Some(cap))),
+        None => accounts.push(AccountSetting { account: account.to_owned(), usage_cap: Some(cap), window: None }),
     }
 }
 
@@ -142,10 +163,10 @@ fn rules_of(
     Ok(ranked.into_iter().map(|(_, rule)| rule).collect())
 }
 
-fn renamed(book: &mut RoutingBook, upgrade: &Upgrade) {
+fn renamed(book: &mut RoutingBook, settings: Vec<AccountSetting>, upgrade: &Upgrade) -> Vec<AccountSetting> {
     for rule in &mut book.rules {
         for entry in &mut rule.uses {
-            if let Use::Account(id) = entry {
+            if let Target::Account(id) = &mut entry.target {
                 *id = upgrade.account(id);
             }
         }
@@ -154,13 +175,42 @@ fn renamed(book: &mut RoutingBook, upgrade: &Upgrade) {
         pool.accounts = pool.accounts.iter().map(|id| upgrade.account(id)).collect();
     }
     let mut kept: Vec<AccountSetting> = Vec::new();
-    for mut setting in std::mem::take(&mut book.accounts) {
+    for mut setting in settings {
         setting.account = upgrade.account(&setting.account);
         if !kept.iter().any(|known| known.account == setting.account) {
             kept.push(setting);
         }
     }
-    book.accounts = kept;
+    kept
+}
+
+fn limited(entry: Use, pools: &[Pool], settings: &[AccountSetting]) -> Vec<Use> {
+    let of = |id: &str| settings.iter().find(|setting| setting.account == id && setting.limits());
+    if entry.cap.is_some() || entry.window.is_some() {
+        return vec![entry];
+    }
+    match &entry.target {
+        Target::Account(id) => vec![of(id).map_or_else(|| entry.clone(), |setting| setting.onto(entry.clone()))],
+        Target::Pool(id) => match pools.iter().find(|pool| pool.id == *id) {
+            Some(pool) if pool.accounts.iter().any(|account| of(account).is_some()) => {
+                let each = |account: &String| {
+                    let entry = Use::account(account);
+                    of(account).map_or_else(|| entry.clone(), |setting| setting.onto(entry.clone()))
+                };
+                pool.accounts.iter().map(each).collect()
+            }
+            _ => vec![entry],
+        },
+    }
+}
+
+fn into_rules(book: &mut RoutingBook, settings: &[AccountSetting]) -> Vec<String> {
+    for rule in &mut book.rules {
+        rule.uses = std::mem::take(&mut rule.uses).into_iter().flat_map(|entry| limited(entry, &book.pools, settings)).collect();
+    }
+    let used = |account: &str| book.rules.iter().any(|rule| book.expand(&rule.uses).iter().any(|entry| entry.account == account));
+    let unused = settings.iter().filter(|setting| setting.usage_cap.is_some() && !used(&setting.account));
+    unused.map(|setting| setting.account.clone()).collect()
 }
 
 fn read<T: DeserializeOwned>(rows: &[Value]) -> serde_json::Result<Vec<T>> {
@@ -172,18 +222,25 @@ fn differs<T: serde::Serialize>(kept: &[T], raw: &[Value]) -> serde_json::Result
     Ok(now != raw)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upgraded {
+    pub book: RoutingBook,
+    pub changed: bool,
+    pub dropped: Vec<String>,
+}
+
 pub fn upgraded(
     rules: Vec<Value>,
     pools: Vec<Value>,
     accounts: Vec<Value>,
     upgrade: &Upgrade,
-) -> serde_json::Result<(RoutingBook, bool)> {
-    let raw = (rules.clone(), pools.clone(), accounts.clone());
+) -> serde_json::Result<Upgraded> {
+    let raw = (rules.clone(), pools.clone());
     let mut settings: Vec<AccountSetting> = read(&accounts)?;
     let rules = rules_of(rules, &mut settings, upgrade)?;
-    let pools: Vec<Pool> = read(&pools)?;
-    let mut book = RoutingBook { rules, pools, accounts: settings };
-    renamed(&mut book, upgrade);
-    let changed = differs(&book.rules, &raw.0)? || differs(&book.pools, &raw.1)? || differs(&book.accounts, &raw.2)?;
-    Ok((book, changed))
+    let mut book = RoutingBook { rules, pools: read(&pools)? };
+    let settings = renamed(&mut book, settings, upgrade);
+    let dropped = into_rules(&mut book, &settings);
+    let changed = !accounts.is_empty() || differs(&book.rules, &raw.0)? || differs(&book.pools, &raw.1)?;
+    Ok(Upgraded { book, changed, dropped })
 }

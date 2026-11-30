@@ -22,7 +22,7 @@ fn listing(shared: &Shared) -> Value {
             json!({
                 "provider": provider.id(), "key": local.key, "name": local.name, "detail": local.detail,
                 "state": local.state, "reason": local.reason, "received": local.received,
-                "total": local.total, "bytes": local.bytes,
+                "total": local.total, "bytes": local.bytes, "run": local.run,
             })
         })
         .collect();

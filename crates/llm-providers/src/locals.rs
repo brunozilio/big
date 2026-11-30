@@ -11,4 +11,5 @@ pub struct Local {
     pub received: u64,
     pub total: Option<u64>,
     pub bytes: Option<u64>,
+    pub run: Option<String>,
 }

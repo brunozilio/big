@@ -1,4 +1,4 @@
-use super::{AiRule, RoutingBook, Use};
+use super::{AiRule, RoutingBook, Target};
 
 #[derive(Debug, Clone, Default)]
 pub struct Known {
@@ -18,8 +18,6 @@ pub enum Invalid {
     UnknownValue(String, String, String),
     NoPoolId,
     SamePool(String),
-    SameAccount(String),
-    UnknownSetting(String),
     Cap(String),
 }
 
@@ -76,20 +74,10 @@ impl Invalid {
                 format!("Dos grupos tienen el id {id}."),
                 format!("Dois grupos têm o id {id}."),
             ],
-            Self::SameAccount(account) => [
-                format!("The AI account {account} is listed twice."),
-                format!("La cuenta de IA {account} aparece dos veces."),
-                format!("A conta de IA {account} aparece duas vezes."),
-            ],
-            Self::UnknownSetting(account) => [
-                format!("A usage limit names an AI account that is not connected: {account}."),
-                format!("Un límite de uso nombra una cuenta de IA que no está conectada: {account}."),
-                format!("Um limite de uso nomeia uma conta de IA que não está conectada: {account}."),
-            ],
-            Self::Cap(account) => [
-                format!("The usage limit of {account} must be between 1 and 100%."),
-                format!("El límite de uso de {account} debe estar entre 1 y 100%."),
-                format!("O limite de uso de {account} deve ficar entre 1 e 100%."),
+            Self::Cap(rule) => [
+                format!("A usage limit of the rule \"{rule}\" must be between 1 and 100%."),
+                format!("Un límite de uso de la regla \"{rule}\" debe estar entre 1 y 100%."),
+                format!("Um limite de uso da regra \"{rule}\" deve ficar entre 1 e 100%."),
             ],
         }
     }
@@ -129,31 +117,17 @@ fn uses(rule: &AiRule, book: &RoutingBook, known: &Known) -> Result<(), Invalid>
         return Err(Invalid::NoUse(rule.shown()));
     }
     for entry in &rule.uses {
-        match entry {
-            Use::Pool(id) if !book.pools.iter().any(|pool| pool.id == *id) => {
+        if entry.cap.is_some_and(|cap| !(1..=100).contains(&cap)) {
+            return Err(Invalid::Cap(rule.shown()));
+        }
+        match &entry.target {
+            Target::Pool(id) if !book.pools.iter().any(|pool| pool.id == *id) => {
                 return Err(Invalid::UnknownPool(rule.shown(), id.clone()));
             }
-            Use::Account(id) if !known.accounts.contains(id) => {
+            Target::Account(id) if !known.accounts.contains(id) => {
                 return Err(Invalid::UnknownAccount(rule.shown(), id.clone()));
             }
-            Use::Pool(_) | Use::Account(_) => {}
-        }
-    }
-    Ok(())
-}
-
-fn settings(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
-    unique(
-        book.accounts.iter().map(|setting| setting.account.as_str()),
-        Invalid::UnknownSetting(String::new()),
-        Invalid::SameAccount,
-    )?;
-    for setting in &book.accounts {
-        if !known.accounts.contains(&setting.account) {
-            return Err(Invalid::UnknownSetting(setting.account.clone()));
-        }
-        if setting.usage_cap.is_some_and(|cap| !(1..=100).contains(&cap)) {
-            return Err(Invalid::Cap(setting.account.clone()));
+            Target::Pool(_) | Target::Account(_) => {}
         }
     }
     Ok(())
@@ -172,5 +146,5 @@ pub fn validate(book: &RoutingBook, known: &Known) -> Result<(), Invalid> {
         conditions(rule, known)?;
         uses(rule, book, known)?;
     }
-    settings(book, known)
+    Ok(())
 }

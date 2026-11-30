@@ -87,7 +87,7 @@ fn rule(id: &str, when: Value, uses: &[&str]) -> Value {
 }
 
 fn book(rules: Vec<Value>) -> Value {
-    json!({ "rules": rules, "pools": [], "accounts": [] })
+    json!({ "rules": rules, "pools": [] })
 }
 
 fn field<'a>(listed: &'a Value, key: &str) -> &'a Value {
@@ -100,12 +100,11 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let Rig { world, boss, ana, key, .. } = rig().await;
     let saved = json!({
         "rules": [
-            { "id": "r-1", "name": "", "when": [{ "field": "group", "values": ["a"] }], "use": [{ "pool": "p-1" }],
+            { "id": "r-1", "name": "", "when": [{ "field": "group", "values": ["a"] }], "use": [{ "pool": "p-1", "cap": 80, "window": "w" }],
               "model": null, "spread": "headroom" },
             { "id": "r-2", "name": "All", "when": [], "use": [{ "account": key }], "model": "keyed:big", "spread": "rotate" },
         ],
         "pools": [{ "id": "p-1", "name": "Shared", "accounts": [key] }],
-        "accounts": [{ "id": key, "usageCap": 80, "window": " w " }],
     });
     assert_eq!(send(&world, &ana, Method::GET, "/api/ai/routing", None).await.0, 403);
     assert_eq!(send(&world, &ana, Method::PUT, "/api/ai/routing", Some(saved.clone())).await.0, 403);
@@ -127,11 +126,11 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let keyed = accounts.iter().find(|account| account["id"] == key.as_str()).expect("the key");
     assert_eq!(keyed["status"], json!("ok"), "{keyed}");
     assert!(keyed["way"].is_string() && keyed["wayLabel"].is_string(), "{keyed}");
-    assert_eq!((&keyed["usageCap"], &keyed["usage"], &keyed["window"]), (&json!(80), &Value::Null, &json!("w")), "{keyed}");
+    assert_eq!((keyed.get("usageCap"), &keyed["usage"], keyed.get("window")), (None, &Value::Null, None), "{keyed}");
     assert_eq!((&keyed["windows"], keyed["models"].is_array()), (&json!([]), true), "{keyed}");
     let device = accounts.iter().find(|account| account["provider"] == "device-sub").expect("the subscription");
     assert_eq!(device["status"], json!("blocked"), "{device}");
-    assert!(device["reason"].is_string() && device["usageCap"].is_null() && device["window"].is_null(), "{device}");
+    assert!(device["reason"].is_string(), "{device}");
     let spreads: Vec<&str> =
         listed["spreads"].as_array().into_iter().flatten().filter_map(|spread| spread["key"].as_str()).collect();
     assert_eq!(spreads, ["order", "rotate", "headroom"]);
@@ -160,7 +159,8 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
     assert_eq!(put(book(vec![rule("x", giant, &[&key])])).await.0, 400, "no such role");
     assert_eq!(put(book(vec![rule("x", json!([]), &[&key]), rule("x", json!([]), &[&key])])).await.0, 400);
     for cap in [json!(0), json!(101)] {
-        let body = json!({ "rules": [], "pools": [], "accounts": [{ "id": key, "usageCap": cap, "window": null }] });
+        let used = json!({ "id": "x", "name": "", "when": [], "use": [{ "account": key, "cap": cap }], "model": null, "spread": "order" });
+        let body = book(vec![used]);
         assert_eq!(put(body).await.0, 400, "{cap}");
     }
     let pools =
@@ -172,12 +172,13 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
     assert_eq!(put(nested).await.0, 422, "pools hold account ids only");
     let bare = json!({
         "rules": [{ "id": "rule-1764400000000-1", "name": "", "when": [],
-            "use": [{ "account": key }, { "pool": "empty" }], "model": "", "spread": "order" }],
-        "pools": [{ "id": "empty", "name": "", "accounts": [] }], "accounts": [{ "id": key, "usageCap": null, "window": "" }],
+            "use": [{ "account": key, "cap": null, "window": " w " }, { "pool": "empty", "window": "" }], "model": "", "spread": "order" }],
+        "pools": [{ "id": "empty", "name": "", "accounts": [] }]
     });
     let (status, saved) = put(bare).await;
     assert_eq!(status, 200, "{saved}");
     assert_eq!(saved["rules"][0]["id"], "rule-1764400000000-1", "the id made by the browser is kept");
+    assert_eq!(saved["rules"][0]["use"], json!([{ "account": key, "window": "w" }, { "pool": "empty" }]));
     assert_eq!((&saved["rules"][0]["when"], &saved["rules"][0]["model"]), (&json!([]), &Value::Null));
 }
 
@@ -218,24 +219,21 @@ async fn matching_rules_chain_in_list_order_past_a_blocked_subscription() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rules_saved_with_the_old_account_names_are_read_with_the_stable_ids() {
-    use domain::routing_rules::{AccountSetting, AiRule, Pool, RoutingBook, Use};
+    use domain::routing_rules::{AiRule, Pool, RoutingBook, Use};
     let Rig { world, boss, key, .. } = rig().await;
     let accounts = world.client.ai_accounts();
     let former = accounts.iter().find(|account| account.id == key).map(|account| account.former.clone()).expect("key");
     let old = RoutingBook {
-        rules: vec![AiRule { id: "o".into(), uses: vec![Use::Account(former.clone())], ..AiRule::default() }],
+        rules: vec![AiRule { id: "o".into(), uses: vec![Use::account(&former).limited(Some(70), None)], ..AiRule::default() }],
         pools: vec![Pool { id: "p".into(), name: "P".into(), accounts: vec![former.clone()] }],
-        accounts: vec![AccountSetting::capped(&former, Some(70))],
     };
     world.store.set_ai_routing(&old).expect("old names");
     let (status, listed) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
     assert_eq!(status, 200, "{listed}");
-    assert_eq!(listed["rules"][0]["use"], json!([{ "account": key }]), "{listed}");
+    assert_eq!(listed["rules"][0]["use"], json!([{ "account": key, "cap": 70 }]), "{listed}");
     assert_eq!(listed["pools"][0]["accounts"], json!([key]));
-    let keyed = listed["accounts"].as_array().into_iter().flatten().find(|account| account["id"] == key.as_str());
-    assert_eq!(keyed.map(|account| account["usageCap"].clone()), Some(json!(70)));
     let kept = orchestrator::ai_routing::book(&world.store, Vec::new()).expect("kept");
-    assert_eq!(kept.rules[0].uses, [Use::Account(key.clone())], "the new names are saved");
+    assert_eq!(kept.rules[0].uses, [Use::account(&key).limited(Some(70), None)], "the new names are saved");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -284,7 +282,7 @@ async fn a_rule_stored_with_a_tier_s_old_name_follows_the_renamed_tier() {
     let stored = domain::routing_rules::AiRule {
         id: "cheap".into(),
         when: vec![domain::routing_rules::Condition::new("role", &["small", "chores"])],
-        uses: vec![domain::routing_rules::Use::Account(key.clone())],
+        uses: vec![domain::routing_rules::Use::account(&key)],
         ..Default::default()
     };
     let old = domain::routing_rules::RoutingBook { rules: vec![stored], ..Default::default() };
@@ -298,4 +296,16 @@ async fn a_rule_stored_with_a_tier_s_old_name_follows_the_renamed_tier() {
     let when = json!([{ "field": "role", "values": ["small"] }]);
     let (status, saved) = send(&world, &boss, Method::PUT, "/api/ai/routing", Some(book(vec![rule("x", when, &[&key])]))).await;
     assert_eq!((status, &saved["rules"][0]["when"][0]["values"]), (200, &json!(["chores"])), "{saved}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_an_administrator_sees_and_changes_the_models_kept_on_this_machine() {
+    let Rig { world, boss, ana, .. } = rig().await;
+    assert_eq!(send(&world, &ana, Method::GET, "/api/ai/locals", None).await.0, 403);
+    assert_eq!(send(&world, &ana, Method::POST, "/api/ai/locals/keyed/m/resume", None).await.0, 403);
+    assert_eq!(send(&world, &ana, Method::DELETE, "/api/ai/locals/keyed/m", None).await.0, 403);
+    let (status, listed) = send(&world, &boss, Method::GET, "/api/ai/locals", None).await;
+    assert!(status == 200 && listed["locals"].is_array(), "{listed}");
+    assert_eq!(send(&world, &boss, Method::POST, "/api/ai/locals/keyed/m/resume", None).await.0, 404);
+    assert_eq!(send(&world, &boss, Method::DELETE, "/api/ai/locals/keyed/m", None).await.0, 404);
 }

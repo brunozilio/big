@@ -89,7 +89,7 @@ fn skipped_accounts_say_why_and_the_next_rule_takes_over() {
     let mut rules = book(vec![rule("first", Vec::new(), &["busy", "off"]), rule("next", Vec::new(), &["off", "ok"])]);
     rules.rules[0].model = Some("big".into());
     rules.rules[1].model = Some("mini".into());
-    rules.accounts.push(AccountSetting::capped("busy", Some(80)));
+    rules.rules[0].uses[0].cap = Some(80);
     let check = |_: Option<&str>, account: &str| match account {
         "busy" => used(85.0),
         "off" => Standing { blocked: true, ..Standing::default() },
@@ -148,7 +148,7 @@ fn the_cap_reads_the_chosen_window_or_the_busiest_one() {
     assert_eq!(two.used(Some("missing")), Some(95.0), "a window no longer reported falls back to the busiest");
     let mut rules = book(vec![rule("r", Vec::new(), &["x", "y"])]);
     rules.rules[0].spread = Spread::Headroom;
-    rules.accounts.push(AccountSetting { account: "x".into(), usage_cap: None, window: Some("long".into()) });
+    rules.rules[0].uses[0].window = Some("long".into());
     let check = |_: Option<&str>, account: &str| if account == "x" { two.clone() } else { used(50.0) };
     assert_eq!(routed(&rules, &ana(), &check).accounts, ["x", "y"], "x has 60 left on its chosen window");
 }
@@ -168,7 +168,7 @@ fn a_rotating_rule_starts_on_the_account_of_its_turn() {
 fn headroom_puts_the_account_with_most_capacity_left_first() {
     let mut rules = book(vec![rule("r", Vec::new(), &["hot", "key", "warm", "low-cap"])]);
     rules.rules[0].spread = Spread::Headroom;
-    rules.accounts.push(AccountSetting::capped("low-cap", Some(50)));
+    rules.rules[0].uses[3].cap = Some(50);
     let check = |_: Option<&str>, account: &str| match account {
         "hot" => used(80.0),
         "warm" => used(30.0),
@@ -178,7 +178,7 @@ fn headroom_puts_the_account_with_most_capacity_left_first() {
     assert_eq!(routed(&rules, &ana(), &check).accounts, ["key", "warm", "low-cap", "hot"]);
     let mut tie = book(vec![rule("t", Vec::new(), &["a", "b"])]);
     tie.rules[0].spread = Spread::Headroom;
-    tie.accounts.push(AccountSetting::capped("b", Some(10)));
+    tie.rules[0].uses[1].cap = Some(10);
     assert_eq!(routed(&tie, &ana(), &all_fine).accounts, ["a", "b"], "no usage is full headroom, ties keep order");
 }
 
@@ -197,9 +197,9 @@ fn nothing_usable_refuses_naming_the_rules_and_each_account() {
 
 #[test]
 fn plan_usage_is_wanted_sooner_only_for_accounts_near_their_cap_on_their_window() {
-    let mut rules = book(Vec::new());
-    rules.accounts.push(AccountSetting { account: "a1".into(), usage_cap: Some(80), window: Some("w".into()) });
-    rules.accounts.push(AccountSetting::capped("a2", None));
+    let mut rules = book(vec![rule("r", Vec::new(), &["@x", "a2"])]);
+    rules.pools.push(Pool { id: "x".into(), name: String::new(), accounts: vec!["a1".into()] });
+    rules.rules[0].uses[0] = Use::pool("x").limited(Some(80), Some("w"));
     assert!(!rules.wants_fresh_usage(10.0, &|_, _| Some(69.0)));
     assert!(rules.wants_fresh_usage(10.0, &|account, window| (account == "a1" && window == Some("w")).then_some(70.0)));
     assert!(!rules.wants_fresh_usage(10.0, &|account, _| (account == "a2").then_some(99.0)));
@@ -222,8 +222,7 @@ fn a_book_naming_what_exists_is_valid() {
     ]);
     valid.rules[1].name = String::new();
     valid.pools.push(Pool { id: "x".into(), name: String::new(), accounts: vec!["a2".into()] });
-    valid.accounts.push(AccountSetting { account: "a1".into(), usage_cap: Some(100), window: Some("any".into()) });
-    valid.accounts.push(AccountSetting::capped("a2", None));
+    valid.rules[0].uses[0] = Use::account("a1").limited(Some(100), Some("any"));
     assert_eq!(validate(&valid, &known()), Ok(()));
 }
 
@@ -241,13 +240,10 @@ fn a_book_naming_what_does_not_exist_is_refused() {
     assert_eq!(refused(same), Some(Invalid::SameId("x".into())));
     assert_eq!(refused(book(vec![rule(" ", Vec::new(), &["a1"])])), Some(Invalid::NoId));
     for cap in [0, 101] {
-        let mut capped = book(Vec::new());
-        capped.accounts.push(AccountSetting::capped("a1", Some(cap)));
-        assert_eq!(refused(capped), Some(Invalid::Cap("a1".into())), "{cap}");
+        let mut capped = book(vec![rule("x", Vec::new(), &["a1"])]);
+        capped.rules[0].uses[0].cap = Some(cap);
+        assert_eq!(refused(capped), Some(Invalid::Cap("rule x".into())), "{cap}");
     }
-    let mut gone = book(Vec::new());
-    gone.accounts.push(AccountSetting::capped("a9", None));
-    assert!(matches!(refused(gone), Some(Invalid::UnknownSetting(..))));
     let mut pools = book(Vec::new());
     pools.pools = vec![Pool { id: "x".into(), ..Pool::default() }, Pool { id: "x".into(), ..Pool::default() }];
     assert_eq!(refused(pools), Some(Invalid::SamePool("x".into())));
@@ -266,13 +262,11 @@ fn a_book_naming_what_does_not_exist_is_refused() {
 fn a_book_reads_and_writes_structured_references() {
     let text = json!({
         "rules": [{ "id": "r", "name": "", "when": [{ "field": "group", "values": ["a"] }],
-            "use": [{ "pool": "x" }, { "account": "pool:odd" }], "model": null, "spread": "headroom" }],
+            "use": [{ "pool": "x", "cap": 80 }, { "account": "pool:odd" }], "model": null, "spread": "headroom" }],
         "pools": [{ "id": "x", "name": "X", "accounts": ["a1"] }],
-        "accounts": [{ "account": "a1", "usageCap": null, "window": "w" }],
     });
     let read: RoutingBook = serde_json::from_value(text.clone()).expect("book");
-    assert_eq!(read.rules[0].uses, [Use::pool("x"), Use::account("pool:odd")], "no word is reserved");
-    assert_eq!(read.window("a1"), Some("w"));
+    assert_eq!(read.rules[0].uses, [Use::pool("x").limited(Some(80), None), Use::account("pool:odd")], "no word is reserved");
     assert_eq!(serde_json::to_value(&read).expect("json"), text);
     let bare: AiRule = serde_json::from_value(json!({ "id": "r", "use": [{ "account": "a1" }] })).expect("defaults");
     assert_eq!((bare.spread, bare.when.len(), bare.model), (Spread::Order, 0, None));
@@ -297,7 +291,7 @@ fn row(value: serde_json::Value) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the_accounts() {
+fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_stay_with_the_accounts_they_use() {
     let rows = vec![
         json!({ "id": "org", "name": "Org", "subjects": [{ "kind": "org" }], "role": null, "accounts": ["p:1"],
             "model": null, "spread": "order", "usageCap": 90, "fallsBack": false }),
@@ -307,7 +301,7 @@ fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the
         json!({ "id": "crew", "subjects": [{ "kind": "team", "id": "b" }], "accounts": ["p:3"] }),
     ];
     let accounts = row(json!({ "ref": "p:3", "usageCap": 50 }));
-    let (book, changed) = upgraded(rows, Vec::new(), accounts, &upgrade()).expect("migrated");
+    let Upgraded { book, changed, .. } = upgraded(rows, Vec::new(), accounts, &upgrade()).expect("migrated");
     assert!(changed);
     let rules = &book.rules;
     let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
@@ -315,13 +309,10 @@ fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the
     assert_eq!(rules[0].when, [Condition::new("who", &["ana"]), Condition::new("tier", &["small"])]);
     assert_eq!(rules[1].when, [Condition::new("group", &["a"]), Condition::new("tier", &["small"])]);
     assert_eq!((rules[1].spread, rules[1].model.as_deref()), (Spread::Rotate, Some("p:mini")));
-    assert_eq!(rules[1].uses, [Use::account("id-1"), Use::account("id-2")]);
-    assert!(rules[3].when.is_empty() && rules[3].uses == [Use::account("id-1")]);
-    assert_eq!(
-        (book.cap("id-1"), book.cap("id-2"), book.cap("id-3")),
-        (Some(70), Some(70), Some(50)),
-        "the lowest cap wins"
-    );
+    let at = |id: &str, cap: u32| Use::account(id).limited(Some(cap), None);
+    assert_eq!(rules[1].uses, [at("id-1", 70), at("id-2", 70)]);
+    assert_eq!(rules[2].uses, [at("id-3", 50)], "the lowest cap wins");
+    assert!(rules[3].when.is_empty() && rules[3].uses == [at("id-1", 70)]);
     let fallback = upgraded(
         row(json!({ "id": "t", "subjects": [{ "kind": "team", "id": "b" }], "role": "x", "accounts": [] })),
         Vec::new(),
@@ -329,7 +320,7 @@ fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the
         &Upgrade::default(),
     )
     .expect("kept");
-    let fields: Vec<&str> = fallback.0.rules[0].when.iter().map(|condition| condition.field.as_str()).collect();
+    let fields: Vec<&str> = fallback.book.rules[0].when.iter().map(|condition| condition.field.as_str()).collect();
     assert_eq!(fields, ["group", "role"], "with no field declared the condition goes to the group field");
 }
 
@@ -340,21 +331,43 @@ fn string_references_become_structured_ones_once_and_fresh_rows_stay_as_they_are
     );
     let pools = row(json!({ "id": "x", "name": "X", "accounts": ["p:1", "id-3"] }));
     let accounts = vec![json!({ "ref": "p:1", "usageCap": 60 }), json!({ "account": "id-1", "usageCap": 10 })];
-    let (book, changed) = upgraded(rules, pools, accounts, &upgrade()).expect("migrated");
-    assert!(changed);
-    assert_eq!(book.rules[0].uses, [Use::account("id-2"), Use::pool("x"), Use::account("p:gone")]);
+    let Upgraded { book, changed, dropped } = upgraded(rules, pools, accounts, &upgrade()).expect("migrated");
+    assert!(changed && dropped.is_empty());
+    let sixty = Use::account("id-1").limited(Some(60), None);
+    let uses = [Use::account("id-2"), sixty, Use::account("id-3"), Use::account("p:gone")];
+    assert_eq!(book.rules[0].uses, uses, "the pool whose accounts had limits of their own becomes its accounts");
     assert_eq!(book.pools[0].accounts, ["id-1", "id-3"]);
-    assert_eq!(book.accounts, [AccountSetting::capped("id-1", Some(60))], "the same account is kept once");
-    let raw = |book: &RoutingBook| {
-        let rules: Vec<serde_json::Value> =
-            book.rules.iter().map(|rule| serde_json::to_value(rule).expect("rule")).collect();
-        let pools: Vec<serde_json::Value> =
-            book.pools.iter().map(|pool| serde_json::to_value(pool).expect("pool")).collect();
-        let accounts = book.accounts.iter().map(|setting| serde_json::to_value(setting).expect("setting")).collect();
-        (rules, pools, accounts)
-    };
-    let (rules, pools, accounts) = raw(&book);
-    let (again, changed) = upgraded(rules, pools, accounts, &upgrade()).expect("read");
-    assert!(!changed);
-    assert_eq!(again, book);
+    let json = |value: &AiRule| serde_json::to_value(value).expect("rule");
+    let rules = book.rules.iter().map(json).collect();
+    let pools = book.pools.iter().map(|pool| serde_json::to_value(pool).expect("pool")).collect();
+    let again = upgraded(rules, pools, Vec::new(), &upgrade()).expect("read");
+    assert!(!again.changed);
+    assert_eq!(again.book, book);
+}
+
+#[test]
+fn a_limit_saved_on_an_account_moves_to_each_rule_that_uses_it_and_the_rest_is_told() {
+    let used = json!({ "id": "r", "name": "", "when": [], "use": [{ "account": "a" }, { "pool": "x" }, { "account": "b", "cap": 5 }], "model": null, "spread": "order" });
+    let pools = row(json!({ "id": "x", "name": "X", "accounts": ["c"] }));
+    let accounts = vec![
+        json!({ "account": "a", "usageCap": 80, "window": "w" }),
+        json!({ "account": "b", "usageCap": 70 }),
+        json!({ "account": "unused", "usageCap": 60 }),
+        json!({ "account": "plain", "usageCap": null }),
+    ];
+    let moved = upgraded(row(used), pools, accounts, &Upgrade::default()).expect("moved");
+    let uses = [Use::account("a").limited(Some(80), Some("w")), Use::pool("x"), Use::account("b").limited(Some(5), None)];
+    assert_eq!(moved.book.rules[0].uses, uses);
+    assert_eq!((moved.changed, moved.dropped), (true, vec!["unused".to_owned()]));
+}
+
+#[test]
+fn a_limit_counts_only_in_its_own_rule() {
+    let mut rules = book(vec![rule("first", Vec::new(), &["a1", "a2"]), rule("next", Vec::new(), &["a1"])]);
+    rules.rules[0].uses[0].cap = Some(80);
+    let routing = routed(&rules, &ana(), &|_, account| if account == "a1" { used(85.0) } else { used(10.0) });
+    assert_eq!(routing.accounts, ["a2", "a1"], "the next rule still uses the account past the first one's limit");
+    assert!(routing.skipped.is_empty());
+    let picked: Vec<&str> = routing.picks.iter().map(|pick| pick.rule.as_str()).collect();
+    assert_eq!(picked, ["first", "next"]);
 }

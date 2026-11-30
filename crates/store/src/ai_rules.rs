@@ -35,11 +35,14 @@ impl Store {
                 conn.all("SELECT data FROM ai_accounts ORDER BY account", &[])?,
             ))
         })?;
-        let (book, changed) = routing_rules::upgraded(rows(&rules)?, rows(&pools)?, rows(&accounts)?, upgrade)?;
-        if changed {
-            self.set_ai_routing(&book)?;
+        let read = routing_rules::upgraded(rows(&rules)?, rows(&pools)?, rows(&accounts)?, upgrade)?;
+        if read.changed {
+            self.set_ai_routing(&read.book)?;
         }
-        Ok(book)
+        for account in &read.dropped {
+            tracing::warn!(account, "a usage limit of an account no rule uses was dropped; limits are of the rules now");
+        }
+        Ok(read.book)
     }
 
     pub fn set_ai_routing(&self, book: &RoutingBook) -> Result<()> {
@@ -47,18 +50,10 @@ impl Store {
             book.rules.iter().map(|rule| Ok((rule.id.clone(), serde_json::to_string(rule)?))).collect::<Result<_>>()?;
         let pools: Vec<(String, String)> =
             book.pools.iter().map(|pool| Ok((pool.id.clone(), serde_json::to_string(pool)?))).collect::<Result<_>>()?;
-        let accounts: Vec<(String, String)> = book
-            .accounts
-            .iter()
-            .map(|setting| Ok((setting.account.clone(), serde_json::to_string(setting)?)))
-            .collect::<Result<_>>()?;
         self.write(|conn| {
             put(conn, "ai_rules", ordered(&rules))?;
             put(conn, "ai_pools", ordered(&pools))?;
             conn.execute("DELETE FROM ai_accounts", &[])?;
-            for (account, data) in accounts {
-                conn.execute("INSERT INTO ai_accounts (account, data) VALUES (?1, ?2)", args![account, data])?;
-            }
             Ok(())
         })
     }
@@ -66,7 +61,7 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use domain::routing_rules::{AccountSetting, AiRule, Pool, RoutingBook, Spread, Upgrade, Use};
+    use domain::routing_rules::{AiRule, Pool, RoutingBook, Spread, Upgrade, Use};
 
     use crate::Store;
 
@@ -83,9 +78,8 @@ mod tests {
         let store = Store::in_memory(100).expect("store");
         assert_eq!(store.ai_routing(&none()).expect("none"), RoutingBook::default());
         let book = RoutingBook {
-            rules: vec![rule("b"), rule("a")],
+            rules: vec![rule("b"), AiRule { uses: vec![Use::pool("z").limited(Some(80), Some("w"))], ..rule("a") }],
             pools: vec![Pool { id: "z".into(), name: "Z".into(), accounts: vec!["a".into()] }, Pool::default()],
-            accounts: vec![AccountSetting { account: "a".into(), usage_cap: Some(80), window: Some("w".into()) }],
         };
         store.set_ai_routing(&book).expect("saved");
         assert_eq!(store.ai_routing(&none()).expect("read"), book);
@@ -116,10 +110,10 @@ mod tests {
         insert(&store, "ai_accounts", r#"{"ref":"p:1","usageCap":80}"#);
         let upgrade = Upgrade { former: vec![("p:1".into(), "id-1".into())], ..Upgrade::default() };
         let book = store.ai_routing(&upgrade).expect("read");
-        assert_eq!((book.rules[0].uses.clone(), book.rules[0].spread), (vec![Use::account("id-1"), Use::pool("z")], Spread::Rotate));
-        assert_eq!((book.cap("id-1"), book.pools[0].accounts.clone()), (Some(75), vec!["id-1".to_owned()]));
+        assert_eq!((book.rules[0].uses.clone(), book.rules[0].spread), (vec![Use::account("id-1").limited(Some(75), None); 2], Spread::Rotate));
+        assert_eq!(book.pools[0].accounts, ["id-1"]);
         let kept: Vec<String> = store.read(|conn| Ok(conn.all("SELECT data FROM ai_rules", &[])?)).expect("rows");
-        assert!(kept[0].contains(r#"{"account":"id-1"}"#) && !kept[0].contains("subjects"), "{kept:?}");
+        assert!(kept[0].contains(r#"{"account":"id-1","cap":75}"#) && !kept[0].contains("subjects"), "{kept:?}");
         assert_eq!(store.ai_routing(&none()).expect("again"), book, "the new shape no longer needs the old names");
     }
 }
