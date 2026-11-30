@@ -21,6 +21,7 @@ shared_sign_in_any = ""
 routing_usage_check_seconds = "60"
 routing_usage_refresh_seconds = "300"
 routing_usage_near_points = "10"
+routing_catalog_seconds = "300"
 
 [web]
 user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"

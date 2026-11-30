@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use domain::ModelOption;
 use domain::billing::{AccountLimits, PlanLimits};
 use domain::data_policy::Requires;
-use domain::ModelOption;
 use domain::provider::{ModelProvider, ProviderAccount, ProviderKey};
 use domain::routing_rules::{self, Facts, Routing, RoutingBook, Run, Standing, Window};
 use platform::sync::Locked;
@@ -72,8 +72,6 @@ fn fits(model: &str, provider: ModelProvider, home: ModelProvider) -> bool {
         None => provider == home || agent_engine::providers::find(provider).is_some_and(|found| found.serves(model)),
     }
 }
-
-pub(crate) type Listed = Arc<std::sync::Mutex<HashMap<String, String>>>;
 
 pub(crate) type Models = Arc<std::sync::Mutex<HashMap<ModelProvider, Vec<ModelOption>>>>;
 
@@ -159,7 +157,7 @@ impl ModelProviders {
             return Standing { missing: true, ..Standing::default() };
         };
         let way = self.way_of(provider, account);
-        let serving = self.served(provider, &way, &target, &|| self.first_listed(provider, account));
+        let serving = self.served(provider, &way, &target, Some(account));
         let unmet = serving
             .as_deref()
             .filter(|model| !model.is_empty())
@@ -175,14 +173,14 @@ impl ModelProviders {
     }
 
     pub fn serving(&self, provider: ModelProvider, way: &str, target: &Target<'_>) -> Option<String> {
-        self.served(provider, way, target, &|| None)
+        self.served(provider, way, target, None)
     }
 
     pub(crate) fn serving_account(&self, id: &str, target: &Target<'_>) -> Option<String> {
         let book = self.store.load();
         let (provider, account) = book.by_handle(id)?;
         let way = self.way_of(provider, account);
-        self.served(provider, &way, target, &|| self.first_listed(provider, account))
+        self.served(provider, &way, target, Some(account))
     }
 
     fn served(
@@ -190,7 +188,7 @@ impl ModelProviders {
         provider: ModelProvider,
         way: &str,
         target: &Target<'_>,
-        listed: &dyn Fn() -> Option<String>,
+        account: Option<&ProviderAccount>,
     ) -> Option<String> {
         if let Some(only) = target.only {
             return (only == provider).then(String::new);
@@ -198,40 +196,25 @@ impl ModelProviders {
         if target.model.is_none() && target.wanted.is_none() && target.tier.is_none() && target.last.is_none() {
             return Some(String::new());
         }
+        let fit = |model: &str| fits(model, provider, target.home) && self.lists(model, provider, target.home, account);
         if let Some(model) = target.model.as_deref() {
-            return fits(model, provider, target.home).then(|| model.to_owned());
+            return fit(model).then(|| model.to_owned());
         }
-        if let Some(wanted) = target.wanted.as_deref().filter(|wanted| fits(wanted, provider, target.home)) {
+        if let Some(wanted) = target.wanted.as_deref().filter(|wanted| fit(wanted)) {
             return Some(wanted.to_owned());
         }
         let found = agent_engine::providers::find(provider);
         let declared = target.tier.as_deref().and_then(|tier| llm_providers::ways::tier_model(found?, way, tier));
         let catalog = || {
-            let asks = target.tier.is_some() && found.is_some_and(|found| llm_providers::ways::catalog_tiers(found, way));
-            asks.then(listed).flatten()
+            let tier = target.tier.as_deref()?;
+            let asks = found.is_some_and(|found| llm_providers::ways::catalog_tiers(found, way));
+            asks.then(|| self.catalog_tier(provider, way, account?, tier)).flatten()
         };
         if let Some(declared) = declared.or_else(catalog) {
             let own = provider == target.home || declared.starts_with(&format!("{}:", provider.id()));
             return Some(if own { declared.to_owned() } else { format!("{}:{declared}", provider.id()) });
         }
-        target.last.as_deref().filter(|last| fits(last, provider, target.home)).map(str::to_owned)
-    }
-
-    fn first_listed(&self, provider: ModelProvider, account: &ProviderAccount) -> Option<String> {
-        let handle = account.handle.clone();
-        if let Some(first) = self.listed.locked().get(&handle) {
-            return Some(first.clone());
-        }
-        let key = self.account_key(provider, &account.id).ok()?;
-        let first = match self.catalog.models(provider, key) {
-            Ok(models) => models.into_iter().map(|model| model.id).find(|id| !id.trim().is_empty())?,
-            Err(error) => {
-                tracing::warn!(%error, "the account's catalog could not be read to pick a model for the tier");
-                return None;
-            }
-        };
-        self.listed.locked().insert(handle, first.clone());
-        Some(first)
+        target.last.as_deref().filter(|last| fit(last)).map(str::to_owned)
     }
 
     pub fn described(&self, provider: ModelProvider, model: &str, key: &ProviderKey) -> ModelOption {
@@ -255,6 +238,7 @@ impl ModelProviders {
 
     pub(crate) fn remember_models(&self, provider: ModelProvider, listed: &[ModelOption]) {
         self.models.locked().insert(provider, listed.to_vec());
+        self.forget_catalogs(provider);
     }
 
     pub fn route<'r>(

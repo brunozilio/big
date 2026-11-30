@@ -27,6 +27,7 @@ export type Prices = Record<string, Price | Price[]>;
 export type Basis = "subscription" | "api";
 export type WayUsage = { name?: string; prices?: Prices; priceDate?: string };
 export type TierModels = Record<string, string>;
+export type TierPick = { tier: string; way: string; models: Model[] };
 export type Training = "yes" | "no" | "unknown";
 export type Retention = number | "none" | "unknown";
 export type DataHandling = { training: Training; retention: Retention };

@@ -1,5 +1,6 @@
 use connectors::ExternalEvent;
-use domain::workflow::{Reference, WorkflowEvent};
+use domain::effect::Effect;
+use domain::workflow::{Reference, WorkItem, WorkflowEvent};
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value, json};
 
@@ -23,6 +24,17 @@ pub(crate) struct Divergence {
 }
 
 type Fields<'a> = Vec<(&'a str, &'a DeclaredField)>;
+
+fn pushing(item: &WorkItem, kept: Option<&Local>) -> bool {
+    item.effects.values().any(|entry| {
+        let pushed = match entry.request.effect {
+            Effect::StatusSet { .. } => Local::Status,
+            Effect::ImpedimentSet { .. } => Local::Impediment,
+            _ => return false,
+        };
+        entry.outcome.is_none() && Some(&pushed) == kept
+    })
+}
 
 fn agrees(local: &Value, remote: &Value) -> bool {
     match (local.as_str(), remote.as_str()) {
@@ -178,11 +190,28 @@ impl Synchronizer {
             .await?;
         let mut corrections = 0;
         for (name, field) in fields {
-            if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
+            if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field))
+                && self.unchanged(item, field.local()).await?
+            {
                 corrections += self.settle(entry, item, divergence).await?;
             }
         }
         Ok(corrections)
+    }
+
+    async fn unchanged(&self, item: &Desired, kept: Option<Local>) -> Result<bool, Error> {
+        if !matches!(kept, Some(Local::Status | Local::Impediment)) {
+            return Ok(true);
+        }
+        let id = item.item.clone();
+        let fresh = crate::stored::stored(&self.store, move |store| store.item(&id)).await?;
+        Ok(fresh.is_some_and(|fresh| {
+            let same = match kept {
+                Some(Local::Status) => fresh.status == item.status,
+                _ => fresh.impediment.is_some() == item.impediment.is_some(),
+            };
+            same && !fresh.is_ended() && !pushing(&fresh, kept.as_ref())
+        }))
     }
 
     async fn settle(&self, entry: &Entry, item: &Desired, divergence: Divergence) -> Result<usize, Error> {

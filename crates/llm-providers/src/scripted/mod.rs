@@ -234,7 +234,11 @@ impl ScriptedProvider {
             price_prefixes: declared.price_prefixes.into_iter().filter(|prefix| !prefix.is_empty()).collect(),
             basis: declared.basis,
             owns: declared.owns.iter().map(|prefix| intern(prefix)).collect(),
-            makers: declared.makers.iter().map(|(word, logo)| (intern(word), intern(&logo_of(root, &folder, logo)))).collect(),
+            makers: declared
+                .makers
+                .iter()
+                .map(|(word, logo)| (intern(word), intern(&logo_of(root, &folder, logo))))
+                .collect(),
             aliases: declared.aliases.into_iter().map(|(short, full)| (short, intern(&full))).collect(),
             handling: crate::data_handling::read(&declared.region, &declared.data_handling),
             workers: Mutex::new(Vec::new()),
@@ -430,12 +434,21 @@ impl Provider for ScriptedProvider {
     fn catalog_tiers(&self) -> bool {
         self.catalog_tiers
     }
+    fn tier_pick(&self, tier: &str, way: &str, models: &[ModelOption]) -> Option<String> {
+        let picked: Option<String> = self.quiet("tierModel", json!({ "tier": tier, "way": way, "models": models }));
+        picked.map(|picked| picked.trim().to_owned()).filter(|picked| !picked.is_empty())
+    }
+    fn serves_listed(&self) -> bool {
+        self.serves_all
+    }
     fn main_way_name(&self, language: Language) -> Option<String> {
         let said = match &self.way_name {
             Value::String(name) => name.as_str(),
             Value::Object(by) => {
                 let of = |code: &str| by.get(code).and_then(Value::as_str).unwrap_or_default();
-                Some(language.pick(of("en"), of("es"), of("pt"))).filter(|name| !name.trim().is_empty()).unwrap_or(of("en"))
+                Some(language.pick(of("en"), of("es"), of("pt")))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or(of("en"))
             }
             _ => "",
         };
@@ -478,7 +491,9 @@ impl Provider for ScriptedProvider {
         name.to_owned()
     }
     fn basis(&self) -> domain::billing::Basis {
-        self.basis.unwrap_or_else(|| if self.access.subscription() { domain::billing::Basis::Subscription } else { domain::billing::Basis::Api })
+        self.basis.unwrap_or_else(|| {
+            if self.access.subscription() { domain::billing::Basis::Subscription } else { domain::billing::Basis::Api }
+        })
     }
     fn search_price(&self) -> Option<u64> {
         self.search_price
@@ -518,9 +533,9 @@ impl Provider for ScriptedProvider {
             return None;
         }
         let input = json!({ "status": status, "headers": headers, "body": body });
-        let classified = self.hot("classify", input).and_then(|value| {
-            serde_json::from_value(value).map_err(|error| ProviderError::Invalid(error.to_string()))
-        });
+        let classified = self
+            .hot("classify", input)
+            .and_then(|value| serde_json::from_value(value).map_err(|error| ProviderError::Invalid(error.to_string())));
         classified.unwrap_or_else(|error| {
             tracing::error!(provider = self.id, %error, "a provider script failed to classify a refusal");
             None

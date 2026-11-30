@@ -46,6 +46,33 @@ async fn lost_events_are_caught_and_without_a_listener_the_local_status_is_reapp
 }
 
 #[tokio::test]
+async fn a_status_the_item_moves_while_the_tracker_is_read_is_not_put_back() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.view.set_policy("flow", declared(json!({ "status": { "rule": "local" } })));
+    h.fake.world().moving = Some((h.store.clone(), domain::workflow::ItemId::from("i1"), "Done".into()));
+    let report = h.sync.reconcile_now().await.unwrap();
+    assert_eq!(report.corrections, 0, "{report:?}");
+    assert!(h.fake.writes().is_empty());
+    assert_eq!(h.fake.world().tickets["K-1"].0, "Done");
+    assert_eq!(h.item("i1").status.as_deref(), Some("Done"));
+}
+
+#[tokio::test]
+async fn a_status_still_being_sent_is_not_put_back() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.view.set_policy("flow", declared(json!({ "status": { "rule": "local" } })));
+    let key = domain::effect::IdempotencyKey::new("i1", "s", None, 9, 1);
+    let effect = domain::effect::Effect::StatusSet { name: "Done".into() };
+    h.add("i1", &[WorkflowEvent::EffectRequested(domain::effect::EffectRequest::new(key, effect))]);
+    h.add("i1", &[WorkflowEvent::StatusSet("Done".into())]);
+    let report = h.sync.reconcile_now().await.unwrap();
+    assert_eq!(report.corrections, 0, "{report:?}");
+    assert!(h.fake.writes().is_empty());
+}
+
+#[tokio::test]
 async fn a_status_changed_by_a_person_goes_to_the_workflow_when_a_rule_listens() {
     let h = harness().await;
     standard_item(&h, "i1");

@@ -151,26 +151,38 @@ impl crate::providers::ModelCatalog for Counted {
         let mut asked = self.0.lock().map_err(|_| "poisoned".to_owned())?;
         asked.push(secret.clone());
         let own = if secret.contains("one@") { "one-model" } else { "two-model" };
-        Ok(vec![domain::ModelOption::new(" ", ""), domain::ModelOption::new(own, own).served_by(provider)])
+        let later = if asked.len() > 2 { "later-small" } else { "own-small" };
+        Ok([" ", own, later].map(|id| domain::ModelOption::new(id, id).served_by(provider)).to_vec())
     }
+}
+
+const LISTED: ModelProvider = ModelProvider::new("browser-sub");
+
+fn listing(clock: Arc<std::sync::atomic::AtomicU64>) -> (Arc<Counted>, ModelProviders, Vec<String>) {
+    let counted = Arc::new(Counted(std::sync::Mutex::default()));
+    let providers =
+        rig().with_catalog(counted.clone()).with_clock(move || clock.load(std::sync::atomic::Ordering::SeqCst));
+    let signed = |email: &str| {
+        format!(r#"{{"access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"{email}"}}"#)
+    };
+    providers.connect(LISTED, &signed("one@x.io"));
+    providers.connect(LISTED, &signed("two@x.io"));
+    let ids: Vec<String> = providers
+        .routing_accounts()
+        .into_iter()
+        .filter(|account| account.provider == LISTED)
+        .map(|account| account.id)
+        .collect();
+    (counted, providers, ids)
+}
+
+fn reads(counted: &Counted) -> usize {
+    counted.0.lock().map(|asked| asked.len()).unwrap_or_default()
 }
 
 #[test]
 fn an_account_of_a_provider_that_takes_tiers_from_its_catalog_serves_the_first_model_it_lists() {
-    let counted = Arc::new(Counted(std::sync::Mutex::default()));
-    let providers = rig().with_catalog(counted.clone());
-    let listed = ModelProvider::new("browser-sub");
-    let signed = |email: &str| {
-        format!(r#"{{"access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"{email}"}}"#)
-    };
-    providers.connect(listed, &signed("one@x.io"));
-    providers.connect(listed, &signed("two@x.io"));
-    let ids: Vec<String> = providers
-        .routing_accounts()
-        .into_iter()
-        .filter(|account| account.provider == listed)
-        .map(|account| account.id)
-        .collect();
+    let (counted, providers, ids) = listing(Arc::default());
     let requires = Requires::default();
     let tier =
         |tier: Option<&str>| Target { tier: tier.map(str::to_owned), last: Some("m".into()), ..anywhere(&requires) };
@@ -182,11 +194,52 @@ fn an_account_of_a_provider_that_takes_tiers_from_its_catalog_serves_the_first_m
         "each account's own"
     );
     assert!(!providers.standing(&ids[0], tier(Some("explore"))).elsewhere);
-    assert_eq!(providers.serving_account(&ids[0], &tier(None)), None, "without a tier the catalog is not asked");
-    assert_eq!(counted.0.lock().map(|asked| asked.len()).unwrap_or_default(), 2, "each catalog is read once");
+    assert_eq!(providers.serving_account(&ids[0], &tier(None)), None, "a last model the account does not list");
+    assert_eq!(reads(&counted), 2, "each catalog is read once");
     let device = reference(&providers, DEVICE);
     assert!(
         providers.standing(&device, tier(Some("explore"))).elsewhere,
         "a provider that does not declare it is skipped"
     );
+}
+
+#[test]
+fn the_provider_picks_the_tier_s_model_from_the_account_s_catalog() {
+    let (_, providers, ids) = listing(Arc::default());
+    let requires = Requires::default();
+    let tier = |tier: &str| Target { tier: Some(tier.into()), ..anywhere(&requires) };
+    assert_eq!(providers.serving_account(&ids[0], &tier("small")).as_deref(), Some("browser-sub:own-small"));
+    assert_eq!(providers.serving_account(&ids[0], &tier("main")).as_deref(), Some("browser-sub:one-model"));
+}
+
+#[test]
+fn the_account_s_catalog_is_read_again_once_it_is_old_or_the_provider_lists_its_models() {
+    let clock = Arc::new(std::sync::atomic::AtomicU64::new(1_000));
+    let (counted, providers, ids) = listing(clock.clone());
+    let requires = Requires::default();
+    let small = Target { tier: Some("small".into()), ..anywhere(&requires) };
+    assert_eq!(providers.serving_account(&ids[0], &small).as_deref(), Some("browser-sub:own-small"));
+    clock.store(1_299, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(providers.serving_account(&ids[0], &small).as_deref(), Some("browser-sub:own-small"));
+    assert_eq!(reads(&counted), 1);
+    clock.store(1_300, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(providers.serving_account(&ids[0], &small).as_deref(), Some("browser-sub:own-small"));
+    assert_eq!(reads(&counted), 2, "an old catalog is read again");
+    providers.serving_account(&ids[1], &small);
+    providers.remember_models(LISTED, &[]);
+    assert_eq!(providers.serving_account(&ids[0], &small).as_deref(), Some("browser-sub:later-small"));
+    assert_eq!(reads(&counted), 4, "listing the provider's models drops what was kept");
+}
+
+#[test]
+fn a_bare_model_fits_a_provider_that_serves_what_it_lists_only_when_the_account_lists_it() {
+    let (_, providers, ids) = listing(Arc::default());
+    let requires = Requires::default();
+    let asked = |model: &str| Target { model: Some(model.into()), ..anywhere(&requires) };
+    assert_eq!(providers.serving_account(&ids[0], &asked("one-model")).as_deref(), Some("one-model"));
+    assert_eq!(providers.serving_account(&ids[0], &asked("two-model")), None, "the other account's model");
+    assert!(providers.standing(&ids[0], asked("acme-opus-5-5")).elsewhere, "another provider's model");
+    assert_eq!(providers.serving(LISTED, "", &asked("acme-opus-5-5")).as_deref(), Some("acme-opus-5-5"));
+    let wanted = Target { wanted: Some("two-model".into()), last: Some("one-model".into()), ..anywhere(&requires) };
+    assert_eq!(providers.serving_account(&ids[0], &wanted).as_deref(), Some("one-model"));
 }

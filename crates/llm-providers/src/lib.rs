@@ -21,7 +21,8 @@ pub mod ways;
 pub mod web_search;
 
 pub use owners::{
-    Asked, EFFORTS, efforts, later_discount, logo, maker, owner, owns, price_date, priced, priced_way, search_price, serves,
+    Asked, EFFORTS, efforts, later_discount, logo, maker, owner, owns, price_date, priced, priced_way, search_price,
+    serves,
 };
 pub use prices::{Day, day_at, today};
 
@@ -124,6 +125,14 @@ pub trait Provider: Sync {
     }
 
     fn catalog_tiers(&self) -> bool {
+        false
+    }
+
+    fn tier_pick(&self, _tier: &str, _way: &str, _models: &[ModelOption]) -> Option<String> {
+        None
+    }
+
+    fn serves_listed(&self) -> bool {
         false
     }
 

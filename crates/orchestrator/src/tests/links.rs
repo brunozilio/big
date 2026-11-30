@@ -73,7 +73,7 @@ async fn merged_stories_gather_in_the_open_bundle_until_it_is_sealed_and_then_a_
     let opened = bundles(&kernel, 1).await;
     assert_eq!(opened.len(), 1);
     let bundle = opened[0].id.clone();
-    let kept = until(&kernel, &bundle, |item| item.links == vec![first.clone()]).await;
+    let kept = until(&kernel, &bundle, |item| item.links == vec![first.clone()] && item.waiting_human()).await;
     assert!(kept.accepting);
     assert_eq!(kept.input["title"], "Bundle");
     let second = merged(&kernel).await;

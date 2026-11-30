@@ -42,6 +42,24 @@ pub fn catalog_tiers(provider: &dyn Provider, method: &str) -> bool {
     own.unwrap_or_else(|| provider.catalog_tiers())
 }
 
+pub fn catalog_pick(
+    provider: &dyn Provider,
+    method: &str,
+    tier: &str,
+    models: &[domain::ModelOption],
+) -> Option<String> {
+    let usable: Vec<domain::ModelOption> = models.iter().filter(|model| !model.id.trim().is_empty()).cloned().collect();
+    let tier = tier.trim().to_ascii_lowercase();
+    let picked = provider.tier_pick(&tier, method.trim(), &usable).and_then(|picked| {
+        let found = usable.iter().find(|model| model.is_named(&picked));
+        if found.is_none() {
+            tracing::warn!(provider = provider.id(), picked, "a provider picked a model its catalog does not list");
+        }
+        found.map(|model| model.id.clone())
+    });
+    picked.or_else(|| usable.first().map(|model| model.id.clone()))
+}
+
 pub fn shown_name(provider: &dyn Provider, method: &str) -> Option<String> {
     let name = billing(provider, method)?.name.as_deref()?.trim();
     (!name.is_empty()).then(|| name.to_owned())

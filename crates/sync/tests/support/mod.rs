@@ -27,6 +27,7 @@ pub struct World {
     pub fields: HashMap<String, Value>,
     pub calls: Vec<(String, Value, String)>,
     pub fail: Option<ActionError>,
+    pub moving: Option<(Arc<Store>, ItemId, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -60,6 +61,10 @@ fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, Action
     let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
     match action {
         TICKET => {
+            if let Some((store, item, to)) = world.moving.take() {
+                store.append(&item, &[WorkflowEvent::StatusSet(to.clone())]).unwrap();
+                world.tickets.entry(text("id")).or_default().0 = to;
+            }
             let (status, flagged) = world.tickets.get(&text("id")).cloned().unwrap_or_default();
             let fields = world.fields.get(&text("id")).cloned().unwrap_or_else(|| json!({}));
             Ok(json!({ "ref": text("id"), "status": status, "flag": { "on": flagged }, "fields": fields }))

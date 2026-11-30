@@ -3,6 +3,7 @@ mod accounts;
 mod catalog;
 pub mod gate;
 mod limits;
+mod listed;
 mod port;
 pub(crate) mod redirect;
 pub mod routing;
@@ -55,7 +56,7 @@ pub struct ModelProviders {
     used: routing::Used,
     rotations: routing::Turns,
     models: routing::Models,
-    listed: routing::Listed,
+    listed: listed::Listed,
 }
 
 impl std::fmt::Debug for ModelProviders {
