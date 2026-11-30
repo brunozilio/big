@@ -7,6 +7,8 @@ use super::{session, settings};
 use crate::error::{ApiError, said};
 use crate::state::Ctx;
 
+const ACCOUNT: &str = "/api/account/";
+
 fn open(method: &Method, path: &str) -> bool {
     let reads = method == Method::GET || method == Method::HEAD;
     path.starts_with("/api/auth/")
@@ -37,6 +39,14 @@ fn same_origin(request: &Request, origin: &str) -> bool {
     }
 }
 
+fn page_only() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "page_only",
+        said("Do this in the browser.", "Haz esto en el navegador.", "Faça isso no navegador."),
+    )
+}
+
 pub fn signed_out_error() -> ApiError {
     ApiError::new(
         StatusCode::UNAUTHORIZED,
@@ -61,6 +71,10 @@ pub async fn gate(State(ctx): State<Ctx>, mut request: Request, next: Next) -> R
             ),
         )
         .into_response();
+    }
+    let by_device = settings::mode() == settings::Mode::Shared && session::bearer_in(request.headers()).is_some();
+    if by_device && path.starts_with(ACCOUNT) {
+        return page_only().into_response();
     }
     match session::person(&ctx, request.headers()) {
         Ok(Some(person)) => {

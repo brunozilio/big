@@ -1,3 +1,4 @@
+mod device;
 mod email;
 mod gate;
 mod mail;
@@ -29,6 +30,11 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/auth/password", post(password::sign_in))
         .route("/api/auth/setup", post(password::set_up))
         .route("/api/account/password", put(password::change))
+        .route("/api/auth/device/request", post(device::request))
+        .route("/api/auth/device", post(device::exchange))
+        .route("/api/account/devices", get(device::list))
+        .route("/api/account/devices/{id}", delete(device::revoke))
+        .route("/api/account/device-requests/{code}", get(device::asked).post(device::decide))
         .route("/api/auth/email", post(email::start))
         .route("/api/auth/email/verify", post(email::verify))
         .route("/api/auth/sso/start", get(sso::start))

@@ -22,7 +22,7 @@ pub enum CodeCheck {
     Gone,
 }
 
-fn principal(row: &Row) -> database::Result<Principal> {
+pub(crate) fn principal(row: &Row) -> database::Result<Principal> {
     let email: Option<String> = row.get(1)?;
     Ok(Principal { user: UserId(row.get(0)?), email: email.unwrap_or_default(), name: row.get(2)? })
 }
@@ -93,8 +93,12 @@ impl Store {
     }
 
     pub fn close_sessions_of(&self, user: &UserId) -> Result<usize> {
-        let closed = self
-            .write(|conn| Ok(conn.execute("DELETE FROM auth_sessions WHERE \"user\" = ?1", args![user.as_str()])?))?;
+        let closed = self.write(|conn| {
+            conn.execute("DELETE FROM auth_device_requests WHERE \"user\" = ?1", args![user.as_str()])?;
+            let devices = conn.execute("DELETE FROM auth_devices WHERE \"user\" = ?1", args![user.as_str()])?;
+            let pages = conn.execute("DELETE FROM auth_sessions WHERE \"user\" = ?1", args![user.as_str()])?;
+            Ok(devices + pages)
+        })?;
         Ok(usize::try_from(closed).unwrap_or(usize::MAX))
     }
 
@@ -108,6 +112,8 @@ impl Store {
     pub fn forget_expired(&self, now: i64) -> Result<()> {
         self.write(|conn| {
             conn.execute("DELETE FROM auth_sessions WHERE expires <= ?1", args![now])?;
+            conn.execute("DELETE FROM auth_devices WHERE expires <= ?1", args![now])?;
+            conn.execute("DELETE FROM auth_device_requests WHERE expires <= ?1", args![now])?;
             conn.execute("DELETE FROM auth_codes WHERE expires <= ?1", args![now])?;
             conn.execute("DELETE FROM auth_challenges WHERE expires <= ?1", args![now])?;
             Ok(())

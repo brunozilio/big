@@ -156,13 +156,15 @@ fn api() -> Router<Ctx> {
 async fn live(
     State(ctx): State<Ctx>,
     axum::Extension(person): axum::Extension<domain::principal::Principal>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let after = query.get("after").map(String::as_str);
     if !crate::scope::shared_mode() {
         return ctx.live.response(after);
     }
-    ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after)
+    let told = ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after);
+    crate::auth::session::lasting(&ctx, &headers, told)
 }
 
 fn chosen_folder() -> Option<PathBuf> {

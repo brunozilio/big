@@ -447,6 +447,29 @@ const MIGRATIONS: &[&str] = &[
     "
     DROP TABLE routines;
 ",
+    "
+    CREATE TABLE auth_devices (
+        id TEXT PRIMARY KEY,
+        token TEXT NOT NULL UNIQUE,
+        \"user\" TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        used INTEGER NOT NULL,
+        expires INTEGER NOT NULL
+    );
+    CREATE INDEX auth_devices_by_user ON auth_devices (\"user\");
+    CREATE TABLE auth_device_requests (
+        secret TEXT PRIMARY KEY,
+        code TEXT UNIQUE,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        state TEXT NOT NULL,
+        \"user\" TEXT,
+        created INTEGER NOT NULL,
+        expires INTEGER NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

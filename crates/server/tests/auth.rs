@@ -31,3 +31,10 @@ async fn a_wrong_email_code_is_refused() {
     let (status, body) = world.send(Method::POST, "/api/auth/email/verify", Some(sent)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_without_sign_in_lets_no_terminal_ask_for_one() {
+    let world = World::new().await;
+    let (status, body) = world.send(Method::POST, "/api/auth/device/request", Some(json!({ "name": "mac" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}

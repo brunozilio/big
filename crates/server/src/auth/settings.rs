@@ -83,6 +83,10 @@ pub fn session_seconds() -> i64 {
     number(brand::auth::SESSION_HOURS.get(), 336) * 3600
 }
 
+pub fn device_seconds() -> i64 {
+    number(brand::auth::DEVICE_DAYS.get(), 90) * 86_400
+}
+
 pub fn code_seconds() -> i64 {
     number(brand::auth::CODE_MINUTES.get(), 10) * 60
 }

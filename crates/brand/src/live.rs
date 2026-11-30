@@ -22,6 +22,7 @@ const AT_ONCE: &[(&str, &[&str])] = &[
             "mail_from",
             "methods",
             "session_hours",
+            "device_days",
             "smtp_url",
             "sso_client_id",
             "sso_client_secret",

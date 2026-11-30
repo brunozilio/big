@@ -1,12 +1,18 @@
-use axum::http::header::{COOKIE, SET_COOKIE};
+use axum::body::Body;
+use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue};
+use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use domain::principal::Principal;
+use futures_util::StreamExt;
 
 use super::settings;
 use crate::error::{ApiError, ApiResult};
 use crate::state::Shared;
+
+const USED_EVERY: i64 = 60;
+const CHECKED_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub fn cookie_name() -> String {
     format!("{}_session", brand::COMMAND.replace('-', "_"))
@@ -33,6 +39,12 @@ pub fn token_in(headers: &HeaderMap) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+pub fn bearer_in(headers: &HeaderMap) -> Option<String> {
+    let sent = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let token = sent.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
 fn secure(shared: &Shared) -> bool {
     settings::public_origin(shared.port).starts_with("https://")
 }
@@ -56,7 +68,9 @@ pub fn signed_in(shared: &Shared, person: &Principal) -> ApiResult<HeaderMap> {
 }
 
 pub fn signed_out(shared: &Shared, headers: &HeaderMap) -> ApiResult<HeaderMap> {
-    if let Some(token) = token_in(headers) {
+    if let Some(token) = bearer_in(headers) {
+        shared.backend.store.close_device_token(&hashed(&token))?;
+    } else if let Some(token) = token_in(headers) {
         shared.backend.store.close_session(&hashed(&token))?;
     }
     let mut out = HeaderMap::new();
@@ -67,10 +81,44 @@ pub fn signed_out(shared: &Shared, headers: &HeaderMap) -> ApiResult<HeaderMap> 
 pub fn person(shared: &Shared, headers: &HeaderMap) -> ApiResult<Option<Principal>> {
     match settings::mode() {
         settings::Mode::Local => Ok(Some(Principal::local(brand::auth::LOCAL_EMAIL.trim()))),
-        settings::Mode::Shared => match token_in(headers) {
-            Some(token) => Ok(shared.backend.store.session_user(&hashed(&token), settings::now())?),
-            None => Ok(None),
+        settings::Mode::Shared => match bearer_in(headers) {
+            Some(token) => of_device(shared, &token),
+            None => of_page(shared, headers),
         },
+    }
+}
+
+fn of_page(shared: &Shared, headers: &HeaderMap) -> ApiResult<Option<Principal>> {
+    let Some(token) = token_in(headers) else { return Ok(None) };
+    Ok(shared.backend.store.session_user(&hashed(&token), settings::now())?)
+}
+
+fn of_device(shared: &Shared, token: &str) -> ApiResult<Option<Principal>> {
+    let now = settings::now();
+    let Some(found) = shared.backend.store.device_user(&hashed(token), now)? else { return Ok(None) };
+    if now - found.used >= USED_EVERY {
+        shared.backend.store.touch_device(&found.id, now)?;
+    }
+    Ok(Some(found.person))
+}
+
+pub fn lasting(shared: &crate::state::Ctx, headers: &HeaderMap, response: Response) -> Response {
+    if settings::mode() != settings::Mode::Shared {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let ended = signed_out_later(std::sync::Arc::clone(shared), headers.clone());
+    Response::from_parts(parts, Body::from_stream(body.into_data_stream().take_until(Box::pin(ended))))
+}
+
+async fn signed_out_later(shared: crate::state::Ctx, headers: HeaderMap) {
+    loop {
+        tokio::time::sleep(CHECKED_EVERY).await;
+        let (shared, headers) = (std::sync::Arc::clone(&shared), headers.clone());
+        let still = tokio::task::spawn_blocking(move || person(&shared, &headers)).await;
+        if matches!(still, Ok(Ok(None))) {
+            return;
+        }
     }
 }
 

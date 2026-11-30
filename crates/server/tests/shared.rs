@@ -577,3 +577,84 @@ async fn someone_else_cannot_answer_an_ask_in_a_child_item_from_the_inbox() {
     assert_eq!(entry["item"]["open"], parent.as_str());
     refused_to_bia(&world, &ana, &bia, &entry, json!({ "kind": "ask", "answers": ["Sim"] })).await;
 }
+
+async fn by_token(world: &World, token: &str, method: Method, path: &str) -> StatusCode {
+    let request = Request::builder().method(method).uri(path).header("host", "127.0.0.1:7999");
+    let request = request.header("authorization", format!("Bearer {token}")).body(Body::empty()).expect("request");
+    world.router.clone().oneshot(request).await.expect("response").status()
+}
+
+async fn asked_by_a_terminal(world: &World) -> (Value, String) {
+    let (status, asked) =
+        send(world, None, Method::POST, "/api/auth/device/request", Some(json!({ "name": "mac da ana" }))).await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    let code = asked["code"].as_str().expect("code").to_owned();
+    (json!({ "code": asked["device"] }), code)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_signs_in_once_the_person_approves_it_and_out_when_they_revoke_it() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let (secret, code) = asked_by_a_terminal(&world).await;
+    let exchanged = || send(&world, None, Method::POST, "/api/auth/device", Some(secret.clone()));
+    let (status, waiting) = exchanged().await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{waiting}");
+    let page = format!("/api/account/device-requests/{code}");
+    let (status, _) = send(&world, None, Method::GET, &page, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, seen) = send(&world, Some(&ana), Method::GET, &page, None).await;
+    assert_eq!((status, seen["name"].as_str()), (StatusCode::OK, Some("mac da ana")), "{seen}");
+    let (status, _) = send(&world, Some(&ana), Method::POST, &page, Some(json!({ "approve": true }))).await;
+    assert!(status.is_success(), "{status}");
+    let (status, opened) = exchanged().await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let token = opened["token"].as_str().expect("token").to_owned();
+    let (status, _) = exchanged().await;
+    assert_eq!(status, StatusCode::GONE, "a request opens one device");
+    assert_eq!(by_token(&world, &token, Method::GET, "/api/items").await, StatusCode::OK);
+    assert_eq!(by_token(&world, &token, Method::GET, "/api/account/devices").await, StatusCode::FORBIDDEN);
+    assert_eq!(by_token(&world, "other", Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
+    let (_, listed) = send(&world, Some(&ana), Method::GET, "/api/account/devices", None).await;
+    assert_eq!(listed[0]["name"], "mac da ana", "{listed}");
+    assert!(listed[0].get("token").is_none(), "{listed}");
+    let path = format!("/api/account/devices/{}", listed[0]["id"].as_str().expect("id"));
+    let bia = signed(&world, "bia");
+    send(&world, Some(&bia), Method::DELETE, &path, None).await;
+    assert_eq!(by_token(&world, &token, Method::GET, "/api/items").await, StatusCode::OK);
+    send(&world, Some(&ana), Method::DELETE, &path, None).await;
+    assert_eq!(by_token(&world, &token, Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_denied_terminal_gets_no_token_and_a_decision_is_taken_once() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let (secret, code) = asked_by_a_terminal(&world).await;
+    let page = format!("/api/account/device-requests/{code}");
+    let (status, _) = send(&world, Some(&ana), Method::POST, &page, Some(json!({ "approve": false }))).await;
+    assert!(status.is_success(), "{status}");
+    let (status, _) = send(&world, Some(&ana), Method::POST, &page, Some(json!({ "approve": true }))).await;
+    assert_eq!(status, StatusCode::GONE);
+    let (status, _) = send(&world, None, Method::POST, "/api/auth/device", Some(secret)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signing_out_with_a_token_ends_only_that_device() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let mut tokens = Vec::new();
+    for _ in 0..2 {
+        let (secret, code) = asked_by_a_terminal(&world).await;
+        let page = format!("/api/account/device-requests/{code}");
+        send(&world, Some(&ana), Method::POST, &page, Some(json!({ "approve": true }))).await;
+        let (_, opened) = send(&world, None, Method::POST, "/api/auth/device", Some(secret)).await;
+        tokens.push(opened["token"].as_str().expect("token").to_owned());
+    }
+    by_token(&world, &tokens[0], Method::POST, "/api/auth/logout").await;
+    assert_eq!(by_token(&world, &tokens[0], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::OK);
+    world.store.close_sessions_of(&UserId("ana".into())).expect("closed");
+    assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
+}

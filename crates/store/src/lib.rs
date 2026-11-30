@@ -5,6 +5,7 @@ mod audit;
 mod audit_chain;
 mod audit_delivery;
 mod audit_row;
+mod auth_devices;
 mod branding;
 mod browser_devices;
 mod claims;
@@ -41,6 +42,7 @@ pub use applications::{Application, Binding, Bindings, Choice, Environment, Fiel
 pub use audit::{AuditFacets, AuditFilter, AuditPage, AuditRecord};
 pub use audit_chain::{AuditVerified, GENESIS};
 pub use audit_delivery::AuditDelivery;
+pub use auth_devices::{AuthDevice, DeviceAsked, DeviceExchange, DeviceOpened, DeviceRequest, DeviceUser};
 pub use browser_devices::BrowserDevice;
 pub use claims::Claim;
 pub use connections::ConnectionRecord;

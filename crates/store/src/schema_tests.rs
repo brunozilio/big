@@ -98,6 +98,7 @@ const PUBLISHED: &[u64] = &[
     0xded2_7d80_dc3f_6b98,
     0x5ea9_a034_ec8b_bd38,
     0xaf2b_38b8_915b_b574,
+    0x04d4_7644_e08b_5da7,
 ];
 
 #[test]
