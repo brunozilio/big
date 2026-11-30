@@ -81,11 +81,29 @@ fn a_whole_batch_is_checked_and_marked_at_once_and_renews_what_it_met_again(fres
     assert_eq!(store.seen_among("c1", &batch).expect("the store answers").len(), 3);
 }
 
+fn a_kept_event_is_read_back_by_kind_from_an_instant_once_and_is_forgotten_with_time(fresh: Fresh) {
+    let place = fresh();
+    let store = place.open(0);
+    let event = serde_json::json!({ "id": "e1" });
+    let kept = store::KeptEvent { connection: "c", id: "e1", kind: "k", event: &event };
+    assert!(store.keep_event(&kept).expect("the store answers"));
+    assert!(!store.keep_event(&kept).expect("the store answers"), "the same event is kept once");
+    let found = store.kept_events_since("k", 0).expect("the store answers");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].1, event);
+    assert!(store.kept_events_since("k", found[0].0 + 1).expect("the store answers").is_empty());
+    assert!(store.kept_events_since("other", 0).expect("the store answers").is_empty());
+    assert_eq!(store.prune_kept_events(Duration::from_secs(3600)).expect("the store answers"), 0);
+    tick();
+    assert_eq!(store.prune_kept_events(Duration::ZERO).expect("the store answers"), 1);
+}
+
 scenarios!(
     entries_older_than_the_retention_and_than_the_last_cursor_move_are_pruned,
     entries_inside_the_retention_are_kept_even_behind_the_cursor,
     a_connection_whose_cursor_is_stuck_keeps_what_it_saw_after_the_cursor_last_moved,
     a_connection_without_a_cursor_is_pruned_by_retention_alone,
     seeing_an_event_again_renews_it,
+    a_kept_event_is_read_back_by_kind_from_an_instant_once_and_is_forgotten_with_time,
     a_whole_batch_is_checked_and_marked_at_once_and_renews_what_it_met_again,
 );

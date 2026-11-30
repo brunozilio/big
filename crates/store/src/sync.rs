@@ -2,9 +2,18 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use database::args;
+use serde_json::Value;
 
 use crate::log::now;
 use crate::{Result, Store};
+
+#[derive(Debug, Clone, Copy)]
+pub struct KeptEvent<'a> {
+    pub connection: &'a str,
+    pub id: &'a str,
+    pub kind: &'a str,
+    pub event: &'a Value,
+}
 
 const MARK: &str = "INSERT INTO seen_events (connection, id, at) VALUES (?1, ?2, ?3)
      ON CONFLICT (connection, id) DO NOTHING";
@@ -59,6 +68,35 @@ impl Store {
                 args![cutoff],
             )?)
         })?;
+        Ok(usize::try_from(pruned).unwrap_or(usize::MAX))
+    }
+
+    pub fn keep_event(&self, kept: &KeptEvent<'_>) -> Result<bool> {
+        let text = serde_json::to_string(kept.event)?;
+        let inserted = self.write(|conn| {
+            Ok(conn.execute(
+                "INSERT INTO kept_events (connection, id, kind, event, at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (connection, id) DO NOTHING",
+                args![kept.connection, kept.id, kept.kind, text, now()],
+            )?)
+        })?;
+        Ok(inserted > 0)
+    }
+
+    pub fn kept_events_since(&self, kind: &str, at: i64) -> Result<Vec<(i64, Value)>> {
+        let rows: Vec<(i64, String)> = self.read(|conn| {
+            let rows = conn.query(
+                "SELECT at, event FROM kept_events WHERE kind = ?1 AND at >= ?2 ORDER BY at, connection, id",
+                args![kind, at],
+            )?;
+            Ok(rows.iter().map(|row| Ok((row.get(0)?, row.get(1)?))).collect::<database::Result<_>>()?)
+        })?;
+        rows.into_iter().map(|(at, text)| Ok((at, serde_json::from_str(&text)?))).collect()
+    }
+
+    pub fn prune_kept_events(&self, retention: Duration) -> Result<usize> {
+        let cutoff = now().saturating_sub(i64::try_from(retention.as_millis()).unwrap_or(i64::MAX));
+        let pruned = self.write(|conn| Ok(conn.execute("DELETE FROM kept_events WHERE at < ?1", args![cutoff])?))?;
         Ok(usize::try_from(pruned).unwrap_or(usize::MAX))
     }
 

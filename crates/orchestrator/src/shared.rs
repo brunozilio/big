@@ -1,10 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use connectors::ExternalEvent;
 use domain::effect::{EffectOutcome, IdempotencyKey};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use platform::CancellationToken;
@@ -14,11 +15,13 @@ use tokio::sync::{Semaphore, broadcast, mpsc};
 use tokio::task::AbortHandle;
 
 use crate::activation::Script;
+use crate::anchored::Anchored;
 use crate::asks::Asks;
 use crate::lease::Leases;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
+use crate::matching::event_matches;
 use crate::repos::{self, Checkout};
 use crate::resources::Resources;
 
@@ -30,6 +33,17 @@ pub struct EventWait {
     pub key: IdempotencyKey,
     pub kind: String,
     pub filter: Value,
+    pub anchors: Vec<Anchored>,
+    pub taken: BTreeSet<String>,
+}
+
+impl EventWait {
+    pub fn takes(&self, event: &ExternalEvent, value: &Value) -> bool {
+        event.answers(&self.kind)
+            && event_matches(&self.filter, value)
+            && !self.taken.contains(&event.id)
+            && !crate::anchored::outdated(&self.anchors, value)
+    }
 }
 
 #[derive(Debug)]
@@ -142,6 +156,18 @@ impl Shared {
 
     fn append_locked(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<WorkItem> {
         let state = self.store.append(item, events)?;
+        self.appended(item, events, &state)?;
+        Ok(state)
+    }
+
+    pub fn append_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool> {
+        let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(state) = self.store.append_at(item, version, events)? else { return Ok(false) };
+        self.appended(item, events, &state)?;
+        Ok(true)
+    }
+
+    fn appended(&self, item: &ItemId, events: &[WorkflowEvent], state: &WorkItem) -> Result<()> {
         self.shelve(item, events)?;
         if !events.is_empty() {
             self.emit(OrchestratorEvent::ItemChanged { item: item.clone(), version: state.version });
@@ -153,12 +179,12 @@ impl Shared {
             }
             self.observing.notify_one();
         }
-        let finished = crate::progress::finished(item, state.version, events);
-        if !finished.is_empty() {
-            self.progress.lock().unwrap_or_else(PoisonError::into_inner).extend(finished);
+        let told = crate::progress::told(self.config.platform, item, state.version, events);
+        if !told.is_empty() {
+            self.progress.lock().unwrap_or_else(PoisonError::into_inner).extend(told);
             self.progressing.notify_one();
         }
-        Ok(state)
+        Ok(())
     }
 
     fn shelve(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<()> {
@@ -313,7 +339,7 @@ impl Shared {
         }
         let resources = self.resources_in(homes);
         let loaded = Script::load(&resources, workflow).map_err(Error::Script)?;
-        crate::triggers::checked(&self.config.connectors, &loaded.described, workflow).map_err(Error::Script)?;
+        crate::triggers::checked(&self.config.connectors, self.config.platform, &loaded.described, workflow).map_err(Error::Script)?;
         let loaded = Arc::new(loaded);
         let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(Arc::clone(scripts.entry(key).or_insert(loaded)))

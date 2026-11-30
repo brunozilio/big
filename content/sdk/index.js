@@ -127,6 +127,7 @@ class Runtime {
     this.signals = [];
     this.cancelled = new Set();
     this.dropped = new Set();
+    this.unheard = [];
     this.attempts = new Map();
     this.outputs = new Map();
     this.provided = new Map();
@@ -179,7 +180,10 @@ class Runtime {
     known.resolved = true;
     if (entry.at !== undefined) this.clock = Number(entry.at);
     this.activity += 1;
-    if (this.gone(known.command)) return;
+    if (this.gone(known.command)) {
+      if (!entry.cancelled) this.unheard.push(entry.seq);
+      return;
+    }
     if (entry.cancelled) {
       known.waiting.reject(new EffectError("cancelled", "cancelled", null, entry.seq));
     } else if (entry.error) {
@@ -1235,6 +1239,7 @@ async function activate(activation) {
     ...finished,
     pending: finished.state === "running" ? open.pending : [],
     cancel: finished.state === "running" ? open.cancel : open.pending.map((command) => command.seq).concat(open.cancel),
+    dropped: runtime.unheard,
     signals: runtime.signals,
     seq: runtime.seq,
   };

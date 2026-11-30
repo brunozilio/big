@@ -400,10 +400,10 @@ impl Orchestrator {
 
     pub fn deliver_event(&self, event: &ExternalEvent) -> Result<usize> {
         let value = serde_json::to_value(event).unwrap_or(Value::Null);
+        crate::anchored::keep(&self.shared, event, &value)?;
         let matched = {
             let mut waits = self.shared.waits.lock().unwrap_or_else(PoisonError::into_inner);
-            let (hit, kept): (Vec<_>, Vec<_>) =
-                waits.drain(..).partition(|wait| event.answers(&wait.kind) && event_matches(&wait.filter, &value));
+            let (hit, kept): (Vec<_>, Vec<_>) = waits.drain(..).partition(|wait| wait.takes(event, &value));
             *waits = kept;
             hit
         };
@@ -523,6 +523,14 @@ impl Orchestrator {
             }
         }
         fired
+    }
+
+    pub fn record_at(&self, id: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool> {
+        let written = self.shared.append_at(id, version, events)?;
+        if written {
+            self.shared.wake(id, Wake::Poke);
+        }
+        Ok(written)
     }
 
     pub fn record(&self, id: &ItemId, events: &[WorkflowEvent]) -> Result<()> {

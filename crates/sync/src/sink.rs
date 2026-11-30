@@ -10,5 +10,7 @@ pub trait EventSink: Send + Sync + std::fmt::Debug {
 
     async fn trigger(&self, event: &ExternalEvent) -> Result<usize, Error>;
 
+    async fn record_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool, Error>;
+
     async fn record(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<(), Error>;
 }

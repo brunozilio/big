@@ -23,6 +23,44 @@ pub(crate) struct Divergence {
     pub(crate) adopt: Vec<WorkflowEvent>,
 }
 
+const TRIES: usize = 3;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Settled {
+    corrections: usize,
+    overtaken: usize,
+}
+
+impl Settled {
+    fn corrected() -> Settled {
+        Settled { corrections: 1, overtaken: 0 }
+    }
+
+    fn overtaken() -> Settled {
+        Settled { corrections: 0, overtaken: 1 }
+    }
+
+    fn add(&mut self, other: Settled) {
+        self.corrections += other.corrections;
+        self.overtaken += other.overtaken;
+    }
+}
+
+struct Apart<'a> {
+    entry: &'a Entry,
+    item: &'a Desired,
+    reference: &'a Reference,
+    field: &'a DeclaredField,
+    divergence: Divergence,
+}
+
+impl Apart<'_> {
+    fn told(&self, action: &str) -> WorkflowEvent {
+        let divergence = &self.divergence;
+        reconciled(&divergence.field, divergence.local.clone(), divergence.remote.clone(), action)
+    }
+}
+
 type Fields<'a> = Vec<(&'a str, &'a DeclaredField)>;
 
 fn pushing(item: &WorkItem, kept: &Local, divergence: &Divergence) -> bool {
@@ -144,6 +182,7 @@ impl Synchronizer {
         for part in parts {
             report.items += part.items;
             report.corrections += part.corrections;
+            report.overtaken += part.overtaken;
             report.errors.extend(part.errors);
         }
         report
@@ -166,14 +205,17 @@ impl Synchronizer {
 
     async fn tally(
         &self,
-        outcome: Result<usize, Error>,
+        outcome: Result<Settled, Error>,
         entry: &Entry,
         book: &Book,
         all: &[Desired],
         report: &mut ReconcileReport,
     ) {
         match outcome {
-            Ok(corrections) => report.corrections += corrections,
+            Ok(settled) => {
+                report.corrections += settled.corrections;
+                report.overtaken += settled.overtaken;
+            }
             Err(error) => {
                 if error.is_auth() {
                     let _ = self.revoke(&entry.connection.id, &error.to_string(), book, all).await;
@@ -190,66 +232,77 @@ impl Synchronizer {
         reference: &Reference,
         read: &Call,
         fields: &Fields<'_>,
-    ) -> Result<usize, Error> {
+    ) -> Result<Settled, Error> {
         let connectors = &self.connectors;
         let found = connectors
             .call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, &read.action, &read.args, "")
             .await?;
-        let mut corrections = 0;
+        let mut settled = Settled::default();
         for (name, field) in fields {
-            if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field))
-                && self.unchanged(item, reference, field, &divergence).await?
-            {
-                corrections += self.settle(entry, item, divergence).await?;
+            if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
+                let apart = Apart { entry, item, reference, field, divergence };
+                settled.add(self.settle(apart).await?);
             }
         }
-        Ok(corrections)
+        Ok(settled)
     }
 
-    async fn unchanged(
-        &self,
-        item: &Desired,
-        reference: &Reference,
-        field: &DeclaredField,
-        divergence: &Divergence,
-    ) -> Result<bool, Error> {
-        let Some(kept) = field.local() else { return Ok(false) };
+    async fn unchanged(&self, apart: &Apart<'_>) -> Result<Option<u64>, Error> {
+        let (item, divergence) = (apart.item, &apart.divergence);
+        let Some(kept) = apart.field.local() else { return Ok(None) };
         let id = item.item.clone();
         let Some(stored) = crate::stored::stored(&self.store, move |store| store.item(&id)).await? else {
-            return Ok(false);
+            return Ok(None);
         };
         let fresh = desired_of(&stored, item.policy.clone());
-        Ok(!stored.is_ended()
-            && kept_same(item, &fresh, reference, &divergence.field, &kept)
-            && !pushing(&stored, &kept, divergence))
+        let same = !stored.is_ended()
+            && kept_same(item, &fresh, apart.reference, &divergence.field, &kept)
+            && !pushing(&stored, &kept, divergence);
+        Ok(same.then_some(stored.version))
     }
 
-    async fn settle(&self, entry: &Entry, item: &Desired, divergence: Divergence) -> Result<usize, Error> {
-        let action = match divergence.policy {
-            FieldPolicy::Remote => {
-                self.sink.record(&item.item, &divergence.adopt).await?;
-                "adopted"
-            }
-            FieldPolicy::Local => self.keep_local(entry, item, &divergence).await?,
-            FieldPolicy::Event => match self.announce(entry, &divergence.event).await? {
-                None => return Ok(0),
-                Some(0) => self.keep_local(entry, item, &divergence).await?,
-                Some(_) => "event",
+    async fn settle(&self, apart: Apart<'_>) -> Result<Settled, Error> {
+        let Some(version) = self.unchanged(&apart).await? else { return Ok(Settled::default()) };
+        match apart.divergence.policy {
+            FieldPolicy::Remote => self.adopt(&apart, version, "adopted").await,
+            FieldPolicy::Local => self.keep_local(&apart, version).await,
+            FieldPolicy::Event => match self.announce(apart.entry, &apart.divergence.event).await? {
+                None => Ok(Settled::default()),
+                Some(0) => match self.unchanged(&apart).await? {
+                    Some(version) => self.keep_local(&apart, version).await,
+                    None => Ok(Settled::overtaken()),
+                },
+                Some(_) => {
+                    self.sink.record(&apart.item.item, &[apart.told("event")]).await?;
+                    Ok(Settled::corrected())
+                }
             },
-        };
-        let event = reconciled(&divergence.field, divergence.local, divergence.remote, action);
-        self.sink.record(&item.item, &[event]).await?;
-        Ok(1)
+        }
     }
 
-    async fn keep_local(&self, entry: &Entry, item: &Desired, divergence: &Divergence) -> Result<&'static str, Error> {
-        let Some((action, args)) = &divergence.reapply else {
-            self.sink.record(&item.item, &divergence.adopt).await?;
-            return Ok("observed");
+    async fn adopt(&self, apart: &Apart<'_>, mut version: u64, action: &str) -> Result<Settled, Error> {
+        let mut events = apart.divergence.adopt.clone();
+        events.push(apart.told(action));
+        for _ in 0..TRIES {
+            if self.sink.record_at(&apart.item.item, version, &events).await? {
+                return Ok(Settled::corrected());
+            }
+            let Some(fresh) = self.unchanged(apart).await? else { break };
+            version = fresh;
+        }
+        Ok(Settled::overtaken())
+    }
+
+    async fn keep_local(&self, apart: &Apart<'_>, version: u64) -> Result<Settled, Error> {
+        let Some((action, args)) = &apart.divergence.reapply else {
+            return self.adopt(apart, version, "observed").await;
         };
-        let key = format!("{}/reconcile/{}", item.item, divergence.field);
+        let key = format!("{}/reconcile/{}", apart.item.item, apart.divergence.field);
+        let entry = apart.entry;
         self.connectors.call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, action, args, &key).await?;
-        Ok("reapplied")
+        let overtaken = usize::from(self.unchanged(apart).await?.is_none());
+        self.sink.record(&apart.item.item, &[apart.told("reapplied")]).await?;
+        Ok(Settled { corrections: 1, overtaken })
     }
 
     async fn announce(&self, entry: &Entry, event: &ExternalEvent) -> Result<Option<usize>, Error> {

@@ -34,6 +34,7 @@ pub struct PollReport {
 pub struct ReconcileReport {
     pub items: usize,
     pub corrections: usize,
+    pub overtaken: usize,
     pub errors: Vec<String>,
 }
 
@@ -183,9 +184,11 @@ impl Synchronizer {
             if report.polled.iter().any(|(_, outcome)| moved(outcome)) {
                 desired = self.view.active().await?;
             }
-            report.reconciled = Some(self.reconcile_with(&book, &desired).await);
+            let done = self.reconcile_with(&book, &desired).await;
+            let every = if done.overtaken > 0 { self.config.fast_poll } else { self.config.reconcile_every };
+            report.reconciled = Some(done);
             self.keep_the_store_small().await?;
-            self.schedule().reconcile_at = Some(Instant::now() + self.config.reconcile_every);
+            self.schedule().reconcile_at = Some(Instant::now() + every);
         }
         Ok((report, self.next_wake(&book)))
     }
@@ -220,6 +223,7 @@ impl Synchronizer {
         let (seen, ended) = (self.config.seen_retention, self.config.ended_retention);
         let forgotten = crate::stored::stored(&self.store, move |store| {
             store.prune_seen(seen)?;
+            store.prune_kept_events(seen)?;
             store.forget_ended(ended)
         })
         .await?;

@@ -2,37 +2,36 @@ use std::sync::{Arc, PoisonError};
 
 use connectors::ExternalEvent;
 use domain::connection::{Capability, ConnectionId};
-use domain::workflow::{ItemId, StepState, WorkItem, WorkflowEvent};
+use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 
 use crate::api::Orchestrator;
 use crate::error::Result;
 use crate::events::Wake;
 use crate::links::{CAPABILITY, admitted, application_of, claimed_by_peers};
+use crate::platform_events::{Logged, Table, Told};
 use crate::shared::Shared;
 
-pub const STEP_FINISHED: &str = "item.step.finished";
 pub const ACCEPTING: &str = "accepting";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
     pub item: ItemId,
-    pub step: String,
-    pub state: StepState,
+    pub kind: &'static str,
+    pub told: Told,
     pub version: u64,
 }
 
-pub fn finished(item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Vec<Progress> {
-    let versions = (0..=version).rev();
+pub fn told(table: Table, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Vec<Progress> {
     let mut found: Vec<Progress> = events
         .iter()
         .rev()
-        .zip(versions)
-        .filter_map(|(event, version)| match event {
-            WorkflowEvent::StepFinished { step, state, .. } => {
-                Some(Progress { item: item.clone(), step: step.clone(), state: *state, version })
-            }
-            _ => None,
+        .zip((0..=version).rev())
+        .flat_map(|(event, version)| {
+            let logged = table.iter().rev().filter_map(|known| Some((known.name, known.logged.as_ref()?)));
+            logged.filter_map(move |(kind, logged)| {
+                Some(Progress { item: item.clone(), kind, told: (logged.tells)(event)?, version })
+            })
         })
         .collect();
     found.reverse();
@@ -40,34 +39,36 @@ pub fn finished(item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Vec<Pr
 }
 
 pub fn event_of(progress: &Progress, item: &WorkItem) -> ExternalEvent {
-    let state = serde_json::to_value(progress.state).unwrap_or(Value::Null);
+    let mut data = json!({
+        "item": progress.item,
+        "workflow": item.workflow,
+        "application": application_of(item),
+        "title": crate::views::item_json(item)["title"],
+    });
+    domain::workflow::merge_patch(&mut data, &progress.told.data);
     ExternalEvent {
-        id: format!("{}/{}/{}", progress.item, progress.step, progress.version),
+        id: format!("{}/{}/{}", progress.item, progress.told.part, progress.version),
         connection: ConnectionId::from(CAPABILITY),
         capability: Capability::from(CAPABILITY),
-        kind: STEP_FINISHED.to_owned(),
+        kind: progress.kind.to_owned(),
         subject: progress.item.to_string(),
-        data: json!({
-            "item": progress.item,
-            "workflow": item.workflow,
-            "step": progress.step,
-            "state": state,
-            "application": application_of(item),
-            "title": crate::views::item_json(item)["title"],
-        }),
+        data,
         at: jiff::Timestamp::now(),
         scope: String::new(),
         aliases: Vec::new(),
     }
 }
 
-pub fn announced_since(shared: &Shared, since: i64) -> Result<Vec<(i64, ExternalEvent)>> {
+pub fn told_since(
+    shared: &Shared,
+    (kind, logged): (&'static str, &Logged),
+    since: i64,
+) -> Result<Vec<(i64, ExternalEvent)>> {
     let mut found = Vec::new();
-    for (item, seq, at, event) in shared.store.finished_steps_since(since)? {
-        let WorkflowEvent::StepFinished { step, state, .. } = event else { continue };
+    for (item, version, at, event) in shared.store.events_since(logged.marker, since)? {
+        let Some(told) = (logged.tells)(&event) else { continue };
         let Ok(origin) = shared.item(&item) else { continue };
-        let progress = Progress { item, step, state, version: seq };
-        let mut event = event_of(&progress, &origin);
+        let mut event = event_of(&Progress { item, kind, told, version }, &origin);
         event.at = jiff::Timestamp::from_millisecond(at).unwrap_or(event.at);
         found.push((at, event));
     }

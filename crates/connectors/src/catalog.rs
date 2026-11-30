@@ -4,6 +4,8 @@ use domain::connection::Capability;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::anchors::Anchor;
+
 pub const EXPORT: &str = "events";
 pub const POLL: &str = "poll";
 pub const PUSH: &str = "push";
@@ -27,6 +29,8 @@ pub struct EventSpec {
     pub cadence: String,
     #[serde(default = "nothing_back")]
     pub backfill: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<Anchor>,
 }
 
 fn polled() -> String {
@@ -92,7 +96,7 @@ fn checked(key: &str, spec: &EventSpec, seen: &mut BTreeSet<String>) -> Result<(
     if !backfill_reads(&spec.backfill) {
         return Err(format!("{shown} has backfill {}, expected {NO_BACKFILL} or a window like 7d", spec.backfill));
     }
-    Ok(())
+    spec.after.iter().try_for_each(|anchor| anchor.checked(&fields)).map_err(|why| format!("{shown}: {why}"))
 }
 
 pub fn read(key: &str, declared: &Value) -> Result<Vec<EventSpec>, String> {
@@ -162,5 +166,9 @@ mod tests {
         let mut window = base();
         window["backfill"] = json!("7d");
         assert!(one(window).is_ok());
+        assert!(wrong("after", json!([{ "action": "desk.ticket", "same": {} }])).contains("nothing in common"));
+        let mut after = base();
+        after["after"] = json!([{ "action": "desk.ticket", "same": { "/subject": "/result/ref" } }]);
+        assert_eq!(one(after).expect("reads")[0].after.len(), 1);
     }
 }

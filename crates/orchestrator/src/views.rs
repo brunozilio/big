@@ -371,7 +371,7 @@ mod tests {
         ledger.requested_at.insert(seq, span.0);
         if let Some(at) = span.1 {
             let outcome = domain::effect::EffectOutcome::Ok { value: Value::Null };
-            ledger.resolved.insert(seq, crate::ledger::Resolution { outcome, at });
+            ledger.resolved.insert(seq, crate::ledger::Resolution { outcome, at, place: seq });
         }
     }
 

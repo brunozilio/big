@@ -407,6 +407,18 @@ const MIGRATIONS: &[&str] = &[
     UPDATE users SET search = '';
     UPDATE directory_groups SET sort_key = '';
 ",
+    "
+    CREATE TABLE kept_events (
+        connection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        event TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (connection, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX kept_events_by_kind ON kept_events (kind, at);
+    CREATE INDEX kept_events_by_at ON kept_events (at);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

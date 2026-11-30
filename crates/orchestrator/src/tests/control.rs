@@ -500,3 +500,18 @@ async fn an_earlier_attempt_shows_its_own_conversation() {
     assert_ne!(latest.session, first.session);
     assert!(first.session.is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_for_a_version_the_item_left_is_refused() {
+    let world = World::new();
+    world.workflow("held", "import { workflow } from \"sdk\";\nexport default workflow({ name: \"held\", async run(ctx) { await ctx.waitHuman([]); } });");
+    let kernel = world.start().await;
+    let id = kernel.create_item("held", json!({ "title": "t" })).expect("item");
+    let read = until(&kernel, &id, WorkItem::waiting_human).await.version;
+    let status = |name: &str| [domain::workflow::WorkflowEvent::StatusSet(name.into())];
+    kernel.record(&id, &status("Doing")).expect("moved");
+    assert!(!kernel.record_at(&id, read, &status("Done")).expect("asked"));
+    let item = kernel.item(&id).expect("store").expect("item");
+    assert_eq!(item.status.as_deref(), Some("Doing"));
+    assert!(kernel.record_at(&id, item.version, &status("Done")).expect("asked"));
+}

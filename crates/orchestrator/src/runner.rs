@@ -202,7 +202,8 @@ impl Runner {
         }
         match activated.state.as_str() {
             "running" => {
-                self.start(&ledger, activated.pending).await?;
+                let unheard = activated.dropped.into_iter().chain(activated.cancel).collect();
+                self.start(&ledger, activated.pending, &unheard).await?;
                 Ok(true)
             }
             "completed" | "cancelled" => {
@@ -316,7 +317,7 @@ impl Runner {
         IdempotencyKey::new(self.id.as_str(), &step, Some(&command.branch), command.seq, attempt)
     }
 
-    async fn start(&mut self, ledger: &Ledger, pending: Vec<Command>) -> Result<()> {
+    async fn start(&mut self, ledger: &Ledger, pending: Vec<Command>, unheard: &BTreeSet<u64>) -> Result<()> {
         let item = self.shared.item(&self.id)?;
         let fresh: Vec<Command> =
             pending.into_iter().filter(|command| !self.inflight.contains_key(&command.seq)).collect();
@@ -357,7 +358,7 @@ impl Runner {
                 self.permit = permits.acquire_owned().await.ok();
             }
             let (seq, key) = (launched.command.seq, launched.key.clone());
-            let tasks = launch(&self.shared, &self.id, launched)?;
+            let tasks = launch(&self.shared, &self.id, launched, unheard)?;
             self.inflight.insert(seq, Inflight { key, tasks, works });
         }
         Ok(())

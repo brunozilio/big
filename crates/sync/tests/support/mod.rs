@@ -28,6 +28,7 @@ pub struct World {
     pub calls: Vec<(String, Value, String)>,
     pub fail: Option<ActionError>,
     pub moving: Option<(Arc<Store>, ItemId, String)>,
+    pub overtaking: Option<(Arc<Store>, ItemId, String)>,
     pub during: Option<(Arc<Store>, ItemId, Vec<WorkflowEvent>)>,
 }
 
@@ -74,6 +75,9 @@ fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, Action
             Ok(json!({ "ref": text("id"), "status": status, "flag": { "on": flagged }, "fields": fields }))
         }
         MOVE => {
+            if let Some((store, item, to)) = world.overtaking.take() {
+                store.append(&item, &[WorkflowEvent::StatusSet(to)]).unwrap();
+            }
             let entry = world.tickets.entry(text("id")).or_default();
             let changed = entry.0 != text("status");
             entry.0 = text("status");
@@ -190,6 +194,7 @@ pub struct FakeSink {
     pub triggered: Mutex<Vec<ExternalEvent>>,
     pub recorded: Mutex<Vec<(ItemId, WorkflowEvent)>>,
     pub refuse: Mutex<Option<String>>,
+    pub between: Mutex<VecDeque<(ItemId, Vec<WorkflowEvent>)>>,
 }
 
 fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,7 +211,12 @@ impl FakeSink {
             triggered: Mutex::default(),
             recorded: Mutex::default(),
             refuse: Mutex::default(),
+            between: Mutex::default(),
         }
+    }
+
+    pub fn writes_between(&self, item: &str, events: &[WorkflowEvent]) {
+        held(&self.between).push_back((ItemId::from(item), events.to_vec()));
     }
 
     pub fn wait_on(&self, subject: &str) {
@@ -259,6 +269,17 @@ impl EventSink for FakeSink {
         }
         held(&self.triggered).push(event.clone());
         Ok(1)
+    }
+
+    async fn record_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool, sync::Error> {
+        if let Some((item, between)) = held(&self.between).pop_front() {
+            self.store.append(&item, &between)?;
+        }
+        if self.store.append_at(item, version, events)?.is_none() {
+            return Ok(false);
+        }
+        held(&self.recorded).extend(events.iter().map(|event| (item.clone(), event.clone())));
+        Ok(true)
     }
 
     async fn record(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<(), sync::Error> {

@@ -1,3 +1,4 @@
+mod anchored;
 mod application;
 mod budget;
 mod catalog;
@@ -10,6 +11,7 @@ mod flow;
 mod generic;
 mod kill;
 mod layered_modules;
+mod lost;
 mod labels;
 mod lease;
 mod links;
@@ -401,6 +403,7 @@ pub struct World {
     pub focused: bool,
     pub vault: bool,
     pub builtins: Vec<(&'static str, &'static str)>,
+    pub platform: crate::platform_events::Table,
 }
 
 pub const BRANCHES: &str = r#"import { slugOf } from "sdk/flow.js";
@@ -444,6 +447,7 @@ impl World {
             focused: false,
             vault: false,
             builtins: Vec::new(),
+            platform: crate::platform_events::EVENTS,
         };
         world.write("agents/worker.md", WORKER);
         world
@@ -518,6 +522,7 @@ impl World {
             .with_limits(Limits { max_parallel_items: self.parallel, ..limits() })
             .with_server(SERVER)
             .with_schedules(crate::Schedules { enabled: false, ..crate::Schedules::from_config() });
+        config.platform = self.platform;
         if self.git {
             config.repo = Some(self.repo());
         }

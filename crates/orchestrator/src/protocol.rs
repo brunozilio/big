@@ -68,6 +68,8 @@ pub struct Activated {
     #[serde(default)]
     pub cancel: Vec<u64>,
     #[serde(default)]
+    pub dropped: Vec<u64>,
+    #[serde(default)]
     pub signals: Vec<Signal>,
 }
 

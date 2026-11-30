@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, PoisonError};
@@ -16,6 +17,7 @@ use tokio::task::AbortHandle;
 use crate::agent::{AgentEffect, Failure, blocking, worktree};
 use crate::events::Wake;
 use crate::git;
+use crate::ledger::Listened;
 use crate::matching::event_matches;
 use crate::policy::Gated;
 use crate::protocol::{
@@ -29,7 +31,12 @@ pub struct Launch {
     pub resume: Option<String>,
 }
 
-pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::error::Result<Vec<AbortHandle>> {
+pub fn launch(
+    shared: &Arc<Shared>,
+    item: &ItemId,
+    launch: Launch,
+    unheard: &BTreeSet<u64>,
+) -> crate::error::Result<Vec<AbortHandle>> {
     let mut tasks = Vec::new();
     if let Some(limit) = launch
         .command
@@ -43,28 +50,17 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
     }
     match launch.command.kind.as_str() {
         WAIT_HUMAN => {
+            if let Some(value) = answered_before(shared, item, &launch.key, unheard)? {
+                shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
+                return Ok(tasks);
+            }
             if launch.command.args["sla"].is_object() {
                 crate::deadlines::deliver(shared, item, &launch.key)?;
             }
             crate::chores::recap(shared, item, &launch.key.to_string());
         }
         CHILD => crate::children::start(shared, item, &launch.command, &launch.key)?,
-        EVENT => {
-            let wait = EventWait {
-                item: item.clone(),
-                key: launch.key.clone(),
-                kind: launch.command.text("kind"),
-                filter: launch.command.args["filter"].clone(),
-            };
-            shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
-            match seen_before(shared, &wait)? {
-                Some(value) => {
-                    shared.forget_waits(item, Some(&launch.key));
-                    shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
-                }
-                None => shared.hurry(),
-            }
-        }
+        EVENT => listen(shared, item, &launch, unheard)?,
         SLEEP => {
             let ms = launch.command.args["ms"].as_u64().unwrap_or(0);
             let id = launch.key.to_string();
@@ -76,22 +72,60 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
     Ok(tasks)
 }
 
-fn seen_before(shared: &Shared, wait: &EventWait) -> crate::error::Result<Option<Value>> {
+fn answered_before(
+    shared: &Shared,
+    item: &ItemId,
+    key: &IdempotencyKey,
+    unheard: &BTreeSet<u64>,
+) -> crate::error::Result<Option<Value>> {
+    if unheard.is_empty() {
+        return Ok(None);
+    }
+    let ledger = crate::ledger::Ledger::load(&shared.store, item)?;
+    Ok(ledger.unheard_answer(key.seq, unheard).cloned())
+}
+
+fn listen(shared: &Shared, item: &ItemId, launch: &Launch, unheard: &BTreeSet<u64>) -> crate::error::Result<()> {
+    let ledger = crate::ledger::Ledger::load(&shared.store, item)?;
+    let kind = launch.command.text("kind");
+    let logged = crate::platform_events::logged(shared.config.platform, &kind);
+    let after = logged.map(|(_, logged)| logged.after).unwrap_or_default();
+    let Some(listened) = ledger.listened(launch.key.seq, unheard, after) else { return Ok(()) };
+    let wait = EventWait {
+        item: item.clone(),
+        key: launch.key.clone(),
+        anchors: crate::anchored::of_wait(shared, &shared.item(item)?, &ledger, launch.key.seq, &kind),
+        kind,
+        filter: launch.command.args["filter"].clone(),
+        taken: listened.taken.clone(),
+    };
+    shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
+    match seen_before(shared, &wait, listened)? {
+        Some(value) => {
+            shared.forget_waits(item, Some(&launch.key));
+            shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
+        }
+        None => shared.hurry(),
+    }
+    Ok(())
+}
+
+fn seen_before(shared: &Shared, wait: &EventWait, listened: Listened) -> crate::error::Result<Option<Value>> {
     let state = shared.item(&wait.item)?;
-    let ledger = crate::ledger::Ledger::load(&shared.store, &wait.item)?;
-    let Some(listened) = ledger.listened(wait.key.seq) else { return Ok(None) };
     let mut seen: Vec<(i64, Value)> = state
         .observed
         .values()
         .filter(|seen| seen.answers(&wait.kind) && seen.at >= listened.asked)
         .map(|seen| (seen.at, observed_value(shared, seen)))
+        .filter(|(_, event)| !crate::anchored::outdated(&wait.anchors, event))
         .collect();
-    if wait.kind == crate::progress::STEP_FINISHED {
-        let announced = crate::progress::announced_since(shared, listened.since)?;
-        seen.extend(announced.into_iter().filter(|(_, event)| !listened.taken.contains(&event.id)).map(|(at, event)| {
-            (at, serde_json::to_value(event).unwrap_or(Value::Null))
-        }));
+    seen.extend(crate::anchored::kept_since(shared, &wait.anchors)?);
+    if let Some(logged) = crate::platform_events::logged(shared.config.platform, &wait.kind) {
+        let told = crate::progress::told_since(shared, logged, listened.since)?;
+        seen.extend(told.into_iter().map(|(at, event)| (at, serde_json::to_value(event).unwrap_or(Value::Null))));
     }
+    seen.retain(|(_, event)| !event["id"].as_str().is_some_and(|id| listened.taken.contains(id)));
+    seen.extend(listened.lost.into_iter().filter(|lost| crate::anchored::still_new(&wait.anchors, lost)));
     seen.sort_by_key(|(at, _)| *at);
     Ok(seen.into_iter().map(|(_, value)| value).find(|value| event_matches(&wait.filter, value)))
 }

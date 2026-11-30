@@ -11,27 +11,15 @@ impl Store {
         let every = self.snapshot_every;
         self.write(|conn| {
             let before = current(conn, item)?.unwrap_or_default();
-            let start = before.version;
-            let at = now();
-            let mut state = before;
-            for event in events {
-                state = reduce(state, event);
-                conn.execute(
-                    "INSERT INTO work_events (item, seq, event, at) VALUES (?1, ?2, ?3, ?4)",
-                    args![item.as_str(), signed(state.version)?, serde_json::to_string(event)?, at],
-                )?;
-            }
-            if state.version != start {
-                project(conn, item, &state)?;
-            }
-            if every > 0 && state.version / every > start / every {
-                conn.execute(
-                    "INSERT INTO snapshots (item, seq, state) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (item, seq) DO UPDATE SET state = excluded.state",
-                    args![item.as_str(), signed(state.version)?, serde_json::to_string(&state)?],
-                )?;
-            }
-            Ok(state)
+            written(conn, item, (before, every), events)
+        })
+    }
+
+    pub fn append_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<Option<WorkItem>> {
+        let every = self.snapshot_every;
+        self.write(|conn| match current(conn, item)? {
+            Some(before) if before.version == version => written(conn, item, (before, every), events).map(Some),
+            _ => Ok(None),
         })
     }
 
@@ -105,11 +93,11 @@ impl Store {
             .collect()
     }
 
-    pub fn finished_steps_since(&self, at: i64) -> Result<Vec<(ItemId, u64, i64, WorkflowEvent)>> {
+    pub fn events_since(&self, marker: &str, at: i64) -> Result<Vec<(ItemId, u64, i64, WorkflowEvent)>> {
         let rows = self.read(|conn| {
             let rows = conn.query(
                 "SELECT item, seq, at, event FROM work_events WHERE at >= ?1 AND event LIKE ?2 ORDER BY at, item, seq",
-                args![at, "%\"step_finished\"%"],
+                args![at, format!("%\"{marker}\"%")],
             )?;
             Ok(rows
                 .iter()
@@ -118,10 +106,8 @@ impl Store {
         })?;
         rows.into_iter()
             .filter_map(|(item, seq, at, text)| match crate::legacy::event(&text) {
-                Ok(Some(event @ WorkflowEvent::StepFinished { .. })) => {
-                    Some(unsigned(seq).map(|seq| (ItemId::from(item.as_str()), seq, at, event)))
-                }
-                Ok(_) => None,
+                Ok(Some(event)) => Some(unsigned(seq).map(|seq| (ItemId::from(item.as_str()), seq, at, event))),
+                Ok(None) => None,
                 Err(error) => Some(Err(error.into())),
             })
             .collect()
@@ -133,6 +119,35 @@ impl Store {
         })?;
         versions.into_iter().map(unsigned).collect()
     }
+}
+
+fn written(
+    conn: &mut dyn Conn,
+    item: &ItemId,
+    (before, every): (WorkItem, u64),
+    events: &[WorkflowEvent],
+) -> Result<WorkItem> {
+    let start = before.version;
+    let at = now();
+    let mut state = before;
+    for event in events {
+        state = reduce(state, event);
+        conn.execute(
+            "INSERT INTO work_events (item, seq, event, at) VALUES (?1, ?2, ?3, ?4)",
+            args![item.as_str(), signed(state.version)?, serde_json::to_string(event)?, at],
+        )?;
+    }
+    if state.version != start {
+        project(conn, item, &state)?;
+    }
+    if every > 0 && state.version / every > start / every {
+        conn.execute(
+            "INSERT INTO snapshots (item, seq, state) VALUES (?1, ?2, ?3)
+             ON CONFLICT (item, seq) DO UPDATE SET state = excluded.state",
+            args![item.as_str(), signed(state.version)?, serde_json::to_string(&state)?],
+        )?;
+    }
+    Ok(state)
 }
 
 fn stored(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<String>> {
@@ -221,6 +236,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_write_made_for_another_version_of_the_item_is_refused_whole() {
+        let store = Store::in_memory(0).expect("store");
+        let id = ItemId::from("i1");
+        let created =
+            WorkflowEvent::ItemCreated { id: id.clone(), workflow: "flow".into(), parent: None, input: json!({}) };
+        let read = store.append(&id, &[created]).expect("created").version;
+        store.append(&id, &[WorkflowEvent::StatusSet("Doing".into())]).expect("moved");
+        let late = [WorkflowEvent::StatusSet("Done".into()), WorkflowEvent::Named { title: "late".into() }];
+        assert!(store.append_at(&id, read, &late).expect("asked").is_none());
+        let kept = store.item(&id).expect("read").expect("item");
+        assert_eq!((kept.status.as_deref(), kept.version), (Some("Doing"), read + 1));
+        let done = store.append_at(&id, read + 1, &late).expect("asked").expect("written");
+        assert_eq!((done.status.as_deref(), done.version), (Some("Done"), read + 3));
+        assert!(store.append_at(&ItemId::from("nobody"), 0, &late).expect("asked").is_none());
+    }
 
     #[test]
     fn an_item_kept_before_bindings_loads_its_lane_and_chosen_base_as_bindings() {

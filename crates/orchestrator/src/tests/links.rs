@@ -203,3 +203,93 @@ async fn an_item_that_finishes_before_the_group_links_what_it_read_still_reaches
     let item = kernel.item(&bundle).expect("store").expect("item");
     assert!(!item.waiting_human(), "the event already taken does not come back");
 }
+
+const TWICE: &str = r#"import { workflow } from "sdk";
+export default workflow({ name: "twice", async run(ctx) {
+  await ctx.items([]);
+  await ctx.waitHuman([]);
+  const wanted = { item: "other" };
+  const first = await ctx.event("item.step.finished", wanted);
+  const next = await ctx.race([ctx.event("item.step.finished", wanted), ctx.sleep(400)]);
+  return [first.data.step, next.kind];
+} });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_read_back_before_it_was_announced_does_not_reach_the_next_equal_wait() {
+    let world = World::new();
+    world.workflow("twice", TWICE);
+    world.workflow("other", STORY);
+    let kernel = world.start().await;
+    let id = kernel.create_item("twice", json!({ "title": "t" })).expect("item");
+    until(&kernel, &id, WorkItem::waiting_human).await;
+    let other = ItemId::from("other");
+    let created = domain::workflow::WorkflowEvent::ItemCreated {
+        id: other.clone(),
+        workflow: "other".into(),
+        parent: None,
+        input: json!({}),
+    };
+    let finished = domain::workflow::WorkflowEvent::StepFinished {
+        step: "merge".into(),
+        branch: None,
+        state: domain::workflow::StepState::Passed,
+        output: Value::Null,
+    };
+    world.store().append(&other, &[created]).expect("created");
+    let version = world.store().append(&other, std::slice::from_ref(&finished)).expect("finished").version;
+    kernel.human_input(&id, "", "next", json!({})).expect("next");
+    until(&kernel, &id, |item| item.timers.len() == 1).await;
+    let told = crate::progress::told(crate::platform_events::EVENTS, &other, version, &[finished]);
+    assert_eq!(kernel.announce(&told[0]).expect("announced"), 0);
+    assert_eq!(output(&ended(&kernel, &id).await), json!(["merge", "sleep"]));
+}
+
+fn renamed(event: &domain::workflow::WorkflowEvent) -> Option<crate::platform_events::Told> {
+    let domain::workflow::WorkflowEvent::Named { title } = event else { return None };
+    Some(crate::platform_events::Told { part: "name".into(), data: json!({ "name": title }) })
+}
+
+const NAMING: crate::platform_events::Table = &[crate::platform_events::PlatformEvent {
+    name: "item.named",
+    logged: Some(crate::platform_events::Logged { marker: "named", tells: renamed, after: &[crate::links::GET] }),
+}];
+
+const NAMED: &str = r#"import { workflow, on } from "sdk";
+export default workflow({ name: "named", triggers: [on("item.named", { name: "nothing" })], async run(ctx) {
+  await ctx.items([]);
+  await ctx.waitHuman([]);
+  const first = await ctx.event("item.named", { item: "other" });
+  const next = await ctx.event("item.named", { item: "other" });
+  return [first.data.name, next.data.name];
+} });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_platform_event_is_heard_live_and_read_back_by_being_declared() {
+    let mut world = World::new();
+    world.platform = NAMING;
+    world.workflow("named", NAMED);
+    world.workflow("other", "import { workflow } from \"sdk\";\nexport default workflow({ name: \"other\", async run(ctx) { await ctx.waitHuman([]); } });");
+    let kernel = world.start().await;
+    assert!(kernel.loads("named").is_ok(), "the catalog knows it");
+    let id = kernel.create_item("named", json!({ "title": "t" })).expect("item");
+    until(&kernel, &id, WorkItem::waiting_human).await;
+    let other = ItemId::from("other");
+    let created = domain::workflow::WorkflowEvent::ItemCreated {
+        id: other.clone(),
+        workflow: "other".into(),
+        parent: None,
+        input: json!({}),
+    };
+    kernel.record(&other, &[created]).expect("created");
+    let name = |title: &str| [domain::workflow::WorkflowEvent::Named { title: title.into() }];
+    kernel.record(&other, &name("before")).expect("named");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    kernel.human_input(&id, "", "next", json!({})).expect("next");
+    let waiting = |item: &WorkItem| item.pending_effects().count() == 1 && item.effects.len() == 4;
+    until(&kernel, &id, waiting).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    kernel.record(&other, &name("after")).expect("named");
+    assert_eq!(output(&ended(&kernel, &id).await), json!(["before", "after"]));
+}

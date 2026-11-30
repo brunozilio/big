@@ -58,6 +58,52 @@ async fn a_status_the_item_moves_while_the_desk_is_read_is_not_put_back() {
     assert_eq!(h.item("i1").status.as_deref(), Some("Done"));
 }
 
+fn adopting(h: &support::Harness) {
+    standard_item(h, "i1");
+    h.view.set_policy("flow", declared(json!({ "status": { "rule": "remote" } })));
+    h.fake.world().tickets.insert("K-1".into(), ("Done".into(), false));
+}
+
+#[tokio::test]
+async fn a_status_the_item_moves_between_the_check_and_the_write_is_not_overwritten() {
+    let h = harness().await;
+    adopting(&h);
+    h.sink.writes_between("i1", &[WorkflowEvent::StatusSet("Review".into())]);
+    let report = h.sync.reconcile_now().await.unwrap();
+    assert_eq!((report.corrections, report.overtaken), (0, 1), "{report:?}");
+    assert_eq!(h.item("i1").status.as_deref(), Some("Review"));
+    assert!(h.sink.reconciled().is_empty());
+}
+
+#[tokio::test]
+async fn an_unrelated_write_between_the_check_and_the_write_only_makes_it_try_again() {
+    let h = harness().await;
+    adopting(&h);
+    h.sink.writes_between("i1", &[WorkflowEvent::Named { title: "novo".into() }]);
+    let report = h.sync.reconcile_now().await.unwrap();
+    assert_eq!((report.corrections, report.overtaken), (1, 0), "{report:?}");
+    let item = h.item("i1");
+    assert_eq!(item.status.as_deref(), Some("Done"));
+    assert_eq!(h.sink.reconciled(), [("status".into(), "adopted".into())]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_status_the_item_moves_while_the_desk_is_written_is_looked_at_again_soon() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.view.set_policy("flow", declared(json!({ "status": { "rule": "local" } })));
+    h.fake.world().tickets.insert("K-1".into(), ("Blocked".into(), false));
+    h.fake.world().overtaking = Some((h.store.clone(), domain::workflow::ItemId::from("i1"), "Review".into()));
+    let (report, _) = h.sync.tick().await.unwrap();
+    let done = report.reconciled.unwrap();
+    assert_eq!((done.corrections, done.overtaken), (1, 1), "{done:?}");
+    assert_eq!(h.fake.world().tickets["K-1"].0, "Doing", "the write was already on its way");
+    tokio::time::advance(h.sync.config().fast_poll).await;
+    let (again, _) = h.sync.tick().await.unwrap();
+    assert_eq!(again.reconciled.map(|done| done.corrections), Some(1));
+    assert_eq!(h.fake.world().tickets["K-1"].0, "Review");
+}
+
 #[tokio::test]
 async fn a_status_still_being_sent_is_not_put_back() {
     let h = harness().await;

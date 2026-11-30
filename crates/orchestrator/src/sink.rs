@@ -43,6 +43,10 @@ impl EventSink for KernelSink {
             .map_err(failed)
     }
 
+    async fn record_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool, Error> {
+        self.orchestrator()?.record_at(item, version, events).map_err(failed)
+    }
+
     async fn record(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<(), Error> {
         self.orchestrator()?.record(item, events).map_err(failed)
     }

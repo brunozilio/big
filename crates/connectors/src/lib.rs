@@ -1,4 +1,5 @@
 pub mod audit_sink;
+pub mod anchors;
 pub mod device;
 pub mod calls;
 pub mod catalog;
@@ -27,6 +28,7 @@ pub mod references;
 pub mod scripted;
 pub mod texts;
 
+pub use anchors::{Anchor, Shown};
 pub use catalog::EventSpec;
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use descriptor::{

@@ -88,6 +88,7 @@ pub struct Config {
     pub deadlines: crate::deadlines::Deadlines,
     pub watch: Arc<std::sync::OnceLock<Watch>>,
     pub focused: bool,
+    pub platform: crate::platform_events::Table,
 }
 
 impl fmt::Debug for Config {
@@ -121,6 +122,7 @@ impl Config {
             deadlines: crate::deadlines::Deadlines::from_config(),
             watch: Arc::default(),
             focused: false,
+            platform: crate::platform_events::EVENTS,
         }
     }
 

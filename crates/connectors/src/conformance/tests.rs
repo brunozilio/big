@@ -106,6 +106,26 @@ fn a_case_runs_under_its_sign_in_way_and_meets_only_that_way_s_actions() {
     );
 }
 
+const THING_ADDED: &str = r#"
+export function events() {
+  return [{ name: "things.added", capability: "things", schema: { type: "object", properties: { title: { type: "string" } } },
+    after: [{ action: ACTION, same: { "/subject": "/result/ref" } }] }];
+}
+export function poll() { return { events: [], cursor: "" }; }
+"#;
+
+#[test]
+fn an_event_that_comes_after_an_action_the_connector_lacks_is_a_finding() {
+    let mut fixture = passing();
+    fixture["events"] = json!({ "things.added": { "title": "x" } });
+    let with = |action: &str| {
+        let events = THING_ADDED.replace("ACTION", action);
+        findings(&rooted(&format!("{}{events}", LISTS.replace("EFFECTS", "[\"write\"]")), Some(fixture.clone())))
+    };
+    assert_eq!(with("\"things.add\""), Vec::<String>::new());
+    assert!(with("\"things.gone\"")[0].contains("comes after things.gone, which the connector does not offer"));
+}
+
 #[test]
 fn a_connector_whose_write_declares_no_effects_fails() {
     let found = findings(&root("[]", Some(passing())));

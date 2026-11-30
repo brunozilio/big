@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::fixture::FILE;
 use crate::catalog::EventSpec;
+use crate::descriptor::ActionSpec;
 
 fn sample_problems(spec: &EventSpec, sample: &Value) -> Vec<String> {
     let shown = &spec.name;
@@ -38,6 +39,10 @@ pub fn checked(catalog: &[EventSpec], samples: &BTreeMap<String, Value>, polls: 
     found
 }
 
+pub fn anchored(catalog: &[EventSpec], actions: &[ActionSpec], samples: &BTreeMap<String, Value>) -> Vec<String> {
+    catalog.iter().flat_map(|spec| crate::anchors::problems(spec, actions, samples.get(&spec.name))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -52,6 +57,32 @@ mod tests {
             "filters": ["kind"]
         }]);
         crate::catalog::read("acme", &declared).expect("reads").remove(0)
+    }
+
+    #[test]
+    fn an_anchor_names_an_action_and_fields_that_exist() {
+        let looked = {
+            use domain::operation::{Kind, Profile, Reversible, Risk};
+            Profile::new(vec![Kind::Read], Risk::Low, Reversible::Yes, false, false)
+        };
+        let output = json!({ "type": "object", "properties": { "ref": {} } });
+        let actions = [ActionSpec::read("desk.ticket", json!({ "properties": { "id": {} } }), output, looked)];
+        let anchored_on = |after: Value| {
+            let mut spec = spec();
+            spec.after = serde_json::from_value(json!([after])).expect("anchor");
+            let samples = BTreeMap::from([(spec.name.clone(), json!({ "title": "t" }))]);
+            anchored(&[spec], &actions, &samples)
+        };
+        let on =
+            |action: &str, event: &str, read: &str| anchored_on(json!({ "action": action, "same": { event: read } }));
+        assert!(on("desk.ticket", "/subject", "/result/ref").is_empty());
+        assert!(on("desk.ticket", "/subject", "/args/id").is_empty());
+        assert!(on("desk.gone", "/subject", "/result/ref")[0].contains("does not offer"));
+        assert!(on("desk.ticket", "/subject", "/result/key")[0].contains("does not declare"));
+        assert!(on("desk.ticket", "/subject", "/args/key")[0].contains("does not declare"));
+        assert!(on("desk.ticket", "/data/kind", "/args/id")[0].contains("sample lacks"));
+        let listed = json!({ "action": "desk.ticket", "each": "/result", "same": { "/subject": "/result/ref" } });
+        assert!(anchored_on(listed)[0].contains("is not a list"));
     }
 
     #[test]

@@ -53,6 +53,7 @@ pub use ownership::OwnedIds;
 pub use retention::{AuditForgotten, Forgotten};
 pub use roles::HeldRole;
 pub use spend::Spent;
+pub use sync::KeptEvent;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

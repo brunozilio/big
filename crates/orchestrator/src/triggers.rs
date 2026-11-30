@@ -2,8 +2,7 @@ use connectors::catalog::namespace;
 use connectors::{Connectors, ExternalEvent};
 use serde_json::{Value, json};
 
-pub const PLATFORM: [&str; 4] =
-    [crate::progress::STEP_FINISHED, crate::factory::ESCAPED, crate::factory::RECURRING, crate::schedules::KIND];
+use crate::platform_events::{EVENTS, Table, names};
 
 pub const SOURCES: (&str, &str) = ("event-sources.ts", "SOURCES");
 
@@ -19,14 +18,14 @@ pub fn source_of(connectors: &Connectors, event: &ExternalEvent) -> String {
 }
 
 pub fn platform() -> Vec<Value> {
-    PLATFORM.iter().map(|name| json!({ "name": name, "namespace": namespace(name) })).collect()
+    names(EVENTS).map(|name| json!({ "name": name, "namespace": namespace(name) })).collect()
 }
 
-pub fn checked(connectors: &Connectors, described: &Value, workflow: &str) -> Result<(), String> {
+pub fn checked(connectors: &Connectors, platform: Table, described: &Value, workflow: &str) -> Result<(), String> {
     for shape in described["workflows"].as_array().into_iter().flatten() {
         for trigger in shape["triggers"].as_array().into_iter().flatten() {
             let kind = trigger["kind"].as_str().unwrap_or_default();
-            known(connectors, kind, workflow).map_err(|why| format!("workflows/{workflow}: {why}"))?;
+            known(connectors, platform, kind, workflow).map_err(|why| format!("workflows/{workflow}: {why}"))?;
         }
     }
     Ok(())
@@ -35,12 +34,12 @@ pub fn checked(connectors: &Connectors, described: &Value, workflow: &str) -> Re
 const TYPO: usize = 2;
 const NAMESPACE_TYPO: usize = 1;
 
-fn typo_of<'a>(kind: &str, connectors: &'a Connectors) -> Option<&'a str> {
+fn typo_of<'a>(kind: &str, platform: Table, connectors: &'a Connectors) -> Option<&'a str> {
     let declared = connectors.declared().flat_map(|spec| {
         std::iter::once((spec.name.as_str(), spec.name.as_str()))
             .chain(spec.aliases.iter().map(|alias| (alias.as_str(), alias.as_str())))
     });
-    typo_among(kind, PLATFORM.into_iter().map(|name| (name, name)).chain(declared))
+    typo_among(kind, names(platform).map(|name| (name, name)).chain(declared))
 }
 
 fn typo_among<'a>(kind: &str, named: impl Iterator<Item = (&'a str, &'a str)>) -> Option<&'a str> {
@@ -53,11 +52,11 @@ fn typo_among<'a>(kind: &str, named: impl Iterator<Item = (&'a str, &'a str)>) -
     found.iter().find(|(name, _)| *name == nearest).map(|(_, suggested)| *suggested)
 }
 
-fn known(connectors: &Connectors, kind: &str, workflow: &str) -> Result<(), String> {
-    if PLATFORM.contains(&kind) || connectors.declared().any(|spec| spec.answers(kind)) {
+fn known(connectors: &Connectors, platform: Table, kind: &str, workflow: &str) -> Result<(), String> {
+    if names(platform).any(|name| name == kind) || connectors.declared().any(|spec| spec.answers(kind)) {
         return Ok(());
     }
-    match typo_of(kind, connectors) {
+    match typo_of(kind, platform, connectors) {
         Some(closest) => Err(format!("on('{kind}'): no connector declares this event; the closest is {closest}")),
         None => {
             tracing::warn!(workflow, kind, "no loaded connector declares this event; it fires only if one sends it");
