@@ -2,6 +2,7 @@ use serde_json::Value;
 
 use super::McpSources;
 use domain::Folder;
+use domain::client::ClientIdentity;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum ServerSpec {
@@ -9,11 +10,13 @@ pub enum ServerSpec {
         name: String,
         url: String,
         headers: Vec<(String, String)>,
+        client: ClientIdentity,
     },
     Sse {
         name: String,
         url: String,
         headers: Vec<(String, String)>,
+        client: ClientIdentity,
     },
     Stdio {
         name: String,
@@ -41,7 +44,19 @@ impl ServerSpec {
 
     pub fn connected(remote: &domain::mcp::RemoteMcp) -> Self {
         let bearer = remote.token.as_ref().map(|token| ("Authorization".to_owned(), format!("Bearer {token}")));
-        Self::Http { name: remote.name.clone(), url: remote.url.clone(), headers: bearer.into_iter().collect() }
+        Self::Http {
+            name: remote.name.clone(),
+            url: remote.url.clone(),
+            headers: bearer.into_iter().collect(),
+            client: remote.client.clone(),
+        }
+    }
+
+    pub fn client(&self) -> ClientIdentity {
+        match self {
+            Self::Http { client, .. } | Self::Sse { client, .. } => client.clone(),
+            Self::Stdio { .. } | Self::Script { .. } => ClientIdentity::default(),
+        }
     }
 
     pub fn signed_in(mut self, tokens: Option<&domain::credentials::McpSignIns>) -> Self {
@@ -69,7 +84,7 @@ impl std::fmt::Debug for ServerSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let keys = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>();
         match self {
-            Self::Http { name, url, headers } | Self::Sse { name, url, headers } => f
+            Self::Http { name, url, headers, .. } | Self::Sse { name, url, headers, .. } => f
                 .debug_struct(if matches!(self, Self::Sse { .. }) { "Sse" } else { "Http" })
                 .field("name", name)
                 .field("url", url)
@@ -108,6 +123,12 @@ pub fn servers(folder: Folder<'_>, sources: &McpSources) -> Vec<ServerSpec> {
 
 const OWN_PREFIX: &str = concat!(brand::command!(), "_");
 
+fn introduced(info: &Value) -> ClientIdentity {
+    ClientIdentity::read(&serde_json::json!({ "mcpClient": info }))
+        .inspect_err(|error| tracing::warn!(%error, "the clientInfo of an MCP server is left out"))
+        .unwrap_or_default()
+}
+
 pub fn parse_config(text: &str) -> Result<Vec<ServerSpec>, String> {
     let config: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let pairs = |value: &Value| -> Vec<(String, String)> {
@@ -130,11 +151,13 @@ pub fn parse_config(text: &str) -> Result<Vec<ServerSpec>, String> {
                     name,
                     url: server["url"].as_str()?.to_owned(),
                     headers: pairs(&server["headers"]),
+                    client: introduced(&server["clientInfo"]),
                 }),
                 Some("sse") => Some(ServerSpec::Sse {
                     name,
                     url: server["url"].as_str()?.to_owned(),
                     headers: pairs(&server["headers"]),
+                    client: introduced(&server["clientInfo"]),
                 }),
                 Some("stdio") | None => Some(ServerSpec::Stdio {
                     command: server["command"].as_str()?.to_owned(),
@@ -198,6 +221,7 @@ mod tests {
                 name: "tracker".into(),
                 url: "https://mcp.example.com/mcp".into(),
                 headers: vec![("X-Team".into(), "a".into())],
+                client: ClientIdentity::default(),
             }]
         );
     }

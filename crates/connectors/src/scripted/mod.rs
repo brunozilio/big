@@ -1,5 +1,6 @@
 mod bridge;
 mod host;
+mod identity;
 mod labels;
 mod polled;
 mod secrets;
@@ -20,12 +21,13 @@ pub use bridge::{Answers, Script};
 use bridge::{WRAPPER, invoke, wrapper};
 pub use host::Local;
 use host::{Kept, Online};
+use identity::{Declared as DeclaredIdentity, NamedDevice};
 use labels::Labels;
 use polled::ScriptedEvents;
 use secrets::ScriptedSecrets;
 use sessions::McpSessions;
 pub use sign_in::ScriptedSignIn;
-use sign_in::{SIGN_IN, redirect};
+use sign_in::SIGN_IN;
 use ways::Ways;
 
 use crate::catalog::{self, EventSpec};
@@ -112,13 +114,21 @@ fn script_of(
 ) -> Result<Script, String> {
     let mut given = configuration.connector(named);
     given.extend(overrides.clone());
-    let mut script = Script { modules: Arc::new(modules), data: data_of(given.clone(), configuration) };
+    let mut script = Script { modules: Arc::new(modules), data: data_of(given.clone(), configuration), identity: DeclaredIdentity::default() };
     let schema = script.invoke_here(config::EXPORT, &json!({}), Arc::new(Local)).map_err(|error| error.message)?;
     if !schema.is_null() {
         let section = config::subtable(config::SPACE, named);
         script.data["config"] = Value::Object(config::applied(&section, &schema, &given)?);
     }
+    script.identity = DeclaredIdentity::by(&script)?;
     Ok(script)
+}
+
+fn device_of(script: &Script, app: DeviceApp) -> AuthSpec {
+    match script.identity {
+        DeclaredIdentity::Product => AuthSpec::Device(app),
+        _ => AuthSpec::Steps(Stepped::new(NamedDevice { app, script: script.clone() })),
+    }
 }
 
 fn auth_of(script: &Script, key: &str, auth: &Value) -> Result<AuthSpec, String> {
@@ -126,7 +136,7 @@ fn auth_of(script: &Script, key: &str, auth: &Value) -> Result<AuthSpec, String>
     let parsed = |what: &str| format!("{key}: the {what} sign-in is not valid");
     match kind {
         "token" => serde_json::from_value::<TokenSpec>(auth.clone()).map(AuthSpec::Token).map_err(|_| parsed(kind)),
-        "device" => serde_json::from_value::<DeviceApp>(auth.clone()).map(AuthSpec::Device).map_err(|_| parsed(kind)),
+        "device" => serde_json::from_value::<DeviceApp>(auth.clone()).map(|app| device_of(script, app)).map_err(|_| parsed(kind)),
         "loopback" | "steps" => {
             let state = auth.get("state").cloned().unwrap_or(json!({}));
             let using = auth["using"].as_str().filter(|using| !using.is_empty()).unwrap_or(SIGN_IN);
@@ -270,7 +280,7 @@ impl ScriptedProvider {
     }
 
     async fn online(&self, http: &dyn Http, name: &str, input: Value) -> Result<Value, ActionError> {
-        let online = Online::pooled(http, redirect(), Arc::clone(&self.sessions), &input);
+        let online = Online::pooled(&self.script, http, Arc::clone(&self.sessions), &input)?;
         let answers = Kept::of(&self.answers, &input);
         invoke(&self.script, answers, &online, name, input).await
     }
@@ -282,6 +292,7 @@ pub fn evaluate(root: Option<&std::path::Path>, entry: &str, function: &str, inp
     let script = Script {
         modules: Arc::new(modules),
         data: json!({ "brand": { "COMMAND": brand::COMMAND }, "connectors": Configuration::built().section("connectors") }),
+        identity: DeclaredIdentity::default(),
     };
     if script.kind(function) != "function" {
         return Ok(Value::Null);
@@ -428,6 +439,10 @@ impl Provider for ScriptedProvider {
 
     fn messages(&self, language: Language) -> std::collections::BTreeMap<String, String> {
         serde_json::from_value(self.local("messages", language)).unwrap_or_default()
+    }
+
+    fn identity(&self, settings: &Value) -> Result<domain::client::ClientIdentity, ActionError> {
+        self.script.identity_with(settings)
     }
 
     fn secret_patterns(&self) -> domain::redact::Rules {

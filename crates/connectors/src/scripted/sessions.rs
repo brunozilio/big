@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use domain::client::ClientIdentity;
 use serde_json::{Value, json};
 
 use crate::error::ActionError;
@@ -14,6 +15,7 @@ pub struct Identity {
     pub connection: String,
     pub url: String,
     pub token: String,
+    pub client: ClientIdentity,
 }
 
 #[derive(Debug)]
@@ -75,7 +77,7 @@ impl McpSessions {
         if let Some(client) = self.kept(identity, Instant::now()) {
             return Ok((client, true));
         }
-        let client = Arc::new(McpClient::connect(http, &identity.url, &identity.token).await?);
+        let client = Arc::new(McpClient::connect(http, &identity.url, &identity.token, &identity.client).await?);
         self.keep(identity, &client);
         Ok((client, false))
     }

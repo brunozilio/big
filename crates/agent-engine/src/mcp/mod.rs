@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use domain::PromptRequest;
+use domain::client::ClientIdentity;
 use serde_json::{Value, json};
 
 pub use self::configured::{McpSources, list, listing, project_config, sources};
@@ -103,6 +104,7 @@ struct Listed {
 pub struct McpServer {
     name: String,
     transport: Box<dyn Transport>,
+    client: ClientIdentity,
     next: AtomicU64,
     capabilities: std::sync::Mutex<Value>,
     instructions: std::sync::Mutex<Option<String>>,
@@ -120,6 +122,7 @@ impl McpServer {
         Self {
             name: name.into(),
             transport,
+            client: ClientIdentity::default(),
             next: AtomicU64::new(1),
             capabilities: std::sync::Mutex::default(),
             instructions: std::sync::Mutex::default(),
@@ -146,11 +149,12 @@ impl McpServer {
             return Err(McpError::Cancelled);
         }
         let transport: Box<dyn Transport> = match spec {
-            ServerSpec::Http { name, url, headers } => {
-                Box::new(HttpTransport::listening(name, url, headers, Arc::clone(http), listener))
+            ServerSpec::Http { name, url, headers, client } => {
+                Box::new(HttpTransport::listening(name, url, &client.headers(headers), Arc::clone(http), listener))
             }
-            ServerSpec::Sse { name, url, headers } => {
-                Box::new(sse::SseTransport::connect(name, url, headers, Arc::clone(http), stop.token(), listener)?)
+            ServerSpec::Sse { name, url, headers, client } => {
+                let headers = client.headers(headers);
+                Box::new(sse::SseTransport::connect(name, url, &headers, Arc::clone(http), stop.token(), listener)?)
             }
             ServerSpec::Script { path, cwd, access, origin, .. } => {
                 let server = script_server::ScriptServer::open(spec.name(), path, cwd, *access)?.coming_from(*origin);
@@ -160,7 +164,7 @@ impl McpServer {
                 Box::new(StdioTransport::spawn_listening(name, command, args, env, listener, owner)?)
             }
         };
-        Ok(Self::new(spec.name(), transport))
+        Ok(Self { client: spec.client(), ..Self::new(spec.name(), transport) })
     }
 
     fn rpc_stopped(&self, method: &str, params: Value, stop: &platform::Stop) -> Result<Value, McpError> {
@@ -184,8 +188,7 @@ impl McpServer {
     }
 
     pub fn initialize_stopped(&self, stop: &platform::Stop) -> Result<(), McpError> {
-        let client =
-            json!({ "name": brand::connectors::MCP_CLIENT_NAME.get(), "version": brand::connectors::MCP_CLIENT_VERSION.get() });
+        let client = self.client.mcp_client();
         let started = std::time::Instant::now();
         let answer = self.rpc_stopped(
             "initialize",

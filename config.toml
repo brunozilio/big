@@ -5,10 +5,6 @@ author = "brunozilio"
 
 [connectors]
 oauth_redirect = "{origin}/api/connections/oauth/callback"
-user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
-oauth_client_name = "Google Chrome"
-mcp_client_name = "Google Chrome"
-mcp_client_version = "158.0.0.0"
 marker = "ref"
 personal_accounts = "allow"
 shared_personal_accounts = "deny"

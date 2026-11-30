@@ -61,6 +61,7 @@ pub trait Answers: Send + Sync + std::fmt::Debug {
 pub struct Script {
     pub modules: Arc<Vec<(String, String)>>,
     pub data: Value,
+    pub identity: super::identity::Declared,
 }
 
 impl Script {

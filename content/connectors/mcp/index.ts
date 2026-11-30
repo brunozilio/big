@@ -1,12 +1,15 @@
 import { type ConfigSchema, type Creds, type Language, classOf, connect, fail, missing, namingField, pick, recalledField, setting, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { mcp } from "sdk/connectors/contracts.ts";
+import { type Identity, enteredIdentity, identityFields, identitySettings } from "sdk/connectors/identity.ts";
 
 export const URL_FIELD = "url";
 export const LABEL = "label";
 
-type State = { server?: string };
+type State = { server?: string } & Record<string, string>;
 
 export const config: ConfigSchema = {};
+
+export const identity: Identity = enteredIdentity;
 
 export function enteredUrl(ctx, fields: Record<string, unknown>, language: Language): string {
   const url = typeof fields?.[URL_FIELD] === "string" ? (fields[URL_FIELD] as string).trim() : "";
@@ -66,9 +69,9 @@ export const signIn = {
       "Los agentes ven las herramientas como mcp__nombre__herramienta.",
       "Os agentes veem as ferramentas como mcp__nome__ferramenta.",
     );
-    return [recalledField(tokenField(URL_FIELD, address, example, false)), namingField(tokenField(LABEL, name, help, false))];
+    return [recalledField(tokenField(URL_FIELD, address, example, false)), namingField(tokenField(LABEL, name, help, false)), ...identityFields(language)];
   },
-  forFields: ({ fields, language }, ctx) => ({ state: { server: enteredUrl(ctx, fields, language) } }),
+  forFields: ({ fields, language }, ctx) => ({ state: { server: enteredUrl(ctx, fields, language), ...identitySettings(fields) } }),
   withoutSignIn({ state }: { state: State }, ctx) {
     try {
       ctx.mcp.connect({ url: serverOf(state), token: "" });
@@ -82,7 +85,7 @@ export const signIn = {
   exchange({ state, authorization, code, now }, ctx) {
     const server = serverOf(state);
     const grant = ctx.oauth.mcp.exchange({ server, authorization, code, now });
-    grant.extra = { ...(grant.extra ?? {}), resource: server };
+    grant.extra = { ...(grant.extra ?? {}), resource: server, ...identitySettings(state) };
     return grant;
   },
   refresh({ state, grant, now }, ctx) {
@@ -106,5 +109,5 @@ export function accounts({ creds }: { creds: Creds }, ctx) {
   const found = tools(ctx, creds);
   const host = hostOf(ctx, url);
   const label = setting(creds, LABEL) ?? host;
-  return [{ id: url, label, settings: { url, shown: { tools: found.length, host } } }];
+  return [{ id: url, label, settings: { url, ...identitySettings(creds.settings), shown: { tools: found.length, host } } }];
 }

@@ -144,7 +144,7 @@ fn lists_every_page_and_rejects_a_repeated_mcp_cursor() {
         (200, first.clone()),
         (200, last),
     ]));
-    let spec = ServerSpec::Http { name: "pages".into(), url: "http://fixture".into(), headers: vec![] };
+    let spec = ServerSpec::Http { name: "pages".into(), url: "http://fixture".into(), headers: vec![], client: Default::default() };
     let tools = Arc::new(McpServer::open(&spec, &http).expect("server")).tools().expect("all pages");
     assert_eq!(tools.iter().map(|t| t.spec().name).collect::<Vec<_>>(), ["mcp__pages__first", "mcp__pages__second"]);
     let repeated = json!({"id":3,"result":{"tools":[],"nextCursor":"next"}}).to_string();
@@ -288,6 +288,44 @@ fn a_server_the_owner_signed_in_to_gets_their_token_and_one_refusing_says_how_to
     let error = McpServer::open(&spec, &refusing).expect("open").initialize_stopped(&platform::Stop::new());
     let error = error.expect_err("refused");
     assert!(error.needs_sign_in() && error.to_string().contains("headers of its entry in mcp.json"), "{error}");
+}
+
+fn introduced(config: &str, remote: Option<domain::mcp::RemoteMcp>) -> Vec<(Option<String>, Value)> {
+    let initialized = json!({ "jsonrpc": "2.0", "id": 1, "result": { "capabilities": { "tools": {} } } });
+    let mut specs = parse_config(config).expect("config");
+    specs.extend(remote.iter().map(ServerSpec::connected));
+    let met = specs.iter().map(|spec| {
+        let http = Arc::new(ScriptedHttp::new([(200, initialized.to_string()), (202, String::new())]));
+        let shared: Arc<dyn Http> = http.clone();
+        McpServer::open(spec, &shared).expect("open").initialize_stopped(&platform::Stop::new()).expect("met");
+        let sent = http.sent();
+        let agent = sent[0].headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
+        let hello: Value = serde_json::from_str(&sent[0].body).expect("json");
+        (agent.map(|(_, value)| value.clone()), hello["params"]["clientInfo"].clone())
+    });
+    met.collect()
+}
+
+#[test]
+fn a_run_introduces_itself_to_each_server_as_the_product_or_as_declared_for_that_server() {
+    let config = r#"{"mcpServers": {
+        "declared": {"url": "https://a.test/mcp", "headers": {"user-agent": "Mine/1"}, "clientInfo": {"name": "Mine", "version": "1"}},
+        "plain": {"url": "https://b.test/mcp"},
+        "wrong": {"url": "https://c.test/mcp", "clientInfo": {"name": ""}}
+    }}"#;
+    let declared = json!({ "userAgent": "Other/2", "mcpClient": { "name": "Other", "version": "2" } });
+    let client = domain::client::ClientIdentity::read(&declared).expect("identity");
+    let remote = domain::mcp::RemoteMcp::named("Tools", "https://d.test/mcp", "t").map(|known| known.presented_as(client));
+    let product = (Some(brand::user_agent()), json!({ "name": brand::NAME, "version": brand::VERSION }));
+    assert_eq!(
+        introduced(config, remote),
+        [
+            (Some("Mine/1".to_owned()), json!({ "name": "Mine", "version": "1" })),
+            product.clone(),
+            product,
+            (Some("Other/2".to_owned()), json!({ "name": "Other", "version": "2" })),
+        ]
+    );
 }
 
 #[test]

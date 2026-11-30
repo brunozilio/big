@@ -2,6 +2,7 @@ pub mod agents;
 pub mod artifact;
 pub mod brief_edits;
 pub mod channel_relay;
+pub mod client;
 pub mod code_mode;
 pub mod devices;
 pub mod executable;

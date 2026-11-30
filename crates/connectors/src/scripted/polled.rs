@@ -6,7 +6,6 @@ use serde_json::json;
 use super::bridge::{Answers, Script, invoke};
 use super::host::{Kept, Online};
 use super::sessions::McpSessions;
-use super::sign_in::redirect;
 use crate::error::ActionError;
 use crate::http::Http;
 use crate::provider::{Credentials, EventBatch, EventSource, ExternalEvent};
@@ -28,7 +27,7 @@ impl EventSource for ScriptedEvents {
         watch: &[String],
     ) -> Result<EventBatch, ActionError> {
         let input = json!({ "creds": super::creds_of(creds), "cursor": cursor, "watch": watch });
-        let online = Online::pooled(http, redirect(), Arc::clone(&self.sessions), &input);
+        let online = Online::pooled(&self.script, http, Arc::clone(&self.sessions), &input)?;
         let answers = Kept::of(&self.answers, &input);
         let batch = invoke(&self.script, answers, &online, "poll", input).await?;
         let mut events = Vec::new();

@@ -30,6 +30,14 @@ fn server() -> Value {
             },
             "url": { "type": "string", "description": "The server's address (http and sse)." },
             "headers": map_of(text.clone(), "Request headers (http and sse)."),
+            "clientInfo": {
+                "type": "object",
+                "description": "How the app introduces itself to the server in the MCP handshake, instead of its own \
+                                name and version (http and sse). The User-Agent goes in headers.",
+                "properties": { "name": { "type": "string" }, "version": { "type": "string" } },
+                "required": ["name", "version"],
+                "additionalProperties": false
+            },
             "command": { "type": "string", "description": "The program to start (stdio)." },
             "args": list_of(text.clone()),
             "env": map_of(text, "Environment variables added to the process (stdio).")

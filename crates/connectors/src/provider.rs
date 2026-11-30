@@ -162,6 +162,10 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
         BTreeMap::new()
     }
 
+    fn identity(&self, _settings: &Value) -> Result<domain::client::ClientIdentity, ActionError> {
+        Ok(domain::client::ClientIdentity::default())
+    }
+
     fn secret_patterns(&self) -> domain::redact::Rules {
         domain::redact::Rules::default()
     }

@@ -42,7 +42,10 @@ fn the_person_enters_the_server_address_and_a_name_and_only_safe_addresses_pass(
     let fields = generic().0.fields(Language::Portuguese);
     let declared: Vec<(&str, bool, bool)> =
         fields.iter().map(|field| (field.name.as_str(), field.names, field.recalled)).collect();
-    assert_eq!(declared, [("url", false, true), ("label", true, false)]);
+    let identity = [("client_name", false, true), ("client_version", false, true), ("user_agent", false, true)];
+    assert_eq!(declared[..2], [("url", false, true), ("label", true, false)]);
+    assert_eq!(declared[2..], identity);
+    assert!(fields[2..].iter().all(|field| field.optional) && fields[..2].iter().all(|field| !field.optional));
     assert_eq!(loaded("mcp").descriptor().key.0, "mcp");
     assert_eq!(loaded("mcp").descriptor().capabilities, vec![Capability::from("mcp")]);
     let look = loaded("mcp").presentation(Language::Portuguese);

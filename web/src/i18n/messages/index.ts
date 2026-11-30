@@ -10,12 +10,13 @@ import blocks from './blocks'
 import editor from './editor'
 import server from './server'
 import mock from './mock'
+import mockIdentity from './mockIdentity'
 import auth from './auth'
 import run from './run'
 import routing from './routing'
 import directory from './directory'
 
-export const NAMESPACES = [common, app, settings, items, chat, plan, blocks, editor, server, mock, auth, run, routing, directory] as const
+export const NAMESPACES = [common, app, settings, items, chat, plan, blocks, editor, server, mock, mockIdentity, auth, run, routing, directory] as const
 
 type KeysOf<S> = S extends Namespace<infer N, infer T> ? `${N}.${keyof T & string}` : never
 

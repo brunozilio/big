@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use domain::client::ClientIdentity;
 use serde_json::{Value, json};
 
 use crate::error::ActionError;
@@ -116,7 +117,12 @@ fn tool_error(text: &str) -> ActionError {
 }
 
 impl McpClient {
-    pub async fn connect(http: &dyn Http, url: &str, token: &str) -> Result<McpClient, ActionError> {
+    pub async fn connect(
+        http: &dyn Http,
+        url: &str,
+        token: &str,
+        identity: &ClientIdentity,
+    ) -> Result<McpClient, ActionError> {
         let mut client = McpClient {
             url: url.to_owned(),
             token: token.to_owned(),
@@ -127,7 +133,7 @@ impl McpClient {
         let params = json!({
             "protocolVersion": PROTOCOL,
             "capabilities": {},
-            "clientInfo": { "name": brand::connectors::MCP_CLIENT_NAME.get(), "version": brand::connectors::MCP_CLIENT_VERSION.get() },
+            "clientInfo": identity.mcp_client(),
         });
         let started = std::time::Instant::now();
         let (response, _) = client.exchange(http, "initialize", params).await?;
@@ -218,7 +224,7 @@ mod tests {
                 "/mcp",
                 HttpResponse::new(200, streamed).with_header("content-type", "text/event-stream"),
             );
-        let client = McpClient::connect(&http, "https://h/mcp", "tok").await;
+        let client = McpClient::connect(&http, "https://h/mcp", "tok", &ClientIdentity::default()).await;
         let Ok(client) = client else { panic!("{client:?}") };
         assert_eq!(client.call(&http, "thing", json!({"a": 1})).await, Ok(json!({"ok": 1})));
         let sent = http.sent();
@@ -232,7 +238,7 @@ mod tests {
     #[tokio::test]
     async fn a_rejected_token_is_auth_and_a_tool_error_is_classified() {
         let http = FakeHttp::new().once(Method::Post, "/mcp", 401, r#"{"error":"invalid_token"}"#);
-        let refused = McpClient::connect(&http, "https://h/mcp", "tok").await;
+        let refused = McpClient::connect(&http, "https://h/mcp", "tok", &ClientIdentity::default()).await;
         assert_eq!(refused.map(|_| ()).map_err(|e| e.class), Err(ErrorClass::Auth));
         let failed =
             tool_value(&json!({"isError": true, "content": [{"type": "text", "text": "Issue does not exist"}]}));

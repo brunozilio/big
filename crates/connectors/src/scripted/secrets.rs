@@ -6,7 +6,6 @@ use serde_json::{Map, Value, json};
 use super::bridge::{Answers, Script, invoke};
 use super::host::{Local, Online};
 use super::sessions::McpSessions;
-use super::sign_in::redirect;
 use crate::error::ActionError;
 use crate::http::Http;
 use crate::provider::SecretSource;
@@ -40,7 +39,7 @@ impl ScriptedSecrets {
 impl SecretSource for ScriptedSecrets {
     async fn secret(&self, http: &dyn Http, reference: &str) -> Result<String, ActionError> {
         let input = json!({ "reference": reference, "environment": self.environment()? });
-        let online = Online::pooled(http, redirect(), Arc::clone(&self.sessions), &input);
+        let online = Online::pooled(&self.script, http, Arc::clone(&self.sessions), &input)?;
         let answers: Arc<dyn Answers> = Arc::new(Local);
         let value = invoke(&self.script, answers, &online, READ, input).await?;
         value.as_str().map(str::to_owned).ok_or_else(|| ActionError::decode("the secret is not text"))

@@ -7,6 +7,7 @@ use crate::contracts::{LEASE, LEASE_CALLBACK};
 use crate::http::{FakeHttp, HttpResponse, Method};
 
 mod configured;
+mod identity;
 mod labelled;
 mod mcp;
 mod microsoft;

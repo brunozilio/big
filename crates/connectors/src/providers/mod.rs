@@ -80,6 +80,10 @@ impl Provider for Shared {
         self.0.messages(language)
     }
 
+    fn identity(&self, settings: &Value) -> Result<domain::client::ClientIdentity, crate::error::ActionError> {
+        self.0.identity(settings)
+    }
+
     fn secret_patterns(&self) -> domain::redact::Rules {
         self.0.secret_patterns()
     }

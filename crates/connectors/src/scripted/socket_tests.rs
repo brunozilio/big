@@ -28,7 +28,7 @@ async fn echoing() -> String {
 #[tokio::test]
 async fn a_socket_sends_frames_and_receives_them_one_at_a_time() {
     let sockets = Sockets::default();
-    let opened = sockets.open(&json!({ "url": echoing().await, "headers": { "x-who": "me" } })).await;
+    let opened = sockets.open(&json!({ "url": echoing().await, "headers": { "x-who": "me" } }), None).await;
     let Ok(opened) = opened else { panic!("{opened:?}") };
     assert_eq!(opened["status"], 101);
     let socket = opened["socket"].clone();
@@ -50,6 +50,6 @@ async fn a_socket_sends_frames_and_receives_them_one_at_a_time() {
 
 #[tokio::test]
 async fn only_websocket_addresses_are_opened() {
-    let refused = Sockets::default().open(&json!({ "url": "https://example.com" })).await;
+    let refused = Sockets::default().open(&json!({ "url": "https://example.com" }), None).await;
     assert!(refused.is_err());
 }

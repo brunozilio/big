@@ -238,6 +238,10 @@ impl Connectors {
         Ok(Credentials::new(&connection.id, &token, settings.clone()).by(self.method(&connection.id).await))
     }
 
+    pub fn identity(&self, key: &ProviderKey, settings: &Value) -> Result<domain::client::ClientIdentity, ActionError> {
+        self.entry(key)?.provider.identity(settings)
+    }
+
     pub async fn access_token(&self, connection: &Connection) -> Result<String, ActionError> {
         let entry = self.entry(&connection.provider)?;
         self.keeper.access_token_of(&connection.id, &entry.descriptor.auth, &entry.alternatives).await

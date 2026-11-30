@@ -19,6 +19,15 @@ pub fn env(key: &str) -> String {
     format!("{ENV}_{key}")
 }
 
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn user_agent() -> String {
+    let token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    let name: String = NAME.split_whitespace().collect::<Vec<_>>().join("-");
+    let named = if !name.is_empty() && name.chars().all(token) { name.as_str() } else { COMMAND };
+    format!("{named}/{VERSION}")
+}
+
 pub fn section(name: &str) -> &'static [(&'static str, &'static str)] {
     live::section(name)
         .or_else(|| SECTIONS.iter().find(|(section, _)| *section == name).map(|(_, pairs)| *pairs))
@@ -61,6 +70,13 @@ mod tests {
             assert_eq!(image.is_png(), image.bytes.starts_with(b"\x89PNG"));
             assert_eq!(image.mime == "image/svg+xml", svg);
         }
+    }
+
+    #[test]
+    fn the_user_agent_is_the_product_and_its_version_in_characters_a_header_takes() {
+        let agent = user_agent();
+        assert!(agent.ends_with(&format!("/{VERSION}")));
+        assert!(agent.chars().all(|c| c.is_ascii_graphic()), "{agent}");
     }
 
     #[test]

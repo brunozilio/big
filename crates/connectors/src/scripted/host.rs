@@ -2,13 +2,15 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use domain::client::ClientIdentity;
 use jiff::Timestamp;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::bridge::{Answers, Waits, encoded};
+use super::bridge::{Answers, Script, Waits, encoded};
+use super::identity::Named;
 use super::sessions::{Ask, Identity, McpSessions};
 use crate::error::ActionError;
 use crate::http::{Http, HttpRequest, HttpResponse, Method, Part};
@@ -271,7 +273,8 @@ fn now_of(arguments: &Value) -> Timestamp {
 
 #[derive(Debug)]
 pub struct Online<'a> {
-    http: &'a dyn Http,
+    http: Named<'a>,
+    identity: ClientIdentity,
     redirect: String,
     sessions: Arc<McpSessions>,
     connection: String,
@@ -279,13 +282,22 @@ pub struct Online<'a> {
 }
 
 impl<'a> Online<'a> {
-    pub fn new(http: &'a dyn Http, redirect: String) -> Online<'a> {
-        Online::pooled(http, redirect, Arc::default(), &Value::Null)
-    }
-
-    pub fn pooled(http: &'a dyn Http, redirect: String, sessions: Arc<McpSessions>, input: &Value) -> Online<'a> {
+    pub fn pooled(
+        script: &Script,
+        http: &'a dyn Http,
+        sessions: Arc<McpSessions>,
+        input: &Value,
+    ) -> Result<Online<'a>, ActionError> {
+        let identity = script.identity_for(input)?;
         let connection = input["creds"]["connection"].as_str().unwrap_or_default().to_owned();
-        Online { http, redirect, sessions, connection, sockets: super::socket::Sockets::default() }
+        Ok(Online {
+            http: Named::new(http, &identity),
+            identity,
+            redirect: super::sign_in::redirect(),
+            sessions,
+            connection,
+            sockets: super::socket::Sockets::default(),
+        })
     }
 
     async fn mcp(&self, arguments: &Value, ask: Ask) -> Result<Value, ActionError> {
@@ -293,8 +305,9 @@ impl<'a> Online<'a> {
             connection: self.connection.clone(),
             url: field(arguments, "url").to_owned(),
             token: field(arguments, "token").to_owned(),
+            client: self.identity.clone(),
         };
-        self.sessions.ask(self.http, &identity, &ask).await
+        self.sessions.ask(&self.http, &identity, &ask).await
     }
 
     fn sign_in(&self, arguments: &Value) -> McpSignIn {
@@ -303,7 +316,7 @@ impl<'a> Online<'a> {
         McpSignIn {
             server: field(arguments, "server").to_owned(),
             redirect: redirect.map_or_else(|| self.redirect.clone(), str::to_owned),
-            client_name: brand::connectors::OAUTH_CLIENT_NAME.get().to_owned(),
+            client_name: self.identity.oauth_client_name(),
             scopes: scopes.map(str::to_owned).collect(),
         }
     }
@@ -332,42 +345,42 @@ impl<'a> Online<'a> {
                 self.mcp(arguments, ask).await
             }
             "mcp.connect" => self.mcp(arguments, Ask::Connect).await,
-            "socket.open" => self.sockets.open(arguments).await,
+            "socket.open" => self.sockets.open(arguments, self.identity.user_agent.as_deref()).await,
             "socket.send" => self.sockets.send(arguments).await,
             "socket.receive" => self.sockets.receive(arguments).await,
             "socket.close" => self.sockets.close(arguments).await,
             "oauth.mcp.begin" => {
                 let port = u16::try_from(arguments["port"].as_u64().unwrap_or_default()).unwrap_or_default();
-                let started = self.sign_in(arguments).begin(self.http, port).await?;
+                let started = self.sign_in(arguments).begin(&self.http, port).await?;
                 Ok(serde_json::to_value(started).unwrap_or_default())
             }
             "oauth.mcp.exchange" => {
                 let authorization: Authorization = parsed(&arguments["authorization"], "authorization")?;
                 let code = field(arguments, "code");
                 let grant =
-                    self.sign_in(arguments).exchange(self.http, &authorization, code, now_of(arguments)).await?;
+                    self.sign_in(arguments).exchange(&self.http, &authorization, code, now_of(arguments)).await?;
                 Ok(serde_json::to_value(grant).unwrap_or_default())
             }
             "oauth.mcp.refresh" => {
                 let grant: Grant = parsed(&arguments["grant"], "grant")?;
-                let fresh = self.sign_in(arguments).refresh(self.http, &grant, now_of(arguments)).await?;
+                let fresh = self.sign_in(arguments).refresh(&self.http, &grant, now_of(arguments)).await?;
                 Ok(serde_json::to_value(fresh).unwrap_or_default())
             }
             "oauth.code.begin" => {
                 let port = u16::try_from(arguments["port"].as_u64().unwrap_or_default()).unwrap_or_default();
-                let started = self.code_sign_in(arguments).begin(self.http, port).await?;
+                let started = self.code_sign_in(arguments).begin(&self.http, port).await?;
                 Ok(serde_json::to_value(started).unwrap_or_default())
             }
             "oauth.code.exchange" => {
                 let authorization: Authorization = parsed(&arguments["authorization"], "authorization")?;
                 let code = field(arguments, "code");
                 let grant =
-                    self.code_sign_in(arguments).exchange(self.http, &authorization, code, now_of(arguments)).await?;
+                    self.code_sign_in(arguments).exchange(&self.http, &authorization, code, now_of(arguments)).await?;
                 Ok(serde_json::to_value(grant).unwrap_or_default())
             }
             "oauth.code.refresh" => {
                 let grant: Grant = parsed(&arguments["grant"], "grant")?;
-                let fresh = self.code_sign_in(arguments).refresh(self.http, &grant, now_of(arguments)).await?;
+                let fresh = self.code_sign_in(arguments).refresh(&self.http, &grant, now_of(arguments)).await?;
                 Ok(serde_json::to_value(fresh).unwrap_or_default())
             }
             other => Err(ActionError::permanent(format!("the app offers no `{other}`"))),

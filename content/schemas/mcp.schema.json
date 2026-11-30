@@ -10,6 +10,23 @@
           },
           "type": "array"
         },
+        "clientInfo": {
+          "additionalProperties": false,
+          "description": "How the app introduces itself to the server in the MCP handshake, instead of its own name and version (http and sse). The User-Agent goes in headers.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
         "command": {
           "description": "The program to start (stdio).",
           "type": "string"

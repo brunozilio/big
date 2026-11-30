@@ -88,7 +88,7 @@ impl Http for Streamable {
 }
 
 fn spec() -> ServerSpec {
-    ServerSpec::Http { name: "chat".into(), url: "https://chat.example/mcp".into(), headers: Vec::new() }
+    ServerSpec::Http { name: "chat".into(), url: "https://chat.example/mcp".into(), headers: Vec::new(), client: Default::default() }
 }
 
 fn listened(server: &Arc<Streamable>) -> (McpServer, Arc<Mutex<Vec<String>>>) {

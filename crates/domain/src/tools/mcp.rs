@@ -239,6 +239,7 @@ pub struct RemoteMcp {
     pub name: String,
     pub url: String,
     pub token: Option<String>,
+    pub client: crate::client::ClientIdentity,
 }
 
 pub fn slug(label: &str) -> String {
@@ -257,7 +258,11 @@ impl RemoteMcp {
     pub fn named(label: &str, url: &str, token: &str) -> Option<Self> {
         let name = slug(label);
         let token = (!token.is_empty()).then(|| token.to_owned());
-        (!name.is_empty()).then(|| Self { name, url: url.to_owned(), token })
+        (!name.is_empty()).then(|| Self { name, url: url.to_owned(), token, client: crate::client::ClientIdentity::default() })
+    }
+
+    pub fn presented_as(self, client: crate::client::ClientIdentity) -> Self {
+        Self { client, ..self }
     }
 }
 

@@ -313,6 +313,39 @@
           "placeholder": null,
           "secret": false,
           "value": null
+        },
+        {
+          "help": "Para um servidor que só aceita certos clientes. Em branco, o app usa o próprio nome.",
+          "kind": "text",
+          "label": "Nome do cliente (opcional)",
+          "mono": true,
+          "name": "client_name",
+          "optional": true,
+          "placeholder": null,
+          "secret": false,
+          "value": null
+        },
+        {
+          "help": null,
+          "kind": "text",
+          "label": "Versão do cliente (opcional)",
+          "mono": true,
+          "name": "client_version",
+          "optional": true,
+          "placeholder": null,
+          "secret": false,
+          "value": null
+        },
+        {
+          "help": null,
+          "kind": "text",
+          "label": "User-Agent (opcional)",
+          "mono": true,
+          "name": "user_agent",
+          "optional": true,
+          "placeholder": null,
+          "secret": false,
+          "value": null
         }
       ],
       "group": "customization",

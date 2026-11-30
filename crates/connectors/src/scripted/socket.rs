@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::USER_AGENT;
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -57,7 +58,10 @@ fn message(frame: &Value) -> Result<Message, ActionError> {
     Ok(Message::Binary(bytes.into()))
 }
 
-fn request(arguments: &Value) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, ActionError> {
+fn request(
+    arguments: &Value,
+    user_agent: Option<&str>,
+) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, ActionError> {
     let url = field(arguments, "url");
     if !url.starts_with("wss://") && !url.starts_with("ws://") {
         return Err(ActionError::permanent(format!("{url} is not a websocket address")));
@@ -69,6 +73,12 @@ fn request(arguments: &Value) -> Result<tokio_tungstenite::tungstenite::handshak
         let value = HeaderValue::from_str(value.as_str().unwrap_or_default())
             .map_err(|error| ActionError::permanent(error.to_string()))?;
         request.headers_mut().insert(name, value);
+    }
+    if let Some(agent) = user_agent
+        && !request.headers().contains_key(USER_AGENT)
+    {
+        let value = HeaderValue::from_str(agent).map_err(|error| ActionError::permanent(error.to_string()))?;
+        request.headers_mut().insert(USER_AGENT, value);
     }
     Ok(request)
 }
@@ -82,8 +92,8 @@ fn gone() -> ActionError {
 }
 
 impl Sockets {
-    pub async fn open(&self, arguments: &Value) -> Result<Value, ActionError> {
-        let request = request(arguments)?;
+    pub async fn open(&self, arguments: &Value, user_agent: Option<&str>) -> Result<Value, ActionError> {
+        let request = request(arguments, user_agent)?;
         let (stream, _) = match tokio_tungstenite::connect_async(request).await {
             Ok(pair) => pair,
             Err(SocketError::Http(refused)) => {

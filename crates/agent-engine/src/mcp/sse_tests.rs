@@ -97,6 +97,7 @@ fn spec() -> ServerSpec {
         name: "legacy".into(),
         url: "https://mcp.test/sse".into(),
         headers: vec![("Authorization".into(), "Bearer t".into())],
+        client: Default::default(),
     }
 }
 

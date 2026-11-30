@@ -1,6 +1,6 @@
 import type { Agent, Model, Person, Provider, PlaceField, RepositoryKind, Usage, UsageDays, UsageLimits } from '../contract'
 import { codePicks, trackerPicks } from './picks'
-import { say } from './say'
+import { named, say } from './say'
 import { SONAR_LOGO, VERACODE_LOGO } from './security'
 import type { ConnectionState, Need } from './sim'
 
@@ -88,6 +88,9 @@ export const providers = (): MockProvider[] => [
     fields: [
       { name: 'url', label: say('mcpUrl'), kind: 'text', mono: true, help: say('mcpUrlHelp') },
       { name: 'label', label: say('name'), kind: 'text', mono: true, help: say('mcpNameHelp') },
+      { name: 'client_name', label: named('clientName'), kind: 'text', mono: true, optional: true, help: named('clientNameHelp') },
+      { name: 'client_version', label: named('clientVersion'), kind: 'text', mono: true, optional: true },
+      { name: 'user_agent', label: named('userAgent'), kind: 'text', mono: true, optional: true },
     ],
   },
   { key: 'claude', name: 'Claude', group: 'ai', description: say('yourAccount', { name: 'Claude' }), logo: 'claude', signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Claude Team · ti@acme.com.br'] },

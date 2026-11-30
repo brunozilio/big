@@ -209,7 +209,7 @@ impl ReqwestHttp {
             platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::section("network")));
         let ranges = platform::guard::ranges_of(blocked);
         let client = platform::guard::guarded(network.applied(reqwest::Client::builder()), ranges.clone())
-            .user_agent(brand::connectors::USER_AGENT.get())
+            .user_agent(brand::user_agent())
             .timeout(TIMEOUT)
             .build()
             .map_err(|error| ActionError::permanent(error.to_string()))?;
@@ -422,6 +422,33 @@ mod tests {
         let http = FakeHttp::new().once(Method::Get, "/x", 503, "down");
         let error = fetch(&http, HttpRequest::get("https://h/x")).await.err();
         assert_eq!(error.map(|e| e.class), Some(ErrorClass::Transient));
+    }
+
+    async fn greeted() -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
+        let url = format!("http://{}/x", listener.local_addr().expect("address"));
+        let heard = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("connection");
+            let mut bytes = vec![0_u8; 4096];
+            let read = stream.read(&mut bytes).await.expect("request");
+            stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await.expect("answer");
+            String::from_utf8_lossy(&bytes[..read]).to_ascii_lowercase()
+        });
+        (url, heard)
+    }
+
+    #[tokio::test]
+    async fn every_request_says_the_product_unless_it_carries_another_user_agent() {
+        let http = ReqwestHttp::new().expect("client");
+        let product = format!("user-agent: {}\r\n", brand::user_agent()).to_ascii_lowercase();
+        let (url, heard) = greeted().await;
+        assert_eq!(http.send(HttpRequest::get(&url)).await.map(|answer| answer.status), Ok(200));
+        assert!(heard.await.expect("heard").contains(&product));
+        let (url, heard) = greeted().await;
+        assert!(http.send(HttpRequest::get(&url).header("user-agent", "Other/2")).await.is_ok());
+        let said = heard.await.expect("heard");
+        assert!(said.contains("user-agent: other/2\r\n") && !said.contains(&product), "{said}");
     }
 
     #[tokio::test]

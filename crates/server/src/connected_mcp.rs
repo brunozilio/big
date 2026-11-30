@@ -21,8 +21,12 @@ pub async fn servers(store: &Store, connectors: &Connectors, owner: &str) -> Vec
     let mut found = Vec::new();
     for record in &records {
         let Some(url) = offers_mcp(record) else { continue };
-        match connectors.access_token(&connection(record)).await {
-            Ok(token) => found.extend(RemoteMcp::named(&record.label, url, &token)),
+        let reached = connection(record);
+        let token = connectors.access_token(&reached).await;
+        match token.and_then(|token| Ok((token, connectors.identity(&reached.provider, &record.settings)?))) {
+            Ok((token, client)) => {
+                found.extend(RemoteMcp::named(&record.label, url, &token).map(|remote| remote.presented_as(client)));
+            }
             Err(error) => {
                 tracing::warn!(connection = %record.id, message = %error.message, "a connected MCP server is left out of the run");
             }
@@ -106,6 +110,29 @@ mod tests {
             [
                 ("linear-prod".to_owned(), "https://linear.test/mcp".to_owned(), Some("at-1".to_owned())),
                 ("aberto".to_owned(), "http://localhost:9/mcp".to_owned(), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_reaches_each_server_with_the_identity_of_its_connection() {
+        let (store, hub) = kept().await;
+        let settings = json!({ "url": "https://picky.test/mcp", "client_name": "Other", "user_agent": "Other/2" });
+        store.save_connection(&record("m4", "Picky", &[MCP], settings)).expect("saved");
+        let id = domain::connection::ConnectionId::from("m4");
+        hub.keeper().keep(&id, &Grant::bearer("pt")).await.expect("kept");
+        let found = servers(&store, &hub, domain::principal::LOCAL_USER).await;
+        let shown: Vec<(&str, String, Value)> = found
+            .iter()
+            .map(|remote| (remote.name.as_str(), remote.client.user_agent(), remote.client.mcp_client()))
+            .collect();
+        let product = json!({ "name": brand::NAME, "version": brand::VERSION });
+        assert_eq!(
+            shown,
+            [
+                ("linear-prod", brand::user_agent(), product.clone()),
+                ("aberto", brand::user_agent(), product),
+                ("picky", "Other/2".to_owned(), json!({ "name": "Other", "version": "1.0.0" })),
             ]
         );
     }
