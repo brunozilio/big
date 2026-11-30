@@ -177,16 +177,32 @@ export interface GroupListing {
   serviceAccounts: ServiceAccount[]
 }
 
-export interface DirectoryMember {
-  person: string
-  role: GroupRole
+export interface DirectoryPage<T> {
+  items: T[]
+  next: string | null
+}
+
+export interface DirectoryAsk {
+  q?: string
+  cursor?: string
+  limit?: number
+}
+
+export interface PeopleAsk extends DirectoryAsk {
+  group?: string
+  outOf?: string
+}
+
+export interface GroupsAsk extends DirectoryAsk {
+  person?: string
+  without?: string
+  sharedBy?: string
+  unsharedBy?: string
 }
 
 export interface DirectoryGroup {
   id: string
   name: string
-  people: DirectoryMember[]
-  grantsTo: string[]
 }
 
 export interface DirectoryPerson {
@@ -194,14 +210,12 @@ export interface DirectoryPerson {
   name: string
   email: string
   external: boolean
-  sessions: number
-  groups: string[]
+  self: boolean
+  role: GroupRole | null
 }
 
-export interface Directory {
-  me: string
-  people: DirectoryPerson[]
-  groups: DirectoryGroup[]
+export interface DirectoryPersonDetail extends DirectoryPerson {
+  sessions: number
 }
 
 export interface PersonEntry {
@@ -316,15 +330,18 @@ export interface SettingsApi {
   devices(): Promise<DeviceStatus>
   pairDevice(): Promise<DevicePairing>
   forgetDevice(device: string): Promise<void>
-  directory(): Promise<Directory>
-  addDirectoryPerson(person: PersonEntry): Promise<Directory>
-  editDirectoryPerson(id: string, person: PersonEntry): Promise<Directory>
-  removeDirectoryPerson(id: string): Promise<Directory>
-  createGroup(name: string): Promise<Directory>
-  renameGroup(id: string, name: string): Promise<Directory>
-  removeGroup(id: string): Promise<Directory>
-  setGroupMember(group: string, person: string, role: GroupRole): Promise<Directory>
-  removeGroupMember(group: string, person: string): Promise<Directory>
+  directoryPeople(ask: PeopleAsk): Promise<DirectoryPage<DirectoryPerson>>
+  directoryGroups(ask: GroupsAsk): Promise<DirectoryPage<DirectoryGroup>>
+  directoryPerson(id: string): Promise<DirectoryPersonDetail>
+  directoryGroup(id: string): Promise<DirectoryGroup>
+  addDirectoryPerson(person: PersonEntry): Promise<DirectoryPersonDetail>
+  editDirectoryPerson(id: string, person: PersonEntry): Promise<DirectoryPersonDetail>
+  removeDirectoryPerson(id: string): Promise<void>
+  createGroup(name: string): Promise<DirectoryGroup>
+  renameGroup(id: string, name: string): Promise<DirectoryGroup>
+  removeGroup(id: string): Promise<void>
+  setGroupMember(group: string, person: string, role: GroupRole): Promise<void>
+  removeGroupMember(group: string, person: string): Promise<void>
   setPersonPassword(id: string, password: string): Promise<void>
   signOutPerson(id: string): Promise<void>
   groups(): Promise<GroupListing>
@@ -337,6 +354,14 @@ export interface SettingsApi {
 }
 
 const group = (id: string) => `/api/groups/${encodeURIComponent(id)}`
+
+function asked(ask: object): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(ask)) if (value !== undefined && value !== '') query.set(key, String(value))
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
 const directoryPerson = (id: string) => `/api/admin/directory/people/${encodeURIComponent(id)}`
 const directoryGroup = (id: string) => `/api/admin/directory/groups/${encodeURIComponent(id)}`
 
@@ -362,10 +387,9 @@ export const SETTINGS_ROUTES = {
   devices: '/api/relay',
   pairing: '/api/relay/pairing',
   device: (device: string) => `/api/relay/devices/${encodeURIComponent(device)}`,
-  directory: '/api/admin/directory',
-  directoryPeople: '/api/admin/directory/people',
+  directoryPeople: (ask: PeopleAsk = {}) => `/api/admin/directory/people${asked(ask)}`,
   directoryPerson,
-  directoryGroups: '/api/admin/directory/groups',
+  directoryGroups: (ask: GroupsAsk = {}) => `/api/admin/directory/groups${asked(ask)}`,
   directoryGroup,
   groupPerson: (id: string, person: string) => `${directoryGroup(id)}/people/${encodeURIComponent(person)}`,
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,

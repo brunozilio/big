@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { api } from '@/api'
-import type { DirectoryPerson } from '@/api/settingsContract'
+import type { DirectoryGroup, DirectoryPersonDetail } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
 import { Avatar } from '@/ui/display'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
-import { ConfirmRemove, messageOf, type Ops, personLabel, Picker, Section } from './directoryParts'
+import { PagedList, PagedPicker, usePaged } from './directoryPaged'
+import { ConfirmRemove, type Ops, personLabel, Section } from './directoryParts'
 
-function EditPerson({ person, ops, onDone }: { person: DirectoryPerson; ops: Ops; onDone: () => void }) {
+function EditPerson({ person, ops, onDone }: { person: DirectoryPersonDetail; ops: Ops; onDone: () => void }) {
   const t = useT()
   const [name, setName] = useState(person.name)
   const [email, setEmail] = useState(person.email)
@@ -27,10 +28,10 @@ function EditPerson({ person, ops, onDone }: { person: DirectoryPerson; ops: Ops
   )
 }
 
-function Heading({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
+function Heading({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   const t = useT()
   const [editing, setEditing] = useState(false)
-  const label = personLabel(person, ops.directory.me, t)
+  const label = personLabel(person, t)
   if (editing) return <EditPerson person={person} ops={ops} onDone={() => setEditing(false)} />
   return (
     <div className="flex flex-wrap items-center gap-2.5">
@@ -40,54 +41,51 @@ function Heading({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
         {person.email && person.email !== label && <p className="truncate text-sm text-muted">{person.email}</p>}
       </div>
       <Button size="sm" variant="ghost" icon={<Icon name="edit" size={13} />} onClick={() => setEditing(true)}>{t('directory.edit')}</Button>
-      {person.id !== ops.directory.me && <ConfirmRemove name={label} onRemove={() => void ops.run(api().removeDirectoryPerson(person.id)).then((next) => next && ops.pick(null))} />}
+      {!person.self && <ConfirmRemove name={label} onRemove={() => void ops.run(api().removeDirectoryPerson(person.id)).then((gone) => gone !== null && ops.pick(null))} />}
     </div>
   )
 }
 
-function Groups({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
+function Groups({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   const t = useT()
-  const byName = [...ops.directory.groups].sort((a, b) => a.name.localeCompare(b.name))
-  const held = byName.filter((group) => person.groups.includes(group.id))
-  const options = byName.filter((group) => !person.groups.includes(group.id)).map((group) => ({ value: group.id, label: group.name, icon: <Icon name="users" size={14} className="text-muted" /> }))
+  const paged = usePaged<DirectoryGroup>(`of-${person.id}`, '', ops.version, (ask) => api().directoryGroups({ ...ask, person: person.id }))
+  const row = (group: DirectoryGroup) => (
+    <div className="flex items-center gap-2.5 py-1.5 pl-3 pr-1.5">
+      <Icon name="users" size={15} className="text-muted" />
+      <button type="button" data-row="true" className="min-w-0 flex-1 truncate text-left text-sm text-fg hover:underline" onClick={() => ops.pick({ kind: 'group', id: group.id })}>{group.name}</button>
+      <IconButton size="sm" tooltip={t('directory.takeOut', { name: group.name })} aria-label={t('directory.takeOut', { name: group.name })} onClick={() => void ops.run(api().removeGroupMember(group.id, person.id))}>
+        <Icon name="close" size={13} />
+      </IconButton>
+    </div>
+  )
   return (
     <Section title={t('directory.personGroups')}>
-      {held.length === 0 && <p className="text-sm text-faint">{t('directory.noGroups')}</p>}
-      {held.length > 0 && (
-        <ul aria-label={t('directory.personGroups')} className="divide-y rounded-control bg-surface shadow-card">
-          {held.map((group) => (
-            <li key={group.id} className="flex items-center gap-2.5 py-1.5 pl-3 pr-1.5">
-              <Icon name="users" size={15} className="text-muted" />
-              <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-fg hover:underline" onClick={() => ops.pick({ kind: 'group', id: group.id })}>{group.name}</button>
-              <IconButton size="sm" tooltip={t('directory.takeOut', { name: group.name })} aria-label={t('directory.takeOut', { name: group.name })} onClick={() => void ops.run(api().removeGroupMember(group.id, person.id))}>
-                <Icon name="close" size={13} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Picker label={t('directory.addGroup')} options={options} onPick={(group) => void ops.run(api().setGroupMember(group, person.id, 'member'))} />
+      <PagedList paged={paged} label={t('directory.personGroups')} none={t('directory.noGroups')} className="max-h-96 divide-y rounded-control bg-surface shadow-card" row={row} />
+      <PagedPicker<DirectoryGroup>
+        source={`without-${person.id}`}
+        label={t('directory.addGroup')}
+        version={ops.version}
+        load={(ask) => api().directoryGroups({ ...ask, without: person.id })}
+        option={(group) => ({ value: group.id, label: group.name, icon: <Icon name="users" size={14} className="text-muted" /> })}
+        onPick={(group) => void ops.run(api().setGroupMember(group, person.id, 'member'))}
+      />
     </Section>
   )
 }
 
-function SignIn({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
+function SignIn({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   const t = useT()
   const [setting, setSetting] = useState(false)
   const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const refreshed = (call: Promise<void>) =>
-    call
-      .then(() => ops.run(api().directory()))
-      .then(() => {
-        setSetting(false)
-        setPassword('')
-        setError(null)
-      })
-      .catch((err: unknown) => setError(messageOf(err, t('directory.failed'))))
+  const sent = (call: Promise<void>) =>
+    void ops.run(call).then((done) => {
+      if (done === null) return
+      setSetting(false)
+      setPassword('')
+    })
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (password) void refreshed(api().setPersonPassword(person.id, password))
+    if (password) sent(api().setPersonPassword(person.id, password))
   }
   const settable = ops.passwords && !person.external && !!person.email
   if (!settable && person.sessions === 0) return null
@@ -95,7 +93,7 @@ function SignIn({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {settable && !setting && <Button size="sm" variant="ghost" onClick={() => setSetting(true)}>{t('directory.setPassword')}</Button>}
-        {person.sessions > 0 && <Button size="sm" variant="ghost" icon={<Icon name="logout" size={13} />} onClick={() => void refreshed(api().signOutPerson(person.id))}>{t('directory.signOut')}</Button>}
+        {person.sessions > 0 && <Button size="sm" variant="ghost" icon={<Icon name="logout" size={13} />} onClick={() => sent(api().signOutPerson(person.id))}>{t('directory.signOut')}</Button>}
       </div>
       {settable && setting && (
         <form onSubmit={submit} className="flex flex-wrap gap-2">
@@ -104,12 +102,11 @@ function SignIn({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
           <Button type="button" size="sm" variant="ghost" onClick={() => setSetting(false)}>{t('directory.cancel')}</Button>
         </form>
       )}
-      {error && <p className="text-sm text-danger-fg">{error}</p>}
     </div>
   )
 }
 
-export function PersonPane({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
+export function PersonPane({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   return (
     <div className="space-y-5">
       <Heading key={person.id} person={person} ops={ops} />

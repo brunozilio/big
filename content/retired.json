@@ -500,6 +500,10 @@
       "from": "route:/api/admin/directory/areas/{area}/areas/{member}",
       "to": null,
       "reason": "groups are flat: a group is no longer a member of another"
+    },
+    {
+      "from": "route:/api/admin/directory",
+      "to": "route:/api/admin/directory/people"
     }
   ]
 }

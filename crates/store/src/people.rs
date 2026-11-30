@@ -28,6 +28,7 @@ impl Store {
                 }
             }
             conn.execute("UPDATE users SET name = ?2, email = ?3 WHERE id = ?1", args![user.as_str(), name, email])?;
+            crate::directory_pages::refold_user(conn, user.as_str())?;
             Ok(true)
         })
     }
@@ -47,9 +48,5 @@ impl Store {
             conn.execute("UPDATE users SET external = 1 WHERE id = ?1", args![user.as_str()])?;
             Ok(())
         })
-    }
-
-    pub fn external_people(&self) -> Result<Vec<String>> {
-        self.read(|conn| Ok(conn.all("SELECT id FROM users WHERE external = 1", &[])?))
     }
 }

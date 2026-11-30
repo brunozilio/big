@@ -6,10 +6,12 @@ use crate::{Result, Store};
 impl Store {
     pub fn add_user(&self, wanted: &Principal, now: i64) -> Result<bool> {
         let added = self.write(|conn| {
-            Ok(conn.execute(
+            let added = conn.execute(
                 "INSERT INTO users (id, email, name, created, seen) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT DO NOTHING",
                 args![wanted.user.as_str(), crate::people::email_or_none(&wanted.email), wanted.name, now],
-            )?)
+            )?;
+            crate::directory_pages::refold_user(conn, wanted.user.as_str())?;
+            Ok(added)
         })?;
         Ok(added > 0)
     }

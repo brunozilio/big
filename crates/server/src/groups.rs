@@ -36,7 +36,7 @@ fn valid_id(text: &str) -> bool {
     (1..=64).contains(&text.chars().count()) && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn unknown_group() -> ApiError {
+pub(crate) fn unknown_group() -> ApiError {
     ApiError::missing(said("There is no such group.", "No existe ese grupo.", "Não existe esse grupo."))
 }
 
@@ -145,7 +145,7 @@ fn can_manage_group(ctx: &Ctx, person: &Principal, group: &str) -> ApiResult<()>
 }
 
 pub(crate) fn known_group(ctx: &Ctx, group: &str) -> ApiResult<()> {
-    if ctx.backend.store.group_names()?.iter().any(|(id, _)| id == group) { Ok(()) } else { Err(unknown_group()) }
+    if ctx.backend.store.group(group)?.is_some() { Ok(()) } else { Err(unknown_group()) }
 }
 
 pub async fn set_member(
@@ -175,7 +175,7 @@ pub async fn remove_member(
 }
 
 fn group_label(ctx: &Ctx, group: &str) -> ApiResult<String> {
-    Ok(ctx.backend.store.group_names()?.into_iter().find(|(id, _)| id == group).map(|(_, name)| name).unwrap_or_default())
+    Ok(ctx.backend.store.group(group)?.map(|found| found.name).unwrap_or_default())
 }
 
 pub async fn assign_service(

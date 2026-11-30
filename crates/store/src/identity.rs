@@ -77,7 +77,9 @@ impl Store {
             )?;
             let row = conn.row("SELECT id, email, name FROM users WHERE email = ?1", args![wanted.email])?;
             let row = row.ok_or_else(|| database::Error::decode("the user just written is missing"))?;
-            Ok(principal(&row)?)
+            let found = principal(&row)?;
+            crate::directory_pages::refold_user(conn, found.user.as_str())?;
+            Ok(found)
         })
     }
 

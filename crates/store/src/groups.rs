@@ -2,6 +2,7 @@ use database::{Conn, args};
 use domain::principal::UserId;
 use domain::tenancy::{GroupRole, Membership, Owner};
 
+use crate::directory_pages::refold_group;
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +38,7 @@ impl Directory {
     }
 }
 
-fn role_of(text: &str) -> database::Result<GroupRole> {
+pub(crate) fn role_of(text: &str) -> database::Result<GroupRole> {
     GroupRole::parse(text).ok_or_else(|| database::Error::decode(format!("unknown group role {text}")))
 }
 
@@ -61,27 +62,13 @@ fn load(conn: &mut dyn Conn) -> database::Result<Directory> {
     Ok(Directory { groups, members })
 }
 
-fn folded(c: char) -> Option<char> {
-    let plain = match c {
-        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        other => other,
-    };
-    plain.is_ascii_alphanumeric().then_some(plain)
-}
-
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
-    for c in name.to_lowercase().chars() {
-        match folded(c) {
-            Some(kept) => out.push(kept),
-            None if !out.ends_with('-') && !out.is_empty() => out.push('-'),
-            None => {}
+    for c in crate::directory_pages::folded(name).chars() {
+        match c {
+            c if c.is_ascii_alphanumeric() => out.push(c),
+            _ if !out.ends_with('-') && !out.is_empty() => out.push('-'),
+            _ => {}
         }
     }
     let trimmed: String = out.trim_end_matches('-').chars().take(56).collect();
@@ -110,7 +97,7 @@ impl Store {
                 "INSERT INTO directory_groups (id, name) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
                 args![id, name],
             )?;
-            Ok(())
+            Ok(refold_group(conn, id)?)
         })
     }
 
@@ -118,6 +105,7 @@ impl Store {
         self.write(|conn| {
             let id = free_id(&load(conn)?, name);
             conn.execute("INSERT INTO directory_groups (id, name) VALUES (?1, ?2)", args![id.as_str(), name])?;
+            refold_group(conn, &id)?;
             Ok(id)
         })
     }
@@ -125,7 +113,7 @@ impl Store {
     pub fn rename_group(&self, id: &str, name: &str) -> Result<()> {
         self.write(|conn| {
             conn.execute("UPDATE directory_groups SET name = ?2 WHERE id = ?1", args![id, name])?;
-            Ok(())
+            Ok(refold_group(conn, id)?)
         })
     }
 

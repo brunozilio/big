@@ -91,7 +91,8 @@ fn people_without_email_are_entries_too_and_are_edited_and_removed_cleanly() {
     assert!(store.user(&UserId("u-2".into())).expect("read").is_none());
     assert!(store.group_members("loja").expect("members").is_empty());
     assert_eq!(store.people(0).expect("people").len(), 2);
-    assert!(store.external_people().expect("external").is_empty());
+    let ana = UserId("u-1".into());
+    assert!(!store.person_entry(&ana, 1).expect("read").expect("ana").0.external);
     store.mark_external(&UserId("u-1".into())).expect("marked");
-    assert_eq!(store.external_people().expect("external"), ["u-1"]);
+    assert!(store.person_entry(&ana, 1).expect("read").expect("ana").0.external);
 }

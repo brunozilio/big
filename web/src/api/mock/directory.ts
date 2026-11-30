@@ -1,24 +1,51 @@
 import { ApiError } from '../http'
-import type { Directory, DirectoryGroup, DirectoryPerson, Group, GroupListing, ServiceAccount, SettingsApi } from '../settingsContract'
+import type { DirectoryAsk, DirectoryGroup, DirectoryPage, DirectoryPerson, DirectoryPersonDetail, Group, GroupListing, GroupRole, GroupsAsk, PeopleAsk, ServiceAccount, SettingsApi } from '../settingsContract'
 import { say } from './say'
 
 type Wait = <T>(value: () => T) => Promise<T>
 
-type Entry = Omit<DirectoryPerson, 'groups'>
+type Entry = Pick<DirectoryPersonDetail, 'id' | 'name' | 'email' | 'external' | 'sessions'>
+
+interface KeptGroup {
+  id: string
+  name: string
+  people: { person: string; role: GroupRole }[]
+  grantsTo: string[]
+}
 
 export interface DirectoryState {
   me: string
   people: Entry[]
-  groups: DirectoryGroup[]
+  groups: KeptGroup[]
   accounts: ServiceAccount[]
   made: number
 }
 
-function group(id: string, name: string, people: DirectoryGroup['people'] = [], grantsTo: string[] = []): DirectoryGroup {
+const PAGE = 50
+
+const FIRST = ['Camila', 'Carlos', 'Daniel', 'Eduarda', 'Felipe', 'Gabriela', 'Hugo', 'Isabela', 'João', 'Karina', 'Lucas', 'Marina', 'Nicolas', 'Olívia', 'Paulo', 'Rafaela', 'Sofia', 'Tiago', 'Vanessa', 'Yara']
+const LAST = ['Alves', 'Barros', 'Conceição', 'Dias', 'Esteves', 'Fonseca', 'Gomes', 'Henrique', 'Ibarra', 'Junqueira', 'Klein', 'Leal', 'Moraes', 'Nunes', 'Oliveira', 'Pires', 'Queiroz', 'Ramos', 'Santana', 'Teixeira']
+const FIELDS = ['Atendimento', 'Compras', 'Dados', 'Entregas', 'Fiscal', 'Infraestrutura', 'Jurídico', 'Logística', 'Marketing', 'Operações', 'Qualidade', 'Vendas']
+const PLACES = ['Norte', 'Sul', 'Leste', 'Oeste', 'Centro']
+
+function fold(text: string): string {
+  return text.trim().normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+function group(id: string, name: string, people: KeptGroup['people'] = [], grantsTo: string[] = []): KeptGroup {
   return { id, name, people, grantsTo }
 }
 
+function crowd(): Entry[] {
+  return FIRST.flatMap((first, i) =>
+    LAST.map((last, j) => ({ id: `u-${i}-${j}`, name: `${first} ${last}`, email: `${fold(first)}.${fold(last)}@empresa.com`, external: (i + j) % 3 === 0, sessions: (i * j) % 3 })),
+  )
+}
+
 export function initialDirectory(): DirectoryState {
+  const people = crowd()
+  const many = people.slice(0, 120).map((person, at) => ({ person: person.id, role: at % 20 === 0 ? ('lead' as const) : ('member' as const) }))
+  const squads = FIELDS.flatMap((field, i) => PLACES.map((place, j) => group(`g-${i}-${j}`, `${field} ${place}`, [{ person: 'u-caio', role: 'member' }])))
   return {
     me: 'local',
     people: [
@@ -27,11 +54,13 @@ export function initialDirectory(): DirectoryState {
       { id: 'u-bia', name: 'Bia Lima', email: 'bia@empresa.com', external: true, sessions: 1 },
       { id: 'u-caio', name: 'Caio Prado', email: 'caio@empresa.com', external: false, sessions: 0 },
       { id: 'u-davi', name: 'Davi Rocha', email: '', external: false, sessions: 0 },
+      ...people,
     ],
     groups: [
-      group('g-engenharia', 'Engenharia'),
+      group('g-engenharia', 'Engenharia', many),
       group('g-loja', 'Loja', [{ person: 'local', role: 'member' }, { person: 'u-ana', role: 'lead' }, { person: 'u-bia', role: 'member' }]),
       group('g-financeiro', 'Financeiro', [{ person: 'u-caio', role: 'lead' }], ['g-loja']),
+      ...squads,
     ],
     accounts: [
       { key: 'service:workflow:default', owner: 'group:g-loja' },
@@ -42,6 +71,52 @@ export function initialDirectory(): DirectoryState {
   }
 }
 
+function compared(a: [string, string], b: [string, string]): number {
+  const at = a[0] === b[0] ? 1 : 0
+  return a[at] < b[at] ? -1 : a[at] > b[at] ? 1 : 0
+}
+
+function paged<T extends { id: string }>(rows: T[], key: (row: T) => string, text: (row: T) => string, ask: DirectoryAsk): DirectoryPage<T> {
+  const wanted = fold(ask.q ?? '')
+  const after = ask.cursor ? (JSON.parse(ask.cursor) as [string, string]) : null
+  const spot = (row: T): [string, string] => [key(row), row.id]
+  const kept = rows
+    .filter((row) => fold(text(row)).includes(wanted) && (!after || compared(spot(row), after) > 0))
+    .sort((a, b) => compared(spot(a), spot(b)))
+  const limit = ask.limit ?? PAGE
+  const items = kept.slice(0, limit)
+  return { items, next: kept.length > limit ? JSON.stringify(spot(items[items.length - 1])) : null }
+}
+
+function detail(state: DirectoryState, entry: Entry, role: GroupRole | null = null): DirectoryPersonDetail {
+  return { ...entry, self: entry.id === state.me, role }
+}
+
+function peoplePage(state: DirectoryState, ask: PeopleAsk): DirectoryPage<DirectoryPerson> {
+  const held = new Map(state.groups.find((kept) => kept.id === (ask.group ?? ask.outOf))?.people.map((member) => [member.person, member.role]))
+  const rows = state.people.filter((entry) => (ask.group ? held.has(entry.id) : ask.outOf ? !held.has(entry.id) : true))
+  const page = paged(rows, (entry) => fold(entry.name || entry.email), (entry) => `${entry.name}\n${entry.email}`, ask)
+  return { ...page, items: page.items.map((entry) => detail(state, entry, held.get(entry.id) ?? null)) }
+}
+
+function groupsPage(state: DirectoryState, ask: GroupsAsk): DirectoryPage<DirectoryGroup> {
+  const holds = (kept: KeptGroup, person: string) => kept.people.some((member) => member.person === person)
+  const shares = state.groups.find((kept) => kept.id === (ask.sharedBy ?? ask.unsharedBy))?.grantsTo ?? []
+  const rows = state.groups.filter((kept) => {
+    if (ask.person) return holds(kept, ask.person)
+    if (ask.without) return !holds(kept, ask.without)
+    if (ask.sharedBy) return shares.includes(kept.id)
+    if (ask.unsharedBy) return kept.id !== ask.unsharedBy && !shares.includes(kept.id)
+    return true
+  })
+  const page = paged(rows, (kept) => fold(kept.name), (kept) => kept.name, ask)
+  return { ...page, items: page.items.map(shownGroup) }
+}
+
+function shownGroup(kept: KeptGroup): DirectoryGroup {
+  return { id: kept.id, name: kept.name }
+}
+
 function refused(key: 'nameNeeded' | 'personTaken' | 'cannotRemoveSelf'): ApiError {
   return new ApiError(400, 'bad_request', say(key))
 }
@@ -50,12 +125,7 @@ function missing(key: 'unknownGroup' | 'unknownPerson'): ApiError {
   return new ApiError(404, 'not_found', say(key))
 }
 
-export function snapshot(state: DirectoryState): Directory {
-  const people = state.people.map((entry) => ({ ...entry, groups: state.groups.filter((kept) => kept.people.some((member) => member.person === entry.id)).map((kept) => kept.id) }))
-  return structuredClone({ me: state.me, people, groups: state.groups })
-}
-
-export function groupOf(state: DirectoryState, id: string): DirectoryGroup {
+export function groupOf(state: DirectoryState, id: string): KeptGroup {
   const found = state.groups.find((kept) => kept.id === id)
   if (!found) throw missing('unknownGroup')
   return found
@@ -94,15 +164,16 @@ function peopleCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, Peopl
     addDirectoryPerson: (person) =>
       wait(() => {
         state.made += 1
-        state.people.push({ id: `u-novo-${state.made}`, name: named(person.name), email: emailFree(state, person.email, null), external: false, sessions: 0 })
-        return snapshot(state)
+        const made: Entry = { id: `u-novo-${state.made}`, name: named(person.name), email: emailFree(state, person.email, null), external: false, sessions: 0 }
+        state.people.push(made)
+        return detail(state, made)
       }),
     editDirectoryPerson: (id, person) =>
       wait(() => {
         const entry = personOf(state, id)
         entry.name = named(person.name)
         entry.email = emailFree(state, person.email, id)
-        return snapshot(state)
+        return detail(state, entry)
       }),
     removeDirectoryPerson: (id) =>
       wait(() => {
@@ -110,7 +181,6 @@ function peopleCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, Peopl
         personOf(state, id)
         state.people = state.people.filter((entry) => entry.id !== id)
         state.groups = state.groups.map((kept) => ({ ...kept, people: kept.people.filter((member) => member.person !== id) }))
-        return snapshot(state)
       }),
     setPersonPassword: (id) =>
       wait(() => {
@@ -129,18 +199,19 @@ function groupCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, GroupC
     createGroup: (name) =>
       wait(() => {
         state.made += 1
-        state.groups.push(group(`g-novo-${state.made}`, named(name)))
-        return snapshot(state)
+        const made = group(`g-novo-${state.made}`, named(name))
+        state.groups.push(made)
+        return shownGroup(made)
       }),
     renameGroup: (id, name) =>
       wait(() => {
-        groupOf(state, id).name = named(name)
-        return snapshot(state)
+        const found = groupOf(state, id)
+        found.name = named(name)
+        return shownGroup(found)
       }),
     removeGroup: (id) =>
       wait(() => {
         removeGroup(state, id)
-        return snapshot(state)
       }),
     setGroupMember: (id, person, role) =>
       wait(() => {
@@ -148,26 +219,27 @@ function groupCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, GroupC
         personOf(state, person)
         const known = found.people.some((member) => member.person === person)
         found.people = known ? found.people.map((member) => (member.person === person ? { person, role } : member)) : [...found.people, { person, role }]
-        return snapshot(state)
       }),
     removeGroupMember: (id, person) =>
       wait(() => {
         const found = groupOf(state, id)
         found.people = found.people.filter((member) => member.person !== person)
-        return snapshot(state)
       }),
   }
 }
 
-export function directoryApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'directory' | PeopleCalls | GroupCalls> {
+export function directoryApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'directoryPeople' | 'directoryGroups' | 'directoryPerson' | 'directoryGroup' | PeopleCalls | GroupCalls> {
   return {
-    directory: () => wait(() => snapshot(state)),
+    directoryPeople: (ask) => wait(() => peoplePage(state, ask)),
+    directoryGroups: (ask) => wait(() => groupsPage(state, ask)),
+    directoryPerson: (id) => wait(() => detail(state, personOf(state, id))),
+    directoryGroup: (id) => wait(() => shownGroup(groupOf(state, id))),
     ...peopleCalls(state, wait),
     ...groupCalls(state, wait),
   }
 }
 
-export function listedGroup(kept: DirectoryGroup): Group {
+export function listedGroup(kept: KeptGroup): Group {
   return structuredClone({ id: kept.id, name: kept.name, members: kept.people.map((member) => ({ user: member.person, role: member.role })), grantsTo: kept.grantsTo })
 }
 

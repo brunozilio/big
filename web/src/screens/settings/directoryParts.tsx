@@ -1,30 +1,32 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError } from '@/api/http'
-import type { Directory, DirectoryPerson } from '@/api/settingsContract'
+import type { DirectoryPerson } from '@/api/settingsContract'
 import { type T, useT } from '@/i18n'
 import { Button } from '@/ui/button'
-import { ChipPicker, type ChipOption } from '@/ui/chipPicker'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 
 export type Picked = { kind: 'group' | 'person'; id: string } | null
 
+export type Draft = 'group' | 'person' | null
+
 export interface Ops {
-  directory: Directory
   shared: boolean
   passwords: boolean
   picked: Picked
   pick: (picked: Picked) => void
-  run: (call: Promise<Directory>) => Promise<Directory | null>
+  draft: Draft
+  setDraft: (draft: Draft) => void
+  version: number
+  run: <R>(call: Promise<R>) => Promise<R | null>
 }
 
 export function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.message ? error.message : fallback
 }
 
-export function personLabel(person: DirectoryPerson | undefined, me: string, t: T): string {
-  if (!person) return t('directory.unnamed')
-  return person.name.trim() || person.email.trim() || (person.id === me ? t('directory.you') : t('directory.unnamed'))
+export function personLabel(person: DirectoryPerson, t: T): string {
+  return person.name.trim() || person.email.trim() || (person.self ? t('directory.you') : t('directory.unnamed'))
 }
 
 export function NameForm({ label, initial = '', submit, onCancel, onSave }: { label: string; initial?: string; submit: string; onCancel: () => void; onSave: (name: string) => void }) {
@@ -53,11 +55,6 @@ export function ConfirmRemove({ name, onRemove }: { name: string; onRemove: () =
       <Button size="sm" variant="danger" onClick={onRemove}>{t('directory.confirmRemove', { name })}</Button>
     </span>
   )
-}
-
-export function Picker({ label, options, onPick, leading }: { label: string; options: ChipOption[]; onPick: (value: string) => void; leading?: ReactNode }) {
-  if (options.length === 0) return null
-  return <ChipPicker<string> value="" options={options} onChange={onPick} label={label} placeholder={label} empty={label} look="field" size="sm" leading={leading ?? <Icon name="plus" size={13} />} />
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

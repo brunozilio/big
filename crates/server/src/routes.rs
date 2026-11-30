@@ -29,11 +29,10 @@ fn groups() -> Router<Ctx> {
 fn directory() -> Router<Ctx> {
     use crate::directory as d;
     Router::new()
-        .route("/api/admin/directory", get(d::list))
-        .route("/api/admin/directory/people", post(d::add_person))
-        .route("/api/admin/directory/people/{id}", patch(d::edit_person).delete(d::remove_person))
-        .route("/api/admin/directory/groups", post(d::create_group))
-        .route("/api/admin/directory/groups/{group}", patch(d::rename_group).delete(d::remove_group))
+        .route("/api/admin/directory/people", get(d::people).post(d::add_person))
+        .route("/api/admin/directory/people/{id}", get(d::person).patch(d::edit_person).delete(d::remove_person))
+        .route("/api/admin/directory/groups", get(d::groups).post(d::create_group))
+        .route("/api/admin/directory/groups/{group}", get(d::group).patch(d::rename_group).delete(d::remove_group))
         .route("/api/admin/directory/groups/{group}/people/{person}", put(d::set_member).delete(d::remove_member))
 }
 

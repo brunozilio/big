@@ -8,17 +8,6 @@ use domain::routing_rules::{AiRule, Run, read_fields};
 use serde_json::{Value, json};
 use support::World;
 
-fn group<'a>(directory: &'a Value, name: &str) -> &'a Value {
-    directory["groups"].as_array().and_then(|groups| groups.iter().find(|group| group["name"] == name)).expect("group")
-}
-
-fn person<'a>(directory: &'a Value, name: &str) -> &'a Value {
-    directory["people"]
-        .as_array()
-        .and_then(|people| people.iter().find(|person| person["name"] == name))
-        .expect("person")
-}
-
 fn id(value: &Value) -> String {
     value["id"].as_str().expect("id").to_owned()
 }
@@ -28,82 +17,104 @@ async fn local_world() -> World {
     World::new().await
 }
 
+const PEOPLE: &str = "/api/admin/directory/people";
+const GROUPS: &str = "/api/admin/directory/groups";
+
+async fn named(world: &World, path: &str, name: &str) -> String {
+    let (status, made) = world.send(Method::POST, path, Some(json!({ "name": name }))).await;
+    assert_eq!((status, made["name"].as_str()), (StatusCode::OK, Some(name)), "{made}");
+    id(&made)
+}
+
+async fn listed(world: &World, path: &str) -> Vec<String> {
+    let page = world.get(path).await;
+    page["items"].as_array().expect("items").iter().map(id).collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn locally_people_are_created_edited_and_removed_and_the_local_person_is_listed() {
     let world = local_world().await;
-    let listed = world.get("/api/admin/directory").await;
-    assert_eq!(listed["me"], LOCAL_USER, "{listed}");
-    assert!(listed["people"].as_array().expect("people").iter().any(|person| person["id"] == LOCAL_USER), "{listed}");
-    let (status, made) =
-        world.send(Method::POST, "/api/admin/directory/people", Some(json!({ "name": "Ana Souza" }))).await;
-    assert_eq!(status, StatusCode::OK, "{made}");
-    let ana = id(person(&made, "Ana Souza"));
+    let page = world.get(PEOPLE).await;
+    assert_eq!((page["items"][0]["id"].as_str(), page["items"][0]["self"].as_bool()), (Some(LOCAL_USER), Some(true)), "{page}");
+    let ana = named(&world, PEOPLE, "Ana Souza").await;
     assert!(ana.starts_with("u-"), "{ana}");
-    let (status, refused) = world.send(Method::POST, "/api/admin/directory/people", Some(json!({ "name": " " }))).await;
+    let (status, refused) = world.send(Method::POST, PEOPLE, Some(json!({ "name": " " }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    let (status, with_login) = world
-        .send(
-            Method::POST,
-            "/api/admin/directory/people",
-            Some(json!({ "name": "Bia", "email": "bia@example.com", "password": "senha-boa-123" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{with_login}");
-    assert_eq!(person(&with_login, "Bia")["external"], false, "{with_login}");
-    assert!(person(&with_login, "Bia").get("password").is_none(), "{with_login}");
-    let path = format!("/api/admin/directory/people/{ana}");
-    let (status, taken) =
-        world.send(Method::PATCH, &path, Some(json!({ "name": "Ana", "email": "bia@example.com" }))).await;
+    let bia = json!({ "name": "Bia", "email": "bia@example.com", "password": "senha-boa-123" });
+    let (status, made) = world.send(Method::POST, PEOPLE, Some(bia)).await;
+    assert_eq!((status, &made["external"]), (StatusCode::OK, &json!(false)), "{made}");
+    assert!(made.get("password").is_none(), "{made}");
+    let path = format!("{PEOPLE}/{ana}");
+    let (status, taken) = world.send(Method::PATCH, &path, Some(json!({ "name": "Ana", "email": "bia@example.com" }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{taken}");
-    let (status, edited) =
-        world.send(Method::PATCH, &path, Some(json!({ "name": "Ana", "email": "ana@example.com" }))).await;
-    assert_eq!((status, person(&edited, "Ana")["email"].as_str()), (StatusCode::OK, Some("ana@example.com")));
-    let (status, removed) = world.send(Method::DELETE, &path, None).await;
-    assert_eq!(status, StatusCode::OK, "{removed}");
-    assert!(!removed.to_string().contains(&ana), "{removed}");
-    let (status, _) = world.send(Method::DELETE, &format!("/api/admin/directory/people/{LOCAL_USER}"), None).await;
+    let (status, edited) = world.send(Method::PATCH, &path, Some(json!({ "name": "Ana", "email": "ana@example.com" }))).await;
+    assert_eq!((status, edited["email"].as_str()), (StatusCode::OK, Some("ana@example.com")), "{edited}");
+    assert_eq!(world.get(&path).await["name"], "Ana");
+    let (status, _) = world.send(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = world.send(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = world.send(Method::DELETE, &format!("{PEOPLE}/{LOCAL_USER}"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-}
-
-async fn payments(world: &World) -> (String, String) {
-    let path = "/api/admin/directory/groups";
-    let (status, made) = world.send(Method::POST, path, Some(json!({ "name": "Pagamentos" }))).await;
-    assert_eq!(status, StatusCode::OK, "{made}");
-    let payments = id(group(&made, "Pagamentos"));
-    let (_, made) = world.send(Method::POST, "/api/admin/directory/people", Some(json!({ "name": "Caio" }))).await;
-    (payments, id(person(&made, "Caio")))
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn locally_a_group_gets_a_member_whose_role_changes_and_is_renamed_and_deleted() {
     let world = local_world().await;
-    let (payments, caio) = payments(&world).await;
-    let member = format!("/api/admin/directory/groups/{payments}/people/{caio}");
-    let (status, joined) = world.send(Method::PUT, &member, Some(json!({ "role": "member" }))).await;
-    assert_eq!(status, StatusCode::OK, "{joined}");
-    assert_eq!(person(&joined, "Caio")["groups"], json!([payments]), "{joined}");
-    let (status, promoted) = world.send(Method::PUT, &member, Some(json!({ "role": "lead" }))).await;
-    assert_eq!(status, StatusCode::OK, "{promoted}");
-    assert_eq!(group(&promoted, "Pagamentos")["people"], json!([{ "person": caio, "role": "lead" }]), "{promoted}");
+    let (payments, caio) = (named(&world, GROUPS, "Pagamentos").await, named(&world, PEOPLE, "Caio").await);
+    let member = format!("{GROUPS}/{payments}/people/{caio}");
+    let members = format!("{PEOPLE}?group={payments}");
+    for role in ["member", "lead"] {
+        let (status, _) = world.send(Method::PUT, &member, Some(json!({ "role": role }))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let page = world.get(&members).await;
+        assert_eq!((page["items"][0]["id"].as_str(), page["items"][0]["role"].as_str()), (Some(caio.as_str()), Some(role)));
+    }
+    assert_eq!(listed(&world, &format!("{GROUPS}?person={caio}")).await, [payments.as_str()]);
+    assert!(listed(&world, &format!("{GROUPS}?without={caio}")).await.is_empty());
+    assert_eq!(listed(&world, &format!("{PEOPLE}?outOf={payments}")).await, [LOCAL_USER]);
     let (status, refused) = world.send(Method::PUT, &member, Some(json!({ "role": "boss" }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    let path = format!("/api/admin/directory/groups/{payments}");
+    let path = format!("{GROUPS}/{payments}");
     let (status, renamed) = world.send(Method::PATCH, &path, Some(json!({ "name": "Cobrança" }))).await;
-    assert_eq!((status, id(group(&renamed, "Cobrança"))), (StatusCode::OK, payments));
-    let (status, left) = world.send(Method::DELETE, &member, None).await;
-    assert_eq!(status, StatusCode::OK, "{left}");
-    assert_eq!(person(&left, "Caio")["groups"], json!([]), "{left}");
-    let (status, gone) = world.send(Method::DELETE, &path, None).await;
-    assert_eq!((status, &gone["groups"]), (StatusCode::OK, &json!([])), "{gone}");
+    assert_eq!((status, id(&renamed), renamed["name"].as_str()), (StatusCode::OK, payments.clone(), Some("Cobrança")));
+    let (status, _) = world.send(Method::DELETE, &member, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(listed(&world, &members).await.is_empty());
+    let (status, _) = world.send(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = world.send(Method::DELETE, &path, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_directory_is_read_in_pages_and_searched_on_the_server() {
+    let world = local_world().await;
+    for n in 0..9 {
+        named(&world, GROUPS, &format!("Operações {n}")).await;
+    }
+    named(&world, GROUPS, "Loja").await;
+    let mut seen: Vec<String> = Vec::new();
+    let mut path = format!("{GROUPS}?q=OPERACOES&limit=4");
+    let mut pages = 0;
+    loop {
+        let page = world.get(&path).await;
+        pages += 1;
+        seen.extend(page["items"].as_array().expect("items").iter().map(|item| item["name"].as_str().expect("name").to_owned()));
+        let Some(next) = page["next"].as_str() else { break };
+        let cursor: String = next.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        path = format!("{GROUPS}?q=OPERACOES&limit=4&cursor={cursor}");
+    }
+    assert_eq!((pages, seen), (3, (0..9).map(|n| format!("Operações {n}")).collect::<Vec<_>>()));
+    let (status, _) = world.send(Method::GET, &format!("{GROUPS}?cursor=x"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_routing_rule_on_a_group_matches_its_direct_members() {
     let world = local_world().await;
-    let (payments, caio) = payments(&world).await;
-    let member = format!("/api/admin/directory/groups/{payments}/people/{caio}");
+    let (payments, caio) = (named(&world, GROUPS, "Pagamentos").await, named(&world, PEOPLE, "Caio").await);
+    let member = format!("{GROUPS}/{payments}/people/{caio}");
     world.send(Method::PUT, &member, Some(json!({ "role": "member" }))).await;
     let fields = read_fields(&json!([{ "key": "group", "fact": "person.groups", "values": "groups" }]));
     let run = Run { owner: Some(&caio), item: None, role: None, provider: None, agent: None };

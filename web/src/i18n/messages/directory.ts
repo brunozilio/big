@@ -44,6 +44,9 @@ export default namespace(
     accountWorkflow: 'Fluxo {name}',
     accountAgent: 'Agente {name}',
     failed: 'Não foi possível salvar.',
+    none: 'Nada encontrado',
+    loadFailed: 'Não foi possível carregar.',
+    retry: 'Tentar de novo',
     pick: 'Escolha um grupo ou pessoa',
   },
   {
@@ -88,6 +91,9 @@ export default namespace(
     accountWorkflow: 'Workflow {name}',
     accountAgent: 'Agent {name}',
     failed: 'Could not save.',
+    none: 'Nothing found',
+    loadFailed: 'Could not load.',
+    retry: 'Try again',
     pick: 'Pick a group or a person',
   },
   {
@@ -132,6 +138,9 @@ export default namespace(
     accountWorkflow: 'Flujo {name}',
     accountAgent: 'Agente {name}',
     failed: 'No se pudo guardar.',
+    none: 'Nada encontrado',
+    loadFailed: 'No se pudo cargar.',
+    retry: 'Reintentar',
     pick: 'Elige un grupo o una persona',
   },
 )

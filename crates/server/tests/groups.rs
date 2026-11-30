@@ -433,11 +433,16 @@ async fn in_shared_mode_only_an_administrator_writes_the_directory_and_who_signs
     let (status, _) =
         send(&world, &ana, Method::POST, "/api/admin/directory/groups", Some(json!({ "name": "X" }))).await;
     assert_eq!(status, 403);
+    for path in ["people", "groups", "people/ana"] {
+        let (status, _) = send(&world, &ana, Method::GET, &format!("/api/admin/directory/{path}"), None).await;
+        assert_eq!(status, 403, "{path} is read by administrators only");
+    }
     let (status, made) = send(&world, &boss, Method::POST, "/api/admin/directory/people", Some(new_person)).await;
     assert_eq!(status, 200, "{made}");
-    let listed = made["people"].as_array().cloned().unwrap_or_default();
-    assert!(listed.iter().any(|person| person["email"] == "ana@example.com"), "{made}");
-    assert!(!listed.iter().any(|person| person["id"] == "local"), "{made}");
+    let (_, page) = send(&world, &boss, Method::GET, "/api/admin/directory/people", None).await;
+    let listed = page["items"].as_array().cloned().unwrap_or_default();
+    assert!(listed.iter().any(|person| person["email"] == "ana@example.com"), "{page}");
+    assert!(!listed.iter().any(|person| person["id"] == "local"), "{page}");
     let caio = Principal { user: UserId("other".into()), email: "caio@example.com".into(), name: String::new() };
     let signed_in = world.store.ensure_user(&caio, 1).expect("signed in");
     assert_eq!(signed_in.name, "Caio");

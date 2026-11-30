@@ -382,6 +382,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN external INTEGER NOT NULL DEFAULT 0;
     UPDATE users SET external = 1 WHERE id IN (SELECT \"user\" FROM user_roles WHERE source = 'sso');
 ",
+    "
+    ALTER TABLE users ADD COLUMN sort_key TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN search TEXT NOT NULL DEFAULT '';
+    ALTER TABLE directory_groups ADD COLUMN sort_key TEXT NOT NULL DEFAULT '';
+    CREATE INDEX users_in_order ON users (sort_key, id);
+    CREATE INDEX directory_groups_in_order ON directory_groups (sort_key, id);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
@@ -411,6 +418,7 @@ const ORDERED: [&str; 4] = ["connections", "applications", "factory_findings", "
 
 pub fn migrate(database: &Database) -> database::Result<()> {
     database.migrate("store_schema", MIGRATIONS)?;
+    database.write(crate::directory_pages::fold_what_was_written_before)?;
     if database.dialect() != Dialect::Sqlite {
         return database.write(guarded_on_postgres);
     }
@@ -465,8 +473,10 @@ mod tests {
         assert_eq!(store.owner_of("connection", "c-1").expect("owner"), "group:loja");
         assert_eq!(store.service_owner("service:workflow:x").expect("service"), Some("group:loja".to_owned()));
         assert_eq!(store.grants_from("group:eng").expect("grants"), ["group:loja"]);
+        let search = crate::directory_pages::Search { text: "ANA".into(), limit: 5, ..Default::default() };
+        let within = crate::directory_pages::PeopleIn::Group("loja");
+        assert_eq!(store.people_page(within, &search).expect("found").items.len(), 1, "older people are found too");
         let book = store.ai_routing(&domain::routing_rules::Upgrade::default()).expect("rules");
         assert_eq!(book.rules[0].when[0].field, "group");
-        assert!(store.external_people().expect("external").is_empty());
     }
 }

@@ -1,18 +1,18 @@
 mod groups;
 
-pub use groups::{create_group, remove_group, remove_member, rename_group, set_member};
+pub use groups::{create_group, group, groups, remove_group, remove_member, rename_group, set_member};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Extension, Json};
 use domain::principal::{Principal, UserId, normalized_login};
-use domain::tenancy::Owner;
+use domain::tenancy::GroupRole;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use store::Store;
-use store::groups::{Directory, Group};
+use store::directory_pages::{Cursor, Entry, GroupsIn, Page, PeopleIn, Search};
 
-use crate::error::{ApiError, ApiResult, json as reply, said};
+use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::state::Ctx;
 
 #[derive(Deserialize)]
@@ -41,55 +41,111 @@ pub fn ensure_local(store: &Store) {
     }
 }
 
-fn person_json(directory: &Directory, person: &store::Person, external: &[String]) -> Value {
-    let principal = &person.principal;
-    let groups: Vec<String> =
-        directory.memberships(&principal.user).into_iter().map(|membership| membership.group).collect();
+fn entry_json(entry: &Entry, me: &Principal) -> Value {
     json!({
-        "id": principal.user,
-        "name": principal.name,
-        "email": principal.email,
-        "external": external.iter().any(|id| id == principal.user.as_str()),
-        "sessions": person.sessions,
-        "groups": groups,
+        "id": entry.principal.user,
+        "name": entry.principal.name,
+        "email": entry.principal.email,
+        "external": entry.external,
+        "self": entry.principal.user == me.user,
+        "role": entry.role.map(GroupRole::key),
     })
 }
 
-fn group_json(store: &Store, directory: &Directory, group: &Group) -> ApiResult<Value> {
-    let people: Vec<Value> = directory
-        .members
-        .iter()
-        .filter(|member| member.group == group.id)
-        .map(|member| json!({ "person": member.user, "role": member.role.key() }))
-        .collect();
-    let grants_to: Vec<String> = store
-        .grants_from(&Owner::Group(group.id.clone()).key())?
-        .into_iter()
-        .filter_map(|key| match Owner::parse(&key) {
-            Some(Owner::Group(to)) => Some(to),
-            _ => None,
-        })
-        .collect();
-    Ok(json!({ "id": group.id, "name": group.name, "people": people, "grantsTo": grants_to }))
+fn person_reply(ctx: &Ctx, user: &UserId, me: &Principal) -> ApiResult<Response> {
+    let found = ctx.backend.store.person_entry(user, crate::auth::settings::now())?;
+    let (entry, sessions) = found.ok_or_else(crate::auth::no_person)?;
+    let mut shown = entry_json(&entry, me);
+    shown["sessions"] = json!(sessions);
+    Ok(reply(shown))
 }
 
-pub fn document(ctx: &Ctx, me: &Principal) -> ApiResult<Value> {
+fn bad_page() -> ApiError {
+    ApiError::bad(said("That page does not exist.", "Esa página no existe.", "Essa página não existe."))
+}
+
+fn size(text: &str, fallback: usize) -> usize {
+    text.trim().parse().ok().filter(|size| *size > 0).unwrap_or(fallback)
+}
+
+pub fn limit_of(asked: Option<usize>, page: &str, most: &str) -> usize {
+    let page = size(page, 50);
+    asked.unwrap_or(page).clamp(1, size(most, page).max(page))
+}
+
+fn cursor_of(text: &str) -> ApiResult<Option<Cursor>> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let (key, id): (String, String) = serde_json::from_str(text).map_err(|_| bad_page())?;
+    Ok(Some(Cursor { key, id }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Asked {
+    q: String,
+    cursor: String,
+    limit: Option<usize>,
+    group: Option<String>,
+    out_of: Option<String>,
+    person: Option<String>,
+    without: Option<String>,
+    shared_by: Option<String>,
+    unshared_by: Option<String>,
+}
+
+impl Asked {
+    fn search(&self) -> ApiResult<Search> {
+        let limit = limit_of(self.limit, brand::directory::PAGE, brand::directory::MOST_PAGE);
+        Ok(Search { text: self.q.clone(), after: cursor_of(&self.cursor)?, limit })
+    }
+
+    fn people(&self) -> PeopleIn<'_> {
+        match (&self.group, &self.out_of) {
+            (Some(group), _) => PeopleIn::Group(group),
+            (None, Some(group)) => PeopleIn::OutOf(group),
+            (None, None) => PeopleIn::Directory,
+        }
+    }
+
+    fn groups(&self) -> GroupsIn<'_> {
+        if let Some(person) = &self.person {
+            return GroupsIn::Of(person);
+        }
+        if let Some(person) = &self.without {
+            return GroupsIn::Without(person);
+        }
+        if let Some(group) = &self.shared_by {
+            return GroupsIn::SharedBy(group);
+        }
+        self.unshared_by.as_deref().map_or(GroupsIn::Directory, GroupsIn::UnsharedBy)
+    }
+}
+
+fn page_json<T>(page: Page<T>, shown: impl Fn(&T) -> Value) -> Response {
+    let items: Vec<Value> = page.items.iter().map(shown).collect();
+    let next = page.next.map(|cursor| json!([cursor.key, cursor.id]).to_string());
+    reply(json!({ "items": items, "next": next }))
+}
+
+pub async fn people(
+    State(ctx): State<Ctx>,
+    Extension(me): Extension<Principal>,
+    Query(asked): Query<Asked>,
+) -> ApiResult<Response> {
     let store = &ctx.backend.store;
     ensure_local(store);
-    let directory = store.directory()?;
-    let external = store.external_people()?;
-    let people: Vec<Value> = store
-        .people(crate::auth::settings::now())?
-        .iter()
-        .map(|person| person_json(&directory, person, &external))
-        .collect();
-    let groups: Vec<Value> =
-        directory.groups.iter().map(|group| group_json(store, &directory, group)).collect::<ApiResult<_>>()?;
-    Ok(json!({ "me": me.user, "people": people, "groups": groups }))
+    let page = store.people_page(asked.people(), &asked.search()?)?;
+    Ok(page_json(page, |entry| entry_json(entry, &me)))
 }
 
-pub async fn list(State(ctx): State<Ctx>, Extension(me): Extension<Principal>) -> ApiResult<Response> {
-    Ok(reply(document(&ctx, &me)?))
+pub async fn person(
+    State(ctx): State<Ctx>,
+    Extension(me): Extension<Principal>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    person_reply(&ctx, &UserId(id), &me)
 }
 
 fn named(name: &str) -> ApiResult<&str> {
@@ -129,7 +185,7 @@ pub async fn add_person(
         store.set_password(&user, &hash, now)?;
     }
     tracing::info!(target: "audit", user = %user, "directory.person_added");
-    Ok(reply(document(&ctx, &me)?))
+    person_reply(&ctx, &user, &me)
 }
 
 pub async fn edit_person(
@@ -146,7 +202,7 @@ pub async fn edit_person(
         return Err(crate::auth::taken());
     }
     tracing::info!(target: "audit", user = %user, "directory.person_edited");
-    Ok(reply(document(&ctx, &me)?))
+    person_reply(&ctx, &user, &me)
 }
 
 pub async fn remove_person(
@@ -166,5 +222,27 @@ pub async fn remove_person(
     store.user(&user)?.ok_or_else(crate::auth::no_person)?;
     store.remove_person(&user)?;
     tracing::info!(target: "audit", user = %user, "directory.person_removed");
-    Ok(reply(document(&ctx, &me)?))
+    Ok(done())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_size_comes_from_the_configuration_and_is_never_past_its_most() {
+        assert_eq!(limit_of(None, "30", "80"), 30);
+        assert_eq!(limit_of(Some(500), "30", "80"), 80);
+        assert_eq!(limit_of(Some(0), "30", "80"), 1);
+        assert_eq!(limit_of(None, "x", ""), 50);
+    }
+
+    #[test]
+    fn a_cursor_reads_back_and_a_made_up_one_is_refused() {
+        let told = json!(["ana \"x\"", "u-1"]).to_string();
+        let read = cursor_of(&told).ok().flatten();
+        assert_eq!(read, Some(Cursor { key: "ana \"x\"".into(), id: "u-1".into() }));
+        assert!(cursor_of("7").is_err());
+        assert!(matches!(cursor_of(""), Ok(None)));
+    }
 }
