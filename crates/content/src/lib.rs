@@ -38,7 +38,7 @@ pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use graphs::modules_from;
 pub use scopes::{
-    Roots, layer_aliases, layer_base, layer_candidates, layer_tables, scope_of, scoped, scoped_modules, script_candidates,
+    Roots, layer_base, layer_candidates, layer_tables, scope_of, scoped, scoped_modules, script_candidates,
     unscoped,
 };
 pub use modules::{

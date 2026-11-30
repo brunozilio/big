@@ -146,19 +146,18 @@ impl Resources {
     }
 
     pub fn find(&self, path: &str) -> Option<Resource> {
-        let candidates: Vec<(&str, &str)> = content::layer_aliases(path).into_iter().map(|file| (path, file)).collect();
-        self.first(&candidates)
+        self.first(&[path])
     }
 
-    fn first(&self, candidates: &[(&str, &str)]) -> Option<Resource> {
+    fn first(&self, candidates: &[&str]) -> Option<Resource> {
         for (origin, dir) in &self.layers {
-            for (path, candidate) in candidates {
-                if let Some(text) = content::user_text(Some(dir), candidate) {
+            for path in candidates {
+                if let Some(text) = content::user_text(Some(dir), path) {
                     return Some(Resource { path: (*path).to_owned(), origin: *origin, text });
                 }
             }
         }
-        candidates.iter().find_map(|(path, _)| {
+        candidates.iter().find_map(|path| {
             (self.builtin)(path).map(|text| Resource { path: (*path).to_owned(), origin: Origin::Builtin, text })
         })
     }
@@ -169,7 +168,7 @@ impl Resources {
 
     pub fn agent(&self, name: &str) -> Option<Resource> {
         let paths: Vec<String> = agent_file::EXTENSIONS.iter().map(|ext| format!("agents/{name}.{ext}")).collect();
-        let candidates: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), path.as_str())).collect();
+        let candidates: Vec<&str> = paths.iter().map(String::as_str).collect();
         let found = self.first(&candidates)?;
         let modules = || crate::bundle::Layers(self).modules(&[&found.path]);
         match agent_file::markdown_from(&found.path, &found.text, modules, &self.runs_from(&found)) {

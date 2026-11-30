@@ -9,13 +9,7 @@ const ENTRY: &str = "&entry=";
 const SPLIT: char = ',';
 const NEAR: char = '@';
 const SDK: &str = "sdk";
-const OVERRIDABLE: &str = "views/";
 const SCRIPT_EXTENSIONS: [&str; 2] = ["ts", "js"];
-
-pub fn layer_aliases(path: &str) -> Vec<&str> {
-    let alias = path.strip_prefix("sdk/").filter(|rest| rest.starts_with(OVERRIDABLE));
-    [Some(path), alias].into_iter().flatten().collect()
-}
 
 pub fn script_candidates(base: &str) -> Vec<String> {
     let named = Path::new(base).extension().is_some_and(|ext| ext == "ts" || ext == "js" || ext == "mjs");
@@ -52,9 +46,7 @@ pub struct Roots(pub Vec<PathBuf>);
 
 impl Source for Roots {
     fn text(&self, path: &str) -> Option<String> {
-        let aliases = layer_aliases(path);
-        let layered =
-            self.0.iter().find_map(|dir| aliases.iter().find_map(|candidate| super::user_text(Some(dir), candidate)));
+        let layered = self.0.iter().find_map(|dir| super::user_text(Some(dir), path));
         layered.or_else(|| super::builtin_text(path))
     }
 
