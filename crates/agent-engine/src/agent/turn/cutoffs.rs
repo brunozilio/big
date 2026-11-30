@@ -21,7 +21,7 @@ impl Agent<'_> {
         }
         turn.reminders.observe(&calls);
         let said = replied(turn.history, reply.message);
-        turn.counted.observe(reply.usage, turn.history.len());
+        turn.counted.observe(&reply.usage, turn.history.len());
         if reply.stop != StopReason::MaxTokens {
             turn.cutoffs.answered();
         }

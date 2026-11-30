@@ -1,6 +1,6 @@
 use crate::RunGate;
 use crate::model::{BoxFuture, CancellationToken, ModelApi, ModelError, OnDelta, Reply, TurnRequest};
-use domain::billing::{Basis, Cost, ModelUsage};
+use domain::billing::{Basis, Cost, ModelUsage, TokenRates};
 use domain::origin::Attribution;
 use domain::{EngineEvent, ModelProvider};
 use llm_providers::model::Cache;
@@ -70,7 +70,7 @@ impl Metered {
             calls(request, reply);
         }
         let served = self.served(request, reply);
-        let u = reply.usage;
+        let u = &reply.usage;
         let provider = crate::providers::find(served.provider);
         let mut usage = ModelUsage {
             model: served.model.clone(),
@@ -79,6 +79,7 @@ impl Metered {
             cache_read: u.cache_read,
             cache_write: u.cache_write,
             searches: u.searches,
+            modalities: (!u.modalities.is_empty()).then(|| Box::new(u.modalities.clone())),
             ..ModelUsage::default()
         };
         usage.way = domain::billing::UsageWay::of(&served.way, None);
@@ -143,12 +144,33 @@ pub fn estimate(provider: &str, usage: &ModelUsage, on: llm_providers::Day) -> O
 pub fn estimate_cached(provider: &str, usage: &ModelUsage, cache: Cache, on: llm_providers::Day) -> Option<f64> {
     let provider = crate::providers::all().into_iter().find(|known| known.id() == provider)?;
     let way = usage.way_key();
-    let searched = llm_providers::search_price(provider, way, &usage.model, on)
-        .map_or(0.0, |price| domain::billing::searches_cost(price, usage.searches));
+    let searched =
+        llm_providers::search_price(provider, way, &usage.model, on).map_or(0.0, |price| price.cost(usage.searches));
     let prompt = usage.input + usage.cache_read + usage.cache_write;
     let asked = llm_providers::Asked { prompt_tokens: prompt, cache, on };
-    llm_providers::priced_way(provider, way, &usage.model, asked)
-        .map(|rate| rate.estimate(usage.input, usage.output, usage.cache_read, usage.cache_write) + searched)
+    let text = llm_providers::priced_way(provider, way, &usage.model, asked)?;
+    let of = |modality: &str| llm_providers::priced_modality(provider, way, (&usage.model, modality), asked);
+    Some(tokens_cost(usage, text, of) + searched)
+}
+
+fn tokens_cost(usage: &ModelUsage, text: TokenRates, of: impl Fn(&str) -> Option<TokenRates>) -> f64 {
+    let (mut input, mut output, mut cache_read) = (usage.input, usage.output, usage.cache_read);
+    let mut cost = 0.0;
+    let take = |left: &mut u64, wanted: u64| {
+        let taken = wanted.min(*left);
+        *left -= taken;
+        taken
+    };
+    for (name, tokens) in usage.modalities.iter().flat_map(|found| found.iter()) {
+        let Some(rates) = of(name) else { continue };
+        let own = [
+            take(&mut input, tokens.input),
+            take(&mut output, tokens.output),
+            take(&mut cache_read, tokens.cache_read),
+        ];
+        cost += rates.estimate(own[0], own[1], own[2], 0);
+    }
+    cost + text.estimate(input, output, cache_read, usage.cache_write)
 }
 
 fn spent_by(agent: Option<usize>, usage: ModelUsage) -> EngineEvent {
@@ -319,6 +341,33 @@ mod tests {
         let (now, batched) = (cost_of(false), cost_of(true));
         assert!(now > 0.0);
         assert!((batched - now * 0.5).abs() < 1e-12, "{batched} vs {now}");
+    }
+
+    #[test]
+    fn a_call_s_searches_and_the_tokens_of_a_modality_are_charged_by_their_own_prices() {
+        crate::providers::install_testing();
+        let way = llm_providers::testing::METERED_WAY;
+        let audio = domain::billing::ModalityTokens { input: 400_000, ..Default::default() };
+        let usage = |searches: u64, modality: &str| ModelUsage {
+            model: "keyed-too:model-b".into(),
+            input: 1_000_000,
+            searches,
+            way: domain::billing::UsageWay::of(way, None),
+            modalities: Some(Box::new([(modality.to_owned(), audio)].into())),
+            ..ModelUsage::default()
+        };
+        let cost = |searches, modality| {
+            let usd = estimate("keyed-too", &usage(searches, modality), llm_providers::today()).expect("priced");
+            (usd * 1000.0).round() as u64
+        };
+        assert_eq!(cost(0, "image"), 1_000, "a modality without prices is charged as text");
+        assert_eq!(cost(0, "audio"), 600 + 1_200);
+        assert_eq!(cost(3, "image"), 1_250, "a search charged per prompt counts once a call");
+        let more = domain::billing::ModalityTokens { input: 9_000_000, ..Default::default() };
+        let beyond =
+            ModelUsage { modalities: Some(Box::new([("audio".to_owned(), more)].into())), ..usage(0, "audio") };
+        let usd = estimate("keyed-too", &beyond, llm_providers::today()).expect("priced");
+        assert!((usd - 3.0).abs() < 1e-9, "a modality never counts more than the call's own tokens: {usd}");
     }
 
     #[derive(Default)]

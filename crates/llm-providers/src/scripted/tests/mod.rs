@@ -64,7 +64,7 @@ export function ways() { return [{ key: "sub", holder: "person" },
         None,
         "the way's own table replaces the provider's"
     );
-    let searched = |way: &str| crate::search_price(&loaded, way, "m-1", crate::today());
+    let searched = |way: &str| crate::search_price(&loaded, way, "m-1", crate::today()).map(|price| price.micro);
     assert_eq!((searched("api_key"), searched("sub")), (Some(30_000), None), "a way's table can charge per search");
     assert_eq!(crate::ways::shown_name(&loaded, "api_key").as_deref(), Some("Two Way API"));
     assert_eq!(crate::ways::shown_name(&loaded, "sub"), None);

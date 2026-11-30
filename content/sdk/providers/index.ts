@@ -20,9 +20,11 @@ export type Model = {
   capabilities?: Record<string, unknown> | null;
 };
 export type CacheWrite = number | { long?: number; short?: number };
-export type Rates = { input: number; output: number; cacheRead: number; cacheWrite: CacheWrite };
+export type ModalityRates = { input?: number; output?: number; cacheRead?: number };
+export type Rates = { input: number; output: number; cacheRead: number; cacheWrite: CacheWrite; modalities?: Record<string, ModalityRates> };
+export type SearchUnit = "query" | "prompt";
 export type Tier = Rates & { above: number };
-export type Price = Rates & { tiers: Tier[]; laterDiscount?: number; search?: number; from?: string };
+export type Price = Rates & { tiers: Tier[]; laterDiscount?: number; search?: number; searchPer?: SearchUnit; from?: string };
 export type Prices = Record<string, Price | Price[]>;
 export type Basis = "subscription" | "api";
 export type WayUsage = { name?: string; prices?: Prices; priceDate?: string };
@@ -51,7 +53,9 @@ export const usd = (input: number, output: number, cacheRead: number, cacheWrite
 
 export const from = (day: string, price: Price): Price => ({ ...price, from: day });
 
-export const searched = (usdPerSearch: number, price: Price): Price => ({ ...price, search: usdPerSearch });
+export const searched = (usdPerSearch: number, price: Price, per: SearchUnit = "query"): Price => ({ ...price, search: usdPerSearch, searchPer: per });
+
+export const modal = <R extends Rates>(modality: string, own: ModalityRates, rates: R): R => ({ ...rates, modalities: { ...rates.modalities, [modality]: own } });
 
 export function priceOn(prices: Prices, model: string, day: string): Price | undefined {
   const listed = prices[model];
@@ -360,6 +364,7 @@ export type Turn = {
   conversation: string;
   kept: { value: unknown; sent: number } | null;
 };
+export type ModalityTokens = { input?: number; output?: number; cache_read?: number };
 export type Framing = "sse" | "ndjson" | "binary" | "raw";
 export type EncodeInput = { turn: Turn; model: Model | null; config: Config; base: string };
 export type Encoded = { url: string; headers: Headers; body: string | object; state?: unknown; framing?: Framing };
@@ -374,7 +379,7 @@ export type TurnEvent =
   | { type: "tool_input"; name: string; piece: string }
   | { type: "searching"; id: string; query: string }
   | { type: "searched"; id: string; found: string }
-  | { type: "usage"; input?: number; output?: number; cache_read?: number; cache_write?: number; searches?: number }
+  | { type: "usage"; input?: number; output?: number; cache_read?: number; cache_write?: number; searches?: number; modalities?: Record<string, ModalityTokens> }
   | { type: "stop"; reason: Stop }
   | { type: "served"; model: string }
   | { type: "keep"; value: unknown }

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 const MICROS: f64 = 1_000_000.0;
@@ -110,6 +112,27 @@ pub fn searches_cost(micro_per_search: u64, searches: u64) -> f64 {
     (u128::from(micro_per_search) * u128::from(searches)) as f64 / 1_000_000.0
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModalityTokens {
+    #[serde(default)]
+    pub input: u64,
+    #[serde(default)]
+    pub output: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+}
+
+pub type Modalities = BTreeMap<String, ModalityTokens>;
+
+pub fn add_modalities(into: &mut Modalities, more: &Modalities) {
+    for (name, tokens) in more {
+        let kept = into.entry(name.clone()).or_default();
+        kept.input += tokens.input;
+        kept.output += tokens.output;
+        kept.cache_read += tokens.cache_read;
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelUsage {
     pub model: String,
@@ -119,6 +142,8 @@ pub struct ModelUsage {
     pub cache_write: u64,
     #[serde(default)]
     pub searches: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modalities: Option<Box<Modalities>>,
     pub estimated_cost_usd: Option<f64>,
     pub basis: String,
     pub price_date: String,
@@ -173,6 +198,9 @@ impl SessionUsage {
         kept.cache_read += call.cache_read;
         kept.cache_write += call.cache_write;
         kept.searches += call.searches;
+        if let Some(more) = &call.modalities {
+            add_modalities(kept.modalities.get_or_insert_default(), more);
+        }
         kept.estimated_cost_usd = match (kept.estimated_cost_usd, call.estimated_cost_usd) {
             (None, None) => None,
             (kept, call) => Some(kept.unwrap_or(0.0) + call.unwrap_or(0.0)),
@@ -228,6 +256,7 @@ mod tests {
             cache_read,
             cache_write: 0,
             searches: 1,
+            modalities: None,
             estimated_cost_usd: cost,
             basis: String::new(),
             price_date: String::new(),
@@ -257,6 +286,23 @@ mod tests {
         session.add(&call("opus", 1, 0, Some(0.01)));
         session.add(&call("opus", 1, 0, Some(0.01)));
         assert_eq!(session.models[0].searches, 2);
+    }
+
+    #[test]
+    fn the_tokens_of_each_modality_add_up_and_stay_out_of_the_record_when_there_are_none() {
+        let heard = |input: u64| ModelUsage {
+            modalities: Some(Box::new([("audio".to_owned(), ModalityTokens { input, output: 1, cache_read: 2 })].into())),
+            ..call("m", 100, 0, None)
+        };
+        let mut session = SessionUsage::default();
+        session.add(&call("m", 1, 0, None));
+        session.add(&heard(10));
+        session.add(&heard(20));
+        let audio = session.models[0].modalities.as_ref().and_then(|found| found.get("audio").copied());
+        assert_eq!(audio, Some(ModalityTokens { input: 30, output: 2, cache_read: 4 }));
+        let written = |usage: &ModelUsage| serde_json::to_value(usage).expect("json");
+        assert!(written(&call("m", 1, 0, None)).get("modalities").is_none());
+        assert_eq!(serde_json::from_value::<ModelUsage>(written(&heard(10))).expect("back"), heard(10));
     }
 
     #[test]

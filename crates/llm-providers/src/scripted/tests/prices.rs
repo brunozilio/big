@@ -29,3 +29,20 @@ export function provider() {
     assert_eq!(crate::Provider::search_price(&plain), None);
     assert_eq!(crate::later_discount(&plain, "tiny-1", crate::today()), None);
 }
+
+#[test]
+fn the_sdk_declares_the_search_unit_and_the_prices_of_a_modality() {
+    let declared = r#"import { modal, searched, usd } from "sdk/providers/index.ts";
+export function provider() {
+  return { id: "heard", name: "Heard", prices: {
+    "m": searched(0.035, modal("audio", { input: 1 }, usd(0.3, 2.5, 0.03, 0)), "prompt"),
+    "n": searched(0.014, usd(1, 2, 0.1, 0)) } };
+}"#;
+    let heard = super::fixture("heard", &[("index.ts", declared)]);
+    let cost = |model: &str| crate::search_price(&heard, "", model, crate::today()).map(|price| price.cost(2));
+    assert_eq!((cost("m"), cost("n")), (Some(0.035), Some(0.028)));
+    let asked = crate::Asked::today(0, Cache::Short);
+    let audio = crate::priced_modality(&heard, "", ("heard:m", "audio"), asked).expect("priced");
+    assert_eq!((audio.input, audio.output, audio.cache_read), (1_000_000, 2_500_000, 30_000));
+    assert_eq!(crate::priced_modality(&heard, "", ("heard:n", "audio"), asked), None);
+}

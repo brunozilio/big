@@ -21,7 +21,7 @@ impl Agent<'_> {
                 told(turn.history, message);
                 Next::AskModel
             }
-            None => Next::Done(Ok(turn.usage)),
+            None => Next::Done(Ok(std::mem::take(&mut turn.usage))),
         })
     }
 

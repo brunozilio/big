@@ -35,7 +35,7 @@ impl Agent<'_> {
             return Err(Ending::Failed(ModelError::Provider(why)));
         }
         if handed_off {
-            return Ok(Next::Done(Ok(turn.usage)));
+            return Ok(Next::Done(Ok(std::mem::take(&mut turn.usage))));
         }
         Ok(Next::AskModel)
     }

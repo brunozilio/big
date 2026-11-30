@@ -134,13 +134,15 @@ pub enum StopReason {
     PauseTurn,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Usage {
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
     pub searches: u64,
+    #[serde(default, skip_serializing_if = "domain::billing::Modalities::is_empty")]
+    pub modalities: domain::billing::Modalities,
 }
 
 impl Usage {
@@ -154,6 +156,7 @@ impl Usage {
         self.cache_read += other.cache_read;
         self.cache_write += other.cache_write;
         self.searches += other.searches;
+        domain::billing::add_modalities(&mut self.modalities, &other.modalities);
     }
 }
 
@@ -222,8 +225,8 @@ mod tests {
 
     #[test]
     fn usage_adds_up() {
-        let mut total = Usage { input: 1, output: 2, cache_read: 3, cache_write: 4, searches: 0 };
-        total.add(Usage { input: 1, output: 1, cache_read: 1, cache_write: 1, searches: 0 });
+        let mut total = Usage { input: 1, output: 2, cache_read: 3, cache_write: 4, ..Usage::default() };
+        total.add(Usage { input: 1, output: 1, cache_read: 1, cache_write: 1, ..Usage::default() });
         assert_eq!(total.prompt(), 2 + 4 + 5);
         assert_eq!(total.output, 3);
     }

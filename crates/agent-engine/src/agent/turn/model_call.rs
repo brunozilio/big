@@ -31,7 +31,7 @@ impl Agent<'_> {
         match self.answered(&request, &mut shown) {
             Ok(reply) => {
                 turn.fallback.succeeded();
-                turn.usage.add(reply.usage);
+                turn.usage.add(reply.usage.clone());
                 Ok(Next::Replied(Box::new(Exchange { request, reply })))
             }
             Err(error) => self.recovered(turn, &request, error, &shown),

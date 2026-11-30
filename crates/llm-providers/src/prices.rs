@@ -23,6 +23,43 @@ pub struct Rates {
     pub output: f64,
     pub cache_read: f64,
     pub cache_write: CacheWrite,
+    #[serde(default)]
+    pub modalities: BTreeMap<String, ModalityRates>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModalityRates {
+    #[serde(default)]
+    pub input: Option<f64>,
+    #[serde(default)]
+    pub output: Option<f64>,
+    #[serde(default)]
+    pub cache_read: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchUnit {
+    #[default]
+    Query,
+    Prompt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchPrice {
+    pub micro: u64,
+    pub per: SearchUnit,
+}
+
+impl SearchPrice {
+    pub fn cost(self, searches: u64) -> f64 {
+        let units = match self.per {
+            SearchUnit::Query => searches,
+            SearchUnit::Prompt => searches.min(1),
+        };
+        domain::billing::searches_cost(self.micro, units)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -56,6 +93,8 @@ pub struct Price {
     pub later_discount: Option<f64>,
     #[serde(default)]
     pub search: Option<f64>,
+    #[serde(default)]
+    pub search_per: SearchUnit,
     #[serde(default, deserialize_with = "effective")]
     pub from: Option<Day>,
 }
@@ -102,8 +141,28 @@ impl Prices {
         self.price(model, on).map(|price| price.rates(prompt_tokens, cache))
     }
 
-    pub fn search(&self, model: &str, on: Day) -> Option<u64> {
-        self.price(model, on)?.search.filter(|usd| *usd >= 0.0).map(micro)
+    pub fn search(&self, model: &str, on: Day) -> Option<SearchPrice> {
+        let price = self.price(model, on)?;
+        let usd = price.search.filter(|usd| *usd >= 0.0)?;
+        Some(SearchPrice { micro: micro(usd), per: price.search_per })
+    }
+
+    pub fn modality(
+        &self,
+        model: &str,
+        modality: &str,
+        (prompt_tokens, cache): (u64, Cache),
+        on: Day,
+    ) -> Option<TokenRates> {
+        let rates = self.price(model, on)?.due(prompt_tokens);
+        let own = rates.modalities.iter().find(|(name, _)| name.trim().eq_ignore_ascii_case(modality))?.1;
+        let text = rates.micro(cache);
+        Some(TokenRates {
+            input: own.input.map_or(text.input, micro),
+            output: own.output.map_or(text.output, micro),
+            cache_read: own.cache_read.map_or(text.cache_read, micro),
+            cache_write: text.cache_write,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -113,8 +172,12 @@ impl Prices {
 
 impl Price {
     pub fn rates(&self, prompt_tokens: u64, cache: Cache) -> TokenRates {
+        self.due(prompt_tokens).micro(cache)
+    }
+
+    fn due(&self, prompt_tokens: u64) -> &Rates {
         let chosen = self.tiers.iter().filter(|tier| prompt_tokens > tier.above).map(|tier| &tier.rates).next_back();
-        chosen.unwrap_or(&self.rates).micro(cache)
+        chosen.unwrap_or(&self.rates)
     }
 }
 

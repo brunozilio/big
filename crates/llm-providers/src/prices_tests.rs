@@ -25,11 +25,42 @@ fn a_dated_price_takes_over_on_its_day_and_the_latest_one_due_is_used() {
     assert_eq!(input("m", "2027-01-01"), Some(4_000_000));
     assert_eq!(input("later", "2026-11-30"), None, "a model priced only from a later day is not priced before it");
     assert_eq!(input("later", "2026-12-01"), Some(3_000_000));
-    assert_eq!(prices.search("m", day("2026-11-30")), Some(14_000));
+    assert_eq!(prices.search("m", day("2026-11-30")), Some(SearchPrice { micro: 14_000, per: SearchUnit::Query }));
     assert_eq!(prices.search("m", day("2026-12-01")), None, "each dated price declares its own search charge");
     let wrong: Result<Prices, _> =
         serde_json::from_value(serde_json::json!({ "m": [{ "from": "December", "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0 }] }));
     assert!(wrong.is_err(), "a day that is not YYYY-MM-DD is refused");
+}
+
+#[test]
+fn a_search_is_charged_per_query_or_once_per_prompt_as_the_price_declares() {
+    let prices = declared(serde_json::json!({
+        "query": { "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0, "search": 0.014 },
+        "prompt": { "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0, "search": 0.035, "searchPer": "prompt" },
+    }));
+    let cost = |model: &str, searches| prices.search(model, day("2026-11-30")).map(|price| price.cost(searches));
+    assert_eq!((cost("query", 0), cost("query", 3)), (Some(0.0), Some(0.042)));
+    assert_eq!((cost("prompt", 0), cost("prompt", 1), cost("prompt", 3)), (Some(0.0), Some(0.035), Some(0.035)));
+    let wrong: Result<Prices, _> = serde_json::from_value(serde_json::json!({
+        "m": { "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0, "search": 1, "searchPer": "hour" },
+    }));
+    assert!(wrong.is_err(), "an unknown unit is refused instead of charged as another one");
+}
+
+#[test]
+fn a_modality_takes_its_own_prices_and_the_text_ones_where_it_declares_none() {
+    let prices = declared(serde_json::json!({
+        "m": { "input": 0.25, "output": 1.5, "cacheRead": 0.025, "cacheWrite": 0,
+            "modalities": { "Audio": { "input": 0.5, "cacheRead": 0.05 } },
+            "tiers": [{ "above": 1_000, "input": 1, "output": 2, "cacheRead": 0.1, "cacheWrite": 0,
+                "modalities": { "audio": { "input": 4 } } }] },
+    }));
+    let rates = |modality: &str, prompt| prices.modality("m", modality, (prompt, Cache::Short), day("2026-11-30"));
+    let audio = rates("audio", 1_000).map(|rates| (rates.input, rates.output, rates.cache_read));
+    assert_eq!(audio, Some((500_000, 1_500_000, 50_000)));
+    assert_eq!(rates("audio", 1_001).map(|rates| (rates.input, rates.cache_read)), Some((4_000_000, 100_000)));
+    assert_eq!(rates("image", 0), None, "a modality without prices is charged as text");
+    assert_eq!(prices.modality("other", "audio", (0, Cache::Short), day("2026-11-30")), None);
 }
 
 #[test]

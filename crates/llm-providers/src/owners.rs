@@ -3,7 +3,7 @@ use domain::billing::TokenRates;
 
 use crate::Provider;
 use crate::model::Cache;
-use crate::prices::Day;
+use crate::prices::{Day, SearchPrice, SearchUnit};
 
 pub fn owns<P: Provider + ?Sized>(provider: &P, model: &str) -> bool {
     let model = bare(model).to_ascii_lowercase();
@@ -63,12 +63,27 @@ pub fn priced_way(provider: &dyn Provider, way: &str, model: &str, asked: Asked)
     }
 }
 
-pub fn search_price(provider: &dyn Provider, way: &str, model: &str, on: Day) -> Option<u64> {
+pub fn priced_modality(
+    provider: &dyn Provider,
+    way: &str,
+    (model, modality): (&str, &str),
+    asked: Asked,
+) -> Option<TokenRates> {
+    let size = (asked.prompt_tokens, asked.cache);
+    let (section, prices, named) = match way_table(provider, way) {
+        Some(prices) => (format!("{}_{}", provider.id(), way.trim()), prices, model.to_owned()),
+        None => (provider.id().to_owned(), provider.prices(), provider.price_name(model)),
+    };
+    let overridden = crate::prices::overridden(&section, &named, asked.prompt_tokens).is_some();
+    if overridden { None } else { prices.modality(&named, modality, size, asked.on) }
+}
+
+pub fn search_price(provider: &dyn Provider, way: &str, model: &str, on: Day) -> Option<SearchPrice> {
     let declared = match way_table(provider, way) {
         Some(prices) => prices.search(model, on),
         None => provider.prices().search(&provider.price_name(model), on),
     };
-    declared.or_else(|| provider.search_price())
+    declared.or_else(|| provider.search_price().map(|micro| SearchPrice { micro, per: SearchUnit::Query }))
 }
 
 pub fn price_date(provider: &dyn Provider, way: &str) -> String {
