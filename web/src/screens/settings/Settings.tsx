@@ -4,7 +4,7 @@ import { api } from '@/api'
 import type { BrandingPatch, Language, OutputStyle, Theme } from '@/api/contract'
 import { errorText, setBranding, useStore } from '@/api/store'
 import { SETTINGS_GROUPS, tabShown, type SettingsTab } from '@/app/settingsNav'
-import { useAdmin } from '@/api/me'
+import { useAdmin, useCan } from '@/api/me'
 import { cn } from '@/ui/cn'
 import { Card, GridSkeleton, ListSkeleton } from '@/ui/display'
 import { SegmentedControl, Select } from '@/ui/form'
@@ -23,6 +23,7 @@ const MemoryView = lazy(() => import('./Memory').then((m) => ({ default: m.Memor
 const PermissionsView = lazy(() => import('./Permissions').then((m) => ({ default: m.PermissionsView })))
 const UsageView = lazy(() => import('./Usage').then((m) => ({ default: m.UsageView })))
 const LibraryView = lazy(() => import('./Library').then((m) => ({ default: m.LibraryView })))
+const AuditView = lazy(() => import('./Audit').then((m) => ({ default: m.AuditView })))
 const AiProvidersView = lazy(() => import('./AiProviders').then((m) => ({ default: m.AiProvidersView })))
 const PeopleView = lazy(() => import('./People').then((m) => ({ default: m.PeopleView })))
 
@@ -32,7 +33,7 @@ export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTa
       <SettingsNav tab={tab} onTab={onTab} />
       <FadeIn key={tab} className="min-w-0">
         <Suspense fallback={<ListSkeleton />}>
-          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
+          {tab === 'connections' ? <ConnectionsView onConnect={onConnect} /> : tab === 'ai' ? <AiProvidersView onConnect={onConnect} /> : tab === 'devices' ? <DevicesView /> : tab === 'permissions' ? <PermissionsView /> : tab === 'memory' ? <MemoryView /> : tab === 'applications' ? <ApplicationsView /> : tab === 'usage' ? <UsageView /> : tab === 'audit' ? <AuditView /> : tab === 'account' ? <AccountPanel /> : tab === 'people' ? <PeopleView /> : tab === 'library' ? <LibraryView /> : <CustomView />}
         </Suspense>
       </FadeIn>
     </div>
@@ -41,6 +42,7 @@ export function SettingsView({ tab, onTab, onConnect }: { tab: SettingsTab; onTa
 
 function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
   const admin = useAdmin()
+  const author = useCan('author')
   const t = useT()
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -48,7 +50,7 @@ function SettingsNav({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab)
   }, [tab])
   return (
     <nav ref={nav} aria-label={t('app.settings')} className="no-scrollbar -mx-5 mb-6 flex gap-1 overflow-x-auto border-b px-5 pb-2 md:sticky md:top-6 md:mx-0 md:mb-0 md:flex-col md:gap-5 md:self-start md:overflow-visible md:border-b-0 md:px-0 md:pb-0">
-      {SETTINGS_GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((value) => tabShown(value, admin)) })).filter((group) => group.tabs.length > 0).map((group) => (
+      {SETTINGS_GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((value) => tabShown(value, admin, author)) })).filter((group) => group.tabs.length > 0).map((group) => (
         <div key={group.key} role="group" aria-label={t(`app.settingsGroup_${group.key}`)} className="contents md:block">
           <p aria-hidden className="mb-1 hidden px-2.5 text-xs font-medium text-faint md:block">{t(`app.settingsGroup_${group.key}`)}</p>
           <div className="contents md:flex md:flex-col md:gap-0.5">

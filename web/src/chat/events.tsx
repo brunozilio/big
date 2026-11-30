@@ -11,6 +11,7 @@ import { Icon, type IconName } from '@/ui/icon'
 import { AnimatePresence, Collapse, IconSwap, motion, tween } from '@/ui/motion'
 import { Tooltip } from '@/ui/overlay'
 import { JobBadge, LiveDot, StopJobButton } from './jobs'
+import { ModelLine, modelNotice } from './modelNotice'
 import { NoticeLine, NoticeMessage } from './Notices'
 import { parseNotices, statusNotice } from './noticeText'
 
@@ -262,6 +263,8 @@ export const StatusLine = memo(function StatusLine({ event }: { event: Ev<'statu
   if (notice) return <BackgroundDone notice={notice} />
   const sent = statusNotice(event.text)
   if (sent) return <NoticeLine notice={sent} />
+  const model = modelNotice(event.text)
+  if (model) return <ModelLine notice={model} />
   if (event.status !== 'error') return <p className="pl-9 text-sm text-muted">{event.text}</p>
   return (
     <p className="flex items-center gap-3.5 text-sm text-muted">

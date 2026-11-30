@@ -286,6 +286,7 @@ export function mockApi(options: MockOptions = {}): Api {
       const target = step && isStepId(step) ? step : 'develop'
       rerunFrom(it.id, target)
     }),
+    kill: (id) => wait(() => cancelItem(findItem(id).id)),
     cancel: (id) => wait(() => cancelItem(findItem(id).id)),
     baseBranches: () => wait(() => ({ branches: ['main', 'release'], default: 'main' })),
     chooseBase: (id) => wait(() => rerunFrom(findItem(id).id, 'develop')),

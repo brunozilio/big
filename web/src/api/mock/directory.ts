@@ -1,10 +1,10 @@
 import { ApiError } from '../http'
-import type { AiChoice, DirectoryAsk, DirectoryGroup, DirectoryPage, DirectoryPerson, DirectoryPersonDetail, Group, GroupRole, GroupsAsk, PeopleAsk, ServiceAccount, SettingsApi } from '../settingsContract'
+import type { AiChoice, DirectoryAsk, DirectoryGroup, DirectoryPage, DirectoryPerson, DirectoryPersonDetail, Group, GroupRole, GroupsAsk, PeopleAsk, RolesInfo, ServiceAccount, SettingsApi, Standing } from '../settingsContract'
 import { say } from './say'
 
 type Wait = <T>(value: () => T) => Promise<T>
 
-type Entry = Pick<DirectoryPersonDetail, 'id' | 'name' | 'email' | 'external' | 'sessions'>
+type Entry = Pick<DirectoryPersonDetail, 'id' | 'name' | 'email' | 'external' | 'sessions'> & { assigned?: string[]; sso?: string[] }
 
 interface KeptGroup {
   id: string
@@ -22,6 +22,16 @@ export interface DirectoryState {
 }
 
 const PAGE = 50
+
+const ROLES: RolesInfo = {
+  roles: [
+    { name: 'admin', grants: ['use', 'author', 'admin'] },
+    { name: 'author', grants: ['use', 'author'] },
+    { name: 'member', grants: ['use'] },
+  ],
+  defaultRole: 'member',
+  adminRole: 'admin',
+}
 
 const FIRST = ['Camila', 'Carlos', 'Daniel', 'Eduarda', 'Felipe', 'Gabriela', 'Hugo', 'Isabela', 'João', 'Karina', 'Lucas', 'Marina', 'Nicolas', 'Olívia', 'Paulo', 'Rafaela', 'Sofia', 'Tiago', 'Vanessa', 'Yara']
 const LAST = ['Alves', 'Barros', 'Conceição', 'Dias', 'Esteves', 'Fonseca', 'Gomes', 'Henrique', 'Ibarra', 'Junqueira', 'Klein', 'Leal', 'Moraes', 'Nunes', 'Oliveira', 'Pires', 'Queiroz', 'Ramos', 'Santana', 'Teixeira']
@@ -51,7 +61,7 @@ export function initialDirectory(): DirectoryState {
     people: [
       { id: 'local', name: '', email: '', external: false, sessions: 1 },
       { id: 'u-ana', name: 'Ana Souza', email: 'ana@empresa.com', external: false, sessions: 2 },
-      { id: 'u-bia', name: 'Bia Lima', email: 'bia@empresa.com', external: true, sessions: 1 },
+      { id: 'u-bia', name: 'Bia Lima', email: 'bia@empresa.com', external: true, sessions: 1, sso: ['author'] },
       { id: 'u-caio', name: 'Caio Prado', email: 'caio@empresa.com', external: false, sessions: 0 },
       { id: 'u-davi', name: 'Davi Rocha', email: '', external: false, sessions: 0 },
       ...people,
@@ -89,14 +99,26 @@ function paged<T extends { id: string }>(rows: T[], key: (row: T) => string, tex
 }
 
 function detail(state: DirectoryState, entry: Entry, role: GroupRole | null = null): DirectoryPersonDetail {
-  return { ...entry, self: entry.id === state.me, role }
+  const { assigned = [], sso = [], ...shown } = entry
+  return { ...shown, self: entry.id === state.me, role, standing: standingOf(state, entry, assigned, sso) }
+}
+
+function standingOf(state: DirectoryState, entry: Entry, assigned: string[], sso: string[]): Standing {
+  const listedAdmin = entry.id === state.me
+  const held = [...new Set([...(listedAdmin ? [ROLES.adminRole] : []), ...assigned, ...sso])]
+  const roles = held.length ? held : [ROLES.defaultRole]
+  return { admin: roles.includes(ROLES.adminRole), listedAdmin, roles, assigned, sso }
+}
+
+function listed(state: DirectoryState, entry: Entry, role: GroupRole | null): DirectoryPerson {
+  return { id: entry.id, name: entry.name, email: entry.email, external: entry.external, self: entry.id === state.me, role }
 }
 
 function peoplePage(state: DirectoryState, ask: PeopleAsk): DirectoryPage<DirectoryPerson> {
   const held = new Map(state.groups.find((kept) => kept.id === (ask.group ?? ask.outOf))?.people.map((member) => [member.person, member.role]))
   const rows = state.people.filter((entry) => (ask.group ? held.has(entry.id) : ask.outOf ? !held.has(entry.id) : true))
   const page = paged(rows, (entry) => fold(entry.name || entry.email), (entry) => `${entry.name}\n${entry.email}`, ask)
-  return { ...page, items: page.items.map((entry) => detail(state, entry, held.get(entry.id) ?? null)) }
+  return { ...page, items: page.items.map((entry) => listed(state, entry, held.get(entry.id) ?? null)) }
 }
 
 function groupsPage(state: DirectoryState, ask: GroupsAsk): DirectoryPage<DirectoryGroup> {
@@ -117,7 +139,7 @@ function shownGroup(kept: KeptGroup): DirectoryGroup {
   return { id: kept.id, name: kept.name }
 }
 
-function refused(key: 'nameNeeded' | 'personTaken' | 'cannotRemoveSelf'): ApiError {
+function refused(key: 'nameNeeded' | 'personTaken' | 'cannotRemoveSelf' | 'roleFromSso' | 'unknownRole'): ApiError {
   return new ApiError(400, 'bad_request', say(key))
 }
 
@@ -155,7 +177,7 @@ function removeGroup(state: DirectoryState, id: string) {
   state.accounts = state.accounts.map((account) => (account.owner === `group:${id}` ? { ...account, owner: 'org' } : account))
 }
 
-type PeopleCalls = 'addDirectoryPerson' | 'editDirectoryPerson' | 'removeDirectoryPerson' | 'setPersonPassword' | 'signOutPerson'
+type PeopleCalls = 'addDirectoryPerson' | 'editDirectoryPerson' | 'removeDirectoryPerson' | 'setPersonPassword' | 'signOutPerson' | 'roles' | 'assignRoles'
 
 type GroupCalls = 'createGroup' | 'renameGroup' | 'removeGroup' | 'setGroupMember' | 'removeGroupMember'
 
@@ -181,6 +203,14 @@ function peopleCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, Peopl
         personOf(state, id)
         state.people = state.people.filter((entry) => entry.id !== id)
         state.groups = state.groups.map((kept) => ({ ...kept, people: kept.people.filter((member) => member.person !== id) }))
+      }),
+    roles: () => wait(() => structuredClone(ROLES)),
+    assignRoles: (id, roles) =>
+      wait(() => {
+        const entry = personOf(state, id)
+        if (roles.some((role) => !ROLES.roles.some((known) => known.name === role))) throw refused('unknownRole')
+        if (entry.external) throw refused('roleFromSso')
+        entry.assigned = [...roles]
       }),
     setPersonPassword: (id) =>
       wait(() => {

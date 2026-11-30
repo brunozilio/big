@@ -68,6 +68,7 @@ function developEvents(it: SimItem, ev: SessionEvent[], at: (t: number) => strin
     if (i === 0) ev.push({ id: `d${i}-u`, at: at(a.start), type: 'user', author: you, text: hasPlan ? say('implementPlan', { key: it.key }) : say('implementIssue', { key: it.key, title: it.title }), attachments: 0 })
     else if (reason?.kind === 'review') ev.push({ id: `d${i}-u`, at: at(a.start), type: 'user', author: you, text: reason.text, attachments: 0 })
     else if (reason) ev.push({ id: `d${i}-s`, at: at(a.start), type: 'status', status: 'error', text: reason.text })
+    if (i === 0 && it.h % 4 === 1 && a.ticks > 1) ev.push({ id: `d${i}-m`, at: at(a.start + 1), type: 'status', status: 'info', text: 'The model call failed; going on with modelo-b.' })
     const { calls, live } = progress(devCalls(it, i > 0), a.state === 'waiting' ? { ...a, state: 'running' } : a, STEPS[IDX.develop].dur)
     if (calls.length) ev.push({ id: `d${i}-c`, at: at(a.start + 1), type: 'tools', calls, seconds: 60 + i * 20, live: live && a.state === 'running', agent: 'developer' })
     if (i === it.attempts.develop.length - 1) pauseEvents(it, a, ev, at)

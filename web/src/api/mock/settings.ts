@@ -14,6 +14,7 @@ import type {
   Shelf,
   SignedPerson,
 } from '../settingsContract'
+import { auditExport, auditFacets, auditPage, auditVerify } from './audit'
 import { accountsOf, directoryApi, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
 import { routingApi } from './routing'
 import { say } from './say'
@@ -21,11 +22,15 @@ import { say } from './say'
 type Wait = <T>(value: () => T) => Promise<T>
 
 const LOCAL: SignedPerson = { user: 'local', email: '', name: '' }
-const ME: Me = { mode: 'local', user: LOCAL, admin: true }
+const ME: Me = { mode: 'local', user: LOCAL, admin: true, roles: ['admin'], grants: ['use', 'author', 'admin'] }
 const DAY = 86_400
 
 function memory(id: number, kind: Memory['kind'], text: string, tags: string[] = []): Memory {
   return { id, kind, text, tags }
+}
+
+function outside(id: number, kind: Memory['kind'], text: string, sources: string[]): Memory {
+  return { ...memory(id, kind, text), lineage: { trust: 'external', sources } }
 }
 
 function kept(memories: Memory[]): Kept {
@@ -37,10 +42,10 @@ function initialTree(applications: Application[]): MemoryTree {
   const tree: ApplicationMemory[] = applications.map((application) => ({
     id: application.id,
     name: application.name,
-    ...kept([memory(next++, 'semantic', say('memAppDeploy'), ['deploy'])]),
+    ...kept([memory(next++, 'semantic', say('memAppDeploy'), ['deploy']), outside(next++, 'semantic', say('memOutside'), [say('memSourceDesk')])]),
     repositories: application.repositories
       .filter((repository) => repository.directory)
-      .map((repository) => ({ directory: repository.directory, team: [], ...kept([memory(next++, 'procedural', say('memRepoTests'), ['tests'])]) })),
+      .map((repository) => ({ directory: repository.directory, team: [], ...kept([memory(next++, 'procedural', say('memRepoTests'), ['tests']), outside(next++, 'episodic', say('memOutsideMail'), [say('memSourceMail'), say('memSourceDesk')])]) })),
   }))
   return {
     global: kept([memory(1, 'semantic', say('memAnswers')), memory(2, 'procedural', say('memReviews'), ['review'])]),
@@ -87,7 +92,14 @@ function memoryApi(wait: Wait, applications: () => Application[]): Pick<Settings
       wait(() => {
         const place = shelfOf(current(), shelf)
         if (!place) throw missing('unknownMemory')
-        if (change.op === 'forget') {
+        if (change.op === 'purge_source') {
+          const named = (one: Memory) => one.lineage?.sources?.includes(change.source) ?? false
+          place.memories = place.memories.filter((one) => !named(one))
+          place.forgotten = place.forgotten.filter((gone) => !named(gone.memory))
+        } else if (change.op === 'purge') {
+          place.memories = place.memories.filter((one) => one.id !== change.id)
+          place.forgotten = place.forgotten.filter((gone) => gone.memory.id !== change.id)
+        } else if (change.op === 'forget') {
           const at = place.memories.findIndex((kept) => kept.id === change.id)
           if (at < 0) throw missing('unknownMemory')
           const [gone] = place.memories.splice(at, 1)
@@ -205,6 +217,10 @@ export function mockSettings(wait: Wait, applications: () => Application[]): Set
     ...directoryApi(directory, wait),
     ...groupsApi(directory, wait),
     ...routingApi(wait, directory),
+    audit: (query) => wait(() => auditPage(query)),
+    auditFacets: () => wait(auditFacets),
+    auditVerify: () => wait(auditVerify),
+    auditExport: (query) => wait(() => auditExport(query)),
     artifactText: () => wait(() => say('artifactSample')),
   }
 }

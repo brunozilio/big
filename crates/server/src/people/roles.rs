@@ -45,8 +45,14 @@ pub async fn assign(
             "Essa pessoa não existe.",
         )));
     }
+    if ctx.backend.store.is_external(&user)? {
+        return Err(ApiError::bad(said(
+            "This person signs in with SSO: the role comes from the identity provider.",
+            "Esta persona entra con SSO: el rol viene del proveedor de identidad.",
+            "Essa pessoa entra pelo SSO: o papel vem do provedor de identidade.",
+        )));
+    }
     ctx.backend.store.set_roles(&user, ASSIGNED, &assigned.roles)?;
     tracing::info!(target: "audit", user = %user, roles = %assigned.roles.join(","), "auth.roles_assigned");
     Ok(done())
 }
-

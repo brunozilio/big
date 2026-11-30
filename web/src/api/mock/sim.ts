@@ -394,6 +394,14 @@ export function cancelItem(id: number) {
   emit()
 }
 
+const AGENT_OF: Partial<Record<StepId, string>> = { plan: 'planner', develop: 'developer' }
+
+export function runningAgents(it: SimItem): string[] {
+  const cur = STEPS[it.cur]
+  const agent = cur && !it.done && it.states[cur.id] === 'running' ? AGENT_OF[cur.id] : undefined
+  return agent ? [agent] : []
+}
+
 export function chat(id: number, where: 'plan' | 'review', text: string) {
   const it = find(id)
   if (!it) return

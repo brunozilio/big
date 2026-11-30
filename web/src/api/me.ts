@@ -30,6 +30,14 @@ export function isAdmin(me: Me | null): boolean {
   return !isShared(me) || me?.admin === true
 }
 
+export function can(me: Me | null, grant: string): boolean {
+  return isAdmin(me) || (me?.grants ?? []).includes(grant)
+}
+
+export function useCan(grant: string): boolean {
+  return can(useMe(), grant)
+}
+
 export function useShared(): boolean {
   return isShared(useMe())
 }

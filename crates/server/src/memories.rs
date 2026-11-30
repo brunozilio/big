@@ -117,7 +117,7 @@ fn scoped(edit: MemoryEdit, shelf: &app::api::memory::MemoryListing) -> ApiResul
             .memories
             .iter()
             .chain(shelf.forgotten.iter().map(|gone| &gone.memory))
-            .filter(|memory| memory.origin.as_deref() == Some(source.as_str()))
+            .filter(|memory| memory.lineage.as_ref().is_some_and(|lineage| lineage.names(source)))
             .map(|memory| MemoryEdit::Purge { id: memory.id })
             .collect());
     }
@@ -128,7 +128,8 @@ fn scoped(edit: MemoryEdit, shelf: &app::api::memory::MemoryListing) -> ApiResul
 }
 
 fn ensure_visible(id: MemoryId, shelf: &app::api::memory::MemoryListing) -> ApiResult<()> {
-    let found = shelf.memories.iter().chain(shelf.forgotten.iter().map(|gone| &gone.memory)).any(|memory| memory.id == id);
+    let found =
+        shelf.memories.iter().chain(shelf.forgotten.iter().map(|gone| &gone.memory)).any(|memory| memory.id == id);
     if found { Ok(()) } else { Err(unknown()) }
 }
 
@@ -215,6 +216,24 @@ mod tests {
         let of = applications(store());
         assert_eq!(of(Path::new("/work/rocket")).map(|it| it.name), Some("Rocket".into()));
         assert_eq!(of(Path::new("/work/other")), None);
+    }
+
+    #[test]
+    fn purging_a_source_takes_what_came_from_it_and_is_visible() {
+        let memory = |id: u32, sources: &[&str]| {
+            let lineage = json!({ "trust": "external", "sources": sources });
+            let memory = json!({ "id": id, "kind": "semantic", "text": "x", "created": 0, "origin": "Mail", "author": "agent", "lineage": lineage });
+            serde_json::from_value::<domain::Memory>(memory).expect("memory")
+        };
+        let shelf = MemoryListing {
+            memories: vec![memory(1, &["Mail"]), memory(2, &["Wiki"]), memory(3, &["Wiki", "Mail"])],
+            forgotten: Vec::new(),
+            path: PathBuf::new(),
+        };
+        let edits = scoped(MemoryEdit::PurgeSource { source: "Mail".into() }, &shelf).unwrap_or_default();
+        let purge = |id| MemoryEdit::Purge { id: MemoryId(id) };
+        assert_eq!(edits, [purge(1), purge(3)]);
+        assert!(scoped(purge(9), &shelf).is_err(), "a memory out of reach is not purged");
     }
 
     #[test]

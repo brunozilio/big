@@ -1,5 +1,9 @@
 import type { ApplicationMemory, Forgotten, Memory, MemoryTree, Shelf } from '@/api/settingsContract'
 
+export function isExternal(memory: Memory): boolean {
+  return memory.lineage?.trust === 'external'
+}
+
 export interface Place {
   shelf: Shelf
   key: string

@@ -18,6 +18,8 @@ export interface Me {
   mode: AuthMode
   user: SignedPerson
   admin: boolean
+  roles?: string[]
+  grants?: string[]
 }
 
 export interface PasskeyInfo {
@@ -64,6 +66,75 @@ export interface PasskeyEnrollment {
   name: string
 }
 
+export interface RoleInfo {
+  name: string
+  grants: string[]
+}
+
+export interface RolesInfo {
+  roles: RoleInfo[]
+  defaultRole: string
+  adminRole: string
+}
+
+export interface Standing {
+  admin: boolean
+  listedAdmin: boolean
+  roles: string[]
+  assigned: string[]
+  sso: string[]
+}
+
+export interface AuditRecord {
+  seq: number
+  at: number
+  actor: string | null
+  subject: string | null
+  application?: string | null
+  action: string
+  policy: string | null
+  outcome: string | null
+  detail: Record<string, unknown>
+  prev: string
+  hash: string
+}
+
+export interface AuditQuery {
+  agent?: string
+  person?: string
+  action?: string
+  from?: number
+  to?: number
+  before?: number
+  limit?: number
+}
+
+export interface AuditPage {
+  records: AuditRecord[]
+  next: number | null
+}
+
+export interface AuditFacets {
+  actors: string[]
+  subjects: string[]
+  actions: string[]
+}
+
+export interface AuditVerified {
+  checked: number
+  first: number | null
+  last: number | null
+  broken: number | null
+}
+
+export type MemoryTrust = 'external' | 'system' | 'user-authored'
+
+export interface MemoryLineage {
+  trust: MemoryTrust
+  sources?: string[]
+  label?: string
+}
+
 export type MemoryKind = 'episodic' | 'semantic' | 'procedural'
 
 export interface Memory {
@@ -71,6 +142,7 @@ export interface Memory {
   kind: MemoryKind
   text: string
   tags: string[]
+  lineage?: MemoryLineage | null
 }
 
 export interface Forgotten {
@@ -101,10 +173,7 @@ export interface MemoryTree {
 
 export type Shelf = { scope: 'global' } | { scope: 'application'; id: string } | { scope: 'repository'; directory: string }
 
-export interface MemoryChange {
-  op: 'forget' | 'restore'
-  id: number
-}
+export type MemoryChange = { op: 'forget' | 'restore' | 'purge'; id: number } | { op: 'purge_source'; source: string }
 
 export type GrantKind = 'command' | 'site' | 'tool'
 
@@ -212,6 +281,7 @@ export interface DirectoryPerson {
 
 export interface DirectoryPersonDetail extends DirectoryPerson {
   sessions: number
+  standing?: Standing
 }
 
 export interface PersonEntry {
@@ -338,6 +408,12 @@ export interface SettingsApi {
   removeGroup(id: string): Promise<void>
   setGroupMember(group: string, person: string, role: GroupRole): Promise<void>
   removeGroupMember(group: string, person: string): Promise<void>
+  roles(): Promise<RolesInfo>
+  assignRoles(id: string, roles: string[]): Promise<void>
+  audit(query: AuditQuery): Promise<AuditPage>
+  auditFacets(): Promise<AuditFacets>
+  auditVerify(): Promise<AuditVerified>
+  auditExport(query: AuditQuery): Promise<string>
   setPersonPassword(id: string, password: string): Promise<void>
   signOutPerson(id: string): Promise<void>
   serviceAccounts(): Promise<ServiceAccount[]>
@@ -389,6 +465,12 @@ export const SETTINGS_ROUTES = {
   directoryGroups: (ask: GroupsAsk = {}) => `/api/admin/directory/groups${asked(ask)}`,
   directoryGroup,
   groupPerson: (id: string, person: string) => `${directoryGroup(id)}/people/${encodeURIComponent(person)}`,
+  roles: '/api/admin/roles',
+  personRoles: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/roles`,
+  audit: (query: AuditQuery = {}) => `/api/admin/audit${asked(query)}`,
+  auditExport: (query: AuditQuery = {}) => `/api/admin/audit/export${asked(query)}`,
+  auditFacets: '/api/admin/audit/facets',
+  auditVerify: '/api/admin/audit/verify',
   personPassword: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/password`,
   personSessions: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/sessions`,
   grant: (id: string, to: string) => `${group(id)}/grants/${encodeURIComponent(to)}`,

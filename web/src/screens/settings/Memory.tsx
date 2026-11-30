@@ -8,6 +8,7 @@ import { Icon } from '@/ui/icon'
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '@/ui/overlay'
 import { useT } from '@/i18n'
 import type { ApplicationMemory, Memory, MemoryTree, RepositoryMemory, Shelf } from '@/api/settingsContract'
+import { Origin, PurgeMenu } from './memoryOrigin'
 import { type Place, countOf, folderName, forgottenOf, keyOf, matches, placesOf } from './memoryTree'
 
 type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; tree: MemoryTree }
@@ -16,6 +17,8 @@ interface Actions {
   forget: (shelf: Shelf, id: number) => void
   restore: (shelf: Shelf, id: number) => void
   move: (from: Shelf, id: number, to: Shelf) => void
+  purge: (shelf: Shelf, id: number) => void
+  purgeSource: (shelf: Shelf, source: string) => void
 }
 
 function useMemoryTree() {
@@ -40,6 +43,8 @@ function useMemoryTree() {
     forget: (shelf, id) => send(api().changeMemory(shelf, { op: 'forget', id })),
     restore: (shelf, id) => send(api().changeMemory(shelf, { op: 'restore', id })),
     move: (from, id, to) => send(api().moveMemory(from, id, to)),
+    purge: (shelf, id) => send(api().changeMemory(shelf, { op: 'purge', id })),
+    purgeSource: (shelf, source) => send(api().changeMemory(shelf, { op: 'purge_source', source })),
   }
   return { loaded, error, actions }
 }
@@ -67,7 +72,11 @@ function Row({ memory, shelf, places, actions }: { memory: Memory; shelf: Shelf;
   return (
     <li className="group flex items-start gap-3 px-4 py-2.5">
       <Badge className="mt-0.5 shrink-0">{t(`settings.mem_kind_${memory.kind}`)}</Badge>
-      <p className="min-w-0 flex-1 whitespace-pre-wrap pt-0.5 text-sm text-fg">{memory.text}</p>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <p className="whitespace-pre-wrap text-sm text-fg">{memory.text}</p>
+        <Origin memory={memory} />
+      </div>
+      <PurgeMenu memory={memory} onPurge={() => actions.purge(shelf, memory.id)} onPurgeSource={(source) => actions.purgeSource(shelf, source)} />
       <MoveMenu memory={memory} from={shelf} places={places} onMove={(to) => actions.move(shelf, memory.id, to)} />
       <IconButton size="sm" tooltip={t('settings.mem_forget')} aria-label={`${t('settings.mem_forget')}: ${memory.text}`} onClick={() => actions.forget(shelf, memory.id)} className="opacity-60 group-hover:opacity-100">
         <Icon name="trash" size={14} />
@@ -176,7 +185,11 @@ function ForgottenGroup({ tree, actions }: { tree: MemoryTree; actions: Actions 
           {forgotten.map(({ shelf, label, forgotten: { memory } }) => (
             <li key={`${keyOf(shelf)}:${memory.id}`} className="group flex items-start gap-3 px-4 py-2.5">
               <Badge tone="outline" className="mt-0.5 max-w-40 shrink-0 truncate">{label}</Badge>
-              <p className="min-w-0 flex-1 whitespace-pre-wrap pt-0.5 text-sm text-muted">{memory.text}</p>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <p className="whitespace-pre-wrap text-sm text-muted">{memory.text}</p>
+                <Origin memory={memory} />
+              </div>
+              <PurgeMenu memory={memory} onPurge={() => actions.purge(shelf, memory.id)} onPurgeSource={(source) => actions.purgeSource(shelf, source)} />
               <IconButton size="sm" tooltip={t('settings.mem_restore')} aria-label={`${t('settings.mem_restore')}: ${memory.text}`} onClick={() => actions.restore(shelf, memory.id)} className="opacity-60 group-hover:opacity-100">
                 <Icon name="undo" size={14} />
               </IconButton>

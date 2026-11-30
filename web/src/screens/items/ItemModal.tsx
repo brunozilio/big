@@ -113,7 +113,8 @@ function ItemMenu({ it, step, onClose }: { it: Item; step: string | null; onClos
         {editor && <MenuItem icon={<Icon name="code" size={16} />} onSelect={() => void api().openFolders(it.id).catch(report)}>{t('items.openIn', { name: editor })}</MenuItem>}
         {step && <MenuItem icon={<Icon name="refresh" size={16} />} onSelect={() => void api().rerun(it.id, step).catch(report)}>{t('items.rerunFrom', { step: label })}</MenuItem>}
         {it.group === 'delivered' && <MenuItem icon={<Icon name={it.archivedAt ? 'refresh' : 'archive'} size={16} />} onSelect={() => void archiveToggle(it)}>{t(it.archivedAt ? 'items.unarchive' : 'items.archive')}</MenuItem>}
-        {!it.doneAt && <MenuItem danger icon={<Icon name="stop" size={16} />} onSelect={() => void api().cancel(it.id).then(onClose).catch(report)}>{t('items.cancelItem')}</MenuItem>}
+        {!it.doneAt && <MenuItem danger icon={<Icon name="close" size={16} />} onSelect={() => void api().cancel(it.id).then(onClose).catch(report)}>{t('items.cancelItem')}</MenuItem>}
+        {!it.doneAt && (it.running ?? []).length > 0 && <MenuItem danger icon={<Icon name="stop" size={16} />} onSelect={() => void api().kill(it.id).then(onClose).catch(report)}>{t('items.killItem')}</MenuItem>}
       </MenuContent>
     </Menu>
   )

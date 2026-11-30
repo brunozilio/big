@@ -5,7 +5,7 @@ import { drawn } from './marks'
 import { say } from './say'
 import { autoTriage, findingsFor } from './security'
 import {
-  IDX, REPO, STEPS, diffOf, fileOf, isBlocked, isGate, isMergeReady, isPaused, isTriageWaiting, isPlanWaiting, isReviewWaiting, store, testName, withYou,
+  IDX, REPO, STEPS, diffOf, fileOf, isBlocked, isGate, isMergeReady, isPaused, isTriageWaiting, isPlanWaiting, isReviewWaiting, runningAgents, store, testName, withYou,
   type SimItem, type SimState, type Step, type StepId,
 } from './sim'
 
@@ -166,6 +166,7 @@ export function toItem(it: SimItem, own: readonly DeclaredWorkflow[]): Omit<Item
     createdAt: iso(it.createdAt),
     doneAt: it.done ? iso(it.doneAt) : null,
     archivedAt: it.archivedAt == null ? null : iso(it.archivedAt),
+    running: runningAgents(it),
   }
 }
 

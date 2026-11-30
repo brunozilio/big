@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@/api'
-import type { DirectoryGroup, DirectoryPersonDetail } from '@/api/settingsContract'
-import { useT } from '@/i18n'
+import type { DirectoryGroup, DirectoryPersonDetail, RolesInfo, Standing } from '@/api/settingsContract'
+import { type T, useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
 import { Avatar } from '@/ui/display'
-import { Input } from '@/ui/form'
+import { Input, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { PagedList, PagedPicker, usePaged } from './directoryPaged'
 import { ConfirmRemove, type Ops, personLabel, Section } from './directoryParts'
@@ -73,6 +73,46 @@ function Groups({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   )
 }
 
+const DEFAULT_ROLE = ''
+
+const GRANT_NAMES: Record<string, Parameters<T>[0]> = { use: 'directory.grant_use', author: 'directory.grant_author', admin: 'directory.grant_admin' }
+
+function RolePicker({ person, standing, ops }: { person: DirectoryPersonDetail; standing: Standing; ops: Ops }) {
+  const t = useT()
+  const [roles, setRoles] = useState<RolesInfo | null>(null)
+  useEffect(() => {
+    let current = true
+    api().roles().then((found) => current && setRoles(found)).catch(() => undefined)
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!roles || roles.roles.length === 0) return null
+  const named = (grant: string) => (GRANT_NAMES[grant] ? t(GRANT_NAMES[grant]) : grant)
+  const options = [
+    { value: DEFAULT_ROLE, label: t('directory.roleDefault', { role: roles.defaultRole }) },
+    ...roles.roles.map((role) => ({ value: role.name, label: role.name, text: role.grants.map(named).join(', ') })),
+  ]
+  return <Select size="sm" label={t('directory.role')} value={standing.assigned[0] ?? DEFAULT_ROLE} options={options} onValueChange={(role) => void ops.run(api().assignRoles(person.id, role ? [role] : []))} />
+}
+
+function Role({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
+  const t = useT()
+  const { standing } = person
+  if (!ops.shared || !standing) return null
+  return (
+    <Section title={t('directory.role')}>
+      {person.external ? (
+        <p className="text-sm">
+          <span className="text-fg">{standing.roles.join(', ')}</span> <span className="text-muted">· SSO</span>
+        </p>
+      ) : (
+        <RolePicker person={person} standing={standing} ops={ops} />
+      )}
+    </Section>
+  )
+}
+
 function SignIn({ person, ops }: { person: DirectoryPersonDetail; ops: Ops }) {
   const t = useT()
   const [setting, setSetting] = useState(false)
@@ -111,6 +151,7 @@ export function PersonPane({ person, ops }: { person: DirectoryPersonDetail; ops
     <div className="space-y-5">
       <Heading key={person.id} person={person} ops={ops} />
       <Groups person={person} ops={ops} />
+      <Role person={person} ops={ops} />
       <SignIn key={`sign-${person.id}`} person={person} ops={ops} />
     </div>
   )

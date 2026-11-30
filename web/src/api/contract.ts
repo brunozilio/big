@@ -180,6 +180,7 @@ export interface Item {
   trail?: unknown
   accepting?: boolean
   joinable?: boolean
+  running?: string[]
   application?: ItemApplication | null
   sensitivity?: Sensitivity | null
 }
@@ -1001,6 +1002,7 @@ export interface Api extends SettingsApi {
   createItem(input: NewItem): Promise<Item>
   rerun(item: string, step: string | null): Promise<void>
   cancel(item: string): Promise<void>
+  kill(item: string): Promise<void>
   baseBranches(item: string, repository: string): Promise<BaseBranches>
   chooseBase(item: string, choice: BaseChoice): Promise<void>
   openFolders(item: string): Promise<void>
@@ -1078,6 +1080,7 @@ export type FileRef = { path: string; line: number | null; column: number | null
 export const ROUTES = {
   items: '/api/items',
   rerun: (id: string) => `/api/items/${encodeURIComponent(id)}/rerun`,
+  kill: (id: string) => `/api/items/${encodeURIComponent(id)}/kill`,
   cancel: (id: string) => `/api/items/${encodeURIComponent(id)}/cancel`,
   baseBranches: (id: string, repository: string) => `/api/items/${encodeURIComponent(id)}/branches?repository=${encodeURIComponent(repository)}`,
   chooseBase: (id: string) => `/api/items/${encodeURIComponent(id)}/base`,

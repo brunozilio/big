@@ -35,6 +35,20 @@ export async function request<T>(method: string, path: string, body?: unknown, f
   return data as T
 }
 
+export async function requestText(path: string, fetcher: Fetcher = fetch): Promise<string> {
+  let res: Response
+  try {
+    res = await fetcher(at(path), { method: 'GET' })
+  } catch {
+    throw new ApiError(0, 'offline', translate(currentLanguage(), 'app.offline'))
+  }
+  const text = await res.text()
+  if (res.ok) return text
+  const error = (safeJson(text) as { error?: { code?: string; message?: string } } | null)?.error
+  if (res.status === 401 && error?.code === 'signed_out') signedOut()
+  throw new ApiError(res.status, error?.code ?? 'http', error?.message ?? translate(currentLanguage(), 'app.httpError', { status: res.status }))
+}
+
 type Told = { type?: string; text?: string; message?: string }
 
 function heard<T>(block: string, onReply: ((text: string) => void) | undefined): T | null {
@@ -138,10 +152,11 @@ export function followLive(open: (url: string) => LiveSource, onEvent: (e: LiveE
 export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), open: (url: string) => LiveSource = (url) => new EventSource(url) as unknown as LiveSource): Api {
   const call = <T>(method: string, path: string, body?: unknown) => request<T>(method, path, body, fetcher)
   return {
-    ...settingsHttp(call, fetcher, (error) => error instanceof ApiError && error.status === 401),
+    ...settingsHttp(call, (path) => requestText(path, fetcher), fetcher, (error) => error instanceof ApiError && error.status === 401),
     items: () => call('GET', ROUTES.items),
     createItem: (input) => call('POST', ROUTES.items, input),
     rerun: (item, step) => call('POST', ROUTES.rerun(item), { step }),
+    kill: (item) => call('POST', ROUTES.kill(item), {}),
     cancel: (item) => call('POST', ROUTES.cancel(item), {}),
     baseBranches: (item, repository) => call('GET', ROUTES.baseBranches(item, repository)),
     chooseBase: (item, choice) => call('POST', ROUTES.chooseBase(item), choice),

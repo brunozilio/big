@@ -4,7 +4,7 @@ type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
-export function settingsHttp(call: Call, fetcher: Fetch, signedOut: (error: unknown) => boolean): SettingsApi {
+export function settingsHttp(call: Call, text: (path: string) => Promise<string>, fetcher: Fetch, signedOut: (error: unknown) => boolean): SettingsApi {
   return {
     authMethods: () => call('GET', R.methods),
     me: () =>
@@ -47,6 +47,12 @@ export function settingsHttp(call: Call, fetcher: Fetch, signedOut: (error: unkn
     removeGroup: (id) => call('DELETE', R.directoryGroup(id)),
     setGroupMember: (group, person, role) => call('PUT', R.groupPerson(group, person), { role }),
     removeGroupMember: (group, person) => call('DELETE', R.groupPerson(group, person)),
+    roles: () => call('GET', R.roles),
+    assignRoles: (id, roles) => call('PUT', R.personRoles(id), { roles }),
+    audit: (query) => call('GET', R.audit(query)),
+    auditFacets: () => call('GET', R.auditFacets),
+    auditVerify: () => call('GET', R.auditVerify),
+    auditExport: (query) => text(R.auditExport(query)),
     setPersonPassword: (id, password) => call('PUT', R.personPassword(id), { password }),
     signOutPerson: (id) => call('DELETE', R.personSessions(id)),
     serviceAccounts: () => call('GET', R.serviceAccounts),

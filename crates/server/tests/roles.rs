@@ -113,6 +113,42 @@ async fn an_administrator_gives_a_declared_role_to_a_person() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_person_from_sso_keeps_the_role_and_the_password_of_the_identity_provider() {
+    let folder = tempfile::tempdir().expect("folder");
+    let file = folder.path().join("setup.token");
+    std::fs::write(&file, "a-setup-token-long-enough\n").expect("token");
+    server::force_setup_file(file.to_str().expect("path"));
+    let world = shared_world().await;
+    let claim = json!({ "token": "a-setup-token-long-enough", "login": "boss", "password": "a long secret" });
+    let (status, body) = send(&world, "", Method::POST, "/api/auth/setup", Some(claim)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let boss = signed(&world, "boss", "boss");
+    let caio = signed(&world, "caio", "caio@example.com");
+    let user = UserId("u-caio".into());
+    world.store.mark_external(&user).expect("external");
+    world.store.set_roles(&user, "sso", &[member()]).expect("sso");
+    let given = json!({ "roles": [author()] });
+    let (status, body) = send(&world, &boss, Method::PUT, "/api/admin/people/u-caio/roles", Some(given)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let reset = json!({ "password": "another long secret" });
+    let (status, body) = send(&world, &boss, Method::PUT, "/api/admin/people/u-caio/password", Some(reset)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let held = world.store.roles_of(&user).expect("roles");
+    assert!(held.iter().all(|role| role.source == "sso"), "{held:?}");
+    assert!(world.store.password_of(&user).expect("password").is_none());
+    for path in ["audit", "audit/export", "audit/facets", "audit/verify", "roles"] {
+        let path = format!("/api/admin/{path}");
+        let (status, body) = send(&world, &caio, Method::GET, &path, None).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::FORBIDDEN, &json!("admin_only")), "{path}");
+        let (status, _) = send(&world, &boss, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+    let purge = json!({ "shelf": { "scope": "global" }, "edit": { "op": "purge_source", "source": "Mail" } });
+    let (status, _) = send(&world, &caio, Method::POST, "/api/memories", Some(purge)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_role_without_use_answers_nothing_and_pairs_no_device_but_keeps_its_own_look() {
     let world = shared_world().await;
     let eva = signed(&world, "eva", "eva@example.com");

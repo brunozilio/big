@@ -1,19 +1,20 @@
-export type SettingsTab = 'connections' | 'ai' | 'library' | 'devices' | 'permissions' | 'memory' | 'applications' | 'usage' | 'appearance' | 'account' | 'people'
+export type SettingsTab = 'connections' | 'ai' | 'library' | 'devices' | 'permissions' | 'memory' | 'applications' | 'usage' | 'audit' | 'appearance' | 'account' | 'people'
 
 export type SettingsGroup = 'workspace' | 'agent' | 'preferences'
 
 export const SETTINGS_GROUPS: readonly { key: SettingsGroup; tabs: readonly SettingsTab[] }[] = [
   { key: 'workspace', tabs: ['connections', 'ai', 'applications', 'permissions', 'memory'] },
-  { key: 'agent', tabs: ['library', 'devices', 'usage'] },
+  { key: 'agent', tabs: ['library', 'devices', 'usage', 'audit'] },
   { key: 'preferences', tabs: ['appearance', 'account', 'people'] },
 ]
 
 export const SETTINGS_TABS: readonly SettingsTab[] = SETTINGS_GROUPS.flatMap((g) => g.tabs)
 
-const ADMIN_ONLY: readonly SettingsTab[] = ['ai', 'permissions', 'memory', 'library']
+const ADMIN_ONLY: readonly SettingsTab[] = ['ai', 'permissions', 'memory', 'audit']
 
-export function tabShown(tab: SettingsTab, admin: boolean): boolean {
+export function tabShown(tab: SettingsTab, admin: boolean, author = admin): boolean {
   if (tab === 'people') return admin
+  if (tab === 'library') return admin || author
   return admin || !ADMIN_ONLY.includes(tab)
 }
 
