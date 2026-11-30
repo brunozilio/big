@@ -1,4 +1,4 @@
-import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryHintValue, LibraryStep, LibraryTool, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
+import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryHintValue, LibraryStep, LibraryTool, LibraryTrigger, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
 
 interface Kept {
   section: string
@@ -133,19 +133,24 @@ export function stepsOf(source: string): LibraryStep[] {
   return found
 }
 
-const toldIn = (source: string): string[] => [...source.matchAll(/\bon\(\s*["']([^"']+)["']/g)].map((match) => match[1])
-
-export function triggersOf(source: string, imported: (file: string) => string | null = () => null): string[] {
-  const list = /\btriggers:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
-  const files = [...source.matchAll(/\bimport\s+(\w+)\s+from\s+["']\.\/([^"']+)["']/g)].filter((match) => new RegExp(`\\b${match[1]}\\b`).test(list))
-  return [...new Set([...toldIn(list), ...files.flatMap((match) => toldIn(imported(`workflows/${match[2]}`) ?? ''))])]
-}
-
 const ownText = (text: string, key: string) => new RegExp(`\\b${key}:\\s*["']([^"']+)["']`).exec(text)?.[1]
 
-export function schedulesOf(source: string): string[] {
+function toldIn(text: string, source: string | null): LibraryTrigger[] {
+  const from = source?.indexOf(text) ?? 0
+  return [...text.matchAll(/\bon\(\s*["']([^"']+)["'](?:,\s*\{([^}]*)\})?/g)].map((match) => {
+    const name = match[1] ?? ''
+    const line = source === null ? null : source.slice(0, from + match.index).split('\n').length
+    if (name !== 'schedule') return { name, line }
+    const own = match[2] ?? ''
+    const said = (['title', 'cron', 'zone', 'from', 'until'] as const).flatMap((key) => (ownText(own, key) ? [[key, ownText(own, key)]] : []))
+    return { name, line, ...Object.fromEntries(said), ...(/\bbusinessDays:\s*true\b/.test(own) ? { businessDays: true } : {}) }
+  })
+}
+
+export function triggersOf(source: string, imported: (file: string) => string | null = () => null): LibraryTrigger[] {
   const list = /\btriggers:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
-  return [...list.matchAll(/\bon\(\s*["']schedule["'],\s*\{([^}]*)\}/g)].map(([, text]) => ownText(text, 'title') ?? [ownText(text, 'cron'), ownText(text, 'zone')].filter(Boolean).join(' · '))
+  const files = [...source.matchAll(/\bimport\s+(\w+)\s+from\s+["']\.\/([^"']+)["']/g)].filter((match) => new RegExp(`\\b${match[1]}\\b`).test(list))
+  return [...files.flatMap((match) => toldIn(imported(`workflows/${match[2]}`) ?? '', null)), ...toldIn(list, source)]
 }
 
 const event = (name: string, alias: string, info: string): LibraryHintValue[] => {
@@ -224,7 +229,7 @@ export function mockLibrary() {
   const owner = (path: string) => kept.find((item) => item.path === path || item.files.includes(path))
   const missing = () => new Error('Esse item não existe.')
 
-  const triggers = (source: string): string[] => triggersOf(source, (file) => kept.find((item) => item.path === file)?.source ?? null)
+  const triggers = (source: string): LibraryTrigger[] => triggersOf(source, (file) => kept.find((item) => item.path === file)?.source ?? null)
 
   const shown = (path: string): LibraryItem => {
     const item = owner(path)
@@ -232,7 +237,7 @@ export function mockLibrary() {
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
     if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], schedules: item.section === 'workflows' ? schedulesOf(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({
@@ -306,5 +311,5 @@ export function mockLibrary() {
 
   const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))).map(exampled) : [])
 
-  return { tools: () => REMOTE, triggers, schedules: schedulesOf, hints, list, shown, save, create, restore, assist, createFile, act }
+  return { tools: () => REMOTE, triggers, hints, list, shown, save, create, restore, assist, createFile, act }
 }

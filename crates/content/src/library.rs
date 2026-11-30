@@ -206,7 +206,7 @@ fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<
         "path": path, "item": item.path, "section": section.key, "title": card["title"], "avatar": card["avatar"],
         "origin": super::origin(path).name(), "source": source, "files": item.files,
         "mode": shape["mode"], "language": shape["language"], "fields": shape["fields"], "body": shape["body"],
-        "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "schedules": shape["schedules"], "actions": shape["actions"],
+        "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "actions": shape["actions"],
         "editable": super::editing_root().is_some(),
     }))
 }
@@ -800,8 +800,12 @@ export default `You watch.`;
         std::fs::write(folder.path().join("workflows/w.ts"), source).expect("workflow");
         assert!(crate::use_folder(folder.path().to_path_buf()).is_ok());
         let wanted = json!(["a.b", "desk.made"]);
-        assert_eq!(outline("workflows/w.ts", source, "en").expect("outline")["triggers"], wanted);
-        assert_eq!(open("workflows/w.ts", "en").expect("open")["triggers"], wanted);
+        assert_eq!(names(&outline("workflows/w.ts", source, "en").expect("outline")["triggers"]), wanted);
+        assert_eq!(names(&open("workflows/w.ts", "en").expect("open")["triggers"]), wanted);
+    }
+
+    fn names(triggers: &serde_json::Value) -> serde_json::Value {
+        triggers.as_array().into_iter().flatten().map(|trigger| trigger["name"].clone()).collect()
     }
 
     #[test]
@@ -819,6 +823,7 @@ export default `You watch.`;
         assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!([])));
         assert_eq!(run("outline", json!({ "section": "agents", "path": "agents/a.ts", "source": source }))["steps"], json!([]));
         let triggers = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source }))["triggers"].clone();
+        let triggers = |source: &str| names(&triggers(source));
         assert_eq!(triggers("workflow({ triggers: [], steps: [on(\"late\")] })"), json!([]));
         assert_eq!(triggers("workflow({ steps: [] })"), json!([]));
         let declared = "workflow({\n  triggers: [on(\"a.b\", { x: [1, 2] }), // on(\"no.one\")\n    on('c.d', { note: \"on('z')\" }), on(\"a.b\")],\n  steps: [on(\"late\")],\n})";
@@ -826,7 +831,7 @@ export default `You watch.`;
         let computed = "workflow({ triggers: kinds.map((kind) => on(\"item.done\", kind, { title: f(1) })), accepts: [] })";
         assert_eq!(triggers(computed), json!(["item.done"]));
         let modules = json!([["workflows/triggers/urgent.ts", "// on(\"no.one\")\nexport default on(\"desk.made\", {}, { name: \"on('z')\" });"]]);
-        let sourced = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": modules }))["triggers"].clone();
+        let sourced = |source: &str| names(&run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": modules }))["triggers"]);
         let importing = "import urgent from \"./triggers/urgent.ts\";\nexport default workflow({ triggers: [on(\"a.b\"), urgent], steps: [] });";
         assert_eq!(sourced(importing), json!(["a.b", "desk.made"]));
         assert_eq!(sourced("import urgent from \"./triggers/urgent\";\nworkflow({ triggers: [], steps: [urgent] })"), json!([]));
@@ -834,13 +839,26 @@ export default `You watch.`;
         let nested = "workflow({ triggers: [on(\"a.b\", on(\"c.d\")), on(\"e.f\")] })";
         assert_eq!(triggers(nested), json!(["a.b", "c.d", "e.f"]));
         let timers = json!([["workflows/triggers/night.ts", "export default on(\"schedule\", { cron: \"0 22 * * *\", title: \"Night\" });"]]);
-        let schedules = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": timers }))["schedules"].clone();
-        let timed = "workflow({ triggers: [on(\"a.b\"), on('schedule', {\n  input: { title: \"inner\" }, // title: \"no\"\n  cron: \"0 9 * * *\", zone: 'UTC' }),\n  on(\"schedule\", { cron: \"0 8 * * 1\", title: \"The \\\"week\\\"\" }), on(\"schedule\", made), on(\"schedule\", { cron: \"0 9 * * *\", zone: \"UTC\" })] })";
-        assert_eq!(schedules(timed), json!(["0 9 * * * · UTC", "The \"week\"", "schedule"]));
-        assert_eq!(schedules("workflow({ triggers: [on(\"a.b\")] })"), json!([]));
-        assert_eq!(run("outline", json!({ "section": "agents", "path": "agents/a.ts", "source": timed }))["schedules"], json!([]));
+        let schedules = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": timers }))["triggers"].clone();
+        let timed = "workflow({ triggers: [on(\"a.b\"), on('schedule', {\n  input: { title: \"inner\" }, // title: \"no\"\n  cron: \"0 9 * * *\", zone: 'UTC' }),\n  on(\"schedule\", { cron: \"0 8 * * 1\", title: \"The \\\"week\\\"\", businessDays: true, until: \"2026-12-31\" }), on(\"schedule\", made), on(\"schedule\", { cron: \"0 9 * * *\", zone: \"UTC\" })] })";
+        assert_eq!(
+            schedules(timed),
+            json!([
+                { "name": "a.b", "line": 1 },
+                { "name": "schedule", "line": 1, "cron": "0 9 * * *", "zone": "UTC" },
+                { "name": "schedule", "line": 4, "title": "The \"week\"", "cron": "0 8 * * 1", "until": "2026-12-31", "businessDays": true },
+                { "name": "schedule", "line": 4 },
+            ])
+        );
+        assert_eq!(run("outline", json!({ "section": "agents", "path": "agents/a.ts", "source": timed }))["triggers"], json!([]));
         let importing = "import night from \"./triggers/night.ts\";\nworkflow({ triggers: [night, on(\"schedule\", { cron: \"0 7 * * *\" })] })";
-        assert_eq!(schedules(importing), json!(["Night", "0 7 * * *"]));
+        assert_eq!(
+            schedules(importing),
+            json!([
+                { "name": "schedule", "line": null, "title": "Night", "cron": "0 22 * * *" },
+                { "name": "schedule", "line": 2, "cron": "0 7 * * *" },
+            ])
+        );
         let style = run("open", about("styles", "output-styles/brief.md", STYLE, &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
         let tool = run("card", about("tools", "tools/Read.ts", &shipped("tools/Read.ts"), &["spec"]));

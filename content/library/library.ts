@@ -72,13 +72,14 @@ type Kind = {
   create: (name: string, slug: string, host: Host & { template?: string | null }) => { path: string; source: string };
   templates?: (language: Language) => { key: string; label: string }[];
   outline?: (source: string) => Step[];
-  triggers?: (drafted: Drafted) => string[];
-  schedules?: (drafted: Drafted) => string[];
+  triggers?: (drafted: Drafted) => Trigger[];
   roots?: Root[];
   hints?: (asked: Facts & { source: string; language: Language }) => Call[];
 };
 
 type Step = { line: number; name: string; agent: string | null; notes: string[] };
+
+type Trigger = { name: string; line: number | null; title?: string; cron?: string; zone?: string; from?: string; until?: string; businessDays?: boolean };
 
 function pick<T>(language: Language | string | undefined, english: T, spanish: T, portuguese: T): T {
   if (language === "en") return english;
@@ -389,7 +390,7 @@ function outlined(source: string): Step[] {
 
 const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bon\(\s*(["'`])([^"'`]+)\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|([A-Za-z_$][\w$]*)|[([{]|[)\]}]|,/g;
 
-type Declared = { name: string; text: string };
+type Declared = { name: string; text: string; line: number | null };
 
 function callsFrom(source: string, from: number, listed: boolean, imported: Map<string, Declared[]>): Declared[] {
   const found: Declared[] = [];
@@ -399,7 +400,7 @@ function callsFrom(source: string, from: number, listed: boolean, imported: Map<
   let depth = 0;
   for (let next = token.exec(source); next; next = token.exec(source)) {
     if (next[2]) {
-      const call = { name: next[2], text: "" };
+      const call = { name: next[2], text: "", line: source.slice(0, next.index).split("\n").length };
       found.push(call);
       open.push({ call, from: token.lastIndex, depth });
       depth += 1;
@@ -434,7 +435,7 @@ function importedCalls({ path, source, modules }: Drafted): Map<string, Declared
     const place = reached(path, spec);
     const text = [place, `${place}.ts`, `${place}.js`].map((name) => texts.get(name)).find((known) => known !== undefined);
     if (text === undefined) continue;
-    for (const name of names.matchAll(/([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?/g)) found.set(name[2] ?? name[1], callsFrom(text, 0, false, new Map()));
+    for (const name of names.matchAll(/([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?/g)) found.set(name[2] ?? name[1], callsFrom(text, 0, false, new Map()).map((call) => ({ ...call, line: null })));
   }
   return found;
 }
@@ -443,8 +444,6 @@ function declaredCalls(drafted: Drafted): Declared[] {
   const at = /\btriggers\s*:/.exec(drafted.source);
   return at ? callsFrom(drafted.source, at.index + at[0].length, true, importedCalls(drafted)) : [];
 }
-
-const declaredTriggers = (drafted: Drafted): string[] => [...new Set(declaredCalls(drafted).map((call) => call.name))];
 
 const SCHEDULE = "schedule";
 
@@ -465,12 +464,20 @@ function ownTexts(text: string): Record<string, string> {
   return own;
 }
 
-function declaredSchedules(drafted: Drafted): string[] {
-  const label = ({ text }: Declared): string => {
-    const { title, cron, zone } = ownTexts(text);
-    return title?.trim() || [cron, zone].filter(Boolean).join(" · ") || SCHEDULE;
-  };
-  return [...new Set(declaredCalls(drafted).filter((call) => call.name === SCHEDULE).map(label))];
+function timed(text: string): Omit<Trigger, "name" | "line"> {
+  const { title, cron, zone, from, until } = ownTexts(text);
+  const said = Object.entries({ title: title?.trim(), cron, zone, from, until }).filter(([, value]) => value);
+  return { ...Object.fromEntries(said), ...(/\bbusinessDays\s*:\s*true\b/.test(text) ? { businessDays: true } : {}) };
+}
+
+function declaredTriggers(drafted: Drafted): Trigger[] {
+  const found = new Map<string, Trigger>();
+  for (const { name, text, line } of declaredCalls(drafted)) {
+    const told = name === SCHEDULE ? timed(text) : {};
+    const key = JSON.stringify([name, told]);
+    if (!found.has(key)) found.set(key, { name, line, ...told });
+  }
+  return [...found.values()];
 }
 
 const namedSteps = (source: string): string[] => [...new Set([...outlined(source).map((step) => step.name), ...[...source.matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1])])];
@@ -520,7 +527,6 @@ const workflows: Kind = {
   save: ({ source }) => source,
   outline: outlined,
   triggers: declaredTriggers,
-  schedules: declaredSchedules,
   roots: STEP_ROOTS,
   hints: (asked) => workflowHints(STEP_ROOTS, asked, namedSteps(asked.source)),
   templates: (language) => AREAS.map((area) => ({ key: area.key, label: area.label(language) })),
@@ -727,7 +733,7 @@ export function card(asked: Asked) {
 
 export function open(asked: Asked) {
   const found = kind(asked.section);
-  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, triggers: found.triggers?.(asked) ?? [], schedules: found.schedules?.(asked) ?? [], actions: found.actions?.(asked) ?? [] };
+  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, triggers: found.triggers?.(asked) ?? [], actions: found.actions?.(asked) ?? [] };
 }
 
 export function act(acting: Asked & { action: string }) {
@@ -740,7 +746,7 @@ export function act(acting: Asked & { action: string }) {
 export function outline({ section, ...drafted }: Drafted & { section: string }) {
   const found = kind(section);
   const { source } = drafted;
-  return { steps: found.outline?.(source) ?? [], triggers: found.triggers?.(drafted) ?? [], schedules: found.schedules?.(drafted) ?? [] };
+  return { steps: found.outline?.(source) ?? [], triggers: found.triggers?.(drafted) ?? [] };
 }
 
 export function roots({ section }: { section: string }) {

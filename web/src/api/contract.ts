@@ -953,8 +953,7 @@ export interface LibraryItem {
   body: { label: string; text: string; language: LibraryLanguage; maxLines?: number } | null
   assist: { ideas: string[] } | null
   outline: LibraryStep[] | null
-  triggers?: string[]
-  schedules?: string[]
+  triggers?: LibraryTrigger[]
   actions?: LibraryAction[] | null
   editable: boolean
 }
@@ -963,6 +962,17 @@ export interface LibraryAction {
   key: string
   label: string
   hint?: string
+}
+
+export interface LibraryTrigger {
+  name: string
+  line: number | null
+  title?: string
+  cron?: string
+  zone?: string
+  from?: string
+  until?: string
+  businessDays?: boolean
 }
 
 export interface LibraryStep {
@@ -974,8 +984,7 @@ export interface LibraryStep {
 
 export interface LibraryOutline {
   steps: LibraryStep[]
-  triggers: string[]
-  schedules?: string[]
+  triggers: LibraryTrigger[]
 }
 
 export interface ConnectorEvent {

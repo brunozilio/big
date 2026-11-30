@@ -178,7 +178,7 @@ function Lines({ text, max }: { text: string; max?: number }) {
 }
 
 function useOutline(item: LibraryItem, source: string): LibraryOutline {
-  const [outline, setOutline] = useState<LibraryOutline>({ steps: item.outline ?? [], triggers: item.triggers ?? [], schedules: item.schedules ?? [] })
+  const [outline, setOutline] = useState<LibraryOutline>({ steps: item.outline ?? [], triggers: item.triggers ?? [] })
   const has = item.outline !== null
   useEffect(() => {
     if (!has) return
@@ -261,7 +261,7 @@ function Editing({ current, main, agents, onEdit, onSave, onPick, onCreated }: E
   const { item, draft } = current
   const owner = main ?? current
   const fields = owner.item.fields ?? []
-  const { steps, triggers, schedules } = useOutline(item, draft.source)
+  const { steps, triggers } = useOutline(item, draft.source)
   const hints = useHints(item, draft.source)
   const tools = useTools()
   const [jump, setJump] = useState<{ line: number; at: number } | null>(null)
@@ -277,8 +277,8 @@ function Editing({ current, main, agents, onEdit, onSave, onPick, onCreated }: E
       {aside && (
         <aside className={cn('max-h-[40dvh] space-y-6 overflow-y-auto border-b px-6 py-6 lg:max-h-none lg:border-b-0 lg:border-r', !chat && 'bg-subtle')}>
           {fields.length > 0 && <LibraryFields fields={fields} values={owner.draft.values} disabled={locked} tools={tools} onChange={set} onCreated={onCreated} />}
+          <LibraryEvents declared={triggers} onJump={(line) => setJump({ line, at: Date.now() })} />
           {steps.length > 0 && <Outline steps={steps} agents={agents} onJump={(line) => setJump({ line, at: Date.now() })} />}
-          <LibraryEvents declared={triggers} schedules={schedules} />
           <Files item={item} onPick={onPick} />
         </aside>
       )}
