@@ -27,7 +27,7 @@ pub(crate) struct Entry {
 
 #[derive(Debug)]
 pub struct Connectors {
-    entries: Vec<Entry>,
+    entries: std::sync::RwLock<&'static [Entry]>,
     http: Arc<dyn Http>,
     keeper: TokenKeeper,
     limiter: RateLimiter,
@@ -71,7 +71,7 @@ impl Connectors {
         Connectors::from_providers(shared.collect(), http, keeper)
     }
 
-    pub fn from_providers(providers: Vec<Arc<dyn Provider>>, http: Arc<dyn Http>, keeper: TokenKeeper) -> Connectors {
+    fn entries_of(providers: Vec<Arc<dyn Provider>>) -> &'static [Entry] {
         let entries: Vec<Entry> = providers
             .into_iter()
             .map(|provider| Entry {
@@ -81,9 +81,24 @@ impl Connectors {
                 provider,
             })
             .collect();
+        Box::leak(entries.into_boxed_slice())
+    }
+
+    pub(crate) fn listed(&self) -> &'static [Entry] {
+        *self.entries.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn reload(&self, providers: Vec<Arc<dyn Provider>>) -> usize {
+        let fresh = Connectors::entries_of(providers);
+        *self.entries.write().unwrap_or_else(PoisonError::into_inner) = fresh;
+        fresh.len()
+    }
+
+    pub fn from_providers(providers: Vec<Arc<dyn Provider>>, http: Arc<dyn Http>, keeper: TokenKeeper) -> Connectors {
+        let entries = Connectors::entries_of(providers);
         let redactor = crate::redaction::redactor(entries.iter().map(|entry| entry.provider.as_ref()));
         Connectors {
-            entries,
+            entries: std::sync::RwLock::new(entries),
             http,
             keeper,
             limiter: RateLimiter::new(),
@@ -119,7 +134,7 @@ impl Connectors {
     }
 
     pub fn descriptors(&self) -> Vec<&ProviderDescriptor> {
-        self.entries.iter().map(|entry| &entry.descriptor).collect()
+        self.listed().iter().map(|entry| &entry.descriptor).collect()
     }
 
     pub fn descriptor(&self, key: &ProviderKey) -> Result<&ProviderDescriptor, ActionError> {
@@ -184,7 +199,7 @@ impl Connectors {
     }
 
     pub(crate) fn entry(&self, key: &ProviderKey) -> Result<&Entry, ActionError> {
-        self.entries
+        self.listed()
             .iter()
             .find(|entry| &entry.descriptor.key == key)
             .ok_or_else(|| ActionError::permanent(format!("no provider is registered as `{key}`")))

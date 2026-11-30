@@ -38,6 +38,7 @@ disabled = ""
 
 [content]
 install = true
+reload_seconds = "2"
 
 [commands]
 dirs = ""

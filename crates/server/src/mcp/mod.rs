@@ -42,8 +42,11 @@ pub fn token_file(data: &Path) -> PathBuf {
 }
 
 pub fn token(data: &Path) -> std::io::Result<String> {
-    let file = token_file(data);
-    if let Ok(kept) = std::fs::read_to_string(&file) {
+    kept_token(&token_file(data))
+}
+
+pub(crate) fn kept_token(file: &Path) -> std::io::Result<String> {
+    if let Ok(kept) = std::fs::read_to_string(file) {
         let kept = kept.trim();
         if !kept.is_empty() {
             return Ok(kept.to_owned());
@@ -52,16 +55,18 @@ pub fn token(data: &Path) -> std::io::Result<String> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(std::io::Error::other)?;
     let made: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    std::fs::create_dir_all(data)?;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     let mut options = std::fs::OpenOptions::new();
     options.create(true).write(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(&file)?.write_all(made.as_bytes())?;
+    options.open(file)?.write_all(made.as_bytes())?;
     Ok(made)
 }
 
-fn authorized(headers: &HeaderMap, token: &str) -> bool {
+pub(crate) fn authorized(headers: &HeaderMap, token: &str) -> bool {
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

@@ -59,7 +59,7 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
                 Some(name) => name,
                 None => workflow_name(&file),
             };
-            crate::live::workflow(&workflow, item, cwd, model.as_deref())
+            crate::live::workflow(crate::live::Run { name: &workflow, item, cwd, model: model.as_deref() })
         }
     }
 }

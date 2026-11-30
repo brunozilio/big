@@ -10,7 +10,18 @@ pub enum Mode {
 
 static FOLDER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-static LINKS: std::sync::OnceLock<(Vec<Layer>, Vec<PathBuf>)> = std::sync::OnceLock::new();
+type Linked = &'static (Vec<Layer>, Vec<PathBuf>);
+
+static LINKS: std::sync::RwLock<Option<Linked>> = std::sync::RwLock::new(None);
+
+fn held_links() -> Option<Linked> {
+    *LINKS.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn leaked(layers: Vec<Layer>) -> Linked {
+    let roots = layers.iter().map(|layer| layer.root.clone()).collect();
+    Box::leak(Box::new((layers, roots)))
+}
 
 const MANIFEST: &str = "package.json";
 
@@ -78,16 +89,27 @@ impl Layer {
 
 pub fn use_links<T: Into<Layer>>(layers: Vec<T>) -> Result<(), Vec<Layer>> {
     let layers: Vec<Layer> = layers.into_iter().map(Into::into).collect();
-    let roots = layers.iter().map(|layer| layer.root.clone()).collect();
-    LINKS.set((layers, roots)).map_err(|(layers, _)| layers)
+    let mut held = LINKS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if held.is_some() {
+        return Err(layers);
+    }
+    *held = Some(leaked(layers));
+    Ok(())
+}
+
+pub fn relink<T: Into<Layer>>(layers: Vec<T>) -> usize {
+    let fresh = leaked(layers.into_iter().map(Into::into).collect());
+    *LINKS.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fresh);
+    *LINKED.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    fresh.0.len()
 }
 
 pub fn linked_layers() -> &'static [Layer] {
-    LINKS.get().map_or(&[], |(layers, _)| layers.as_slice())
+    held_links().map_or(&[], |(layers, _)| layers.as_slice())
 }
 
 pub fn links() -> &'static [PathBuf] {
-    LINKS.get().map_or(&[], |(_, roots)| roots.as_slice())
+    held_links().map_or(&[], |(_, roots)| roots.as_slice())
 }
 
 pub fn linked_roots(folder: &Path) -> Vec<Layer> {
@@ -119,7 +141,7 @@ pub fn is_linked(path: &str) -> bool {
     !super::disabled(path) && linked_layers().iter().filter_map(|layer| layer.file(path)).any(|file| file.is_file())
 }
 
-static LINKED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+static LINKED: std::sync::RwLock<Option<&'static [&'static str]>> = std::sync::RwLock::new(None);
 
 fn gather(layer: &Layer, dir: &Path, found: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -143,17 +165,24 @@ fn gather(layer: &Layer, dir: &Path, found: &mut Vec<String>) {
     }
 }
 
+fn listed_links() -> &'static [&'static str] {
+    let mut found = Vec::new();
+    for layer in linked_layers() {
+        gather(layer, &layer.root, &mut found);
+    }
+    found.retain(|path| !super::disabled(path) && super::builtin(path).is_none());
+    found.sort();
+    found.dedup();
+    let leaked: Vec<&'static str> = found.into_iter().map(|path| &*Box::leak(path.into_boxed_str())).collect();
+    Box::leak(leaked.into_boxed_slice())
+}
+
 pub fn linked_files() -> &'static [&'static str] {
-    LINKED.get_or_init(|| {
-        let mut found = Vec::new();
-        for layer in linked_layers() {
-            gather(layer, &layer.root, &mut found);
-        }
-        found.retain(|path| !super::disabled(path) && super::builtin(path).is_none());
-        found.sort();
-        found.dedup();
-        found.into_iter().map(|path| &*Box::leak(path.into_boxed_str())).collect()
-    })
+    if let Some(found) = *LINKED.read().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        return found;
+    }
+    let mut held = LINKED.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    held.get_or_insert_with(listed_links)
 }
 
 pub fn use_folder(folder: PathBuf) -> Result<(), PathBuf> {
@@ -252,6 +281,22 @@ mod tests {
         assert!(shipped(builtin).is_some(), "{builtin} is still shipped");
         assert!(is_linked("agents/linked-only.ts"));
         assert!(!is_linked(builtin), "{builtin} comes from the binary");
+    }
+
+    #[test]
+    fn relinking_brings_in_a_new_folder_and_the_files_added_since() {
+        let base = tempfile::tempdir().expect("folder");
+        let (first, second) = (base.path().join("first"), base.path().join("second"));
+        std::fs::create_dir_all(first.join("agents")).expect("dir");
+        std::fs::create_dir_all(second.join("agents")).expect("dir");
+        std::fs::write(first.join("agents/one-relinked.ts"), "export const spec = {};\n").expect("write");
+        assert_eq!(use_links(vec![first.clone()]), Ok(()));
+        assert!(linked_files().contains(&"agents/one-relinked.ts"));
+        std::fs::write(second.join("agents/two-relinked.ts"), "export const spec = {};\n").expect("write");
+        assert!(!linked_files().contains(&"agents/two-relinked.ts"), "the listing holds until a reload");
+        assert_eq!(relink(vec![first, second]), 2);
+        assert!(linked_files().contains(&"agents/two-relinked.ts"));
+        assert!(is_linked("agents/two-relinked.ts"));
     }
 
     #[test]

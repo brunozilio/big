@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-pub const FOLDER: &str = "links";
+pub const FOLDER: &str = server::LINKS_FOLDER;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {

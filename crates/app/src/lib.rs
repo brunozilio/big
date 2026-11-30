@@ -74,3 +74,7 @@ pub fn provider_ways(provider: ModelProvider, language: domain::Language) -> ser
 pub fn stop_provider_processes() {
     llm_providers::scripted::stop_processes();
 }
+
+pub fn reload_providers() -> usize {
+    llm_providers::providers::reload()
+}

@@ -13,6 +13,7 @@ fn open(method: &Method, path: &str) -> bool {
         || path.starts_with(orchestrator::LEASE_CALLBACK_PATH)
         || path.starts_with(crate::workspaces::CREDENTIALS_PATH)
         || path == crate::mcp::route()
+        || path.starts_with(crate::cli::PREFIX)
         || crate::devices::open_path(path)
         || (reads
             && (path == "/api/branding"

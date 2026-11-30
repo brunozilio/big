@@ -2,15 +2,35 @@ use crate::{Provider, ProviderError};
 use domain::ModelProvider;
 use domain::provider::ProviderInfo;
 
-pub fn builtin() -> &'static [&'static dyn Provider] {
-    static FOUND: std::sync::OnceLock<Vec<&'static dyn Provider>> = std::sync::OnceLock::new();
-    FOUND.get_or_init(|| {
-        let found = crate::scripted::discover().into_iter().map(|provider| {
-            let leaked: &'static crate::scripted::ScriptedProvider = Box::leak(Box::new(provider));
-            leaked as &'static dyn Provider
-        });
-        found.collect()
-    })
+type Found = &'static [&'static crate::scripted::ScriptedProvider];
+
+static FOUND: std::sync::RwLock<Option<Found>> = std::sync::RwLock::new(None);
+
+fn discovered() -> Found {
+    let found: Vec<&'static crate::scripted::ScriptedProvider> =
+        crate::scripted::discover().into_iter().map(|provider| &*Box::leak(Box::new(provider))).collect();
+    Box::leak(found.into_boxed_slice())
+}
+
+fn loaded() -> Found {
+    if let Some(found) = *FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        return found;
+    }
+    let mut held = FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    held.get_or_insert_with(discovered)
+}
+
+pub fn builtin() -> Vec<&'static dyn Provider> {
+    loaded().iter().map(|provider| *provider as &'static dyn Provider).collect()
+}
+
+pub fn reload() -> usize {
+    let fresh = discovered();
+    let former = FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner).replace(fresh);
+    for provider in former.into_iter().flatten() {
+        provider.retire();
+    }
+    fresh.len()
 }
 
 #[cfg(test)]
@@ -62,7 +82,7 @@ fn installed() -> Vec<&'static dyn Provider> {
 }
 
 pub fn all() -> Vec<&'static dyn Provider> {
-    let mut all = builtin().to_vec();
+    let mut all = builtin();
     all.extend(installed());
     all.sort_by_key(|provider| provider.rank());
     all
@@ -70,8 +90,7 @@ pub fn all() -> Vec<&'static dyn Provider> {
 
 pub fn find(provider: ModelProvider) -> Option<&'static dyn Provider> {
     builtin()
-        .iter()
-        .copied()
+        .into_iter()
         .find(|known| known.id() == provider.id())
         .or_else(|| installed().into_iter().find(|known| known.id() == provider.id()))
 }
@@ -154,7 +173,7 @@ export function provider() { return { id: "second-sub", name: "Second", rank: 20
 
     #[test]
     fn every_built_in_provider_has_its_own_id_rank_and_secret_slot() {
-        let mut all = builtin().to_vec();
+        let mut all = builtin();
         all.sort_by_key(|provider| provider.rank());
         let mut ids: Vec<_> = all.iter().map(|p| p.id()).collect();
         let mut slots: Vec<_> = all.iter().map(|p| p.slot()).collect();

@@ -7,6 +7,8 @@ mod instance;
 mod lease;
 mod link;
 mod live;
+mod remote;
+mod seen;
 mod logging;
 mod mcp;
 mod runner;
@@ -55,6 +57,8 @@ enum Internal {
     Workflow(workflow::Args),
     #[command(about = "Talk to an agent in the terminal with any connected model, showing its trace as it goes")]
     Agent(agent::Args),
+    #[command(about = "Load the content again in the running app: links, providers, connectors and their settings")]
+    Reload,
 }
 
 fn main() -> ExitCode {
@@ -88,6 +92,7 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::Link(args)) => link::run(args),
         Some(Internal::Workflow(args)) => workflow::run(args),
         Some(Internal::Agent(args)) => agent::run(args),
+        Some(Internal::Reload) => live::reload(),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
     }
 }

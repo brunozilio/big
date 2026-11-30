@@ -312,6 +312,12 @@ impl ScriptedProvider {
     }
 }
 
+impl ScriptedProvider {
+    pub fn retire(&self) {
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
 pub fn discover() -> Vec<ScriptedProvider> {
     discover_with(content::folder().as_deref(), &content::config::read)
 }

@@ -33,6 +33,7 @@ pub mod kinds;
 pub mod mcp_resources;
 mod ledger;
 pub mod library;
+pub mod linked;
 mod links;
 mod matching;
 mod naming;

@@ -1,0 +1,115 @@
+use std::path::Path;
+
+use domain::workflow::ItemId;
+use domain::{AskId, Decision};
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+use server::Told;
+use tokio::sync::mpsc::UnboundedSender;
+
+#[derive(Debug, Clone)]
+pub struct Remote {
+    base: String,
+    token: String,
+    http: reqwest::Client,
+}
+
+async fn said(reply: reqwest::Response) -> Result<Value, String> {
+    let status = reply.status();
+    let body: Value = reply.json().await.unwrap_or(Value::Null);
+    if status.is_success() {
+        return Ok(body);
+    }
+    Err(body["error"].as_str().map_or_else(|| format!("the app answered {status}"), str::to_owned))
+}
+
+pub fn events_of(buffer: &mut String) -> Vec<Told> {
+    let mut found = Vec::new();
+    while let Some(at) = buffer.find("\n\n") {
+        let block: String = buffer.drain(..at + 2).collect();
+        let data: String = block.lines().filter_map(|line| line.strip_prefix("data:")).map(str::trim_start).collect();
+        if let Ok(told) = serde_json::from_str::<Told>(&data) {
+            found.push(told);
+        }
+    }
+    found
+}
+
+impl Remote {
+    pub fn at(url: &str, data: &Path) -> Result<Remote, String> {
+        let file = data.join(server::CLI_TOKEN_FILE);
+        let token = std::fs::read_to_string(&file).map_err(|_| {
+            format!(
+                "the {} running at {url} does not take commands from here yet (it keeps no {}); restart it with this version",
+                brand::NAME,
+                file.display()
+            )
+        })?;
+        let http = reqwest::Client::builder().build().map_err(|error| error.to_string())?;
+        Ok(Remote { base: url.trim_end_matches('/').to_owned(), token: token.trim().to_owned(), http })
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
+        let url = format!("{}/api/cli/{path}", self.base);
+        let sent = self.http.post(url).bearer_auth(&self.token).json(&body).send().await;
+        said(sent.map_err(|error| error.to_string())?).await
+    }
+
+    pub async fn start(&self, workflow: &str, item: Value, model: Option<&str>) -> Result<ItemId, String> {
+        let started = self.post("runs", json!({ "workflow": workflow, "item": item, "model": model })).await?;
+        started["item"].as_str().map(ItemId::from).ok_or_else(|| "the app named no item".to_owned())
+    }
+
+    pub async fn follow(&self, id: &ItemId, sender: UnboundedSender<Told>) -> Result<(), String> {
+        let url = format!("{}/api/cli/runs/{id}/events", self.base);
+        let reply = self.http.get(url).bearer_auth(&self.token).send().await.map_err(|error| error.to_string())?;
+        if !reply.status().is_success() {
+            return said(reply).await.map(|_| ());
+        }
+        let mut body = reply.bytes_stream();
+        let mut buffer = String::new();
+        while let Some(chunk) = body.next().await {
+            buffer.push_str(&String::from_utf8_lossy(&chunk.map_err(|error| error.to_string())?));
+            for told in events_of(&mut buffer) {
+                if sender.send(told).is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn answer(&self, ask: &AskId, decision: &Decision) -> Result<(), String> {
+        let body = serde_json::to_value(decision).map_err(|error| error.to_string())?;
+        self.post(&format!("asks/{}", ask.0), body).await.map(|_| ())
+    }
+
+    pub async fn human(&self, id: &ItemId, step: &str, action: &str, payload: Value) -> Result<(), String> {
+        self.post(&format!("runs/{id}/steps/{step}"), json!({ "action": action, "payload": payload })).await.map(|_| ())
+    }
+
+    pub async fn cancel(&self, id: &ItemId) -> Result<(), String> {
+        self.post(&format!("runs/{id}/cancel"), json!({})).await.map(|_| ())
+    }
+
+    pub async fn reload(&self) -> Result<Value, String> {
+        self.post("reload", json!({})).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_events_are_read_and_a_cut_one_waits_for_the_rest() {
+        let item = Told::Item { item: Box::default() };
+        let line = serde_json::to_string(&item).expect("json");
+        let (first, rest) = line.split_at(5);
+        let mut buffer = format!(": keep-alive\n\ndata: {line}\n\ndata: {first}");
+        assert_eq!(events_of(&mut buffer), std::slice::from_ref(&item));
+        buffer.push_str(&format!("{rest}\n\n"));
+        assert_eq!(events_of(&mut buffer), [item]);
+        assert!(buffer.is_empty());
+    }
+}

@@ -1,0 +1,235 @@
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::{Path as Route, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use domain::workflow::{ItemId, WorkItem};
+use domain::{AskId, Decision, EngineEvent, RunId};
+use futures_util::stream::{self, Stream, StreamExt};
+use orchestrator::{Orchestrator, OrchestratorEvent};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::broadcast;
+
+use crate::state::Ctx;
+
+pub const PREFIX: &str = "/api/cli/";
+pub const TOKEN_FILE: &str = "cli.token";
+const KEPT_EVENTS: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "told", rename_all = "snake_case")]
+pub enum Told {
+    Engine { run: RunId, event: EngineEvent },
+    Kernel { event: OrchestratorEvent },
+    Item { item: Box<WorkItem> },
+}
+
+fn traced() -> &'static broadcast::Sender<(RunId, EngineEvent)> {
+    static SENDER: OnceLock<broadcast::Sender<(RunId, EngineEvent)>> = OnceLock::new();
+    SENDER.get_or_init(|| broadcast::channel(KEPT_EVENTS).0)
+}
+
+pub fn watcher() -> app::Watcher {
+    std::sync::Arc::new(|run, event: &EngineEvent| {
+        let _ = traced().send((run, event.clone()));
+    })
+}
+
+pub fn token_file(data: &Path) -> PathBuf {
+    data.join(TOKEN_FILE)
+}
+
+pub fn token(data: &Path) -> std::io::Result<String> {
+    crate::mcp::kept_token(&token_file(data))
+}
+
+fn refused(data: &Path) -> Response {
+    let told = format!("Send Authorization: Bearer <token>; the token is in {}.", token_file(data).display());
+    (StatusCode::UNAUTHORIZED, Json(json!({ "error": told }))).into_response()
+}
+
+fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
+    let token = token(&ctx.backend.data).unwrap_or_default();
+    crate::mcp::authorized(headers, &token)
+}
+
+fn failed(status: StatusCode, error: impl std::fmt::Display) -> Response {
+    (status, Json(json!({ "error": error.to_string() }))).into_response()
+}
+
+pub fn routes() -> Router<Ctx> {
+    Router::new()
+        .route("/api/cli/runs", post(start))
+        .route("/api/cli/runs/{id}/events", get(events))
+        .route("/api/cli/runs/{id}/cancel", post(cancel))
+        .route("/api/cli/runs/{id}/steps/{step}", post(human))
+        .route("/api/cli/asks/{ask}", post(answer))
+        .route("/api/cli/reload", post(reload))
+}
+
+#[derive(Debug, Deserialize)]
+struct Started {
+    workflow: String,
+    #[serde(default)]
+    item: Value,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+async fn start(State(ctx): State<Ctx>, headers: HeaderMap, Json(asked): Json<Started>) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    let mut item = if asked.item.is_object() { asked.item } else { json!({}) };
+    if let Some(wanted) = asked.model {
+        let client = ctx.backend.client.clone();
+        let models = match tokio::task::spawn_blocking(move || client.models()).await {
+            Ok(Ok(models)) => models,
+            Ok(Err(error)) => return failed(StatusCode::BAD_GATEWAY, error),
+            Err(error) => return failed(StatusCode::INTERNAL_SERVER_ERROR, error),
+        };
+        match crate::headless::model_id(&models, &wanted) {
+            Ok(id) => item["model"] = Value::String(id),
+            Err(error) => return failed(StatusCode::BAD_REQUEST, error),
+        }
+    }
+    match ctx.backend.orchestrator.create_item(&asked.workflow, item) {
+        Ok(id) => Json(json!({ "item": id })).into_response(),
+        Err(error) => failed(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+fn snapshot(kernel: &Orchestrator, id: &ItemId) -> Option<Told> {
+    kernel.item(id).ok().flatten().map(|item| Told::Item { item: Box::new(item) })
+}
+
+fn kernel_told(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
+    let first = stream::iter(snapshot(&kernel, &id));
+    let receiver = kernel.subscribe();
+    let following = stream::unfold((receiver, kernel, id, false), |(mut receiver, kernel, id, ended)| async move {
+        if ended {
+            return None;
+        }
+        loop {
+            let event = match receiver.recv().await {
+                Ok(event) => event,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            };
+            if !concerns(&event, &id) {
+                continue;
+            }
+            let ends = matches!(event, OrchestratorEvent::ItemEnded { .. });
+            let mut told: Vec<Told> = snapshot(&kernel, &id).into_iter().collect();
+            told.push(Told::Kernel { event });
+            return Some((stream::iter(told), (receiver, kernel, id, ends)));
+        }
+    });
+    first.chain(following.flatten())
+}
+
+pub fn concerns(event: &OrchestratorEvent, id: &ItemId) -> bool {
+    match event {
+        OrchestratorEvent::ItemChanged { item, .. }
+        | OrchestratorEvent::ItemEnded { item }
+        | OrchestratorEvent::Session { item, .. }
+        | OrchestratorEvent::Asked { item, .. }
+        | OrchestratorEvent::AskClosed { item, .. } => item == id,
+    }
+}
+
+fn engine_told() -> impl Stream<Item = Told> {
+    stream::unfold(traced().subscribe(), |mut receiver| async move {
+        loop {
+            match receiver.recv().await {
+                Ok((run, event)) => return Some((Told::Engine { run, event }, receiver)),
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    })
+}
+
+async fn events(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<String>) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    let id = ItemId::from(id.as_str());
+    let kernel = ctx.backend.orchestrator.clone();
+    if kernel.item(&id).ok().flatten().is_none() {
+        return failed(StatusCode::NOT_FOUND, format!("there is no item {id}"));
+    }
+    let ending = kernel_told(kernel, id).map(Some).chain(stream::iter([None]));
+    let joined = stream::select(ending, engine_told().map(Some)).take_while(|told| std::future::ready(told.is_some()));
+    let sent = joined.filter_map(|told| async move {
+        let told = told?;
+        serde_json::to_string(&told).ok().map(|data| Ok::<Event, Infallible>(Event::default().data(data)))
+    });
+    Sse::new(sent).keep_alive(KeepAlive::default()).into_response()
+}
+
+async fn cancel(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<String>) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    match ctx.backend.orchestrator.cancel(&ItemId::from(id.as_str())) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => failed(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Acted {
+    action: String,
+    #[serde(default)]
+    payload: Value,
+}
+
+async fn human(
+    State(ctx): State<Ctx>,
+    headers: HeaderMap,
+    Route((id, step)): Route<(String, String)>,
+    Json(acted): Json<Acted>,
+) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    let payload = if acted.payload.is_null() { json!({}) } else { acted.payload };
+    match ctx.backend.orchestrator.human_input_by(&ItemId::from(id.as_str()), &step, &acted.action, payload, brand::COMMAND) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => failed(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn answer(
+    State(ctx): State<Ctx>,
+    headers: HeaderMap,
+    Route(ask): Route<String>,
+    Json(decision): Json<Decision>,
+) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    match ctx.backend.orchestrator.answer_ask(&AskId(ask), &decision) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => failed(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn reload(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    let backend = ctx.backend.clone();
+    match tokio::task::spawn_blocking(move || crate::reload::reload(&backend)).await {
+        Ok(reloaded) => Json(reloaded).into_response(),
+        Err(error) => failed(StatusCode::INTERNAL_SERVER_ERROR, error),
+    }
+}

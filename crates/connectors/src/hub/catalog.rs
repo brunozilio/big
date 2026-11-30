@@ -33,7 +33,7 @@ impl Entry {
 
 impl Connectors {
     pub fn catalog(&self, language: Language) -> Vec<Catalogued> {
-        self.entries
+        self.listed()
             .iter()
             .filter(|entry| !entry.events.is_empty())
             .map(|entry| Catalogued {
@@ -45,7 +45,7 @@ impl Connectors {
     }
 
     pub fn declared(&self) -> impl Iterator<Item = &EventSpec> {
-        self.entries.iter().flat_map(|entry| entry.events.iter())
+        self.listed().iter().flat_map(|entry| entry.events.iter())
     }
 
     pub fn event(&self, kind: &str) -> Option<&EventSpec> {

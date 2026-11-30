@@ -1,8 +1,8 @@
 use domain::workflow::ItemId;
 use domain::{AgentAsk, AskId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OrchestratorEvent {
     ItemChanged { item: ItemId, version: u64 },

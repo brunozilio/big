@@ -23,7 +23,7 @@ jiff.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "signal", "macros", "process", "io-util", "net", "sync"] }
 axum.workspace = true
 futures-util.workspace = true
-reqwest = { workspace = true, features = ["stream"] }
+reqwest = { workspace = true, features = ["stream", "json"] }
 clap = { version = "4.6.7", features = ["derive", "string"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi", "chrono", "registry", "json"] }

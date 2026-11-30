@@ -60,6 +60,7 @@ pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Rout
     tokio::spawn(crate::ai_routing::usage_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::orchestrator_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::health_loop(Arc::clone(&ctx)));
+    tokio::spawn(crate::reload::watch_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::sessions::follow_loop(Arc::clone(&ctx), nudges));
     (crate::routes::router(Arc::clone(&ctx)), ctx.live.clone())
 }

@@ -1,0 +1,146 @@
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::Serialize;
+
+use crate::backend::Backend;
+use crate::state::Ctx;
+
+pub const LINKS_FOLDER: &str = "links";
+const SKIPPED: [&str; 2] = ["node_modules", "target"];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Reloaded {
+    pub links: usize,
+    pub providers: usize,
+    pub connectors: usize,
+    pub models: usize,
+}
+
+pub fn reload(backend: &Backend) -> Reloaded {
+    let links = orchestrator::linked::relink(&backend.data.join(LINKS_FOLDER));
+    let providers = app::reload_providers();
+    let connectors = backend.connectors.reload(connectors::providers::all());
+    let models = match backend.client.models() {
+        Ok(models) => {
+            let count = models.len();
+            if let Some(engine) = &backend.engine {
+                engine.remember(models);
+            }
+            count
+        }
+        Err(error) => {
+            tracing::warn!(%error, "the models could not be listed again after a reload");
+            0
+        }
+    };
+    let reloaded = Reloaded { links, providers, connectors, models };
+    tracing::info!(?reloaded, "the content was loaded again");
+    reloaded
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fingerprint {
+    files: u64,
+    bytes: u64,
+    newest: u128,
+}
+
+fn walk(dir: &Path, print: &mut Fingerprint) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || SKIPPED.contains(&name.as_str()) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
+        if meta.is_dir() {
+            walk(&entry.path(), print);
+        } else {
+            note(&meta, print);
+        }
+    }
+}
+
+fn note(meta: &std::fs::Metadata, print: &mut Fingerprint) {
+    let changed = meta.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok());
+    print.files += 1;
+    print.bytes += meta.len();
+    print.newest = print.newest.max(changed.map_or(0, |since| since.as_nanos()));
+}
+
+pub fn fingerprint(roots: &[PathBuf], files: &[PathBuf]) -> Fingerprint {
+    let mut print = Fingerprint::default();
+    for root in roots {
+        walk(root, &mut print);
+    }
+    for file in files {
+        if let Ok(meta) = std::fs::metadata(file) {
+            note(&meta, &mut print);
+        }
+    }
+    print
+}
+
+fn watched(data: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    orchestrator::linked::watched(&data.join(LINKS_FOLDER))
+}
+
+fn every() -> Option<Duration> {
+    let seconds: u64 = brand::content::RELOAD_SECONDS.trim().parse().unwrap_or(0);
+    (seconds > 0).then(|| Duration::from_secs(seconds))
+}
+
+pub async fn watch_loop(ctx: Ctx) {
+    let Some(every) = every() else { return };
+    let data = ctx.backend.data.clone();
+    let printed = move |data: PathBuf| {
+        let (roots, files) = watched(&data);
+        fingerprint(&roots, &files)
+    };
+    let mut last = tokio::task::spawn_blocking({
+        let data = data.clone();
+        move || printed(data)
+    })
+    .await
+    .unwrap_or_default();
+    loop {
+        tokio::time::sleep(every).await;
+        let now = tokio::task::spawn_blocking({
+            let data = data.clone();
+            move || printed(data)
+        })
+        .await
+        .unwrap_or(last);
+        if now == last {
+            continue;
+        }
+        last = now;
+        let backend = ctx.backend.clone();
+        let _ = tokio::task::spawn_blocking(move || reload(&backend)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_inside_a_watched_folder_changes_the_fingerprint_and_its_dependencies_do_not() {
+        let base = tempfile::tempdir().expect("folder");
+        let root = base.path().join("content");
+        std::fs::create_dir_all(root.join("node_modules/x")).expect("dir");
+        std::fs::create_dir_all(root.join("providers/local")).expect("dir");
+        std::fs::write(root.join("providers/local/index.ts"), "a").expect("write");
+        let config = base.path().join("config.toml");
+        let roots = [root.clone()];
+        let first = fingerprint(&roots, std::slice::from_ref(&config));
+        std::fs::write(root.join("node_modules/x/index.js"), "ignored").expect("write");
+        assert_eq!(fingerprint(&roots, std::slice::from_ref(&config)), first);
+        std::fs::write(root.join("providers/local/index.ts"), "ab").expect("write");
+        let edited = fingerprint(&roots, std::slice::from_ref(&config));
+        assert_ne!(edited, first);
+        std::fs::write(&config, "[llm.local]\ntemperature = \"0.2\"\n").expect("write");
+        assert_ne!(fingerprint(&roots, std::slice::from_ref(&config)), edited);
+    }
+}
