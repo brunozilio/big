@@ -1,38 +1,24 @@
-export type PlanKind = 'story' | 'criteria' | 'subtasks' | 'context' | 'steps' | 'files' | 'risks' | 'checks' | 'other'
+import { plugins, type PlanSection, type PlanSectionPlugin } from '@/plugins/registry'
 
-export interface PlanSection {
-  kind: PlanKind
-  heading: string
-  body: string
-  items: string[]
+export interface ParsedSection extends PlanSection {
+  known: PlanSectionPlugin | null
 }
 
 export interface PlanDoc {
   title: string | null
   intro: string
-  sections: PlanSection[]
+  sections: ParsedSection[]
 }
 
-const kinds: [PlanKind, RegExp][] = [
-  ['story', /^(descri[çc][ãa]o|descripci[óo]n|description|hist[óo]ria|user story)/i],
-  ['criteria', /^(crit[ée]rios de aceite|criterios de aceptaci[óo]n|acceptance criteria)/i],
-  ['subtasks', /^(subtarefas|subtareas|subtasks)/i],
-  ['context', /^(contexto|context|problema|problem|objetivo|goal|resumo|resumen|summary)/i],
-  ['steps', /^(abordagem|enfoque|approach|passos|pasos|steps|implementa|plano de implementa|plan de implementa)/i],
-  ['files', /^(arquivos|archivos|archivos cr[íi]ticos|critical files|files)/i],
-  ['risks', /^(riscos|riesgos|risks)/i],
-  ['checks', /^(verifica|verification|testes|pruebas|tests|como verificar|c[óo]mo verificar|how to verify)/i],
-]
+const knownOf = (heading: string, known: PlanSectionPlugin[]): PlanSectionPlugin | null => known.find((section) => section.matches(heading)) ?? null
 
-const kindOf = (heading: string): PlanKind => kinds.find(([, re]) => re.test(heading))?.[0] ?? 'other'
-
-const headingOf = (line: string): { heading: string; rest: string } | null => {
+const headingOf = (line: string, known: PlanSectionPlugin[]): { heading: string; rest: string } | null => {
   const hashed = /^#{2,4}\s+(.+?)\s*#*\s*$/.exec(line)
   if (hashed) return { heading: hashed[1].replace(/\*\*/g, '').replace(/:$/, '').trim(), rest: '' }
   const bold = /^\*\*([^*]+?):?\*\*:?\s*(.*)$/.exec(line.trim())
   if (!bold) return null
   const heading = bold[1].replace(/:$/, '').trim()
-  if (bold[2] && kindOf(heading) === 'other') return null
+  if (bold[2] && !knownOf(heading, known)) return null
   return { heading, rest: bold[2] }
 }
 
@@ -50,7 +36,7 @@ export function listItems(body: string): string[] {
   return loose ? [] : items
 }
 
-export function parsePlan(text: string): PlanDoc {
+export function parsePlan(text: string, known: PlanSectionPlugin[] = plugins().planSections): PlanDoc {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   let title: string | null = null
   const intro: string[] = []
@@ -64,8 +50,8 @@ export function parsePlan(text: string): PlanDoc {
       continue
     }
     const open = sections[sections.length - 1]
-    const nested = open && kindOf(open.heading) === 'subtasks' && /^###\s+/.test(line)
-    const heading = fence || nested ? null : headingOf(line)
+    const nested = open && knownOf(open.heading, known)?.nested && /^###\s+/.test(line)
+    const heading = fence || nested ? null : headingOf(line, known)
     if (heading) sections.push({ heading: heading.heading, lines: heading.rest ? [heading.rest] : [] })
     else if (sections.length > 0) sections[sections.length - 1].lines.push(line)
     else intro.push(line)
@@ -75,50 +61,9 @@ export function parsePlan(text: string): PlanDoc {
     intro: intro.join('\n').trim(),
     sections: sections.map((s) => {
       const body = s.lines.join('\n').trim()
-      return { kind: kindOf(s.heading), heading: s.heading, body, items: listItems(body) }
+      return { known: knownOf(s.heading, known), heading: s.heading, body, items: listItems(body) }
     }),
   }
 }
 
-export const structured = (doc: PlanDoc) => doc.sections.filter((s) => s.kind !== 'other').length >= 2
-
-export interface Subtask {
-  title: string
-  details: string
-}
-
-export function subtasksOf(body: string): Subtask[] {
-  const titled = body.split(/^###\s+/m).map((part) => part.trim()).filter(Boolean)
-  if (titled.length > 0 && /^###\s+/m.test(body)) {
-    return titled.map((part) => {
-      const [first, ...rest] = part.split('\n')
-      return { title: first.trim(), details: rest.join('\n').trim() }
-    })
-  }
-  return listItems(body).map((item) => {
-    const [first, ...rest] = item.split('\n')
-    return { title: first.replace(/\*\*/g, '').trim(), details: rest.join('\n').trim() }
-  })
-}
-
-export function stressed(criterion: string): string {
-  return criterion.replace(/(^|[,;.]\s*)(dado que|dado|quando|então|e|given|when|then|and|cuando|entonces|y)(?=\s)/gi, (_, lead: string, word: string) => `${lead}**${word.charAt(0).toUpperCase()}${word.slice(1)}**`)
-}
-
-const capital = (word: string) => `**${word.charAt(0).toUpperCase()}${word.slice(1)}**`
-
-export function storied(story: string): string {
-  const lead = story.replace(/^(\s*)(como|as an|as a)(?=\s)/i, (_, space: string, word: string) => `${space}${capital(word)}`)
-  const want = /(,?\s*)(eu quero|i want|quiero)(?=\s)/i.exec(lead)
-  if (!want) return lead
-  const cut = want.index + want[0].length
-  const head = `${lead.slice(0, want.index)}${want[1]}${capital(want[2])}`
-  const tail = lead.slice(cut).replace(/(\s)(para que|para|so that)(?=\s)/i, (_, space: string, word: string) => `${space}${capital(word)}`)
-  return `${head}${tail}`
-}
-
-export function fileEntry(item: string): { path: string; note: string } {
-  const hit = /^\*{0,2}`?([^`\s*]+)`?\*{0,2}:?(?:\s+(?:[—–-]\s+)?(.*))?$/s.exec(item.trim())
-  if (!hit) return { path: item.trim(), note: '' }
-  return { path: hit[1], note: (hit[2] ?? '').trim() }
-}
+export const structured = (doc: PlanDoc) => doc.sections.length >= 2

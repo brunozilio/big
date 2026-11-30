@@ -37,11 +37,11 @@ export const spec = {
         "type": "object"
       },
       "path": {
-        "description": "Dot path into the JSON the tool returns, e.g. data.fields.status.name; without it the whole result is compared.",
+        "description": "Dot path into the JSON the tool returns, e.g. data.state.name; without it the whole result is compared.",
         "type": "string"
       },
       "tool": {
-        "description": "The read-only tool to call on each check, e.g. an MCP tool such as mcp__server__get_issue.",
+        "description": "The read-only tool to call on each check, e.g. an MCP tool such as mcp__server__get_record.",
         "type": "string"
       }
     },
@@ -50,10 +50,10 @@ export const spec = {
     ],
     "type": "object"
   },
-  description: `Wait for something to change without spending model turns: the app calls a read-only tool on a fixed pace (an MCP tool such as an issue tracker's "get issue", or Read, Grep, Glob) and compares one value of its result, and you hear back once, as an event, when the condition is met or when the watch gives up (three failed checks in a row, or 7 days). Between checks nothing reaches you, so it costs nothing while it waits.
+  description: `Wait for something to change without spending model turns: the app calls a read-only tool on a fixed pace (an MCP tool that reads one record, or Read, Grep, Glob) and compares one value of its result, and you hear back once, as an event, when the condition is met or when the watch gives up (three failed checks in a row, or 7 days). Between checks nothing reaches you, so it costs nothing while it waits.
 
 Choose by what the check needs:
-- A fixed condition on what a tool returns ("tell me when KAN-1 is done", "when this file shows READY"): Watch. Point \`path\` at the field (a dot path into the JSON, e.g. \`data.fields.status.name\` or \`fields.statusCategory.key\`), and give \`equals\` (one value or a list, case ignored) or \`contains\`; with neither, any change of the value ends the watch. Prefer a stable field (a status category or key) over a translated label, or list every label that counts.
+- A fixed condition on what a tool returns ("tell me when that request is closed", "when this file shows READY"): Watch. Point \`path\` at the field (a dot path into the JSON, e.g. \`data.state.name\`), and give \`equals\` (one value or a list, case ignored) or \`contains\`; with neither, any change of the value ends the watch. Prefer a stable field (a status category or key) over a translated label, or list every label that counts.
 - A shell command's output (a log, a build, a status command): Monitor.
 - A check that needs judgement each time (reading and deciding, summarising, acting): ScheduleWakeup, which runs you on each check.
 

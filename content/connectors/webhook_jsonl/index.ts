@@ -59,6 +59,7 @@ export function presentation({ language }: { language: Language }) {
   return {
     description: pick(language, "Audit events posted as JSON Lines", "Eventos de auditoría enviados como JSON Lines", "Eventos de auditoria enviados em JSON Lines"),
     group: "audit",
+    group_label: pick(language, "Audit", "Auditoría", "Auditoria"),
     button: connect(language),
     site: pick(language, "the webhook", "del webhook", "do webhook"),
     choose_title: "",

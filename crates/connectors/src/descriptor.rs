@@ -315,6 +315,7 @@ impl AuthSpec {
 pub struct Presentation {
     pub description: String,
     pub group: String,
+    pub group_label: String,
     pub button: String,
     pub site: String,
     pub choose_title: String,

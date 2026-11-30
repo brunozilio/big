@@ -74,6 +74,7 @@ export function presentation({ language }: { language: Language }) {
   return {
     description: pick(language, "Simulated invoices and purchase orders", "Facturas y órdenes de compra simuladas", "Notas fiscais e pedidos de compra simulados"),
     group: "purchasing",
+    group_label: pick(language, "Purchasing", "Compras", "Compras"),
     button: connect(language),
     site: pick(language, "the simulated system", "del sistema simulado", "do sistema simulado"),
     choose_title: "",

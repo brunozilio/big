@@ -33,7 +33,6 @@ const STAGES = (t: T): { stage: Stage; label: string; title: string; text: strin
 ]
 
 function ConnectionsStage({ ai, onConnect }: { ai: boolean; onConnect: (provider: string) => void }) {
-  const t = useT()
   const data = useStore((s) => s.connections)
   const admin = useAdmin()
   if (!data) return <GridSkeleton groups={1} cards={2} />
@@ -43,7 +42,7 @@ function ConnectionsStage({ ai, onConnect }: { ai: boolean; onConnect: (provider
     <div className="space-y-5">
       {groups.map((g) => (
         <section key={g}>
-          <h3 className="mb-2 text-sm font-medium text-muted">{groupName(t, g)}</h3>
+          <h3 className="mb-2 text-sm font-medium text-muted">{groupName(providers, g)}</h3>
           <div className="grid gap-2">
             {providers.filter((p) => p.group === g).map((p) => <ConnectionCard key={p.key} provider={p} accounts={accountsOf(p, data.connections)} onConnect={onConnect} />)}
           </div>

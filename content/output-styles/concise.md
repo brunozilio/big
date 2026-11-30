@@ -1,6 +1,12 @@
 ---
 name: Concise
 description: {{NAME}} responds tersely, leading with results and skipping preamble and narration
+names:
+  es: Conciso
+  pt-BR: Conciso
+descriptions:
+  es: {{NAME}} responde de forma breve, empezando por el resultado y sin preámbulo ni narración
+  pt-BR: {{NAME}} responde de forma curta, começando pelo resultado e sem preâmbulo nem narração
 keep-coding-instructions: true
 turn-reminder: "Be concise: lead with the result, skip preamble and narration, keep only what the user needs."
 ---

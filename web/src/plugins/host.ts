@@ -16,6 +16,7 @@ import { DRAG_TYPE, grouping, membersOf } from '@/screens/items/grouping'
 import { LiveDot, Node, OriginCell, OriginKey, report, stop } from '@/screens/items/parts'
 import { useBoundLook } from '@/screens/settings/bindings'
 import { Button, IconButton } from '@/ui/button'
+import { ChatMarkdown } from '@/ui/chatMarkdown'
 import { cn } from '@/ui/cn'
 import { Badge, Card, CodeBlock, EmptyState, ListSkeleton, ProgressBar, Spinner } from '@/ui/display'
 import { LogoTile, PersonAvatar, personName, ProviderLogo } from '@/ui/domain'
@@ -26,7 +27,7 @@ import { MarkdownPreview } from '@/ui/markdownProse'
 import { AnimatePresence, Collapse, motion, tween } from '@/ui/motion'
 import { Menu, MenuContent, MenuItem, MenuTrigger, Popover, Tooltip } from '@/ui/overlay'
 import { toast } from '@/ui/toast'
-import { addBlock, addBoard, addScreen, type BlockOptions, type BlockPlugin, type BoardHook, type ScreenPlugin } from './registry'
+import { addBlock, addBoard, addPlanSection, addScreen, type BlockOptions, type BlockPlugin, type BoardHook, type PlanSectionPlugin, type ScreenPlugin } from './registry'
 
 export type PluginApi = Pick<Api, 'items' | 'createItem' | 'input' | 'step' | 'groupingWorkflow'> & {
   call: (connection: string, action: string, args: Record<string, unknown>) => Promise<unknown>
@@ -57,7 +58,7 @@ const ui = Object.freeze({
   Checkbox, Input, SegmentedControl, Select, Textarea, MarkdownEditor, MarkdownPreview,
   OriginKey, LiveDot, Node, OriginCell, stop,
   Commands, CommentItem, Loading, Muted, RichText, SendError, Thread,
-  ChatView, BlockView,
+  ChatView, ChatMarkdown, BlockView,
 })
 
 export const host = Object.freeze({
@@ -87,6 +88,7 @@ export const host = Object.freeze({
   block: (type: string, view: BlockPlugin, options?: BlockOptions) => addBlock(type, view, options),
   board: (hook: BoardHook) => addBoard(hook),
   screen: (screen: ScreenPlugin) => addScreen(screen),
+  planSection: (section: PlanSectionPlugin) => addPlanSection(section),
 })
 
 export type UiHost = typeof host

@@ -44,6 +44,7 @@ fn described(summary: &ProviderSummary, language: Language, ways: Vec<AiWay>) ->
     let site = language.pick(format!("from {name}"), format!("de {name}"), format!("do {name}"));
     let mut provider = json!({
         "key": summary.provider.id(), "name": name, "group": GROUP,
+        "groupLabel": language.pick("AI providers", "Proveedores de IA", "Provedores de IA"),
         "description": language.pick(format!("Your {name} account"), format!("Tu cuenta de {name}"), format!("Sua conta {name}")),
         "logo": logo, "button": or(&first.button, button), "site": or(&first.site, site),
         "signIn": first.sign_in, "fields": first.fields, "multiple": true, "alternatives": alternatives, "ai": true,

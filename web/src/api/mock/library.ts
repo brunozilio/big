@@ -21,11 +21,10 @@ const SECTIONS = [
 ]
 
 const REMOTE: LibraryTool[] = [
-  { value: 'mcp__linear__create_issue', label: 'create_issue', group: 'Linear' },
-  { value: 'mcp__linear__list_issues', label: 'list_issues', group: 'Linear' },
-  { value: 'mcp__connectors__jira_tracker_issue', label: 'tracker.issue', group: 'Jira' },
-  { value: 'mcp__connectors__jira_tracker_search', label: 'tracker.search', group: 'Jira' },
-  { value: 'mcp__connectors__github_code_pull_request', label: 'code.pull_request', group: 'GitHub' },
+  { value: 'mcp__notes__create_page', label: 'create_page', group: 'Notes' },
+  { value: 'mcp__notes__list_pages', label: 'list_pages', group: 'Notes' },
+  { value: 'mcp__connectors__sample_desk_record', label: 'desk.record', group: 'Sample' },
+  { value: 'mcp__connectors__sample_desk_search', label: 'desk.search', group: 'Sample' },
 ]
 const MODES = [{ value: 'auto', label: 'Automático' }, { value: 'ask', label: 'Perguntar' }, { value: 'read', label: 'Leitura' }]
 const WAYS = [{ value: 'subagent', label: 'Outros agentes chamam' }, { value: 'observer', label: 'Observador' }]
@@ -50,7 +49,7 @@ import { plan, develop, checks, pr, review, merge } from "sdk/steps";
 export default workflow({
   name: "entrega",
   accepts: ["issue", "text"],
-  triggers: [on("tracker.issue.created")],
+  triggers: [on("desk.record.created")],
   steps: [
     plan({ agent: "planner", status: { category: "todo" } }),
     develop({ agent: "developer", status: { category: "doing" } }),
@@ -124,16 +123,11 @@ export function stepsOf(source: string): LibraryStep[] {
 const event = (name: string, alias: string, info: string): LibraryHintValue[] => [name, alias].map((value) => ({ value, info }))
 
 const EVENTS: LibraryHintValue[] = [
-  ...event('jira.issue.created', 'tracker.issue.created', 'Jira · Issue criada · { type, status }'),
-  ...event('jira.comment.added', 'tracker.comment.added', 'Jira · Comentário adicionado'),
-  ...event('jira.status.changed', 'tracker.status.changed', 'Jira · Status alterado · { from, to }'),
-  ...event('jira.impediment.changed', 'tracker.impediment.changed', 'Jira · Impedimento alterado · { to }'),
-  ...event('github.review.submitted', 'code.review.submitted', 'GitHub · Revisão enviada · { verdict, repo, base, author }'),
-  ...event('github.pr.merged', 'code.pr.merged', 'GitHub · Pull request integrado · { repo, base, head }'),
-  ...event('github.pr.closed', 'code.pr.closed', 'GitHub · Pull request fechado · { repo, base, head }'),
-  ...event('github.pr.updated', 'code.pr.updated', 'GitHub · Pull request atualizado · { repo, base, head }'),
-  ...event('github.run.finished', 'pipelines.run.finished', 'GitHub · Execução terminada · { repo, pipeline, head, state }'),
-  ...event('github.deployment.waiting', 'pipelines.deployment.waiting', 'GitHub · Deploy aguardando · { repo, pipeline, head, state }'),
+  ...event('sample.record.created', 'desk.record.created', 'Sample · Registro criado · { type, status }'),
+  ...event('sample.comment.added', 'desk.comment.added', 'Sample · Comentário adicionado'),
+  ...event('sample.status.changed', 'desk.status.changed', 'Sample · Status alterado · { from, to }'),
+  ...event('sample.verdict.given', 'desk.verdict.given', 'Sample · Avaliação enviada · { verdict, author }'),
+  ...event('sample.run.finished', 'desk.run.finished', 'Sample · Execução terminada · { state }'),
   { value: 'item.step.finished', info: 'Uma etapa de outro item terminou' },
   { value: 'factory.gate.escaped', info: 'Um defeito passou por uma verificação' },
   { value: 'factory.step.recurring', info: 'A mesma etapa falha repetidamente' },
@@ -170,7 +164,7 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
     step('plan', 'Planejar', [agent, status]),
     step('develop', 'Desenvolver', [agent, status]),
     step('checks', 'Verificar', [agent, back, retries]),
-    step('pr', 'Abrir o pull request', []),
+    step('pr', 'Abrir a proposta', []),
     step('review', 'Revisar', [agent, { name: 'onChanges', type: 'string', info: 'Etapa para onde volta quando pedem mudanças', values: steps }]),
     step('merge', 'Integrar', [{ name: 'method', type: 'string', info: 'Como a mudança é integrada', values: [{ value: 'squash' }, { value: 'merge' }, { value: 'rebase' }] }]),
   ]

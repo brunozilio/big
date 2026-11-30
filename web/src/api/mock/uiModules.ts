@@ -13,6 +13,7 @@ function example(host: UiHost) {
   const h = React.createElement
   host.block(EXAMPLE_BLOCK, ({ block }) => h('p', { className: 'text-base text-fg2' }, say('moduleTally', { count: Number(block.count ?? 0) })))
   host.screen({ id: EXAMPLE_SCREEN, icon: 'chart', label: () => say('moduleScreen'), view: () => h('p', { className: 'text-base text-fg2' }, say('moduleScreenText')) })
+  host.planSection({ id: 'example', matches: (heading) => heading === say('modulePlanHeading'), icon: 'alert', label: () => say('modulePlanLabel'), view: ({ section }) => h('p', { className: 'text-base text-fg2' }, section.items.join(' · ') || section.body) })
   host.board((items) => {
     const action = React.useMemo(() => h(host.ui.Button, { size: 'sm', variant: 'ghost' }, say('moduleAction')), [])
     const hidden = React.useMemo(() => new Set<string>(), [items])

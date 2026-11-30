@@ -448,6 +448,7 @@ export interface Provider {
   key: string
   name: string
   group: string
+  groupLabel?: string | null
   description: string
   logo: string
   button?: string

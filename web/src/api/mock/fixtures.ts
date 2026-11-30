@@ -27,13 +27,13 @@ export const repositoryKinds = (): RepositoryKind[] => [
 ]
 
 export const providers = (): MockProvider[] => [
-  { key: 'github', name: 'GitHub', group: 'code', description: say('yourAccount', { name: 'GitHub' }), logo: drawn('github'), button: say('signInWith', { name: 'GitHub' }), site: say('siteGithub'), signIn: 'device', fields: [], multiple: true, bindings: [{ capability: 'code', scope: 'repository', label: say('bindRepository'), section: say('sectionCode'), order: 30 }], capabilities: ['code'], picks: codePicks(),
+  { key: 'github', name: 'GitHub', group: 'code', groupLabel: say('group_code'), description: say('yourAccount', { name: 'GitHub' }), logo: drawn('github'), button: say('signInWith', { name: 'GitHub' }), site: say('siteGithub'), signIn: 'device', fields: [], multiple: true, bindings: [{ capability: 'code', scope: 'repository', label: say('bindRepository'), section: say('sectionCode'), order: 30 }], capabilities: ['code'], picks: codePicks(),
     offers: { capabilities: [say('offerCode'), say('offerPipelines')], actions: 24 },
     alternatives: [{
       key: 'api_token', label: say('usePat'), button: say('connect'), site: say('siteGithub'), signIn: 'token', offers: { capabilities: [say('offerCode')], actions: 1 },
       fields: [{ name: 'token', label: say('ghTokenLabel'), kind: 'text', mono: true, secret: true, help: say('ghTokenHelp') }],
     }], accounts: [say('ghAccount')], choose: { title: say('organization'), options: [{ id: 'acme', label: 'acme', detail: 'acme/checkout, acme/web, acme/infra' }] } },
-  { key: 'jira', name: 'Jira', group: 'tracker', description: say('yourAccount', { name: 'Atlassian' }), logo: drawn('jira'), button: say('continueAt', { name: 'Atlassian' }), site: say('siteAtlassian'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'], picks: trackerPicks('Jira'),
+  { key: 'jira', name: 'Jira', group: 'tracker', groupLabel: say('group_tracker'), description: say('yourAccount', { name: 'Atlassian' }), logo: drawn('jira'), button: say('continueAt', { name: 'Atlassian' }), site: say('siteAtlassian'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'], picks: trackerPicks('Jira'),
     alternatives: [{
       key: 'api_token', label: say('useApiToken'), button: say('connect'), site: say('siteAtlassian'), signIn: 'token',
       fields: [
@@ -42,24 +42,24 @@ export const providers = (): MockProvider[] => [
       ],
     }], accounts: ['acme.atlassian.net'], choose: { title: say('jiraSite'), options: [{ id: 'acme', label: 'acme.atlassian.net', detail: say('projectsAppOps') }, { id: 'labs', label: 'acme-labs.atlassian.net', detail: say('projectLab') }] } },
   {
-    key: 'deployment', name: 'Deployment', group: 'cloud', description: say('yourAccount', { name: 'Deployment' }), logo: MCP_LOGO, button: say('connect'), site: say('sectionCloud'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'cloud', scope: 'application', label: say('bindCloud'), each: { key: 'environment', label: say('changesEnvironment'), fields: [{ key: 'account', label: say('bindCloudAccount'), required: true }, { key: 'role', label: say('bindCloudRole'), required: true, skippable: true }] }, summary: { parts: ['{account}'], separator: ' · ' }, section: say('sectionCloud'), order: 70 }], capabilities: ['cloud'], accounts: ['Deployment'],
+    key: 'deployment', name: 'Deployment', group: 'cloud', groupLabel: say('group_cloud'), description: say('yourAccount', { name: 'Deployment' }), logo: MCP_LOGO, button: say('connect'), site: say('sectionCloud'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'cloud', scope: 'application', label: say('bindCloud'), each: { key: 'environment', label: say('changesEnvironment'), fields: [{ key: 'account', label: say('bindCloudAccount'), required: true }, { key: 'role', label: say('bindCloudRole'), required: true, skippable: true }] }, summary: { parts: ['{account}'], separator: ' · ' }, section: say('sectionCloud'), order: 70 }], capabilities: ['cloud'], accounts: ['Deployment'],
     alternatives: [{ key: 'sso', label: say('continue'), button: say('connect'), site: say('sectionCloud'), signIn: 'sso', fields: [] }],
     choose: { title: say('sectionCloud'), options: [{ id: 'prod', label: 'Production', detail: 'Deploy' }, { id: 'stg', label: 'Staging', detail: 'Deploy' }] },
   },
   {
-    key: 'zephyr', name: 'Zephyr', group: 'tests', description: say('yourAccount', { name: 'Zephyr Scale' }), logo: drawn('jira'), button: say('continueAt', { name: 'SmartBear' }), site: say('siteSmartBear'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tests', scope: 'application', label: say('bindTests'), section: say('sectionQuality'), order: 60 }], capabilities: ['tests'], accounts: ['Zephyr Scale'],
+    key: 'zephyr', name: 'Zephyr', group: 'tests', groupLabel: say('group_tests'), description: say('yourAccount', { name: 'Zephyr Scale' }), logo: drawn('jira'), button: say('continueAt', { name: 'SmartBear' }), site: say('siteSmartBear'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tests', scope: 'application', label: say('bindTests'), section: say('sectionQuality'), order: 60 }], capabilities: ['tests'], accounts: ['Zephyr Scale'],
     alternatives: [{
       key: 'api_token', label: say('useApiToken'), button: say('connect'), site: say('siteZephyr'), signIn: 'token',
       fields: [{ name: 'token', label: say('zephyrToken'), kind: 'text', mono: true, secret: true, help: say('zephyrTokenHelp') }],
     }],
   },
   {
-    key: 'datadog', name: 'Datadog', group: 'monitoring', description: say('yourAccount', { name: 'Datadog' }), logo: drawn('datadog'), button: say('connect'), site: 'Datadog', signIn: 'token', method: 'api_token', label: say('serviceAccount'), multiple: true, capabilities: ['monitoring'], accounts: ['Datadog · acme'],
+    key: 'datadog', name: 'Datadog', group: 'monitoring', groupLabel: say('group_monitoring'), description: say('yourAccount', { name: 'Datadog' }), logo: drawn('datadog'), button: say('connect'), site: 'Datadog', signIn: 'token', method: 'api_token', label: say('serviceAccount'), multiple: true, capabilities: ['monitoring'], accounts: ['Datadog · acme'],
     fields: [{ name: 'token', label: say('serviceAccountKey'), kind: 'text', mono: true, secret: true, help: say('serviceAccountHelp') }],
     alternatives: [],
   },
   {
-    key: 'veracode', name: 'Veracode', group: 'security', description: say('yourAccount', { name: 'Veracode' }), logo: drawn('veracode'), button: say('connect'), site: 'Veracode', signIn: 'token', multiple: true, bindings: [{ capability: 'security', scope: 'repository', label: 'Veracode', section: say('sectionQuality'), order: 50 }], capabilities: ['security'], accounts: ['API · acme'],
+    key: 'veracode', name: 'Veracode', group: 'security', groupLabel: say('group_security'), description: say('yourAccount', { name: 'Veracode' }), logo: drawn('veracode'), button: say('connect'), site: 'Veracode', signIn: 'token', multiple: true, bindings: [{ capability: 'security', scope: 'repository', label: 'Veracode', section: say('sectionQuality'), order: 50 }], capabilities: ['security'], accounts: ['API · acme'],
     fields: [
       { name: 'region', label: say('region'), kind: 'text', value: 'com', mono: true },
       { name: 'apiId', label: 'API ID', kind: 'text', mono: true },
@@ -67,7 +67,7 @@ export const providers = (): MockProvider[] => [
     ],
   },
   {
-    key: 'sonar', name: 'SonarQube', group: 'quality', description: say('yourAccount', { name: 'SonarQube' }), logo: drawn('sonar'), button: say('connect'), site: 'SonarQube', signIn: 'token', multiple: true, bindings: [{ capability: 'quality', scope: 'repository', label: say('bindQuality'), section: say('sectionQuality'), order: 40 }], capabilities: ['quality'], accounts: ['acme'],
+    key: 'sonar', name: 'SonarQube', group: 'quality', groupLabel: say('group_quality'), description: say('yourAccount', { name: 'SonarQube' }), logo: drawn('sonar'), button: say('connect'), site: 'SonarQube', signIn: 'token', multiple: true, bindings: [{ capability: 'quality', scope: 'repository', label: say('bindQuality'), section: say('sectionQuality'), order: 40 }], capabilities: ['quality'], accounts: ['acme'],
     fields: [
       { name: 'url', label: 'URL', kind: 'text', value: 'https://sonarcloud.io', mono: true },
       { name: 'organization', label: 'Organization (SonarQube Cloud)', kind: 'text', mono: true, optional: true },
@@ -75,7 +75,7 @@ export const providers = (): MockProvider[] => [
     ],
   },
   {
-    key: 'changes', name: say('changesName'), group: 'changes', description: say('changesDescription'), logo: MCP_LOGO, button: say('connect'), site: say('changesName'), signIn: 'token', fields: [], multiple: true, capabilities: ['changes'], accounts: [say('changesName')],
+    key: 'changes', name: say('changesName'), group: 'changes', groupLabel: say('group_changes'), description: say('changesDescription'), logo: MCP_LOGO, button: say('connect'), site: say('changesName'), signIn: 'token', fields: [], multiple: true, capabilities: ['changes'], accounts: [say('changesName')],
     bindings: [{
       capability: 'changes', scope: 'application', label: say('bindChanges'), section: say('sectionChanges'), order: 80,
       fields: [{ key: 'company', label: say('changesCompany') }, { key: 'requester_group', label: say('changesRequesterGroup') }],
@@ -84,7 +84,7 @@ export const providers = (): MockProvider[] => [
     }],
   },
   {
-    key: 'mcp', name: say('mcpName'), group: 'customization', custom: true, accountDescription: say('mcpAccount'), description: say('mcpDescription'), logo: MCP_LOGO, button: say('connect'), site: say('siteMcp'), signIn: 'oauth', multiple: true, capabilities: ['mcp'], accounts: [],
+    key: 'mcp', name: say('mcpName'), group: 'customization', groupLabel: say('group_customization'), custom: true, accountDescription: say('mcpAccount'), description: say('mcpDescription'), logo: MCP_LOGO, button: say('connect'), site: say('siteMcp'), signIn: 'oauth', multiple: true, capabilities: ['mcp'], accounts: [],
     fields: [
       { name: 'url', label: say('mcpUrl'), kind: 'text', mono: true, help: say('mcpUrlHelp') },
       { name: 'label', label: say('name'), kind: 'text', mono: true, help: say('mcpNameHelp') },
@@ -93,18 +93,18 @@ export const providers = (): MockProvider[] => [
       { name: 'user_agent', label: named('userAgent'), kind: 'text', mono: true, optional: true },
     ],
   },
-  { key: 'claude', name: 'Claude', group: 'ai', description: say('yourAccount', { name: 'Claude' }), logo: drawn('claude'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Claude Team · ti@acme.com.br'] },
-  { key: 'chatgpt', name: 'ChatGPT', group: 'ai', description: say('yourAccount', { name: 'ChatGPT' }), logo: drawn('chatgpt'), signIn: 'browser', paste: true, fields: [], multiple: false, capabilities: ['ai'], accounts: ['ChatGPT Business · ti@acme.com.br'] },
-  { key: 'copilot', name: 'GitHub Copilot', group: 'ai', description: say('yourAccount', { name: 'GitHub Copilot' }), logo: drawn('copilot'), signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Copilot Business · acme'] },
+  { key: 'claude', name: 'Claude', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Claude' }), logo: drawn('claude'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Claude Team · ti@acme.com.br'] },
+  { key: 'chatgpt', name: 'ChatGPT', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'ChatGPT' }), logo: drawn('chatgpt'), signIn: 'browser', paste: true, fields: [], multiple: false, capabilities: ['ai'], accounts: ['ChatGPT Business · ti@acme.com.br'] },
+  { key: 'copilot', name: 'GitHub Copilot', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'GitHub Copilot' }), logo: drawn('copilot'), signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Copilot Business · acme'] },
   {
-    key: 'grok', name: 'Grok', group: 'ai', description: say('yourAccount', { name: 'Grok' }), logo: drawn('grok'), signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['SuperGrok · bruno@acme.com.br'],
+    key: 'grok', name: 'Grok', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Grok' }), logo: drawn('grok'), signIn: 'device', fields: [], multiple: false, capabilities: ['ai'], accounts: ['SuperGrok · bruno@acme.com.br'],
     alternatives: [{
       key: 'api_key', label: say('xaiKeyWay'), button: say('connect'), site: 'xAI', signIn: 'token',
       fields: [{ name: 'key', label: say('xaiKey'), kind: 'text', mono: true, secret: true, placeholder: 'xai-…', help: say('xaiKeyHelp') }],
     }],
   },
-  { key: 'kiro', name: 'Kiro', group: 'ai', description: say('yourAccount', { name: 'Kiro' }), logo: drawn('kiro'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Kiro Pro · AWS IAM Identity Center'] },
-  { key: 'antigravity', name: 'Antigravity', group: 'ai', description: say('yourAccount', { name: 'Antigravity' }), logo: drawn('antigravity'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Google One AI Pro · ti@acme.com.br'] },
+  { key: 'kiro', name: 'Kiro', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Kiro' }), logo: drawn('kiro'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Kiro Pro · AWS IAM Identity Center'] },
+  { key: 'antigravity', name: 'Antigravity', group: 'ai', groupLabel: say('group_ai'), description: say('yourAccount', { name: 'Antigravity' }), logo: drawn('antigravity'), signIn: 'browser', fields: [], multiple: false, capabilities: ['ai'], accounts: ['Google One AI Pro · ti@acme.com.br'] },
 ]
 
 export const initialConnections = (): ConnectionState[] => [

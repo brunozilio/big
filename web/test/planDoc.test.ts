@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Connections, Item, ItemStep } from '../src/api/contract'
-import { fileEntry, parsePlan, storied, stressed, structured } from '../src/chat/planDoc'
+import { parsePlan, structured } from '../src/chat/planDoc'
+import type { PlanSectionPlugin } from '../src/plugins/registry'
 import { planDestination } from '../src/screens/items/ItemModal'
 
 const text = `# Login com SSO
@@ -26,45 +27,32 @@ const text = `# Login com SSO
 ## não é seção
 \`\`\``
 
+const known: PlanSectionPlugin[] = [
+  { id: 'why', matches: (heading) => heading === 'Contexto' },
+  { id: 'parts', matches: (heading) => heading === 'Partes', nested: true },
+]
+
 describe('plano estruturado', () => {
-  test('separa título, seções e itens', () => {
-    const doc = parsePlan(text)
+  test('sem módulo nenhum, as seções saem pelo título, com os itens', () => {
+    const doc = parsePlan(text, [])
     expect(doc.title).toBe('Login com SSO')
-    expect(doc.sections.map((s) => s.kind)).toEqual(['context', 'steps', 'files', 'risks', 'checks'])
-    expect(doc.sections[1].items).toEqual(['Criar o provedor `saml`', 'Ligar a rota de callback\ncom teste de integração'])
-    expect(doc.sections[4].body).toContain('## não é seção')
+    expect(doc.intro).toBe('**Contexto**: o login só aceita senha.')
+    expect(doc.sections.map((s) => s.heading)).toEqual(['Abordagem', 'Arquivos críticos', 'Riscos', 'Verificação'])
+    expect(doc.sections.every((s) => s.known === null)).toBe(true)
+    expect(doc.sections[0].items).toEqual(['Criar o provedor `saml`', 'Ligar a rota de callback\ncom teste de integração'])
+    expect(doc.sections[3].body).toContain('## não é seção')
     expect(structured(doc)).toBe(true)
   })
 
+  test('um módulo reconhece a seção pelo título, até em negrito na mesma linha, e guarda os títulos de dentro', () => {
+    const doc = parsePlan(`${text.split('\n\n').slice(0, 2).join('\n\n')}\n\n## Partes\n### Uma\nA.\n\n### Outra\nB.`, known)
+    expect(doc.sections.map((s) => [s.heading, s.known?.id])).toEqual([['Contexto', 'why'], ['Partes', 'parts']])
+    expect(doc.sections[0].body).toBe('o login só aceita senha.')
+    expect(doc.sections[1].body).toBe('### Uma\nA.\n\n### Outra\nB.')
+  })
+
   test('texto sem seções fica como markdown', () => {
-    expect(structured(parsePlan('Só um parágrafo.'))).toBe(false)
-  })
-
-  test('arquivo com e sem nota', () => {
-    expect(fileEntry('`crates/a.rs` — rota nova')).toEqual({ path: 'crates/a.rs', note: 'rota nova' })
-    expect(fileEntry('web/b.tsx')).toEqual({ path: 'web/b.tsx', note: '' })
-  })
-})
-
-describe('plano em inglês e espanhol', () => {
-  test('as seções em inglês têm o mesmo tipo', () => {
-    const doc = parsePlan('# SSO\n\n## Description\nAs a user, I want SSO so that I log in once.\n\n## Acceptance criteria\n- Given a user, when they log in, then they see the board.\n\n## Subtasks\n### Create the route\nOne line.')
-    expect(doc.sections.map((s) => s.kind)).toEqual(['story', 'criteria', 'subtasks'])
-  })
-
-  test('as seções em espanhol têm o mesmo tipo', () => {
-    const doc = parsePlan('# SSO\n\n## Descripción\nComo usuario, quiero SSO para que entre una vez.\n\n## Criterios de aceptación\n- Dado un usuario, cuando entra, entonces ve el tablero.\n\n## Subtareas\n- Crear la ruta\n\n## Riesgos\n- Ninguno')
-    expect(doc.sections.map((s) => s.kind)).toEqual(['story', 'criteria', 'subtasks', 'risks'])
-  })
-
-  test('destaca as palavras do critério e da história em inglês', () => {
-    expect(stressed('Given a user, when they log in, then they see the board')).toBe('**Given** a user, **When** they log in, **Then** they see the board')
-    expect(storied('As a user, I want SSO so that I log in once')).toBe('**As a** user, **I want** SSO **So that** I log in once')
-  })
-
-  test('destaca as palavras do critério e da história em espanhol', () => {
-    expect(stressed('Dado un usuario, cuando entra, entonces ve el tablero')).toBe('**Dado** un usuario, **Cuando** entra, **Entonces** ve el tablero')
-    expect(storied('Como usuario, quiero SSO para que entre una vez')).toBe('**Como** usuario, **Quiero** SSO **Para que** entre una vez')
+    expect(structured(parsePlan('Só um parágrafo.', []))).toBe(false)
   })
 })
 

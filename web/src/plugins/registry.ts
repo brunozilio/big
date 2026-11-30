@@ -26,15 +26,31 @@ export interface ScreenPlugin {
   view: ComponentType
 }
 
+export interface PlanSection {
+  heading: string
+  body: string
+  items: string[]
+}
+
+export interface PlanSectionPlugin {
+  id: string
+  matches: (heading: string) => boolean
+  nested?: boolean
+  icon?: string
+  label?: (language: string) => string
+  view?: ComponentType<{ section: PlanSection }>
+}
+
 export interface Registered {
   blocks: Map<string, BlockPlugin>
   fills: Set<string>
   boards: BoardHook[]
   screens: ScreenPlugin[]
+  planSections: PlanSectionPlugin[]
   failed: string[]
 }
 
-const empty = (): Registered => ({ blocks: new Map(), fills: new Set(), boards: [], screens: [], failed: [] })
+const empty = (): Registered => ({ blocks: new Map(), fills: new Set(), boards: [], screens: [], planSections: [], failed: [] })
 
 let registered: Registered = empty()
 
@@ -57,6 +73,11 @@ const SCREEN_ID = /^[a-z][a-z0-9-]*$/
 export function addScreen(screen: ScreenPlugin) {
   if (!SCREEN_ID.test(screen.id) || registered.screens.some((known) => known.id === screen.id)) return
   registered.screens = [...registered.screens, screen]
+}
+
+export function addPlanSection(section: PlanSectionPlugin) {
+  if (registered.planSections.some((known) => known.id === section.id)) return
+  registered.planSections = [...registered.planSections, section]
 }
 
 export function pluginScreen(id: string | undefined): ScreenPlugin | undefined {

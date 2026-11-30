@@ -53,9 +53,8 @@ Secrets are encrypted; never read or print them.
   preload) and the prompt. An agent sees only the tools its spec lists.
 - **Skills** (`skills/<name>/SKILL.md`): one line of description is always in
   view; the body loads only when the Skill tool is called, like this one.
-- **Connectors** (`connectors/<name>/`): how to talk to an outside service
-  (trackers, code hosts, clouds, security scanners), declared by the connector,
-  never by the program.
+- **Connectors** (`connectors/<name>/`): how to talk to an outside service,
+  declared by the connector, never by the program.
 - **Workflows** (`workflows/*.ts`): the steps and statuses of a work item; a
   quick side question is a work item of the side-question workflow, answered
   by the aside agent.

@@ -7,24 +7,24 @@
   "output_style": null,
   "output_styles": [
     {
-      "description": "Big responds tersely, leading with results and skipping preamble and narration",
+      "description": "Big responde de forma curta, começando pelo resultado e sem preâmbulo nem narração",
       "key": "concise",
-      "name": "Concise"
+      "name": "Conciso"
     },
     {
-      "description": "Big explains its implementation choices and codebase patterns",
+      "description": "Big explica suas escolhas de implementação e os padrões do código",
       "key": "explanatory",
-      "name": "Explanatory"
+      "name": "Explicativo"
     },
     {
-      "description": "Big pauses and asks you to write small pieces of code for hands-on practice",
+      "description": "Big pausa e pede que você escreva pequenos trechos de código para praticar",
       "key": "learning",
-      "name": "Learning"
+      "name": "Aprendizado"
     },
     {
-      "description": "Big executes immediately, minimizes interruptions, and prefers action over planning",
+      "description": "Big executa na hora, interrompe o mínimo possível e prefere agir a planejar",
       "key": "proactive",
-      "name": "Proactive"
+      "name": "Proativo"
     }
   ],
   "theme": "dark"

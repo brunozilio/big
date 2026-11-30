@@ -1,16 +1,17 @@
-use serde_json::Value;
+use domain::Language;
+use serde_json::{Value, json};
 
 const FOLDER: &str = "output-styles/";
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputStyle {
     pub key: String,
     pub name: String,
     pub description: String,
-    #[serde(skip)]
     pub body: String,
-    #[serde(skip)]
     pub turn_reminder: Option<String>,
+    names: Value,
+    descriptions: Value,
 }
 
 impl OutputStyle {
@@ -23,6 +24,17 @@ impl OutputStyle {
             description: field("description").unwrap_or_default().to_owned(),
             body: body.trim().to_owned(),
             turn_reminder: field("turn-reminder").map(str::to_owned),
+            names: front["names"].clone(),
+            descriptions: front["descriptions"].clone(),
+        })
+    }
+
+    pub fn shown(&self, language: Language) -> Value {
+        let said = |texts: &Value, plain: &str| texts[language.code()].as_str().unwrap_or(plain).to_owned();
+        json!({
+            "key": self.key,
+            "name": said(&self.names, &self.name),
+            "description": said(&self.descriptions, &self.description),
         })
     }
 
@@ -72,6 +84,17 @@ mod tests {
         assert_eq!(style.system(), "\n\n# Output Style: Brief\nSay less.");
         let plain = OutputStyle::parse("plain", "---\nname: Plain\n---\n\nAs is.\n").expect("a style");
         assert!(plain.turn_reminder.is_none());
+    }
+
+    #[test]
+    fn a_style_shows_the_text_it_declares_for_the_language_and_keeps_its_own_for_the_rest() {
+        let text = "---\nname: Brief\ndescription: Says less.\nnames:\n  pt-BR: Breve\ndescriptions:\n  pt-BR: Diz menos.\n---\n\nSay less.\n";
+        let style = OutputStyle::parse("brief", text).expect("a style");
+        let shown = style.shown(Language::Portuguese);
+        assert_eq!(shown, json!({ "key": "brief", "name": "Breve", "description": "Diz menos." }));
+        let shown = style.shown(Language::Spanish);
+        assert_eq!(shown, json!({ "key": "brief", "name": "Brief", "description": "Says less." }));
+        assert!(style.system().contains("# Output Style: Brief"), "the model reads one name in every language");
     }
 
     #[test]

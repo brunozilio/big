@@ -12,19 +12,8 @@ export function spoken(t: T, said: Said | null | undefined, fallback: string): s
   return known(key) ? t(key, said.vars) : fallback
 }
 
-export function groupName(t: T, group: string): string {
-  const key = `server.group_${group}`
-  return known(key) ? t(key) : group
-}
-
-export function styleName(t: T, style: { key: string; name: string }): string {
-  const key = `server.style_${style.key}`
-  return known(key) ? t(key) : style.name
-}
-
-export function styleDescription(t: T, style: { key: string; description: string }, name: string): string {
-  const key = `server.style_${style.key}_description`
-  return known(key) ? t(key, { name }) : style.description
+export function groupName(providers: readonly { group: string; groupLabel?: string | null }[], group: string): string {
+  return providers.find((p) => p.group === group && p.groupLabel)?.groupLabel ?? group
 }
 
 export function titleOf(t: T, item: { title: string; untitled?: boolean }): string {

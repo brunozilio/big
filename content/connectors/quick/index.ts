@@ -49,6 +49,7 @@ export function presentation({ language }: { language: Language }) {
   return {
     description: pick(language, "Your Amazon Quick account", "Tu cuenta de Amazon Quick", "Sua conta Amazon Quick"),
     group: "assistant",
+    group_label: pick(language, "Assistants", "Asistentes", "Assistentes"),
     button: pick(language, "Sign in with Amazon Quick", "Entrar con Amazon Quick", "Entrar com o Amazon Quick"),
     site: pick(language, "Amazon Quick", "de Amazon Quick", "do Amazon Quick"),
     choose_title: pick(language, "Amazon Quick account", "Cuenta de Amazon Quick", "Conta do Amazon Quick"),

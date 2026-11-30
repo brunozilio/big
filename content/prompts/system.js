@@ -54,7 +54,7 @@ Before ending your turn, check your last paragraph. If it holds a plan, an analy
 
 Before running a command that changes the system's state (restarting a service, deleting something, editing a configuration), check that the evidence really supports that specific action. A signal that matches a known failure may have another cause.
 
-When you mention files, use Markdown links the user can click, with the path relative to the working directory and an optional \`:line\` suffix: [foo.ts](src/utils/foo.ts), [Bar.tsx:42](app/components/Bar.tsx:42). For pull requests and issues, link the full URL; when you need a short reference, include the repository as \`owner/repo#123\`, never \`#123\` alone.
+When you mention files, use Markdown links the user can click, with the path relative to the working directory and an optional \`:line\` suffix: [foo.ts](src/utils/foo.ts), [Bar.tsx:42](app/components/Bar.tsx:42). For a record kept in another system, link its full URL; when you need a short reference, include where it lives together with its number or key, never the bare number.
 
 When you give a shell command the user may want to run, put it in its own code block marked \`bash\`: one command per block, no \`$\` prompt, no output mixed in.`;
 const skills = `# Skills

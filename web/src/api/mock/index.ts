@@ -87,7 +87,7 @@ export function mockApi(options: MockOptions = {}): Api {
   reset(initialConnections())
   let lastTick = Date.now()
   setClock(() => EPOCH + store.clock * TICK_MS + Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS))
-  let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: 'Concise', description: say('shortReplies') }] }
+  let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: say('styleConcise'), description: say('shortReplies') }] }
   let applications: Application[] = initialApplications()
   const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
   let onboarding: OnboardingState = { skipped: false }
@@ -198,11 +198,11 @@ export function mockApi(options: MockOptions = {}): Api {
         return { flow, kind: 'token' }
       }
       if (p.signIn === 'device' || p.signIn === 'sso' || method === 'sso') {
-        const url = provider === 'github' ? 'https://github.com/login/device' : provider === 'grok' ? 'https://accounts.x.ai/device' : 'https://devices.example/activate'
-        const code = provider === 'github' ? 'WDJB-MJHT' : 'ABCD-EFGH'
+        const url = 'https://devices.example/activate'
+        const code = 'ABCD-EFGH'
         return { flow, kind: 'device', url, code, expiresIn: 900, interval: 1 }
       }
-      return { flow, kind: 'redirect', url: provider === 'jira' ? 'https://auth.atlassian.com/authorize' : `https://${provider}.example/oauth/authorize`, paste: !!p.paste }
+      return { flow, kind: 'redirect', url: `https://${provider}.example/oauth/authorize`, paste: !!p.paste }
     }, 500)
 
   const finish = (f: Flow, choice: string | null): Connection => {

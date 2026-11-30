@@ -49,6 +49,7 @@ export function presentation({ language }: { language: Language }) {
       "Conecte o seu próprio servidor MCP",
     ),
     group: "customization",
+    group_label: pick(language, "Customization", "Personalización", "Customização"),
     button: connect(language),
     site: pick(language, "the MCP server", "del servidor MCP", "do servidor MCP"),
     choose_title: pick(language, "MCP server", "Servidor MCP", "Servidor MCP"),

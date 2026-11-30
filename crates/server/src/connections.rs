@@ -19,7 +19,7 @@ use crate::state::{Ctx, Shared};
 
 fn group(descriptor: &ProviderDescriptor) -> String {
     let first = descriptor.capabilities.first().map(|capability| capability.as_str()).unwrap_or_default();
-    if first.is_empty() { "code".to_owned() } else { first.to_owned() }
+    or(first, descriptor.key.as_str().to_owned())
 }
 
 fn fields_of(fields: &[TokenField]) -> Value {
@@ -132,6 +132,7 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
     let mut provider = json!({
         "key": descriptor.key.as_str(), "name": descriptor.name,
         "group": or(&look.group, group(descriptor)),
+        "groupLabel": (!look.group_label.is_empty()).then_some(&look.group_label),
         "description": or(&look.description, said_with(shared, "Your {} account", "Tu cuenta de {}", "Sua conta {}", name)),
         "button": or(&first.button, or(&look.button, button)),
         "site": or(&first.site, or(&look.site, site)),

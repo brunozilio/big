@@ -1,6 +1,12 @@
 ---
 name: Proactive
 description: {{NAME}} executes immediately, minimizes interruptions, and prefers action over planning
+names:
+  es: Proactivo
+  pt-BR: Proativo
+descriptions:
+  es: {{NAME}} ejecuta de inmediato, interrumpe lo mínimo y prefiere actuar antes que planificar
+  pt-BR: {{NAME}} executa na hora, interrompe o mínimo possível e prefere agir a planejar
 keep-coding-instructions: true
 turn-reminder: "Execute autonomously, minimize interruptions, prefer action over planning."
 waiting-turn-reminder: "Execute autonomously and minimize interruptions. If the only work left is waiting for a background task or monitor you started, end your turn now: you will be notified when it finishes or fires. Do not poll, sleep, or re-read its output while you wait."

@@ -11,7 +11,7 @@ import { SegmentedControl, Select } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { FadeIn } from '@/ui/motion'
 import { LANGUAGES, useLanguage, useT } from '@/i18n'
-import { groupName, styleDescription, styleName } from '@/i18n/server'
+import { groupName } from '@/i18n/server'
 import { providerCards, type OnConnect } from './ConnectionCard'
 import { AccountPanel } from '../login/Account'
 
@@ -103,7 +103,7 @@ function CustomView() {
         </Card>
         <LanguageCard onChange={(language) => save({ language })} />
       </section>
-      <OutputStyleSection brand={branding?.name ?? ''} styles={branding?.output_styles ?? []} value={branding?.output_style ?? null} onChange={(output_style) => save({ output_style })} />
+      <OutputStyleSection styles={branding?.output_styles ?? []} value={branding?.output_style ?? null} onChange={(output_style) => save({ output_style })} />
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     </div>
   )
@@ -125,17 +125,17 @@ function LanguageCard({ onChange }: { onChange: (language: Language) => void }) 
 
 const DEFAULT_STYLE = 'default'
 
-function OutputStyleSection({ brand, styles, value, onChange }: { brand: string; styles: OutputStyle[]; value: string | null; onChange: (key: string | null) => void }) {
+function OutputStyleSection({ styles, value, onChange }: { styles: OutputStyle[]; value: string | null; onChange: (key: string | null) => void }) {
   const t = useT()
   const chosen = styles.find((s) => s.key === value)
-  const options = [{ value: DEFAULT_STYLE, label: t('settings.style_default') }, ...styles.map((s) => ({ value: s.key, label: styleName(t, s) }))]
+  const options = [{ value: DEFAULT_STYLE, label: t('settings.style_default') }, ...styles.map((s) => ({ value: s.key, label: s.name }))]
   return (
     <section>
       <h2 className="mb-2.5 text-base font-medium text-muted">{t('settings.replies')}</h2>
       <Card className="flex items-center gap-4 px-4 py-3.5">
         <div className="min-w-0 flex-1">
           <p className="text-base font-medium text-fg">{t('settings.style')}</p>
-          <p className="text-sm text-muted">{chosen ? styleDescription(t, chosen, brand) : t('settings.styleHint')}</p>
+          <p className="text-sm text-muted">{chosen ? chosen.description : t('settings.styleHint')}</p>
         </div>
         <Select size="sm" label={t('settings.style')} className="w-44" value={chosen?.key ?? DEFAULT_STYLE} options={options} onValueChange={(v) => onChange(v === DEFAULT_STYLE ? null : v)} />
       </Card>
@@ -144,7 +144,6 @@ function OutputStyleSection({ brand, styles, value, onChange }: { brand: string;
 }
 
 function ConnectionsView({ onConnect }: { onConnect: OnConnect }) {
-  const t = useT()
   const data = useStore((s) => s.connections)
   const [search] = useSearchParams()
   const focus = search.get('group')
@@ -161,7 +160,7 @@ function ConnectionsView({ onConnect }: { onConnect: OnConnect }) {
     <div className="space-y-8">
       {groups.map((g) => (
         <section key={g} data-group={g}>
-          <h2 className={cn('mb-2.5 text-base font-medium transition-colors', focus === g ? 'text-fg' : 'text-muted')}>{groupName(t, g)}</h2>
+          <h2 className={cn('mb-2.5 text-base font-medium transition-colors', focus === g ? 'text-fg' : 'text-muted')}>{groupName(providers, g)}</h2>
           <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
             {providers.filter((p) => p.group === g).flatMap((p) => providerCards(p, data.connections, onConnect))}
           </div>

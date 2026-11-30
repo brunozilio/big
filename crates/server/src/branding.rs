@@ -20,9 +20,11 @@ pub fn current_for(store: &Store, owner: &str) -> ApiResult<Value> {
     let styles = app::output_styles();
     let style =
         kept.get("output_style").and_then(Value::as_str).filter(|key| styles.iter().any(|style| style.key == *key));
+    let language = store.language_for(owner)?;
+    let shown: Vec<Value> = styles.iter().map(|listed| listed.shown(language)).collect();
     Ok(json!({
-        "name": brand::NAME, "logo": LOGO_ROUTE, "favicon": FAVICON_ROUTE, "editor": if crate::scope::shared_mode() { String::new() } else { crate::editor::editor_name() }, "theme": theme, "language": store.language_for(owner)?.code(),
-        "output_style": style, "output_styles": styles,
+        "name": brand::NAME, "logo": LOGO_ROUTE, "favicon": FAVICON_ROUTE, "editor": if crate::scope::shared_mode() { String::new() } else { crate::editor::editor_name() }, "theme": theme, "language": language.code(),
+        "output_style": style, "output_styles": shown,
     }))
 }
 

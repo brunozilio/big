@@ -58,9 +58,9 @@ describe('editor de agentes', () => {
     const panel = await opened('Planner')
     fireEvent.click(panel.getByRole('combobox', { name: 'Ferramentas' }))
     const list = within(await within(document.body).findByRole('listbox', { name: 'Ferramentas' }))
-    expect(list.getByText('create_issue')).toBeTruthy()
-    fireEvent.click(list.getByRole('button', { name: 'Copiar mcp__linear__create_issue' }))
-    expect(copied).toEqual(['mcp__linear__create_issue'])
+    expect(list.getByText('create_page')).toBeTruthy()
+    fireEvent.click(list.getByRole('button', { name: 'Copiar mcp__notes__create_page' }))
+    expect(copied).toEqual(['mcp__notes__create_page'])
     expect(panel.getByRole('button', { name: /Salvar/ })).toHaveProperty('disabled', true)
   })
 
@@ -84,14 +84,14 @@ describe('editor de agentes', () => {
   })
 
   test('citar no prompt escolhe a ferramenta, sem confundir palavra comum com ferramenta', () => {
-    const names = ['Read', 'WebFetch', 'mcp__linear__create_issue', 'code-review']
+    const names = ['Read', 'WebFetch', 'mcp__notes__create_page', 'code-review']
     expect(mentioned(names, 'Read the code before changing.')).toEqual([])
-    expect(mentioned(names, 'Use `Read`, WebFetch and mcp__linear__create_issue, then /code-review')).toEqual(names)
-    expect(mentioned(names, 'mcp__linear__create_issues')).toEqual([])
+    expect(mentioned(names, 'Use `Read`, WebFetch and mcp__notes__create_page, then /code-review')).toEqual(names)
+    expect(mentioned(names, 'mcp__notes__create_pages')).toEqual([])
     const item = mockLibrary().shown('agents/planner.ts')
     const before = { ...draftOf(item), body: 'a' }
-    const next = withMentions(item.fields ?? [], before, { ...before, body: 'a `Bash` mcp__linear__create_issue `verify`' }, { tools: ['mcp__linear__create_issue'] })
-    expect(next.values.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash', 'mcp__linear__create_issue'])
+    const next = withMentions(item.fields ?? [], before, { ...before, body: 'a `Bash` mcp__notes__create_page `verify`' }, { tools: ['mcp__notes__create_page'] })
+    expect(next.values.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash', 'mcp__notes__create_page'])
     const unpicked = { ...next, values: { ...next.values, tools: ['Read'] } }
     expect(withMentions(item.fields ?? [], unpicked, { ...unpicked, body: `${unpicked.body} b` }, {}).values.tools).toEqual(['Read'])
   })
@@ -159,7 +159,7 @@ describe('ajuda no código do workflow', () => {
     expect(labels('workflow({ | })')).toContain('accepts')
     expect(labels('workflow({ na| })')).toContain('name')
     expect(labels('workflow({ accepts: ["|"] })')).toEqual(['issue', 'text', 'pull_request'])
-    expect(labels('workflow({ triggers: [on("|")] })')).toContain('tracker.issue.created')
+    expect(labels('workflow({ triggers: [on("|")] })')).toContain('desk.record.created')
     expect(labels('workflow({ triggers: [|] })')).toEqual(['on'])
     expect(labels('workflow({ steps: [ pl| ] })')).toEqual(['plan', 'develop', 'checks', 'pr', 'review', 'merge'])
     expect(labels('workflow({ steps: [plan({ agent: "|" })] })')).toEqual(['planner', 'developer', 'reviewer'])
@@ -186,7 +186,7 @@ describe('ajuda no código do workflow', () => {
     }
     expect(info('workflow({ |name: "a" })')).toBe('Nome do workflow, único')
     expect(info('work|flow({})')).toBe('Declara o workflow')
-    expect(info('on("trac|ker.issue.created")')).toBe('Jira · Issue criada · { type, status }')
+    expect(info('on("de|sk.record.created")')).toBe('Sample · Registro criado · { type, status }')
     expect(info('workflow({ steps: [plan({ ag|ent: "x" })] })')).toBe('Agente que faz o trabalho')
   })
 
@@ -199,7 +199,7 @@ describe('ajuda no código do workflow', () => {
       return explainedAt(hints, state, pos, 1)?.list?.map((one) => one.name) ?? []
     }
     expect(listed('work|flow({})')).toEqual(hints.find((hint) => hint.name === 'workflow')!.fields!.map((field) => field.name))
-    expect(listed('workflow({ triggers: [o|n("schedule")] })')).toHaveLength(24)
+    expect(listed('workflow({ triggers: [o|n("schedule")] })')).toHaveLength(14)
     expect(listed('workflow({ st|eps: [] })')).toEqual(['plan', 'develop', 'checks', 'pr', 'review', 'merge'])
   })
 

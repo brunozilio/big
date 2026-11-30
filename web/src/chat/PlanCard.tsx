@@ -4,12 +4,12 @@ import { ChatMarkdown } from '@/ui/chatMarkdown'
 import { cn } from '@/ui/cn'
 import { ProviderLogo } from '@/ui/domain'
 import { Textarea } from '@/ui/form'
-import { Icon, type IconName } from '@/ui/icon'
+import { Icon, isIconName } from '@/ui/icon'
 import { Collapse, motion, tween } from '@/ui/motion'
-import { useT, type T } from '@/i18n'
+import { useLanguage, useT, type T } from '@/i18n'
 import { ResolvedCheck, useSend, type Respond } from './actionBlocks'
 import { AgentMark, type Ev } from './events'
-import { fileEntry, parsePlan, storied, stressed, structured, subtasksOf, type PlanSection } from './planDoc'
+import { parsePlan, structured, type ParsedSection } from './planDoc'
 
 export interface PlanDestination {
   name: string
@@ -26,18 +26,13 @@ function Md({ text, className }: { text: string; className?: string }) {
   )
 }
 
-const sectionIcon: Record<PlanSection['kind'], IconName> = { story: 'user', criteria: 'checkCircle', subtasks: 'list', context: 'info', steps: 'list', files: 'file', risks: 'alert', checks: 'checkCircle', other: 'document' }
-
-function headingOf(section: PlanSection, t: T): string {
-  return section.kind === 'other' ? section.heading : t(`plan.kind_${section.kind}`)
-}
-
-function Heading({ section }: { section: PlanSection }) {
-  const t = useT()
+function Heading({ section }: { section: ParsedSection }) {
+  const language = useLanguage()
+  const icon = section.known?.icon
   return (
     <p className="mb-2.5 flex items-center gap-2 text-base font-semibold text-fg">
-      <Icon name={sectionIcon[section.kind]} size={16} className="text-muted" />
-      {headingOf(section, t)}
+      <Icon name={icon && isIconName(icon) ? icon : 'document'} size={16} className="text-muted" />
+      {section.known?.label?.(language) ?? section.heading}
     </p>
   )
 }
@@ -55,62 +50,13 @@ function Steps({ items }: { items: string[] }) {
   )
 }
 
-function Files({ items }: { items: string[] }) {
-  return (
-    <ul className="divide-y overflow-hidden rounded-control bg-subtle shadow-[0_0_0_1px_rgb(var(--border))]">
-      {items.map((item, i) => {
-        const { path, note } = fileEntry(item)
-        return (
-          <li key={i} className="flex min-w-0 items-baseline gap-2.5 px-3 py-2">
-            <Icon name="file" size={14} className="shrink-0 translate-y-0.5 text-muted" />
-            <code className="truncate font-mono text-sm text-fg" title={path}>{path}</code>
-            {note && <span className="min-w-0 truncate text-sm text-muted" title={note}>{note}</span>}
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
+const numbered = (body: string) => /^\s{0,3}\d+[.)]\s/.test(body)
 
-function Marked({ items, icon, tone }: { items: string[]; icon: IconName; tone: string }) {
-  return (
-    <ul className="space-y-2">
-      {items.map((item, i) => (
-        <li key={i} className="flex gap-2.5">
-          <Icon name={icon} size={15} className={cn('mt-[5px] shrink-0', tone)} />
-          <Md text={item} className="flex-1" />
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function Subtasks({ body }: { body: string }) {
-  return (
-    <ol className="space-y-2.5">
-      {subtasksOf(body).map((task, i) => (
-        <li key={i} className="flex gap-3 rounded-control bg-subtle px-3 py-2.5 shadow-[0_0_0_1px_rgb(var(--border))]">
-          <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-surface text-sm font-medium tabular-nums text-fg2 shadow-card">{i + 1}</span>
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold text-fg">{task.title}</p>
-            {task.details && <Md text={task.details} className="mt-0.5 text-muted" />}
-          </div>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-function SectionBody({ section }: { section: PlanSection }) {
-  const { kind, items, body } = section
-  if (kind === 'subtasks') return <Subtasks body={body} />
-  if (kind === 'story') return <Md text={storied(body)} />
-  if (kind === 'criteria' && items.length > 0) return <Marked items={items.map(stressed)} icon="check" tone="text-success-fg" />
-  if (items.length === 0 || kind === 'context' || kind === 'other') return <Md text={body} />
-  if (kind === 'steps') return <Steps items={items} />
-  if (kind === 'files') return <Files items={items} />
-  if (kind === 'risks') return <Marked items={items} icon="alert" tone="text-warning-fg" />
-  return <Marked items={items} icon="check" tone="text-success-fg" />
+function SectionBody({ section }: { section: ParsedSection }) {
+  const View = section.known?.view
+  if (View) return <View section={section} />
+  if (section.items.length > 0 && numbered(section.body)) return <Steps items={section.items} />
+  return <Md text={section.body} />
 }
 
 function PlanBody({ text }: { text: string }) {

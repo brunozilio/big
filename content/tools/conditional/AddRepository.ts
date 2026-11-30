@@ -18,7 +18,7 @@ export const spec = {
         "type": "string"
       },
       "repo": {
-        "description": "The remote repository as owner/name, when it has one.",
+        "description": "The full name of the remote repository as its host writes it (for example owner/name), when it has one.",
         "type": "string"
       },
       "kind": {
