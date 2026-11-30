@@ -515,3 +515,20 @@ async fn a_write_for_a_version_the_item_left_is_refused() {
     assert_eq!(item.status.as_deref(), Some("Doing"));
     assert!(kernel.record_at(&id, item.version, &status("Done")).expect("asked"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_rerun_while_the_ended_item_s_runner_is_leaving_still_runs() {
+    let world = World::new();
+    world.workflow("asked", "import { workflow, step } from \"sdk\";\nconst ask = step({ name: \"ask\", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });\nexport default workflow({ name: \"asked\", steps: [ask({})] });\n");
+    let kernel = world.start().await;
+    let id = kernel.create_item("asked", json!({ "title": "x" })).expect("item");
+    until(&kernel, &id, WorkItem::waiting_human).await;
+    kernel.human_input(&id, "ask", "ok", json!({})).expect("answer");
+    until(&kernel, &id, WorkItem::is_finished).await;
+    let leaving = eventually(|| kernel.shared.register(&id)).await.expect("the first runner left");
+    kernel.rewind(&id, "ask").await.expect("rewind");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!kernel.item(&id).expect("store").expect("item").waiting_human(), "the leaving runner does nothing more");
+    crate::runner::leave(&kernel.shared, &id, leaving.0);
+    until(&kernel, &id, WorkItem::waiting_human).await;
+}

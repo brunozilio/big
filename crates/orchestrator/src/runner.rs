@@ -53,6 +53,13 @@ pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
     }
 }
 
+pub fn leave(shared: &Arc<Shared>, item: &ItemId, generation: u64) {
+    shared.unregister(item, generation);
+    if shared.item(item).is_ok_and(|state| !state.is_ended()) {
+        ensure(shared, item);
+    }
+}
+
 fn mark_waiting(shared: &Shared, item: &WorkItem, step: Option<(&str, &str)>) -> Result<()> {
     let Some((step, branch)) = step else { return Ok(()) };
     let Some(run) = item.step(step, Some(branch)) else { return Ok(()) };
@@ -141,7 +148,7 @@ impl Runner {
             }
         }
         self.abort_all();
-        self.shared.unregister(&self.id, self.generation);
+        leave(&self.shared, &self.id, self.generation);
     }
 
     fn take(&mut self, wake: Wake) {
