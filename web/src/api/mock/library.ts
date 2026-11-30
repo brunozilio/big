@@ -1,4 +1,4 @@
-import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryStep, LibraryTool, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
+import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryHintValue, LibraryStep, LibraryTool, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
 
 interface Kept {
   section: string
@@ -121,6 +121,25 @@ export function stepsOf(source: string): LibraryStep[] {
   return found
 }
 
+const event = (name: string, alias: string, info: string): LibraryHintValue[] => [name, alias].map((value) => ({ value, info }))
+
+const EVENTS: LibraryHintValue[] = [
+  ...event('jira.issue.created', 'tracker.issue.created', 'Jira · Issue criada · { type, status }'),
+  ...event('jira.comment.added', 'tracker.comment.added', 'Jira · Comentário adicionado'),
+  ...event('jira.status.changed', 'tracker.status.changed', 'Jira · Status alterado · { from, to }'),
+  ...event('jira.impediment.changed', 'tracker.impediment.changed', 'Jira · Impedimento alterado · { to }'),
+  ...event('github.review.submitted', 'code.review.submitted', 'GitHub · Revisão enviada · { verdict, repo, base, author }'),
+  ...event('github.pr.merged', 'code.pr.merged', 'GitHub · Pull request integrado · { repo, base, head }'),
+  ...event('github.pr.closed', 'code.pr.closed', 'GitHub · Pull request fechado · { repo, base, head }'),
+  ...event('github.pr.updated', 'code.pr.updated', 'GitHub · Pull request atualizado · { repo, base, head }'),
+  ...event('github.run.finished', 'pipelines.run.finished', 'GitHub · Execução terminada · { repo, pipeline, head, state }'),
+  ...event('github.deployment.waiting', 'pipelines.deployment.waiting', 'GitHub · Deploy aguardando · { repo, pipeline, head, state }'),
+  { value: 'item.step.finished', info: 'Uma etapa de outro item terminou' },
+  { value: 'factory.gate.escaped', info: 'Um defeito passou por uma verificação' },
+  { value: 'factory.step.recurring', info: 'A mesma etapa falha repetidamente' },
+  { value: 'schedule', info: 'Em um horário definido' },
+]
+
 function hintsFor(source: string, agents: string[]): LibraryHint[] {
   const steps = stepsOf(source).map((step) => ({ value: step.name }))
   const status = { name: 'status', type: 'string | { category }', info: 'Status do item quando a etapa começa', fields: [{ name: 'category', type: 'string', values: [{ value: 'todo', info: 'A fazer' }, { value: 'doing', info: 'Em andamento' }, { value: 'done', info: 'Feito' }] }] }
@@ -137,9 +156,17 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
         { name: 'triggers', type: 'on(...)[]', info: 'Eventos que iniciam um item sozinhos' },
         { name: 'steps', type: 'step()[]', info: 'Etapas que o item percorre, em ordem' },
         { name: 'default', type: 'boolean', info: 'Usado quando o item não escolhe outro' },
+        { name: 'schema_version', type: 'number', info: 'Versão do formato do workflow' },
+        { name: 'run', type: '(ctx) => Promise', info: 'Código que roda o item, no lugar das etapas' },
+        { name: 'branches', type: '(ctx) => string', info: 'Nome do branch de cada item' },
+        { name: 'statuses', type: 'string[]', info: 'Status que o workflow usa' },
+        { name: 'reconcile', type: 'object', info: 'Como o estado de fora é acompanhado' },
+        { name: 'groups', type: 'boolean | object', info: 'Reúne itens em um só' },
+        { name: 'aside', type: 'boolean', info: 'Conversa à parte, fora do quadro' },
+        { name: 'output', type: 'object', info: 'O que o workflow entrega' },
       ],
     },
-    { name: 'on', from: 'sdk', within: 'triggers', info: 'Um evento que inicia um item: on(evento, filtro)', values: [{ value: 'tracker.issue.created', info: 'Jira · Item criado' }, { value: 'code.review.submitted', info: 'GitHub · Revisão enviada · { verdict }' }, { value: 'item.step.finished' }] },
+    { name: 'on', from: 'sdk', within: 'triggers', info: 'Um evento que inicia um item: on(evento, filtro)', values: EVENTS },
     step('plan', 'Planejar', [agent, status]),
     step('develop', 'Desenvolver', [agent, status]),
     step('checks', 'Verificar', [agent, back, retries]),

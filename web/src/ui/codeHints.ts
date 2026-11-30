@@ -1,6 +1,6 @@
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult, snippet, startCompletion } from '@codemirror/autocomplete'
 import { syntaxTree } from '@codemirror/language'
-import type { EditorState, Extension } from '@codemirror/state'
+import type { ChangeSet, EditorState, Extension } from '@codemirror/state'
 import { EditorView, hoverTooltip } from '@codemirror/view'
 
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>
@@ -121,6 +121,17 @@ function keyOption(field: CodeHintField): Completion {
 
 const valueOption = (quoted: boolean) => (value: CodeHintValue): Completion => ({ label: value.value, type: 'enum', detail: value.info, apply: quoted ? value.value : JSON.stringify(value.value) })
 
+function keysAround(state: EditorState, pos: number): Set<string> {
+  const names = new Set<string>()
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1)
+  while (node && node.name !== 'ObjectExpression') node = node.parent
+  for (const property of node?.getChildren('Property') ?? []) {
+    const key = property.getChild('PropertyDefinition')
+    if (key && (pos < key.from || pos > key.to)) names.add(textOf(state, key))
+  }
+  return names
+}
+
 export function completionsAt(hints: CodeHint[], context: CompletionContext): CompletionResult | null {
   const { state, pos } = context
   const place = placeAt(state, pos)
@@ -133,7 +144,11 @@ export function completionsAt(hints: CodeHint[], context: CompletionContext): Co
   const from = word?.from ?? pos
   if (!word && !context.explicit && !/[{[(:,]\s*$/.test(state.sliceDoc(Math.max(0, pos - 24), pos))) return null
   const field = fieldAt(hints, place)
-  if (place.key) return field?.fields?.length ? { from, options: field.fields.map(keyOption) } : null
+  if (place.key) {
+    const had = keysAround(state, pos)
+    const options = (field?.fields ?? []).filter((one) => !had.has(one.name)).map(keyOption)
+    return options.length > 0 ? { from, options } : null
+  }
   if (place.props.length > 0) {
     const inner = place.props[place.props.length - 1]
     const calls = hints.filter((hint) => hint.within === inner).map(callOption)
@@ -145,19 +160,34 @@ export function completionsAt(hints: CodeHint[], context: CompletionContext): Co
   return hints.length > 0 ? { from, options: hints.map(callOption) } : null
 }
 
+interface Listed {
+  name: string
+  type?: string
+  info?: string
+}
+
 export interface Explained {
   from: number
   to: number
   title: string
   type?: string
   info?: string
-  values?: CodeHintValue[]
+  list?: Listed[]
 }
 
 export function explainedAt(hints: CodeHint[], state: EditorState, pos: number, side: -1 | 1): Explained | null {
   const node = syntaxTree(state).resolveInner(pos, side)
   const name = textOf(state, node)
-  const at = (found: CodeHintField | null | undefined): Explained | null => (found && (found.info || found.type || found.values) ? { from: node.from, to: node.to, title: found.name, type: found.type, info: found.info, values: found.values } : null)
+  const listed = (found: CodeHintField): Listed[] => [
+    ...(found.fields ?? []),
+    ...hints.filter((hint) => hint.within === found.name),
+    ...(found.values ?? []).map(({ value, info }) => ({ name: value, info })),
+  ]
+  const at = (found: CodeHintField | null | undefined): Explained | null => {
+    if (!found) return null
+    const list = listed(found)
+    return found.info || found.type || list.length > 0 ? { from: node.from, to: node.to, title: found.name, type: found.type, info: found.info, list } : null
+  }
   if (node.name === 'VariableName' || node.name === 'VariableDefinition') return at(hints.find((hint) => hint.name === name))
   if (node.name === 'PropertyDefinition') return at(fieldAt(hints, placeAt(state, pos, side))?.fields?.find((field) => field.name === name))
   if (node.name !== 'String') return null
@@ -166,8 +196,6 @@ export function explainedAt(hints: CodeHint[], state: EditorState, pos: number, 
   const value = values?.find((one) => one.value === name.slice(1, -1))
   return value?.info ? { from: node.from, to: node.to, title: value.value, info: value.info } : null
 }
-
-const SHOWN = 12
 
 function drawn(found: Explained): HTMLElement {
   const dom = document.createElement('div')
@@ -181,10 +209,13 @@ function drawn(found: Explained): HTMLElement {
   }
   add('cm-hint-title', found.type ? `${found.title}: ${found.type}` : found.title)
   if (found.info) add('cm-hint-info', found.info)
-  if (found.values?.length) {
-    const list = add('cm-hint-values', '')
-    for (const value of found.values.slice(0, SHOWN)) add('cm-hint-value', value.value, list)
-    if (found.values.length > SHOWN) add('cm-hint-value', `+${found.values.length - SHOWN}`, list)
+  if (found.list?.length) {
+    const list = add('cm-hint-list', '')
+    for (const one of found.list) {
+      const row = add('cm-hint-row', '', list)
+      add('cm-hint-name', one.type ? `${one.name}: ${one.type}` : one.name, row)
+      if (one.info) add('cm-hint-info', one.info, row)
+    }
   }
   return dom
 }
@@ -200,16 +231,39 @@ const look = EditorView.theme({
   '.cm-completionMatchedText': { textDecoration: 'none', color: color('info-fg') },
   '.cm-completionIcon': { opacity: '0.5' },
   '.cm-tooltip.cm-completionInfo': { padding: '8px 12px', maxWidth: '320px', fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif' },
-  '.cm-hint': { padding: '8px 12px', maxWidth: '380px', fontSize: '12.5px', lineHeight: '1.5' },
+  '.cm-hint': { padding: '8px 12px', maxWidth: '460px', fontSize: '12.5px', lineHeight: '1.5' },
   '.cm-hint-title': { fontFamily: '"Geist Mono", ui-monospace, Menlo, monospace', color: color('text') },
   '.cm-hint-info': { color: color('text-muted'), marginTop: '2px' },
-  '.cm-hint-values': { display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' },
-  '.cm-hint-value': { fontFamily: '"Geist Mono", ui-monospace, Menlo, monospace', fontSize: '11.5px', backgroundColor: color('inset'), borderRadius: '5px', padding: '1px 6px' },
+  '.cm-hint-list': { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px', paddingTop: '8px', borderTop: `1px solid ${color('border')}`, maxHeight: '280px', overflowY: 'auto' },
+  '.cm-hint-name': { fontFamily: '"Geist Mono", ui-monospace, Menlo, monospace', fontSize: '12px', color: color('text-2') },
+  '.cm-hint-row .cm-hint-info': { marginTop: '0' },
 })
+
+const opensOn = (hints: CodeHint[], view: EditorView) => {
+  const place = placeAt(view.state, view.state.selection.main.head)
+  return !place.text && (place.key || place.props.length > 0) && hints.some((hint) => hint.name === place.call)
+}
+
+const onNewLine = (hints: () => CodeHint[]) =>
+  EditorView.updateListener.of(({ docChanged, transactions, view }) => {
+    if (!docChanged || !transactions.some((one) => one.isUserEvent('input') && brokeLine(one.changes))) return
+    setTimeout(() => {
+      if (view.dom.isConnected && view.hasFocus && opensOn(hints(), view)) startCompletion(view)
+    })
+  })
+
+function brokeLine(changes: ChangeSet): boolean {
+  let broke = false
+  changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    broke ||= inserted.lines > 1 && inserted.toString().trim() === ''
+  })
+  return broke
+}
 
 export function codeHints(hints: () => CodeHint[]): Extension {
   return [
     look,
+    onNewLine(hints),
     autocompletion({ override: [(context) => (hints().length > 0 ? completionsAt(hints(), context) : null)] }),
     hoverTooltip((view, pos, side) => {
       const found = explainedAt(hints(), view.state, pos, side)

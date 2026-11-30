@@ -82,6 +82,16 @@ async fn a_workflow_s_code_is_explained_and_the_tools_of_the_connections_are_lis
     assert!(accepts["info"].is_string() && accepts["values"].as_array().is_some_and(|values| !values.is_empty()));
     let triggers = named("on").expect("on");
     assert!(triggers["values"].as_array().is_some_and(|values| !values.is_empty()), "{triggers}");
+    let offered: Vec<&str> =
+        triggers["values"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str()).collect();
+    let events = world.get("/api/events").await;
+    let platform = events["platform"].as_array().into_iter().flatten().filter_map(|event| event["name"].as_str());
+    let connectors = events["connectors"].as_array().into_iter().flatten();
+    let declared = connectors.flat_map(|one| one["events"].as_array().into_iter().flatten());
+    let names = declared.filter_map(|event| event["name"].as_str()).chain(platform);
+    for name in names {
+        assert!(offered.contains(&name), "{name} is missing from {offered:?}");
+    }
     let draft = named("draft").expect("draft");
     let agent = draft["fields"].as_array().into_iter().flatten().find(|field| field["name"] == "agent").expect("agent");
     let agents: Vec<&str> =

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { CompletionContext } from '@codemirror/autocomplete'
+import { CompletionContext, currentCompletions } from '@codemirror/autocomplete'
 import { javascript } from '@codemirror/lang-javascript'
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
@@ -12,7 +13,7 @@ import { mockLibrary } from '../src/api/mock/library'
 import { setItems } from '../src/api/store'
 import { LibraryView } from '../src/screens/settings/Library'
 import { draftOf, mentioned, withMentions } from '../src/screens/settings/libraryData'
-import { completionsAt, explainedAt, importChange } from '../src/ui/codeHints'
+import { codeHints, completionsAt, explainedAt, importChange } from '../src/ui/codeHints'
 import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(() => {
@@ -173,8 +174,39 @@ describe('ajuda no código do workflow', () => {
     }
     expect(info('workflow({ |name: "a" })')).toBe('Nome do workflow, único')
     expect(info('work|flow({})')).toBe('Declara o workflow')
-    expect(info('on("trac|ker.issue.created")')).toBe('Jira · Item criado')
+    expect(info('on("trac|ker.issue.created")')).toBe('Jira · Issue criada · { type, status }')
     expect(info('workflow({ steps: [plan({ ag|ent: "x" })] })')).toBe('Agente que faz o trabalho')
+  })
+
+  test('o campo já declarado sai da lista, e passar o mouse na chamada mostra tudo o que ela aceita', () => {
+    expect(labels('workflow({\n  name: "a",\n  |\n})')).not.toContain('name')
+    expect(labels('workflow({\n  name: "a",\n  |\n})')).toContain('accepts')
+    expect(labels('workflow({ na| })')).toContain('name')
+    const listed = (marked: string) => {
+      const { state, pos } = at(marked)
+      return explainedAt(hints, state, pos, 1)?.list?.map((one) => one.name) ?? []
+    }
+    expect(listed('work|flow({})')).toEqual(hints.find((hint) => hint.name === 'workflow')!.fields!.map((field) => field.name))
+    expect(listed('workflow({ triggers: [o|n("schedule")] })')).toHaveLength(24)
+    expect(listed('workflow({ st|eps: [] })')).toEqual(['plan', 'develop', 'checks', 'pr', 'review', 'merge'])
+  })
+
+  test('quebrar a linha abre as opções do lugar', async () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const opened = async (before: string, after: string) => {
+      const view = new EditorView({ parent: host, doc: `${before}${after}`, extensions: [javascript({ typescript: true }), codeHints(() => hints)] })
+      ensureSyntaxTree(view.state, view.state.doc.length, 5000)
+      view.focus()
+      view.dispatch({ changes: { from: before.length, insert: '\n  ' }, selection: { anchor: before.length + 3 }, userEvent: 'input' })
+      ensureSyntaxTree(view.state, view.state.doc.length, 5000)
+      await waitFor(() => expect(currentCompletions(view.state).length).toBeGreaterThan(0))
+      const found = currentCompletions(view.state).map((option) => option.label)
+      view.destroy()
+      return found
+    }
+    expect(await opened('workflow({', '\n})')).toContain('triggers')
+    expect(await opened('workflow({ steps: [', '\n] })')).toContain('merge')
+    expect(await opened('workflow({ triggers: [', '\n] })')).toEqual(['on'])
   })
 
   test('escolher uma etapa que não foi importada acrescenta o import', () => {
