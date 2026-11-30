@@ -1,15 +1,17 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '@/api'
 import { ApiError } from '@/api/http'
-import type { Behavior, Grant, GrantKind, ListProblem, PermissionList } from '@/api/settingsContract'
+import type { Behavior, Grant, ListProblem, PermissionList } from '@/api/settingsContract'
 import { IconButton } from '@/ui/button'
 import { Card } from '@/ui/display'
 import { ChipPicker } from '@/ui/chipPicker'
 import { Icon } from '@/ui/icon'
-import { useT } from '@/i18n'
+import { formatDate, useT } from '@/i18n'
 import { PermissionsDiscovery } from './PermissionsDiscovery'
 
-const same = (a: { kind: GrantKind; value: string }, b: { kind: GrantKind; value: string }) => a.kind === b.kind && a.value === b.value
+type Named = Pick<Grant, 'kind' | 'value' | 'scope'>
+
+const same = (a: Named, b: Named) => a.kind === b.kind && a.value === b.value && JSON.stringify(a.scope ?? null) === JSON.stringify(b.scope ?? null)
 
 const BEHAVIORS: Behavior[] = ['allow', 'ask', 'deny']
 
@@ -85,40 +87,50 @@ function usePermissions() {
   const t = useT()
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [error, setError] = useState<string | null>(null)
+  const ready = (answer: PermissionList) => setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null })
   useEffect(() => {
     let alive = true
     api()
       .permissions()
-      .then((answer: PermissionList) => alive && setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null }))
+      .then((answer) => alive && ready(answer))
       .catch(() => alive && setLoaded({ state: 'failed' }))
     return () => {
       alive = false
     }
   }, [])
-  const save = (grants: Grant[]) => {
+  const settled = (pending: Promise<PermissionList>) => {
     setError(null)
-    api()
-      .savePermissions(grants)
-      .then((answer) => setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null }))
-      .catch((failed: unknown) => setError(failed instanceof ApiError && failed.status === 400 ? failed.message : t('settings.perm_saveFailed')))
+    pending.then(ready).catch((failed: unknown) => setError(failed instanceof ApiError && failed.status === 400 ? failed.message : t('settings.perm_saveFailed')))
   }
-  return { loaded, error, save }
+  const save = (grants: Grant[]) => settled(api().savePermissions(grants))
+  const revoke = (grant: Grant) => settled(api().revokePermission(grant))
+  return { loaded, error, save, revoke }
 }
 
-function Row({ grant, onBehavior, onRemove }: { grant: Grant; onBehavior: (behavior: Behavior) => void; onRemove: () => void }) {
+export function grantNote(grant: Grant, t: ReturnType<typeof useT>): string | null {
+  if (grant.source?.via === 'approval') return t('settings.perm_fromApproval', { date: formatDate(grant.source.at, { day: 'numeric', month: 'short' }) })
+  if (grant.source?.via === 'defaults') return t('settings.perm_fromDefaults')
+  return null
+}
+
+function Row({ grant, onBehavior, onRevoke }: { grant: Grant; onBehavior: (behavior: Behavior) => void; onRevoke: () => void }) {
   const t = useT()
   const rule = ruleOf(grant)
+  const note = grantNote(grant, t)
+  const allows = (grant.behavior ?? 'allow') === 'allow'
   return (
     <li className="group flex items-center gap-3 px-4 py-2">
-      <code className="min-w-0 flex-1 truncate font-mono text-sm text-fg" title={rule}>{rule}</code>
+      <div className="min-w-0 flex-1">
+        <code className="block truncate font-mono text-sm text-fg" title={rule}>{rule}</code>
+        {note && <p className="truncate text-xs text-muted">{note}</p>}
+      </div>
       <BehaviorPicker name={rule} value={grant.behavior ?? 'allow'} onChange={onBehavior} />
-      <IconButton size="sm" tooltip={t('settings.remove')} aria-label={t('settings.removeNamed', { name: rule })} onClick={onRemove} className="opacity-60 group-hover:opacity-100">
+      <IconButton size="sm" tooltip={allows ? t('settings.perm_revoke') : t('settings.remove')} aria-label={allows ? t('settings.perm_revokeNamed', { name: rule }) : t('settings.removeNamed', { name: rule })} onClick={onRevoke} className="opacity-60 group-hover:opacity-100">
         <Icon name="close" size={14} />
       </IconButton>
     </li>
   )
 }
-
 
 function Adder({ grants, onAdd }: { grants: Grant[]; onAdd: (grant: Grant) => void }) {
   const t = useT()
@@ -175,7 +187,7 @@ export function BrokenList({ problem }: { problem: ListProblem }) {
 
 export function PermissionsView() {
   const t = useT()
-  const { loaded, error, save } = usePermissions()
+  const { loaded, error, save, revoke } = usePermissions()
   if (loaded.state === 'loading') return null
   if (loaded.state === 'failed') return <p role="alert" className="text-sm text-danger-fg">{t('settings.perm_loadFailed')}</p>
   const { grants, problem } = loaded
@@ -186,7 +198,7 @@ export function PermissionsView() {
       <Card>
         <ul aria-label={t('settings.tab_permissions')} className="divide-y">
           <Adder grants={grants} onAdd={(grant) => save([grant, ...grants])} />
-          {grants.length === 0 ? <li className="px-4 py-3 text-sm text-muted">{t('settings.perm_empty')}</li> : grants.map((grant) => <Row key={`${grant.kind}:${grant.value}`} grant={grant} onBehavior={(behavior) => save(withBehavior(grants, grant, behavior))} onRemove={() => save(grants.filter((g) => !same(g, grant)))} />)}
+          {grants.length === 0 ? <li className="px-4 py-3 text-sm text-muted">{t('settings.perm_empty')}</li> : grants.map((grant) => <Row key={`${grant.kind}:${grant.value}:${JSON.stringify(grant.scope ?? null)}`} grant={grant} onBehavior={(behavior) => save(withBehavior(grants, grant, behavior))} onRevoke={() => revoke(grant)} />)}
         </ul>
       </Card>
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}

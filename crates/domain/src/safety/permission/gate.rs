@@ -94,7 +94,18 @@ pub fn listed(call: &Call<'_>, allowed: &Allowed) -> Option<Verdict> {
 
 impl PolicyEngine {
     pub fn unattended(call: &Call<'_>, allowed: Option<&Allowed>) -> Decision {
-        match allowed.and_then(|allowed| listed(call, allowed)) {
+        let listed = allowed.and_then(|allowed| listed(call, allowed));
+        if let Some(verdict @ Verdict::Deny(_)) = listed {
+            return Decision { verdict, layer: Some(Layer::List) };
+        }
+        let granted = allowed.is_some_and(|allowed| allowed.granted(call));
+        let refused =
+            call.effects.iter().any(|effect| matches!(effect, Effect::Operation(operation) if operation.refused()));
+        if refused && !granted {
+            let reason = format!("{} is declared not to run unless your permission list allows it.", call.tool);
+            return Decision::deny(reason, Layer::Declared);
+        }
+        match listed {
             Some(verdict) => Decision { verdict, layer: Some(Layer::List) },
             None => Decision::allow(),
         }

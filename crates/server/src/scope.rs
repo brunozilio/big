@@ -129,7 +129,7 @@ fn needed(method: &Method, parts: &[&str]) -> Option<Grant> {
     let changes = method != Method::GET && method != Method::HEAD;
     match parts {
         ["api", "permissions" | "memories"] if changes => Some(Grant::Admin),
-        ["api", "permissions", "discover"] | ["api", "fs", "dirs"] | ["api", "memories", "move"] => Some(Grant::Admin),
+        ["api", "permissions", "discover" | "revoke"] | ["api", "fs", "dirs"] | ["api", "memories", "move"] => Some(Grant::Admin),
         ["api", "items" | "sessions", _, "open"] | ["api", "agents", _, "kill"] => Some(Grant::Admin),
         ["api", "admin", ..] => Some(Grant::Admin),
         ["api", "library", ..] => Some(Grant::Author),
@@ -305,6 +305,7 @@ mod tests {
         assert!(needs_admin(&Method::PUT, "/api/permissions"));
         assert!(!needs_admin(&Method::GET, "/api/branding"));
         assert!(needs_admin(&Method::GET, "/api/fs/dirs"));
+        assert!(needs_admin(&Method::POST, "/api/permissions/revoke"));
         assert!(needs_admin(&Method::POST, "/api/items/i-1/open"));
         assert!(!needs_admin(&Method::POST, "/api/items/i-1/rerun"));
         assert!(!needs_admin(&Method::POST, "/api/items/i-1/kill"));

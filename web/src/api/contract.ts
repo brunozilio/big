@@ -363,6 +363,8 @@ export interface AskQuestion {
 
 export type PermissionDecision = 'allowed' | 'always' | 'denied'
 
+export type PermissionScope = 'turn' | 'session' | 'item' | 'workflow' | 'always'
+
 export type SessionEvent =
   | { id: string; at: Iso; type: 'user'; author: Person; text: string; attachments: number; agent?: string }
   | { id: string; at: Iso; type: 'thinking'; seconds: number; steps: ThinkingStep[]; live: boolean }
@@ -370,7 +372,7 @@ export type SessionEvent =
   | { id: string; at: Iso; type: 'assistant'; text: string; agent?: string }
   | { id: string; at: Iso; type: 'status'; status: 'info' | 'error'; text: string }
   | { id: string; at: Iso; type: 'ask'; questions: AskQuestion[]; answers: string[] | null; agent?: string }
-  | { id: string; at: Iso; type: 'permission'; tool: string; detail: string; risk: 'low' | 'medium' | 'high'; logo?: string; rememberable?: boolean; resolution: 'pending' | PermissionDecision }
+  | { id: string; at: Iso; type: 'permission'; tool: string; detail: string; risk: 'low' | 'medium' | 'high'; logo?: string; rememberable?: boolean; scopes?: PermissionScope[] | null; ttl?: number | null; resolution: 'pending' | PermissionDecision }
   | { id: string; at: Iso; type: 'plan'; text: string; resolution: 'pending' | 'approved' | 'revised'; feedback?: string; agent?: string }
   | { id: string; at: Iso; type: 'artifact'; artifactId: string; title: string; name: string; kind: ArtifactKind | null; agent?: string }
 
@@ -429,7 +431,7 @@ export interface Btw {
 
 export type AskResponse =
   | { kind: 'ask'; answers: string[] }
-  | { kind: 'permission'; decision: PermissionDecision }
+  | { kind: 'permission'; decision: PermissionDecision; scope?: PermissionScope }
   | { kind: 'plan'; decision: 'approve' | 'revise'; feedback?: string }
 
 export type SignInKind = 'oauth' | 'device' | 'sso' | 'browser' | 'token'

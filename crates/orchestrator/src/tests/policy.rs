@@ -1,4 +1,4 @@
-use domain::permission::{Allowed, Behavior, Grant, Rule, allowed};
+use domain::permission::{Allowed, Behavior, Grant, Manual, Rule, allowed};
 use serde_json::json;
 
 use super::*;
@@ -33,13 +33,18 @@ pub(super) fn tool(action: &str) -> String {
     domain::mcp::served_name(&domain::mcp::connectors_server(), &domain::mcp::connector_tool("Fake", action))
 }
 
-pub(super) fn listing(rules: Vec<Rule>) {
+pub(super) fn listing(rules: Vec<Rule>) -> Arc<Manual> {
     let mut list = Allowed::of(agent_engine::policy_gate::starting().grants());
     for rule in rules {
         list.add(rule);
     }
-    allowed::install(list, Arc::new(|_: &Allowed| {}));
+    let clock = Arc::new(Manual::at(START));
+    allowed::install(list, Arc::new(|_: &Allowed| {}), clock.clone());
+    clock
 }
+
+const START: u64 = 1_800_000_000_000;
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 async fn linked(world: &World) -> (Handle, ItemId) {
     world.workflow("linking", LINKING);
@@ -164,4 +169,47 @@ async fn the_safety_floor_bars_a_workflow_call_no_one_can_approve() {
     assert!(message.contains("blocked_by_policy") && message.contains("safety floor"), "{answer}");
     assert!(kernel.asks().is_empty());
     assert_eq!(world.provider.count("desk.comment"), 0);
+}
+
+const CLOSING: &str = r#"
+import { workflow } from "sdk";
+export default workflow({
+  name: "closing",
+  async run(ctx) {
+    try {
+      const done = await ctx.call("desk", "close", { issue: "K-1" });
+      return { closed: done.closed };
+    } catch (error) {
+      return { kind: error.kind, message: error.message };
+    }
+  },
+});
+"#;
+
+async fn closed(kernel: &Handle) -> serde_json::Value {
+    let id = kernel.create_item("closing", json!({})).expect("item");
+    output(&ended(kernel, &id).await)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_call_runs_only_while_its_grant_holds_and_stops_once_it_runs_out_or_is_revoked() {
+    let grant =
+        Rule { expires_at: Some(START + DAY_MS), ..Rule::new(Grant::Tool(tool("desk.close")), Behavior::Allow) };
+    let clock = listing(vec![grant.clone()]);
+    let world = World::new();
+    world.provider.always("desk.close", json!({ "closed": true }));
+    world.workflow("closing", CLOSING);
+    let kernel = world.start().await;
+    assert_eq!(closed(&kernel).await, json!({ "closed": true }));
+    clock.set(START + DAY_MS);
+    let expired = closed(&kernel).await;
+    assert!(expired["message"].as_str().is_some_and(|told| told.contains("declared not to run")), "{expired}");
+    clock.set(START);
+    assert_eq!(closed(&kernel).await, json!({ "closed": true }));
+    allowed::change(|list| {
+        list.revoke(&grant);
+    });
+    let revoked = closed(&kernel).await;
+    assert!(revoked["message"].as_str().is_some_and(|told| told.contains("blocked_by_policy")), "{revoked}");
+    assert_eq!(world.provider.count("desk.close"), 2);
 }

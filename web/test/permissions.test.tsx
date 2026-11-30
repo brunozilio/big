@@ -23,7 +23,13 @@ function serve(start: Grant[], suggestions: unknown[] = [], broken: unknown = nu
   let problem = broken
   const puts: Grant[][] = []
   let discovery: unknown = { state: 'idle' }
+  setApi(httpApi())
   globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (String(path).endsWith('/revoke')) {
+      const gone = JSON.parse(String(init?.body)) as Grant
+      grants = grants.filter((grant) => !(grant.kind === gone.kind && grant.value === gone.value))
+      return new Response(JSON.stringify({ grants, problem }), { status: 200 })
+    }
     if (String(path).endsWith('/discover')) {
       discovery = init?.method === 'POST' ? { state: 'ready', suggestions } : init?.method === 'DELETE' ? { state: 'idle' } : discovery
       return new Response(JSON.stringify(discovery), { status: 200 })
@@ -71,10 +77,33 @@ describe('aba de permissões', () => {
     fireEvent.change(box, { target: { value: 'Bash(git status)' } })
     fireEvent.submit(box)
     await waitFor(() => expect(list.textContent).toContain('Bash(git status:*)'))
-    fireEvent.click(view.getByLabelText("Remover Bash(cargo test:*)"))
+    fireEvent.click(view.getByLabelText('Revogar Bash(cargo test:*)'))
     await waitFor(() => expect(list.textContent).not.toContain('cargo test'))
-    expect(puts[0]).toEqual([{ kind: 'command', value: 'git status', behavior: 'allow' }, { kind: 'command', value: 'cargo test' }, { kind: 'site', value: 'gov.br' }])
-    expect(puts[puts.length - 1]).toEqual([{ kind: 'command', value: 'git status', behavior: 'allow' }, { kind: 'site', value: 'gov.br' }])
+    expect(puts).toEqual([[{ kind: 'command', value: 'git status', behavior: 'allow' }, { kind: 'command', value: 'cargo test' }, { kind: 'site', value: 'gov.br' }]])
+    expect(list.textContent).toContain('Bash(git status:*)')
+  })
+
+  test('a concessão aprovada diz quando, a padrão diz Padrão, e revogar tira só ela', async () => {
+    const at = new Date(2026, 10, 3, 12).getTime()
+    const ends = new Date(2026, 11, 3, 12).getTime()
+    serve([
+      { kind: 'command', value: 'cargo nextest', expiresAt: ends, source: { via: 'approval', at, session: 's-1' } },
+      { kind: 'command', value: 'make deploy', scope: { session: 's-1' }, source: { via: 'approval', at } },
+      { kind: 'site', value: 'gov.br', source: { via: 'settings', at } },
+      { kind: 'command', value: 'git status', source: { via: 'defaults', at } },
+      { kind: 'command', value: 'git push', behavior: 'deny' },
+    ])
+    const view = render(<TooltipProvider><PermissionsView /></TooltipProvider>)
+    const list = await view.findByRole('list', { name: 'Permissões' })
+    await waitFor(() => expect(list.textContent).toContain('Aprovado em 3 de nov.'))
+    expect(list.textContent).toContain('Padrão')
+    expect(list.textContent).not.toContain('Adicionado')
+    expect(list.textContent).not.toContain('até')
+    expect(list.textContent).not.toContain('conversa')
+    expect(view.getByLabelText('Remover Bash(git push:*)')).toBeTruthy()
+    fireEvent.click(view.getByLabelText('Revogar Bash(cargo nextest:*)'))
+    await waitFor(() => expect(list.textContent).not.toContain('cargo nextest'))
+    expect(list.textContent).toContain('make deploy')
   })
 
   test('descobrir traz tudo marcado e só entra o que ficou marcado', async () => {
@@ -188,6 +217,30 @@ describe('aba de permissões', () => {
     cleanup()
     const plain = render(<TooltipProvider><PermissionBlock event={event(undefined)} respond={respond} /></TooltipProvider>)
     expect(plain.getByRole('button', { name: /Sempre permitir/ })).toBeTruthy()
+  })
+
+  test('o cartão lembra pelo alcance oferecido: o mais amplo no botão, os outros na seta, sem o só nesta conversa', async () => {
+    const sent: unknown[] = []
+    const respond = async (_id: string, response: unknown) => {
+      sent.push(response)
+    }
+    const event = { id: 'p', at: '', type: 'permission', tool: 'Bash', detail: 'make deploy', risk: 'medium', resolution: 'pending', rememberable: true, scopes: ['turn', 'session', 'always'], ttl: 30 * 86400 } as never
+    const view = render(<TooltipProvider><PermissionBlock event={event} respond={respond} /></TooltipProvider>)
+    expect(view.queryByRole('button', { name: /Sempre permitir/ })).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Permitir por 30 dias' }))
+    await waitFor(() => expect(sent).toEqual([{ kind: 'permission', decision: 'always', scope: 'always' }]))
+    fireEvent.keyDown(view.getByRole('button', { name: 'Outro alcance' }), { key: 'Enter' })
+    expect((await view.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Permitir nesta resposta'])
+    fireEvent.click(view.getByRole('menuitem', { name: 'Permitir nesta resposta' }))
+    await waitFor(() => expect(sent[1]).toEqual({ kind: 'permission', decision: 'allowed', scope: 'turn' }))
+  })
+
+  test('texto livre só se lembra nesta resposta, sem seta', () => {
+    const event = { id: 'p', at: '', type: 'permission', tool: 'mcp__c__x_tracker_comment', detail: 'comentar', risk: 'low', resolution: 'pending', rememberable: true, scopes: ['turn'] } as never
+    const view = render(<TooltipProvider><PermissionBlock event={event} respond={async () => {}} /></TooltipProvider>)
+    expect(view.getByRole('button', { name: 'Permitir nesta resposta' })).toBeTruthy()
+    expect(view.queryByRole('button', { name: 'Outro alcance' })).toBeNull()
+    expect(view.queryByRole('button', { name: /Sempre permitir|dias/ })).toBeNull()
   })
 
   test('uma ação do seletor tem atalho de letra quando a busca está vazia', async () => {

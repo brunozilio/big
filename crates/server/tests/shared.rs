@@ -514,7 +514,7 @@ async fn someone_else_cannot_answer_a_call_permission_from_the_inbox() {
     );
     let rule = domain::permission::Rule::new(domain::permission::Grant::Tool(tool), domain::permission::Behavior::Ask);
     let list = domain::permission::Allowed::of([rule]);
-    domain::permission::allowed::install(list, std::sync::Arc::new(|_: &domain::permission::Allowed| {}));
+    domain::permission::allowed::install(list, std::sync::Arc::new(|_: &domain::permission::Allowed| {}), std::sync::Arc::new(domain::permission::Manual::at(1)));
     let world = shared_world().await;
     let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
     world.store.set_owner(store::ownership::CONNECTION, "c1", "ana").expect("owner");

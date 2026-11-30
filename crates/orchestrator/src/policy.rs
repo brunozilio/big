@@ -181,7 +181,7 @@ struct Named<'a> {
 
 fn settled(asked: Asked<'_>, named: Named<'_>, decision: &Decision) -> Result<(), Failure> {
     match decision {
-        Decision::Allow | Decision::AllowAlways | Decision::Approve(_) => Ok(()),
+        Decision::Allow | Decision::AllowAlways | Decision::AllowFor(_) | Decision::Approve(_) => Ok(()),
         Decision::Deny | Decision::DenyWith(_) | Decision::Answer(_) => {
             Err(Failure::permanent(ended(asked, named, AskOutcome::Declined, code::REFUSED)))
         }

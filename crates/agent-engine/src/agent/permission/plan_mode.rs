@@ -18,7 +18,9 @@ impl Agent<'_> {
                 json!({ "approved": format!("{mode:?}").to_ascii_lowercase() })
             }
             Ok(Decision::DenyWith(note)) => json!({ "kept": true, "note": note }),
-            Ok(Decision::Deny | Decision::Allow | Decision::AllowAlways | Decision::Answer(_)) => {
+            Ok(
+                Decision::Deny | Decision::Allow | Decision::AllowAlways | Decision::AllowFor(_) | Decision::Answer(_),
+            ) => {
                 json!({ "kept": true })
             }
             Err(_) => json!({ "stopped": true }),

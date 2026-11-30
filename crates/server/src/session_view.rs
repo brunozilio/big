@@ -1,4 +1,5 @@
 use domain::conversation::{Entry, Outcome, SessionStatus, ToolState, Transcript};
+use domain::permission::{Consent, Offer, Scope};
 use domain::trace::Record;
 use domain::{AgentAsk, AskKind, Decision, PermissionMode, ToolName};
 use serde_json::{Value, json};
@@ -295,9 +296,10 @@ fn stamped(mut event: Value, id: String, at: i64) -> Value {
 
 pub fn ask_event(ask: &AgentAsk, at: i64) -> Value {
     let event = match &ask.kind {
-        AskKind::Permission { tool, subject, rememberable, disclosed } => json!({
+        AskKind::Permission { tool, subject, rememberable, disclosed, consent } => json!({
             "type": "permission", "tool": tool, "detail": subject, "resolution": "pending",
             "risk": disclosed.risk.map_or("medium", domain::operation::Risk::word), "rememberable": rememberable,
+            "scopes": (!consent.is_empty()).then_some(&consent.scopes), "ttl": consent.ttl,
             "effects": disclosed.effects.iter().map(|kind| kind.word()).collect::<Vec<_>>(),
             "recipients": disclosed.recipients,
             "strict": disclosed.strict, "revokedGrant": disclosed.revoked_grant,
@@ -471,9 +473,10 @@ pub fn decision(kind: &AskKind, response: &Value) -> Option<Decision> {
             "denied" => Some(Decision::Deny),
             _ => None,
         },
-        ("permission", _) => match response["decision"].as_str()? {
-            "allowed" => Some(Decision::Allow),
-            "always" => Some(Decision::AllowAlways),
+        ("permission", AskKind::Permission { consent, .. }) => match response["decision"].as_str()? {
+            "allowed" => Some(scoped(consent, response)),
+            "always" if response["scope"].is_null() && response["ttl"].is_null() => Some(Decision::AllowAlways),
+            "always" => Some(scoped(consent, response)),
             "denied" => Some(Decision::Deny),
             _ => None,
         },
@@ -487,6 +490,19 @@ pub fn decision(kind: &AskKind, response: &Value) -> Option<Decision> {
         },
         _ => None,
     }
+}
+
+fn scoped(offer: &Offer, response: &Value) -> Decision {
+    let ttl = match &response["ttl"] {
+        Value::Null => None,
+        asked => match asked.as_u64().filter(|seconds| *seconds > 0) {
+            Some(seconds) => Some(seconds),
+            None => return Decision::Allow,
+        },
+    };
+    let scope = response["scope"].as_str().and_then(Scope::named);
+    let chosen = scope.and_then(|scope| offer.takes(Consent { scope, ttl }));
+    chosen.map_or(Decision::Allow, Decision::AllowFor)
 }
 
 pub fn handed_off(decision: Decision) -> Decision {

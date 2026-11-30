@@ -350,6 +350,7 @@ fn declared(effects: &[crate::operation::Kind], risk: crate::operation::Risk) ->
         effects: effects.to_vec(),
         risk,
         recipients: vec!["ana@example.com".into()],
+        free_text: false,
         permission: crate::operation::Permission::default(),
     }
 }

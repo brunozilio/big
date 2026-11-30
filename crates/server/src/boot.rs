@@ -50,12 +50,13 @@ pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
     let (store, redactor) = (&base.store, &base.redactor);
     crate::trail::attach(Arc::clone(store), Arc::clone(redactor));
     crate::outbound::attach(redactor);
-    crate::permissions::install(Arc::clone(store));
+    let clock: Arc<dyn connectors::Clock> = Arc::new(SystemClock);
+    crate::permissions::install(Arc::clone(store), Arc::new(crate::permissions::Wall(Arc::clone(&clock))));
     crate::scope::load_claimed(store);
     crate::directory::ensure_local(store);
     let http = Arc::new(ReqwestHttp::new().map_err(|error| error.message)?);
     let tokens = Arc::new(VaultTokens::new(Arc::clone(&base.services.secrets)));
-    let keeper = TokenKeeper::new(tokens, http.clone(), Arc::new(SystemClock));
+    let keeper = TokenKeeper::new(tokens, http.clone(), clock);
     let sink = Arc::new(StoredSettings(Arc::clone(store)));
     let calls = Arc::new(crate::usage_calls::StoredCalls(Arc::clone(store)));
     let connectors = Connectors::from_providers(connectors::providers::all(), http, keeper)

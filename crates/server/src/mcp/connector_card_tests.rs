@@ -40,6 +40,7 @@ fn the_approval_card_of_a_sending_action_shows_its_effects_and_recipients() {
         subject: "…".into(),
         rememberable: false,
         disclosed,
+        consent: domain::permission::Offer::default(),
     };
     let card = crate::session_view::ask_event(&domain::AgentAsk { id: domain::AskId("a".into()), kind }, 0);
     assert_eq!((&card["strict"], &card["revokedGrant"]), (&json!(true), &json!(true)));

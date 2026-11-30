@@ -1,99 +1,15 @@
-use std::sync::{Arc, LazyLock, PoisonError, RwLock};
-
 use serde::{Deserialize, Serialize};
 
+pub use super::installed::{change, everything, global, install, now, within};
+use super::reach::Reach;
+pub use super::rule::{Behavior, Grant, Rule};
 use super::{Call, Effect};
 use crate::shell::{ShellCommand, SimpleCommand};
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
-pub enum Grant {
-    Command(String),
-    Site(String),
-    Tool(String),
-}
-
-impl Grant {
-    pub fn tidy(self) -> Option<Self> {
-        let clean =
-            |text: String| Some(text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
-        match self {
-            Self::Command(text) => clean(text).map(Self::Command),
-            Self::Tool(text) => clean(text).filter(|tool| tool_named(tool)).map(Self::Tool),
-            Self::Site(text) => clean(site_of(&text)).map(Self::Site),
-        }
-    }
-}
-
-fn tool_named(tool: &str) -> bool {
-    let word = |part: &str| {
-        !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-    };
-    match tool.strip_prefix("mcp__").map(|rest| rest.split_once("__")) {
-        Some(Some((server, name))) => word(server) && (name == "*" || word(name.strip_suffix('*').unwrap_or(name))),
-        Some(None) => false,
-        None => tool.starts_with(|c: char| c.is_ascii_uppercase()) && tool.chars().all(|c| c.is_ascii_alphanumeric()),
-    }
-}
-
-fn site_of(text: &str) -> String {
-    let text = text.trim();
-    if text == "*" {
-        return text.to_owned();
-    }
-    match text.strip_prefix("*.") {
-        Some(rest) => crate::site::site(rest).map(|site| format!("*.{site}")).unwrap_or_default(),
-        None => crate::site::site(text).unwrap_or_default(),
-    }
-}
 
 fn site_matches(rule: &str, host: &str) -> bool {
     match rule.strip_prefix("*.") {
         Some(parent) => host.ends_with(&format!(".{parent}")),
         None => rule == "*" || rule == host,
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Behavior {
-    #[default]
-    Allow,
-    Ask,
-    Deny,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Rule {
-    #[serde(flatten)]
-    pub grant: Grant,
-    #[serde(default)]
-    pub behavior: Behavior,
-}
-
-impl Rule {
-    pub fn new(grant: Grant, behavior: Behavior) -> Self {
-        Self { grant, behavior }
-    }
-
-    pub fn loose(&self) -> bool {
-        self.behavior != Behavior::Deny && self.grant.clone().tidy().is_some_and(|grant| grant.everything())
-    }
-}
-
-impl Grant {
-    fn everything(&self) -> bool {
-        match self {
-            Self::Command(rule) => rule == "*",
-            Self::Site(rule) => rule == "*" || rule.strip_prefix("*.").is_some_and(|parent| !parent.contains('.')),
-            Self::Tool(_) => false,
-        }
-    }
-}
-
-impl From<Grant> for Rule {
-    fn from(grant: Grant) -> Self {
-        Self { grant, behavior: Behavior::Allow }
     }
 }
 
@@ -136,17 +52,29 @@ impl Allowed {
         self.rules.iter().any(|rule| rule.grant == *grant)
     }
 
+    pub fn live(&self, now: u64, reach: &Reach) -> Self {
+        Self { rules: self.rules.iter().filter(|rule| rule.active(now, reach)).cloned().collect() }
+    }
+
+    pub fn current(&self, now: u64) -> Self {
+        Self { rules: self.rules.iter().filter(|rule| !rule.expired(now)).cloned().collect() }
+    }
+
+    pub fn kept(&self, now: u64) -> Self {
+        Self { rules: self.rules.iter().filter(|rule| rule.kept() && !rule.expired(now)).cloned().collect() }
+    }
+
     fn put(&mut self, rule: Rule, first: bool) -> bool {
         if rule.loose() {
             return false;
         }
-        let Some(grant) = rule.grant.tidy() else { return false };
-        if let Some(known) = self.rules.iter_mut().find(|known| known.grant == grant) {
+        let Some(grant) = rule.grant.clone().tidy() else { return false };
+        let rule = Rule { grant, ..rule };
+        if let Some(known) = self.rules.iter_mut().find(|known| known.same(&rule)) {
             let changed = known.behavior != rule.behavior;
             known.behavior = rule.behavior;
             return changed;
         }
-        let rule = Rule { grant, behavior: rule.behavior };
         if first {
             self.rules.insert(0, rule)
         } else {
@@ -163,10 +91,28 @@ impl Allowed {
         self.put(rule.into(), true)
     }
 
+    pub fn consented(&mut self, rule: Rule) -> bool {
+        let Some(grant) = rule.grant.clone().tidy() else { return false };
+        let rule = Rule { grant, ..rule };
+        if self.rules.iter().any(|known| known.same(&rule) && known.behavior != Behavior::Allow) {
+            return false;
+        }
+        self.rules.retain(|known| !known.same(&rule));
+        self.put(rule, true)
+    }
+
     pub fn remove(&mut self, grant: &Grant) -> bool {
         let before = self.rules.len();
         let tidy = grant.clone().tidy();
         self.rules.retain(|kept| Some(&kept.grant) != tidy.as_ref());
+        before != self.rules.len()
+    }
+
+    pub fn revoke(&mut self, rule: &Rule) -> bool {
+        let Some(grant) = rule.grant.clone().tidy() else { return false };
+        let wanted = Rule { grant, ..rule.clone() };
+        let before = self.rules.len();
+        self.rules.retain(|kept| !kept.same(&wanted));
         before != self.rules.len()
     }
 
@@ -256,6 +202,13 @@ impl Allowed {
         whole || call.effects.iter().all(|effect| self.effect_allowed(effect))
     }
 
+    pub fn granted(&self, call: &Call<'_>) -> bool {
+        if self.touches(call, Behavior::Deny) || self.touches(call, Behavior::Ask) {
+            return false;
+        }
+        self.tool_is(call.tool, Behavior::Allow) || (call.effects.iter().any(Effect::acts) && self.covers(call))
+    }
+
     pub fn verdict(&self, call: &Call<'_>) -> Option<Behavior> {
         if self.touches(call, Behavior::Deny) {
             return Some(Behavior::Deny);
@@ -307,32 +260,4 @@ fn prefix(simple: &str) -> String {
         kept.push(word);
     }
     if kept.is_empty() { simple.trim().to_owned() } else { kept.join(" ") }
-}
-
-type Saver = Arc<dyn Fn(&Allowed) + Send + Sync>;
-
-static GLOBAL: LazyLock<RwLock<Option<Allowed>>> = LazyLock::new(RwLock::default);
-static SAVER: LazyLock<RwLock<Option<Saver>>> = LazyLock::new(RwLock::default);
-
-pub fn install(allowed: Allowed, saver: Saver) {
-    *SAVER.write().unwrap_or_else(PoisonError::into_inner) = Some(saver);
-    *GLOBAL.write().unwrap_or_else(PoisonError::into_inner) = Some(allowed);
-}
-
-pub fn global() -> Option<Allowed> {
-    GLOBAL.read().unwrap_or_else(PoisonError::into_inner).clone()
-}
-
-pub fn change(apply: impl FnOnce(&mut Allowed)) -> Option<Allowed> {
-    let changed = {
-        let mut global = GLOBAL.write().unwrap_or_else(PoisonError::into_inner);
-        let allowed = global.as_mut()?;
-        apply(allowed);
-        allowed.clone()
-    };
-    let saver = SAVER.read().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some(saver) = saver {
-        saver(&changed);
-    }
-    Some(changed)
 }

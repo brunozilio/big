@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import type { AskQuestion, AskResponse } from '@/api/contract'
+import type { AskQuestion, AskResponse, PermissionScope } from '@/api/contract'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { Kbd } from '@/ui/display'
@@ -8,6 +8,7 @@ import { Icon } from '@/ui/icon'
 import { AnimatePresence, motion, springPop, springSnap, tween, tweenClose } from '@/ui/motion'
 import { useT } from '@/i18n'
 import type { Ev } from './events'
+import { RememberChoice, offeredScopes } from './rememberChoice'
 
 export type Respond = (event: string, response: AskResponse) => Promise<void>
 
@@ -264,7 +265,8 @@ export function PermissionBlock({ event, readOnly, respond }: { event: Ev<'permi
   const t = useT()
   const { busy, error, send } = useSend(respond)
   if (event.resolution !== 'pending') return null
-  const decide = (decision: 'allowed' | 'always' | 'denied') => send(event.id, { kind: 'permission', decision })
+  const decide = (decision: 'allowed' | 'denied') => send(event.id, { kind: 'permission', decision })
+  const remember = (scope: PermissionScope) => send(event.id, { kind: 'permission', decision: scope === 'always' ? 'always' : 'allowed', scope })
   return (
     <ActionBlock tone="warning" title={t('plan.awaitingApproval')} icon={<Icon name="hourglass" size={17} strokeWidth={2} />}>
       <div className="flex items-start gap-3">
@@ -280,11 +282,7 @@ export function PermissionBlock({ event, readOnly, respond }: { event: Ev<'permi
         <Button size="sm" variant="primary" disabled={readOnly || busy} onClick={() => decide('allowed')} kbd="↵">
           {t('plan.allowOnce')}
         </Button>
-        {event.rememberable !== false && (
-          <Button size="sm" disabled={readOnly || busy} onClick={() => decide('always')}>
-            {t('plan.alwaysAllow')}
-          </Button>
-        )}
+        <RememberChoice scopes={offeredScopes(event.scopes, event.rememberable)} ttl={event.ttl} disabled={readOnly || busy} onChoose={remember} />
         <Button size="sm" variant="ghost" className="text-danger-fg hover:text-danger-fg" disabled={readOnly || busy} onClick={() => decide('denied')}>
           {t('plan.deny')}
         </Button>

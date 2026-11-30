@@ -272,8 +272,12 @@ impl TeammateAsk {
         match &self.asked {
             Asked::Permission { .. } => Protocol::PermissionResponse {
                 request_id,
-                approved: matches!(decision, crate::Decision::Allow | crate::Decision::AllowAlways),
-                always: matches!(decision, crate::Decision::AllowAlways),
+                approved: matches!(
+                    decision,
+                    crate::Decision::Allow | crate::Decision::AllowAlways | crate::Decision::AllowFor(_)
+                ),
+                always: matches!(decision, crate::Decision::AllowAlways)
+                    || matches!(decision, crate::Decision::AllowFor(consent) if consent.scope == crate::permission::Scope::Always && consent.ttl.is_none()),
                 feedback,
             },
             Asked::Plan { .. } => {

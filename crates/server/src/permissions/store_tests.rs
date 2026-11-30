@@ -1,5 +1,7 @@
 use super::*;
 
+const NOW: u64 = 1_800_000_000_000;
+
 fn store() -> Store {
     Store::in_memory(0).expect("store")
 }
@@ -11,14 +13,14 @@ fn denied_push() -> Allowed {
 #[test]
 fn a_broken_list_keeps_the_last_good_denials_and_says_why() {
     let store = store();
-    saved(&store, &denied_push()).expect("saved");
+    saved(&store, &denied_push(), NOW).expect("saved");
     store.set_preference(KEY, &json!({ "grants": "oops" })).expect("broken");
     let kept = loaded(&store);
     assert_eq!(kept.allowed, denied_push());
     let problem = kept.problem.expect("a problem");
     assert_eq!(problem.fallback, Some(Fallback::LastGood));
     assert!(problem.error.as_deref().is_some_and(|error| error.contains("schema_version")), "{problem:?}");
-    assert!(seeded(&store).problem.is_some(), "the defaults do not cover a broken list");
+    assert!(seeded(&store, NOW).problem.is_some(), "the defaults do not cover a broken list");
 }
 
 #[test]
@@ -52,7 +54,7 @@ fn a_saved_grant_for_everything_is_left_out_and_named_in_the_problem() {
         { "kind": "command", "value": "ls" },
     ] });
     store.set_preference(KEY, &saved_list).expect("saved by hand");
-    let kept = seeded(&store);
+    let kept = seeded(&store, NOW);
     assert_eq!(
         kept.allowed.rules(),
         [Rule::new(Grant::Site("*".into()), Behavior::Deny), Rule::from(Grant::Command("ls".into()))]
@@ -79,9 +81,9 @@ fn nothing_is_written_while_the_list_is_closed() {
     let store = store();
     store.set_preference(KEY, &json!("broken")).expect("broken");
     let closed = loaded(&store).problem.expect("closed");
-    assert!(!persisted(&store, Some(&closed), &denied_push()));
+    assert!(!persisted(&store, Some(&closed), &denied_push(), NOW));
     assert_eq!(store.preference(KEY).expect("read"), Some(json!("broken")), "the broken copy stays for repair");
     let last_good = Problem { fallback: Some(Fallback::LastGood), ..Problem::default() };
-    assert!(persisted(&store, Some(&last_good), &denied_push()));
+    assert!(persisted(&store, Some(&last_good), &denied_push(), NOW));
     assert_eq!(kept(&store), denied_push());
 }

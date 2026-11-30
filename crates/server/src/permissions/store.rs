@@ -1,6 +1,6 @@
 use std::sync::{PoisonError, RwLock};
 
-use domain::permission::{Allowed, Behavior, Grant, Rule};
+use domain::permission::{Allowed, Behavior, Grant, Rule, Source, Via};
 use serde::Serialize;
 use serde_json::{Value, json};
 use ::store::Store;
@@ -122,31 +122,32 @@ pub fn kept(store: &Store) -> Allowed {
     loaded(store).allowed
 }
 
-pub(super) fn saved(store: &Store, allowed: &Allowed) -> store::Result<()> {
-    let value = encoded(allowed);
+pub(super) fn saved(store: &Store, allowed: &Allowed, now: u64) -> store::Result<()> {
+    let value = encoded(&allowed.kept(now));
     store.set_preference(KEY, &value).and_then(|()| store.set_preference(GOOD, &value))
 }
 
-pub(super) fn persisted(store: &Store, problem: Option<&Problem>, changed: &Allowed) -> bool {
+pub(super) fn persisted(store: &Store, problem: Option<&Problem>, changed: &Allowed, now: u64) -> bool {
     if problem.is_some_and(Problem::closes) {
         return false;
     }
-    if let Err(error) = saved(store, changed) {
+    if let Err(error) = saved(store, changed, now) {
         tracing::warn!(%error, "the allowed list could not be saved");
         return false;
     }
     true
 }
 
-pub(super) fn seeded(store: &Store) -> Kept {
+pub(super) fn seeded(store: &Store, now: u64) -> Kept {
     let mut kept = loaded(store);
     if kept.problem.is_some() || store.preference(SEEDED).ok().flatten().is_some() {
         return kept;
     }
+    let source = Source::new(Via::Defaults, now);
     for grant in orchestrator::starting_commands().grants() {
-        kept.allowed.add(grant);
+        kept.allowed.add(Rule { source: Some(source.clone()), ..Rule::from(grant) });
     }
-    let written = saved(store, &kept.allowed).and_then(|()| store.set_preference(SEEDED, &json!(true)));
+    let written = saved(store, &kept.allowed, now).and_then(|()| store.set_preference(SEEDED, &json!(true)));
     if let Err(error) = written {
         tracing::warn!(%error, "the default allowed list could not be saved");
     }

@@ -42,7 +42,7 @@ fn shaped(world: &World, untrusted: bool, output: Option<&str>, risk: Risk) {
 }
 
 fn shipped_list() {
-    allowed::install(Allowed::of(agent_engine::policy_gate::starting().grants()), Arc::new(|_: &Allowed| {}));
+    allowed::install(Allowed::of(agent_engine::policy_gate::starting().grants()), Arc::new(|_: &Allowed| {}), Arc::new(domain::permission::Manual::at(1)));
 }
 
 async fn forwarded(world: &World, input: Value) -> (Handle, ItemId) {

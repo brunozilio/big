@@ -16,7 +16,7 @@ use crate::session_view;
 use crate::state::{Ctx, Shared};
 
 pub enum Target {
-    Ask(PendingAsk),
+    Ask(Box<PendingAsk>),
     Wait { item: ItemId, step: String, assign: Option<Assignee> },
 }
 
@@ -51,7 +51,7 @@ fn waiting(shared: &Shared, id: &str) -> ApiResult<Option<Target>> {
 pub fn target(shared: &Shared, id: &str) -> ApiResult<Target> {
     let asks = shared.backend.orchestrator.asks();
     if let Some(pending) = asks.into_iter().find(|pending| pending.ask.id.0 == id) {
-        return Ok(Target::Ask(pending));
+        return Ok(Target::Ask(Box::new(pending)));
     }
     waiting(shared, id)?.ok_or_else(gone)
 }

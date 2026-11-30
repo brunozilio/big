@@ -16,7 +16,7 @@ fn asking_before_the_issue_is_read() {
         &domain::mcp::connector_tool("Fake", "desk.issue"),
     );
     let list = Allowed::of([Rule::new(Grant::Tool(tool), Behavior::Ask)]);
-    allowed::install(list, Arc::new(|_: &Allowed| {}));
+    allowed::install(list, Arc::new(|_: &Allowed| {}), Arc::new(domain::permission::Manual::at(1)));
 }
 
 async fn inbox_until(world: &World, what: &str, check: impl Fn(&[Value]) -> bool) -> Vec<Value> {

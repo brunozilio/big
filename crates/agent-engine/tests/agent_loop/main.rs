@@ -2,6 +2,7 @@
 
 mod background_reports;
 mod compaction;
+mod consent;
 mod custom_agents;
 mod data_policy;
 mod escalation;

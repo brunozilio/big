@@ -29,7 +29,9 @@ fn ask(agent: &Agent<'_>, id: &str, arguments: &Value) -> Result<Value, String> 
     agent.notify("elicitation_dialog", concat!(brand::name!(), " has questions for you"));
     Ok(match agent.asked(id, AskKind::Questions(asked)) {
         Ok(Decision::Answer(picks)) => json!({ "answered": picks }),
-        Ok(Decision::Allow | Decision::AllowAlways | Decision::Approve(_)) => json!({ "answered": [] }),
+        Ok(Decision::Allow | Decision::AllowAlways | Decision::AllowFor(_) | Decision::Approve(_)) => {
+            json!({ "answered": [] })
+        }
         Ok(Decision::Deny) => json!({ "declined": true }),
         Ok(Decision::DenyWith(note)) => json!({ "declined": true, "note": note }),
         Err(_) => json!({ "stopped": true }),

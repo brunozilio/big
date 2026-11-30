@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::operation::Disclosed;
+use crate::permission::{Consent, Offer};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AskId(pub String);
@@ -19,6 +20,8 @@ pub enum AskKind {
         rememberable: bool,
         #[serde(default, skip_serializing_if = "Disclosed::is_empty")]
         disclosed: Disclosed,
+        #[serde(default, skip_serializing_if = "Offer::is_empty")]
+        consent: Offer,
     },
     Questions(Vec<Question>),
     Plan {
@@ -29,11 +32,14 @@ pub enum AskKind {
 impl std::fmt::Debug for AskKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Permission { tool, subject, rememberable, disclosed } => {
+            Self::Permission { tool, subject, rememberable, disclosed, consent } => {
                 let mut shown = f.debug_struct("Permission");
                 shown.field("tool", tool).field("subject", subject).field("rememberable", rememberable);
                 if !disclosed.is_empty() {
                     shown.field("disclosed", disclosed);
+                }
+                if !consent.is_empty() {
+                    shown.field("consent", consent);
                 }
                 shown.finish()
             }
@@ -45,7 +51,13 @@ impl std::fmt::Debug for AskKind {
 
 impl AskKind {
     pub fn permission(tool: impl Into<String>, subject: impl Into<String>, rememberable: bool) -> Self {
-        Self::Permission { tool: tool.into(), subject: subject.into(), rememberable, disclosed: Disclosed::default() }
+        Self::Permission {
+            tool: tool.into(),
+            subject: subject.into(),
+            rememberable,
+            disclosed: Disclosed::default(),
+            consent: Offer::default(),
+        }
     }
 }
 
@@ -67,6 +79,7 @@ pub struct Choice {
 pub enum Decision {
     Allow,
     AllowAlways,
+    AllowFor(Consent),
     Deny,
     DenyWith(String),
     Answer(Vec<Vec<usize>>),

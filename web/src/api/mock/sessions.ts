@@ -58,7 +58,7 @@ function pauseEvents(it: SimItem, a: Attempt, ev: SessionEvent[], at: (t: number
   const waiting = isPaused(it)
   if (!p || a.ticks < p.at || (!waiting && p.answer === null && p.decision === null)) return
   if (p.kind === 'ask') ev.push({ id: 'd-ask', at: at(a.start + p.at), type: 'ask', questions: ask(), answers: waiting ? null : p.answer ?? [''], agent: 'developer' })
-  else ev.push({ id: 'd-perm', at: at(a.start + p.at), type: 'permission', tool: 'exec', detail: say('migrationDetail'), risk: 'high', resolution: waiting ? 'pending' : p.decision ?? 'allowed' })
+  else ev.push({ id: 'd-perm', at: at(a.start + p.at), type: 'permission', tool: 'exec', detail: say('migrationDetail'), risk: 'high', scopes: ['always'], ttl: 30 * 24 * 60 * 60, resolution: waiting ? 'pending' : p.decision ?? 'allowed' })
 }
 
 function developEvents(it: SimItem, ev: SessionEvent[], at: (t: number) => string) {

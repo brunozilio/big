@@ -373,3 +373,29 @@ fn a_command_sent_to_the_background_shows_whether_it_still_runs_and_can_be_stopp
         (&json!(false), &json!(false))
     );
 }
+
+#[test]
+fn an_answer_takes_only_the_scope_and_the_term_the_ask_offered() {
+    use domain::permission::{Consent, Offer, Scope};
+    let offer = Offer { scopes: vec![Scope::Session, Scope::Always], ttl: Some(100) };
+    let AskKind::Permission { tool, subject, rememberable, disclosed, .. } = AskKind::permission("Bash", "make", true)
+    else {
+        panic!("a permission")
+    };
+    let kind = AskKind::Permission { tool, subject, rememberable, disclosed, consent: offer };
+    let answer = |body: Value| decision(&kind, &body);
+    let given = |scope, ttl| Some(Decision::AllowFor(Consent { scope, ttl }));
+    assert_eq!(answer(json!({ "kind": "permission", "decision": "always", "scope": "always" })), given(Scope::Always, None));
+    assert_eq!(answer(json!({ "kind": "permission", "decision": "allowed", "scope": "session", "ttl": 5 })), given(Scope::Session, Some(5)));
+    for body in [
+        json!({ "kind": "permission", "decision": "allowed", "scope": "workflow" }),
+        json!({ "kind": "permission", "decision": "always", "scope": "turn" }),
+        json!({ "kind": "permission", "decision": "always", "scope": "everything" }),
+        json!({ "kind": "permission", "decision": "always", "scope": "always", "ttl": "soon" }),
+        json!({ "kind": "permission", "decision": "always", "scope": "always", "ttl": 0 }),
+        json!({ "kind": "permission", "decision": "always", "ttl": 5 }),
+        json!({ "kind": "permission", "decision": "allowed" }),
+    ] {
+        assert_eq!(answer(body.clone()), Some(Decision::Allow), "{body}");
+    }
+}

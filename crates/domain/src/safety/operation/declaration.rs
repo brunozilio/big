@@ -39,6 +39,7 @@ impl Profile {
             effects: self.effects.clone(),
             risk: self.risk,
             recipients: Vec::new(),
+            free_text: false,
             permission: Permission::default(),
         }
     }
@@ -124,6 +125,7 @@ pub struct Operation {
     pub effects: Vec<Kind>,
     pub risk: Risk,
     pub recipients: Vec<String>,
+    pub free_text: bool,
     pub permission: Permission,
 }
 
@@ -146,6 +148,7 @@ impl Declaration {
         let refused = self.permission.default == Initial::Deny;
         (self.profile.acts() || refused).then(|| Operation {
             recipients: values_at(input, &self.recipients),
+            free_text: !self.free_text.is_empty(),
             permission: self.permission,
             ..self.profile.operation(server)
         })

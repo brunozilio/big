@@ -69,7 +69,7 @@ pub struct FakeProvider {
     pub calls: Mutex<Vec<(String, Value, String)>>,
 }
 
-const ACTIONS: [&str; 20] = [
+const ACTIONS: [&str; 21] = [
     "desk.issue",
     "desk.schema",
     "desk.projects",
@@ -90,6 +90,7 @@ const ACTIONS: [&str; 20] = [
     "vault.lease_callback",
     "design.frame",
     "code.comment",
+    "desk.close",
 ];
 
 impl FakeProvider {
@@ -157,7 +158,7 @@ impl Provider for FakeProvider {
                 .iter()
                 .map(|name| {
                     let shaped = self.shaped.lock().expect("lock").get(*name).cloned();
-                    shaped.unwrap_or_else(|| ActionSpec::read(name, object(&[], &[]), json!({}), looked()))
+                    shaped.unwrap_or_else(|| declared(ActionSpec::read(name, object(&[], &[]), json!({}), looked())))
                 })
                 .collect(),
         }
@@ -489,6 +490,10 @@ impl World {
     }
 
     pub async fn start(&self) -> Handle {
+        self.start_with(|_| {}).await
+    }
+
+    pub async fn start_with(&self, change: impl FnOnce(&mut Config)) -> Handle {
         let store = self.store();
         let record = ConnectionRecord {
             id: "c1".into(),
@@ -533,6 +538,7 @@ impl World {
         if self.focused {
             config = config.focused();
         }
+        change(&mut config);
         Orchestrator::start(config).expect("start")
     }
 }
@@ -596,6 +602,13 @@ pub fn output(item: &WorkItem) -> Value {
         Some(domain::workflow::Ending::Finished { output, .. }) => output.clone(),
         other => panic!("the item did not finish: {other:?}"),
     }
+}
+
+fn declared(mut action: ActionSpec) -> ActionSpec {
+    if action.name == "desk.close" {
+        action.permission.default = domain::operation::Initial::Deny;
+    }
+    action
 }
 
 pub(super) fn looked() -> domain::operation::Profile {

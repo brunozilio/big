@@ -6,6 +6,7 @@ pub mod checkpoints;
 pub mod chores;
 pub mod conduct;
 pub mod config_schema;
+pub mod consent;
 pub mod control;
 pub mod data_gate;
 mod engine;

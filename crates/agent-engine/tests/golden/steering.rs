@@ -31,7 +31,7 @@ fn a_message_steered_during_a_tool_call_is_delivered_with_its_results_and_cannot
         Checkpoint(0)
         Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
-        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
+        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true, consent: Offer { scopes: [Turn], ttl: None } }
         Answered ask-<uuid>-w1 Allow
         ToolFinished w1
         ToolResult w1 ok "(no output)"

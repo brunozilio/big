@@ -1,6 +1,8 @@
 use crossbeam_channel::RecvError;
 use domain::operation::Disclosed;
-use domain::permission::{Allowed, AskOutcome, Effect, Judgement, Reason, Standing, Surface};
+use domain::permission::consent::{self, Asked};
+use domain::permission::{Allowed, AskOutcome, Behavior, Consent, Effect, Judgement, Offer, Reach, Reason, Rule, Scope};
+use domain::permission::{Source, Standing, Surface, Via, allowed};
 use domain::{AgentAsk, AskId, AskKind, Decision, EngineEvent};
 use serde_json::Value;
 
@@ -31,12 +33,20 @@ impl Agent<'_> {
             disclosed.strict = true;
             disclosed.revoked_grant = *overrode;
         }
-        let kind = AskKind::Permission { tool: name.to_owned(), subject: shown.to_owned(), rememberable, disclosed };
+        let offer = offered(asking, rememberable);
+        let rememberable = !offer.is_empty();
+        let consent = offer.clone();
+        let kind =
+            AskKind::Permission { tool: name.to_owned(), subject: shown.to_owned(), rememberable, disclosed, consent };
         let decided = self.asked_relaying(id, kind, Some(input));
         if matches!(reason, Reason::Two(_))
             && matches!(
                 decided,
-                Ok(Decision::Allow | Decision::AllowAlways | Decision::Answer(_) | Decision::Approve(_))
+                Ok(Decision::Allow
+                    | Decision::AllowAlways
+                    | Decision::AllowFor(_)
+                    | Decision::Answer(_)
+                    | Decision::Approve(_))
             )
         {
             self.approved_the_pair();
@@ -44,8 +54,14 @@ impl Agent<'_> {
         match decided {
             Ok(Decision::Allow | Decision::Answer(_) | Decision::Approve(_)) => self.went_ahead(id, tool, input),
             Ok(Decision::AllowAlways) => {
-                if rememberable {
-                    self.remember_allowed(asking);
+                if let Some(scope) = offer.widest() {
+                    self.consented(asking, Consent::to(scope), &offer);
+                }
+                self.went_ahead(id, tool, input)
+            }
+            Ok(Decision::AllowFor(chosen)) => {
+                if let Some(chosen) = offer.takes(chosen) {
+                    self.consented(asking, chosen, &offer);
                 }
                 self.went_ahead(id, tool, input)
             }
@@ -57,22 +73,39 @@ impl Agent<'_> {
         }
     }
 
-    fn remember_allowed(&self, asking: &Asking<'_>) {
+    fn consented(&self, asking: &Asking<'_>, chosen: Consent, offer: &Offer) {
         let Judgement { standing, subject, .. } = asking.judgement;
-        if *standing == Standing::Acts && domain::permission::allowed::global().is_some() {
-            let learned = Allowed::learned(&asking.called.call());
-            if !learned.is_empty() {
-                domain::permission::allowed::change(|allowed| {
-                    for grant in learned.into_iter().rev() {
-                        if !allowed.has(&grant) {
-                            allowed.add_first(grant);
-                        }
-                    }
-                });
-                return;
+        match chosen.scope {
+            Scope::Once => {}
+            Scope::Turn if chosen.ttl.is_some() => {}
+            Scope::Turn => {
+                self.control.remember(|remembered| remembered.remember(asking.called.name, *standing, subject))
             }
+            scope => self.granted(asking, scope, chosen.lasting(offer)),
         }
-        self.control.remember(|remembered| remembered.remember(asking.called.name, *standing, subject));
+    }
+
+    fn granted(&self, asking: &Asking<'_>, scope: Scope, ttl: Option<u64>) {
+        let session = &self.workspace.session_id;
+        let within = Reach::session(session).within(scope);
+        if scope != Scope::Always && within.is_none() {
+            return;
+        }
+        let Some(now) = allowed::now() else { return };
+        let expires_at = ttl.map(|seconds| now.saturating_add(seconds.saturating_mul(1000)));
+        let source = Source { session: Some(session.clone()), ..Source::new(Via::Approval, now) };
+        let learned = Allowed::learned(&asking.called.call());
+        allowed::change(|allowed| {
+            for grant in learned.into_iter().rev() {
+                let rule = Rule {
+                    scope: within.clone(),
+                    expires_at,
+                    source: Some(source.clone()),
+                    ..Rule::new(grant, Behavior::Allow)
+                };
+                allowed.consented(rule);
+            }
+        });
     }
 
     pub(in crate::agent) fn asked(&self, call: &str, kind: AskKind) -> Result<Decision, RecvError> {
@@ -105,4 +138,15 @@ impl Agent<'_> {
             tracing::warn!(%error, "a Notification hook failed");
         }
     }
+}
+
+fn offered(asking: &Asking<'_>, rememberable: bool) -> Offer {
+    let called = asking.called;
+    let free_text =
+        called.effects.iter().any(|effect| matches!(effect, Effect::Operation(operation) if operation.free_text));
+    let standing = asking.judgement.standing;
+    let listed =
+        standing == Standing::Acts && allowed::everything().is_some() && !Allowed::learned(&called.call()).is_empty();
+    let asked = Asked { standing, rememberable, free_text, listed };
+    consent::offered(asked, crate::consent::policy().always(called.name))
 }

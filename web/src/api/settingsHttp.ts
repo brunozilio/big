@@ -29,6 +29,7 @@ export function settingsHttp(call: Call, text: (path: string) => Promise<string>
     moveMemory: (from, id, to) => call('POST', R.moveMemory, { from, id, to }),
     permissions: () => call('GET', R.permissions),
     savePermissions: (grants) => call('PUT', R.permissions, { grants }),
+    revokePermission: (grant) => call('POST', R.revokePermission, grant),
     permissionDiscovery: () => call('GET', R.discovery),
     discoverPermissions: () => call('POST', R.discovery, {}),
     dismissDiscovery: () => call('DELETE', R.discovery),

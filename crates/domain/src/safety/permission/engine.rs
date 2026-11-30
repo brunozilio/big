@@ -87,8 +87,7 @@ fn declared(call: &Call<'_>, cx: &PolicyContext<'_>, listed: Option<Verdict>) ->
     if matches!(listed, Some(Verdict::Deny(_))) || cx.mode() == PermissionMode::Plan {
         return listed;
     }
-    let allowed = matches!(listed, Some(Verdict::Allow))
-        || cx.allowed.is_some_and(|allowed| allowed.verdict(call) == Some(Behavior::Allow));
+    let allowed = matches!(listed, Some(Verdict::Allow)) || cx.allowed.is_some_and(|allowed| allowed.granted(call));
     if operations(call).any(Operation::refused) && !allowed {
         return Some(Verdict::Deny(format!(
             "{} is declared not to run unless your permission list allows it.",

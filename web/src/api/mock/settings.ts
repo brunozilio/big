@@ -4,7 +4,6 @@ import type {
   ApplicationMemory,
   DeviceStatus,
   Discovery,
-  Grant,
   Kept,
   Me,
   Memory,
@@ -16,6 +15,7 @@ import type {
 } from '../settingsContract'
 import { auditExport, auditFacets, auditPage, auditVerify } from './audit'
 import { accountsOf, directoryApi, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
+import { mockPermissions } from './permissions'
 import { routingApi } from './routing'
 import { say } from './say'
 
@@ -61,14 +61,6 @@ function shelfOf(tree: MemoryTree, shelf: Shelf): Kept | undefined {
 
 function missing(key: 'unknownMemory' | 'unknownDevice'): ApiError {
   return new ApiError(404, 'not_found', say(key))
-}
-
-function initialGrants(): Grant[] {
-  return [
-    { kind: 'command', value: 'git status', behavior: 'allow' },
-    { kind: 'command', value: 'git push', behavior: 'ask' },
-    { kind: 'site', value: 'docs.empresa.com', behavior: 'allow' },
-  ]
 }
 
 function initialDevices(): DeviceStatus {
@@ -123,17 +115,14 @@ function memoryApi(wait: Wait, applications: () => Application[]): Pick<Settings
   }
 }
 
-function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'devices' | 'pairDevice' | 'forgetDevice'> {
-  let grants = initialGrants()
+function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissions' | 'revokePermission' | 'permissionDiscovery' | 'discoverPermissions' | 'dismissDiscovery' | 'devices' | 'pairDevice' | 'forgetDevice'> {
+  const permissions = mockPermissions(() => Date.now())
   let discovery: Discovery = { state: 'idle' }
   let devices = initialDevices()
   return {
-    permissions: () => wait(() => ({ grants: structuredClone(grants), problem: null })),
-    savePermissions: (next) =>
-      wait(() => {
-        grants = structuredClone(next)
-        return { grants: structuredClone(grants), problem: null }
-      }),
+    permissions: () => wait(permissions.list),
+    savePermissions: (next) => wait(() => permissions.save(next)),
+    revokePermission: (grant) => wait(() => permissions.revoke(grant)),
     permissionDiscovery: () => wait(() => discovery),
     discoverPermissions: () =>
       wait(() => {

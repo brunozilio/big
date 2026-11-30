@@ -95,6 +95,7 @@
     "route:/api/onboarding",
     "route:/api/permissions",
     "route:/api/permissions/discover",
+    "route:/api/permissions/revoke",
     "route:/api/places/discover",
     "route:/api/sessions/{id}",
     "route:/api/sessions/{id}/jobs/{job}/stop",

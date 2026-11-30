@@ -20,7 +20,8 @@ impl Agent<'_> {
     pub(in crate::agent) fn judged(&self, called: &Called<'_>) -> Judgement {
         let remembered = self.control.remembered();
         let bounds = self.workspace.bounds();
-        let allowed = domain::permission::allowed::global();
+        let reach = domain::permission::Reach::session(&self.workspace.session_id);
+        let allowed = domain::permission::allowed::within(&reach);
         let context = PolicyContext {
             mode: self.control.mode(),
             ceiling: self.control.ceiling(),

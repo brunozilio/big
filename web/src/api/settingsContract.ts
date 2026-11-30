@@ -179,10 +179,21 @@ export type GrantKind = 'command' | 'site' | 'tool'
 
 export type Behavior = 'allow' | 'ask' | 'deny'
 
+export type GrantScope = { session: string } | { item: string } | { workflow: string }
+
+export interface GrantSource {
+  via: 'approval' | 'settings' | 'defaults'
+  at: number
+  session?: string
+}
+
 export interface Grant {
   kind: GrantKind
   value: string
   behavior?: Behavior
+  scope?: GrantScope
+  expiresAt?: number
+  source?: GrantSource
 }
 
 export interface ListProblem {
@@ -390,6 +401,7 @@ export interface SettingsApi {
   moveMemory(from: Shelf, id: number, to: Shelf): Promise<MemoryTree>
   permissions(): Promise<PermissionList>
   savePermissions(grants: Grant[]): Promise<PermissionList>
+  revokePermission(grant: Grant): Promise<PermissionList>
   permissionDiscovery(): Promise<Discovery>
   discoverPermissions(): Promise<Discovery>
   dismissDiscovery(): Promise<void>
@@ -456,6 +468,7 @@ export const SETTINGS_ROUTES = {
   memories: '/api/memories',
   moveMemory: '/api/memories/move',
   permissions: '/api/permissions',
+  revokePermission: '/api/permissions/revoke',
   discovery: '/api/permissions/discover',
   devices: '/api/relay',
   pairing: '/api/relay/pairing',

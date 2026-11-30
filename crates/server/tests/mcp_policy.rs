@@ -48,7 +48,7 @@ fn told(answer: &Value) -> (bool, String) {
 
 fn listing(rules: Vec<(String, Behavior)>) {
     let list = Allowed::of(rules.into_iter().map(|(tool, behavior)| Rule::new(Grant::Tool(tool), behavior)));
-    allowed::install(list, Arc::new(|_: &Allowed| {}));
+    allowed::install(list, Arc::new(|_: &Allowed| {}), Arc::new(domain::permission::Manual::at(0)));
 }
 
 fn connector_tool(action: &str) -> String {

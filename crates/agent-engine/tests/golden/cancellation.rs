@@ -63,7 +63,7 @@ fn cancelling_while_a_command_waits_for_permission_ends_in_cancelled_and_saves_t
         Checkpoint(0)
         Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
-        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
+        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true, consent: Offer { scopes: [Turn], ttl: None } }
         ToolFinished w1
         ToolResult w1 failed "Not run: the run was stopped while waiting for the user's answer, so Bash did not run and nothing was changed."
         Cancelled

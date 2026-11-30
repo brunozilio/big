@@ -1,6 +1,7 @@
 use std::io::{BufRead, Write};
 
 use app::{AgentAsk, AskKind, Decision, PermissionMode};
+use domain::permission::{Offer, Scope};
 use serde_json::Value;
 
 pub fn read_line(prompt: &str) -> Option<String> {
@@ -14,14 +15,25 @@ pub fn read_line(prompt: &str) -> Option<String> {
     }
 }
 
+const DAY: u64 = 24 * 60 * 60;
+
+fn lasting(offer: &Offer) -> String {
+    match (offer.widest(), offer.ttl.map(|seconds| seconds / DAY)) {
+        (None, _) | (Some(Scope::Always), None) => "lways".to_owned(),
+        (Some(Scope::Always), Some(days)) if days > 0 => format!("llow for {days} days"),
+        (Some(Scope::Always), Some(_)) => "llow for a while".to_owned(),
+        (Some(scope), _) => format!("llow for the {}", scope.word()),
+    }
+}
+
 pub fn decide(ask: &AgentAsk) -> Decision {
     decided(ask, &mut |prompt| read_line(prompt))
 }
 
 pub fn decided(ask: &AgentAsk, read: &mut dyn FnMut(&str) -> Option<String>) -> Decision {
     match &ask.kind {
-        AskKind::Permission { tool, subject, rememberable, .. } => {
-            let always = if *rememberable { "/a(lways)" } else { "" };
+        AskKind::Permission { tool, subject, rememberable, consent, .. } => {
+            let always = if *rememberable { format!("/a({})", lasting(consent)) } else { String::new() };
             let said = read(&format!("? allow {tool}: {subject} [y/n{always}] ")).unwrap_or_default();
             match said.trim().to_ascii_lowercase().as_str() {
                 "y" | "yes" | "s" | "sim" => Decision::Allow,
@@ -105,6 +117,15 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn what_is_typed_to_remember_says_how_long_it_lasts() {
+        let offer = |scopes: &[Scope], ttl| Offer { scopes: scopes.to_vec(), ttl };
+        assert_eq!(lasting(&offer(&[Scope::Session, Scope::Always], Some(30 * DAY))), "llow for 30 days");
+        assert_eq!(lasting(&offer(&[Scope::Session], None)), "llow for the session");
+        assert_eq!(lasting(&offer(&[Scope::Always], None)), "lways");
+        assert_eq!(lasting(&Offer::default()), "lways");
+    }
+
     fn ask(kind: AskKind) -> AgentAsk {
         AgentAsk { id: AskId("a1".into()), kind }
     }
@@ -121,9 +142,11 @@ mod tests {
             subject: "ls".into(),
             rememberable,
             disclosed: Default::default(),
+            consent: Default::default(),
         };
         assert_eq!(answered(permission(false), &["y"]), Decision::Allow);
         assert_eq!(answered(permission(true), &["a"]), Decision::AllowAlways);
+        assert_eq!(answered(permission(false), &["a"]), Decision::DenyWith("a".into()), "it was not offered");
         assert_eq!(answered(permission(false), &[""]), Decision::Deny);
         assert_eq!(answered(permission(false), &["use git"]), Decision::DenyWith("use git".into()));
     }

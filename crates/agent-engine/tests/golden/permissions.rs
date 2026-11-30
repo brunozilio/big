@@ -33,7 +33,7 @@ fn a_flagged_command_waits_for_the_user_and_runs_once_allowed() {
         Checkpoint(0)
         Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
-        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
+        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true, consent: Offer { scopes: [Turn], ttl: None } }
         Answered ask-<uuid>-w1 Allow
         ToolFinished w1
         ToolResult w1 ok "(no output)"
@@ -96,7 +96,7 @@ fn a_flagged_command_the_user_denies_never_runs_and_the_model_reads_the_refusal(
         Checkpoint(0)
         Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
-        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
+        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true, consent: Offer { scopes: [Turn], ttl: None } }
         Answered ask-<uuid>-w1 Deny
         Refused { tool: "Bash", reason: "The user did not allow Bash here. Do not retry it; ask them or take another approach." }
         ToolFinished w1
@@ -158,7 +158,7 @@ fn a_flagged_command_denied_with_a_note_carries_the_note_to_the_model() {
         Checkpoint(0)
         Usage model=acme-opus-5-5 input=10 output=5 cost=none
         ToolStarted w1 Bash "printf 'written\\n' > out.txt" input="{\"command\":\"printf 'written\\\\n' > out.txt\"}"
-        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true }
+        Asked ask-<uuid>-w1 Permission { tool: "Bash", subject: "printf 'written\\n' > out.txt", rememberable: true, consent: Offer { scopes: [Turn], ttl: None } }
         Answered ask-<uuid>-w1 DenyWith("use notes.txt instead")
         Refused { tool: "Bash", reason: "The user did not allow Bash here and said what to do instead: use notes.txt instead" }
         ToolFinished w1

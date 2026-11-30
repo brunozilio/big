@@ -6,6 +6,7 @@ pub fn decided(decision: &Decision) -> String {
     match decision {
         Decision::Allow => "allowed once".into(),
         Decision::AllowAlways => "always allowed".into(),
+        Decision::AllowFor(consent) => format!("allowed for the {}", consent.scope.word()),
         Decision::Deny => "denied".into(),
         Decision::DenyWith(note) => format!("denied: {note}"),
         Decision::Answer(_) => "answered".into(),

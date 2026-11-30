@@ -85,6 +85,9 @@ export default namespace(
     wantsToUse: 'O agente quer usar',
     allowOnce: 'Permitir uma vez',
     alwaysAllow: 'Sempre permitir',
+    allowForDays: 'Permitir por {days} dias',
+    allowInTurn: 'Permitir nesta resposta',
+    allowOther: 'Outro alcance',
     deny: 'Negar',
   },
   {
@@ -170,6 +173,9 @@ export default namespace(
     wantsToUse: 'The agent wants to use',
     allowOnce: 'Allow once',
     alwaysAllow: 'Always allow',
+    allowForDays: 'Allow for {days} days',
+    allowInTurn: 'Allow for this reply',
+    allowOther: 'Other scope',
     deny: 'Deny',
   },
   {
@@ -255,6 +261,9 @@ export default namespace(
     wantsToUse: 'El agente quiere usar',
     allowOnce: 'Permitir una vez',
     alwaysAllow: 'Permitir siempre',
+    allowForDays: 'Permitir por {days} días',
+    allowInTurn: 'Permitir en esta respuesta',
+    allowOther: 'Otro alcance',
     deny: 'Denegar',
   },
 )
