@@ -42,6 +42,10 @@ impl Calling<'_, '_> {
     }
 }
 
+fn scheduling(effect: &crate::tools::Effect) -> bool {
+    matches!(effect, crate::tools::Effect::Spawn(crate::tools::SpawnKind::Schedule))
+}
+
 impl Agent<'_> {
     pub(in crate::agent) fn call<'env>(
         &'env self,
@@ -175,7 +179,8 @@ impl Agent<'_> {
             return Some(Outcome::error(domain::repeats::refused(name)));
         }
         let watching = run.watches.still_running(self.workspace.credentials.client);
-        domain::watch::while_watching(name, &watching).map(Outcome::error)
+        let schedules = || tool.is_some_and(|tool| tool.effects(input, self.workspace).iter().any(scheduling));
+        domain::watch::while_watching(&watching, schedules).map(Outcome::error)
     }
 
     pub(in crate::agent) fn invalid_input(&self, name: &str, tool: &dyn Tool, input: &Value) -> Option<String> {

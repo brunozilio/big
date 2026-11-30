@@ -3,7 +3,7 @@ use agent_engine::transcript::{Block, Message};
 use domain::{AskKind, Decision, EngineEvent, PermissionMode};
 use serde_json::json;
 
-use crate::{Rig, answering, tool_use};
+use crate::{Rig, answering, fixture, tool_use};
 
 fn results(history: &[Message]) -> Vec<(String, bool)> {
     history
@@ -114,15 +114,15 @@ fn reading_a_web_page_is_not_refused_while_planning() {
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![tool_use(
             "f",
-            "WebFetch",
-            json!({"url": "https://docs.rs/serde", "prompt": "what is it"}),
+            "Pages",
+            json!({"url": "https://docs.rs/serde"}),
         )]),
         ScriptedModel::reply(vec![Block::Text("Read it.".into())]),
     ]);
     let mut history = vec![Message::user("plan with https://docs.rs/serde")];
-    rig.run(&model, &mut history).expect("run");
+    rig.run_with(&model, &mut history, vec![fixture("Pages")]).expect("run");
 
     assert!(!rig.events().iter().any(|event| matches!(event, EngineEvent::Refused { .. })), "{:?}", rig.events());
     let results = results(&history);
-    assert!(!results[0].0.contains("not available while planning"), "{results:?}");
+    assert_eq!(results[0].0, "The web is not available to this run.", "the page was asked for");
 }

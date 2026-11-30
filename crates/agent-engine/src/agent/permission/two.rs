@@ -95,14 +95,14 @@ mod tests {
     #[test]
     fn with_the_built_in_profiles_a_project_read_then_bash_runs_and_a_fetch_then_a_secret_then_bash_asks() {
         let levels = Levels { mode: Mode::Enforce, ..Levels::default() };
-        let (read, bash, fetch) = (built_in("Read"), built_in("Bash"), built_in("WebFetch"));
+        let (read, bash, fetch) = (built_in("Read"), built_in("Bash"), profile(vec![Kind::Read], true, false));
         assert!(!read.untrusted && !read.sensitive && !bash.untrusted && !bash.sensitive && bash.acts());
         let project = SessionReads::default();
         kept(&project, "Read", &read, false);
         assert_eq!(judged(ASKED, &levels, &project.held(), &bash, "Bash", false), Verdict::Allow);
         let fetched = SessionReads::default();
-        assert_eq!(judged(ASKED, &levels, &fetched.held(), &fetch, "WebFetch", false), Verdict::Allow);
-        kept(&fetched, "WebFetch", &fetch, false);
+        assert_eq!(judged(ASKED, &levels, &fetched.held(), &fetch, "fetch", false), Verdict::Allow);
+        kept(&fetched, "fetch", &fetch, false);
         assert_eq!(judged(ASKED, &levels, &fetched.held(), &read, "Read", false), Verdict::Allow);
         kept(&fetched, "Read", &read, true);
         let verdict = judged(ASKED, &levels, &fetched.held(), &bash, "Bash", false);

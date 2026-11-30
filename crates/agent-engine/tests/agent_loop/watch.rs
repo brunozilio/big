@@ -9,7 +9,7 @@ use agent_engine::transcript::{Block, Message};
 use domain::{AskKind, Decision, EngineEvent};
 use serde_json::{Value, json};
 
-use crate::{Rig, tool_use};
+use crate::{Rig, fixture, tool_use};
 
 #[derive(Debug, Clone)]
 struct Issue {
@@ -48,7 +48,7 @@ impl Tool for Issue {
 fn watch(id: &str, tool: &str) -> Block {
     tool_use(
         id,
-        "Watch",
+        "Waiter",
         json!({ "tool": tool, "input": { "key": "KAN-1" }, "path": "fields.status.name", "equals": "Concluído", "every_seconds": 60 }),
     )
 }
@@ -73,20 +73,19 @@ fn a_read_only_tool_is_checked_once_now_and_then_watched_without_the_model() {
         ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue"), watch("w2", "Bash")]),
         ScriptedModel::reply(vec![Block::Text("Watching.".into())]),
     ]);
-    rig.run_with(&model, &mut vec![Message::user("tell me when KAN-1 is done")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("tell me when KAN-1 is done")], vec![Box::new(issue), fixture("Waiter"), fixture("Alarm")]).expect("run");
 
     let mut results = results(&rig);
     results.sort();
-    assert!(!results[0].0 && results[0].1.starts_with("Watching as watch_"), "{results:?}");
+    assert!(!results[0].0 && results[0].1.starts_with("watching | watch_"), "{results:?}");
     assert!(results[0].1.contains("every 60s until `fields.status.name` equals \"Concluído\""), "{results:?}");
-    assert!(results[1].0 && results[1].1.contains("Bash cannot be watched"), "{results:?}");
+    assert!(results[1].0 && results[1].1.contains("unwatchable | Bash"), "{results:?}");
     assert_eq!(calls.load(Ordering::Relaxed), 1, "only the first check ran now");
     assert!(
         !rig.events().iter().any(|event| matches!(event, EngineEvent::Asked(_))),
         "a read-only tool follows the mode, not asked in Bypass"
     );
-    assert!(results[0].1.contains("End your turn now"), "{results:?}");
-    let id = results[0].1.trim_start_matches("Watching as ").split(':').next().expect("id").to_owned();
+    let id = results[0].1.trim_start_matches("watching | ").split(' ').next().expect("id").to_owned();
     assert_eq!(agent_engine::tools::watch::list(9401).len(), 1);
     assert!(agent_engine::tools::watch::stop(9401, &id).is_some());
     assert!(inbox::take(9401).is_empty());
@@ -125,7 +124,7 @@ fn without_a_rule_a_tool_that_may_change_things_is_asked_about_every_time_and_a_
             std::thread::sleep(Duration::from_millis(5));
         }
     });
-    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue), fixture("Waiter"), fixture("Alarm")]).expect("run");
     answerer.join().expect("answerer");
 
     let asked: Vec<String> = rig
@@ -142,8 +141,8 @@ fn without_a_rule_a_tool_that_may_change_things_is_asked_about_every_time_and_a_
     assert_eq!(asked.len(), 2, "a one-off Allow does not cover the next watch: {asked:?}");
     assert!(asked[0].starts_with("mcp__board__getIssue every 60s until"), "{asked:?}");
     let results = results(&rig);
-    assert!(results[0].0 && results[0].1.contains("nothing is watched"), "{results:?}");
-    assert!(!results[1].0 && results[1].1.starts_with("Already true on the first check"), "{results:?}");
+    assert!(results[0].0 && results[0].1.starts_with("failed | The user did not allow"), "{results:?}");
+    assert!(!results[1].0 && results[1].1.starts_with("met"), "{results:?}");
     assert_eq!(calls.load(Ordering::Relaxed), 1, "a denied watch never called the tool");
     assert!(agent_engine::tools::watch::list(9402).is_empty());
 }
@@ -162,7 +161,7 @@ fn watch_once(reviewer: domain::Reviewer, client: u64) -> (Rig, Arc<AtomicUsize>
         ScriptedModel::reply(vec![Block::Text("Ok.".into())]),
     ]);
     let denier = deny_every_ask_after(&rig, 0);
-    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue), fixture("Waiter"), fixture("Alarm")]).expect("run");
     denier.store(true, Ordering::Relaxed);
     (rig, calls)
 }
@@ -197,7 +196,7 @@ fn in_bypass_the_watch_starts_without_asking() {
     let (rig, calls) = watch_once(domain::Reviewer::Nobody, 9405);
 
     let results = results(&rig);
-    assert!(!results[0].0 && results[0].1.starts_with("Watching as watch_"), "{results:?}");
+    assert!(!results[0].0 && results[0].1.starts_with("watching | watch_"), "{results:?}");
     assert!(!asked(&rig));
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     agent_engine::tools::watch::forget_client(9405);
@@ -231,14 +230,14 @@ fn allowing_a_tool_always_also_lets_a_watch_of_it_start_without_asking_again() {
         }
     });
     let denier = deny_every_ask_after(&rig, 1);
-    rig.run_with(&model, &mut vec![Message::user("watch KAN-1")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("watch KAN-1")], vec![Box::new(issue), fixture("Waiter"), fixture("Alarm")]).expect("run");
     denier.store(true, Ordering::Relaxed);
     answerer.join().expect("answerer");
 
     let asks = rig.events().iter().filter(|event| matches!(event, EngineEvent::Asked(_))).count();
     assert_eq!(asks, 1, "only the direct call was asked about");
     let results = results(&rig);
-    assert!(results[1].1.starts_with("Watching as watch_"), "{results:?}");
+    assert!(results[1].1.starts_with("watching | watch_"), "{results:?}");
     agent_engine::tools::watch::forget_client(9406);
 }
 
@@ -248,17 +247,16 @@ fn after_starting_a_watch_the_run_cannot_schedule_wakeups_or_watch_the_same_call
     rig.workspace.credentials.client = 9403;
     let calls = Arc::new(AtomicUsize::new(0));
     let issue = Issue { calls: Arc::clone(&calls), statuses: &["Em análise"] };
-    let wakeup = json!({ "delaySeconds": 120, "prompt": "check KAN-1", "reason": "waiting" });
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![watch("w1", "mcp__board__getIssue")]),
-        ScriptedModel::reply(vec![tool_use("s1", "ScheduleWakeup", wakeup)]),
+        ScriptedModel::reply(vec![tool_use("s1", "Alarm", json!({ "after": 120 }))]),
         ScriptedModel::reply(vec![watch("w2", "mcp__board__getIssue")]),
         ScriptedModel::reply(vec![Block::Text("Waiting for the watch.".into())]),
     ]);
-    rig.run_with(&model, &mut vec![Message::user("commit when KAN-1 is done")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("commit when KAN-1 is done")], vec![Box::new(issue), fixture("Waiter"), fixture("Alarm")]).expect("run");
 
     let results = results(&rig);
-    assert!(results[0].1.starts_with("Watching as watch_"), "{results:?}");
+    assert!(results[0].1.starts_with("watching | watch_"), "{results:?}");
     assert!(results[1].0 && results[1].1.contains("already checks for you"), "{results:?}");
     assert!(results[2].0 && results[2].1.contains("already watches mcp__board__getIssue"), "{results:?}");
     assert_eq!(calls.load(Ordering::Relaxed), 1, "neither refusal called the tool");

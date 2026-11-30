@@ -42,12 +42,11 @@ mod tests {
     }
 
     fn reader() -> Reader {
-        let fetch = crate::tools::named(crate::tools::names::WEB_FETCH).expect("shipped");
-        crate::tools::traits::of(fetch.as_ref()).and_then(|traits| traits.reader.clone()).expect("a reader")
+        Reader { url: "url".into(), looking_for: "prompt".into() }
     }
 
     #[test]
-    fn only_a_fetched_page_is_read_again_after_the_tool_ran_and_the_ones_that_cut_their_output_are_kept() {
+    fn a_plain_tool_s_result_has_no_reader_and_the_ones_that_cut_their_output_are_kept() {
         let traits = |name: &str| {
             let tool = crate::tools::named(name).expect("shipped");
             crate::tools::traits::of(tool.as_ref()).cloned().expect("traits")
@@ -56,7 +55,7 @@ mod tests {
             assert!(traits(name).reader.is_none(), "{name}");
         }
         assert!(traits("Read").kept_whole && traits("Bash").kept_whole, "they cut their own output");
-        assert!(!traits("WebFetch").kept_whole && !traits("BashOutput").kept_whole);
+        assert!(!traits("BashOutput").kept_whole);
     }
 
     #[test]

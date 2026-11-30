@@ -105,9 +105,7 @@ fn a_stopped_watch_says_nothing_and_only_its_client_can_stop_it() {
 #[test]
 fn watch_is_not_run_as_an_ordinary_tool() {
     let (_dir, workspace) = workspace(9304);
-    let watch = crate::tools::named("Watch").expect("Watch ships");
-    assert!(watch.script().is_some(), "Watch is a script tool");
+    let watch = crate::tools::scripted_tests::fixture(include_str!("../../tests/fixtures/tools/Waiter.ts"));
     assert!(watch.run(&json!({ "tool": "Read" }), &workspace).is_error);
     assert_eq!(watch.summary(&json!({ "tool": "Read", "description": "KAN-1 done" })), "KAN-1 done");
-    assert_eq!(watch.summary(&json!({ "tool": "Read" })), "Read");
 }

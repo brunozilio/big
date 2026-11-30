@@ -326,7 +326,7 @@ fn parse(path: &Path, trusted: bool) -> Result<ScriptTool, String> {
     parse_source(path, source, trusted)
 }
 
-pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result<ScriptTool, String> {
+pub fn parse_source(path: &Path, source: String, trusted: bool) -> Result<ScriptTool, String> {
     let shown = path.display().to_string();
     let loaded = super::script_modules::given(&shown, &source).map_err(|error| format!("{shown}: {error}"))?;
     let spec = loaded.value("spec").map_err(|error| format!("{shown}: {error}"))?;

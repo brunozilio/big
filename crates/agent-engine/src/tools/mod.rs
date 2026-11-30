@@ -284,7 +284,7 @@ mod declared_tests {
             .filter(|(path, _)| path.ends_with(".ts") && !path.ends_with(".d.ts"))
             .map(|(path, source)| (path, String::from_utf8_lossy(&source).into_owned()))
             .collect();
-        assert!(scripts.len() > 30, "{}", scripts.len());
+        assert!(!scripts.is_empty());
         for (path, source) in &scripts {
             for export in ["execute", "effects", "summary"] {
                 assert!(content::exports(path, export), "{path} does not export {export}");

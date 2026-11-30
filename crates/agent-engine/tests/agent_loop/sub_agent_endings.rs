@@ -10,10 +10,10 @@ use agent_engine::transcript::{Block, Message};
 use domain::{AgentStatus, EngineEvent};
 use serde_json::{Value, json};
 
-use crate::{Rig, tool_use};
+use crate::{Rig, fixture, tool_use};
 
 fn agent_tool() -> Vec<Box<dyn tools::Tool>> {
-    Vec::new()
+    vec![fixture("Pages"), fixture("Finder")]
 }
 
 fn delegated(rig: &Rig, input: Value) -> (ScriptedModel, String) {
@@ -111,7 +111,7 @@ fn a_sub_agent_started_while_planning_is_offered_only_the_tools_planning_allows(
     let planning = offered(Rig::planning());
     assert!(has(&planning, "Read") && has(&planning, "Grep") && has(&planning, "Glob"), "{planning:?}");
     assert!(!has(&planning, "Bash") && !has(&planning, "Write"), "{planning:?}");
-    assert!(has(&planning, "WebFetch") && has(&planning, "WebSearch"), "reading the web is a read: {planning:?}");
+    assert!(has(&planning, "Pages") && has(&planning, "Finder"), "reading the web is a read: {planning:?}");
 
     let editing = offered(Rig::new(domain::Reviewer::Human));
     assert!(has(&editing, "Bash") && has(&editing, "Write"), "{editing:?}");

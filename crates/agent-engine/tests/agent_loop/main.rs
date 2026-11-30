@@ -62,6 +62,13 @@ fn tool_use(id: &str, name: &str, input: serde_json::Value) -> Block {
     Block::ToolUse { id: id.into(), name: name.into(), input }
 }
 
+fn fixture(name: &str) -> Box<dyn tools::Tool> {
+    let path = format!("{}/tests/fixtures/tools/{name}.ts", env!("CARGO_MANIFEST_DIR"));
+    let source = std::fs::read_to_string(&path).expect("fixture");
+    let tool = tools::script_tool::parse_source(std::path::Path::new(&path), source, true).expect("loads");
+    Box::new(tool)
+}
+
 struct Rig {
     dir: tempfile::TempDir,
     workspace: Workspace,

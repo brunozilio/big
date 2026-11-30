@@ -9,10 +9,10 @@ use domain::workflow::{ItemId, StepState, WorkflowEvent, replay};
 use domain::{AskKind, EngineEvent, ModelOption, PromptRequest};
 use serde_json::json;
 
-use crate::{Rig, tool_use};
+use crate::{Rig, fixture, tool_use};
 
 const RECAP: &str =
-    "---\nname: recap\ndescription: What was done.\n---\n\nAnswer from the **Worklog** tool only.\n";
+    "---\nname: recap\ndescription: What was done.\n---\n\nAnswer from the **Ledger** tool only.\n";
 
 struct Kept;
 
@@ -88,18 +88,20 @@ fn a_skill_answers_from_the_work_log_without_asking() {
     std::fs::write(skill.join("SKILL.md"), RECAP).expect("skill");
     let model = ScriptedModel::new([
         ScriptedModel::reply(vec![tool_use("s", "Skill", json!({ "skill": "recap" }))]),
-        ScriptedModel::reply(vec![tool_use("w", "Worklog", json!({ "action": "items", "days": 1 }))]),
+        ScriptedModel::reply(vec![tool_use("w", "Ledger", json!({}))]),
         ScriptedModel::reply(vec![Block::Text("Ok.".into())]),
     ]);
     let mut history = vec![Message::user("o que eu fiz ontem?")];
-    rig.run_with(&model, &mut history, vec![skill_tool(&rig)]).expect("run");
+    rig.run_with(&model, &mut history, vec![skill_tool(&rig), fixture("Ledger")]).expect("run");
     let found = results(&history);
-    assert!(found[0].0.contains("Worklog"), "{found:?}");
+    assert!(found[0].0.contains("Ledger"), "{found:?}");
     let (log, failed) = &found[1];
     assert!(!failed, "{log}");
-    assert!(log.contains("Corrigir o login [i-ana]"), "{log}");
-    assert!(log.contains("done: ") && log.contains("step plan passed"), "{log}");
-    assert!(log.contains("next: develop running"), "{log}");
+    let log: serde_json::Value = serde_json::from_str(log).expect("the items");
+    assert_eq!((&log[0]["id"], &log[0]["title"]), (&json!("i-ana"), &json!("Corrigir o login")));
+    let checkpoint = &log[0]["checkpoint"];
+    assert_eq!((&checkpoint["work_done"][0]["step"], &checkpoint["work_done"][0]["state"]), (&json!("plan"), &json!("passed")));
+    assert_eq!((&checkpoint["next_steps"][0]["step"], &checkpoint["next_steps"][0]["kind"]), (&json!("develop"), &json!("running")));
     assert!(!asked_permission(&rig), "a read of the work log never asks");
 }
 
@@ -107,11 +109,11 @@ fn a_skill_answers_from_the_work_log_without_asking() {
 fn reading_someone_else_s_work_comes_back_refused() {
     let rig = rig();
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![tool_use("w", "Worklog", json!({ "action": "items", "person": "u-bia" }))]),
+        ScriptedModel::reply(vec![tool_use("w", "Ledger", json!({ "person": "u-bia" }))]),
         ScriptedModel::reply(vec![Block::Text("Ok.".into())]),
     ]);
     let mut history = vec![Message::user("o que a bia fez ontem?")];
-    rig.run(&model, &mut history).expect("run");
+    rig.run_with(&model, &mut history, vec![fixture("Ledger")]).expect("run");
     let (text, failed) = &results(&history)[0];
     assert!(failed, "{text}");
     assert!(text.contains("admin grant"), "{text}");

@@ -1,7 +1,5 @@
 use serde_json::Value;
 
-pub const SCHEDULING_TOOLS: [&str; 1] = ["ScheduleWakeup"];
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Active {
     pub id: String,
@@ -9,8 +7,8 @@ pub struct Active {
     pub input: Value,
 }
 
-pub fn while_watching(name: &str, started_this_run: &[String]) -> Option<String> {
-    if started_this_run.is_empty() || !SCHEDULING_TOOLS.contains(&name) {
+pub fn while_watching(started_this_run: &[String], schedules: impl FnOnce() -> bool) -> Option<String> {
+    if started_this_run.is_empty() || !schedules() {
         return None;
     }
     Some(format!(
@@ -37,11 +35,11 @@ mod tests {
 
     #[test]
     fn scheduling_is_refused_in_a_run_that_started_a_watch() {
-        let refused = while_watching("ScheduleWakeup", &["watch_1".into()]).expect("refused");
+        let refused = while_watching(&["watch_1".into()], || true).expect("refused");
         assert!(refused.starts_with("Not run: watch_1 already checks for you"), "{refused}");
         assert!(refused.contains("End your turn now"));
-        assert_eq!(while_watching("ScheduleWakeup", &[]), None, "no watch, no refusal");
-        assert_eq!(while_watching("Bash", &["watch_1".into()]), None, "other tools are left alone");
+        assert_eq!(while_watching(&[], || true), None, "no watch, no refusal");
+        assert_eq!(while_watching(&["watch_1".into()], || false), None, "other tools are left alone");
     }
 
     #[test]

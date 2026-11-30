@@ -426,19 +426,6 @@ fn notebook(text: &str) -> (tempfile::TempDir, Workspace) {
     (dir, workspace)
 }
 
-fn edited_notebook(text: &str, change: serde_json::Value) -> Result<String, String> {
-    let (dir, workspace) = notebook(text);
-    workspace.mark_read(&dir.path().join("n.ipynb"));
-    let mut input = change;
-    input["notebook_path"] = json!("n.ipynb");
-    let outcome = shipped("NotebookEdit").run(&input, &workspace);
-    if outcome.is_error {
-        return Err(outcome.content);
-    }
-    assert!(outcome.content.starts_with("Updated ") && outcome.content.ends_with("n.ipynb."), "{}", outcome.content);
-    Ok(std::fs::read_to_string(dir.path().join("n.ipynb")).expect("read"))
-}
-
 fn rendered(text: &str) -> String {
     let (_dir, workspace) = notebook(text);
     read_text(&workspace, json!({"file_path": "n.ipynb"}))
@@ -449,47 +436,6 @@ fn cells_read_with_their_outputs() {
     assert_eq!(
         rendered(NOTEBOOK),
         "<cell 0 id=a markdown>\n# Title\n</cell>\n<cell 1 id=b code>\nprint(1)\nx = 2\n<output>\n1\n</output>\n</cell>\n"
-    );
-}
-
-#[test]
-fn a_cell_is_replaced_inserted_or_deleted() {
-    let replaced = edited_notebook(NOTEBOOK, json!({"cell_number": 1, "new_source": "print(3)"})).expect("replace");
-    assert!(rendered(&replaced).contains("<cell 1 id=b code>\nprint(3)\n</cell>"), "outputs cleared");
-    let insert = json!({"edit_mode": "insert", "cell_number": 0, "new_source": "y = 1", "cell_type": "code"});
-    let inserted = edited_notebook(NOTEBOOK, insert).expect("insert");
-    assert!(rendered(&inserted).contains("<cell 1 code>\ny = 1"));
-    let deleted = edited_notebook(NOTEBOOK, json!({"edit_mode": "delete", "cell_number": 0})).expect("delete");
-    assert!(rendered(&deleted).starts_with("<cell 0 id=b code>"));
-    assert!(edited_notebook(NOTEBOOK, json!({"edit_mode": "delete", "cell_number": 9})).is_err());
-    let (_dir, workspace) = notebook(NOTEBOOK);
-    let unread = shipped("NotebookEdit").run(&json!({"notebook_path": "n.ipynb", "cell_number": 0}), &workspace);
-    assert_eq!(unread, Outcome::error("Read the notebook before editing it."));
-}
-
-#[test]
-fn an_edited_notebook_keeps_its_line_endings_and_trailing_newline_state() {
-    let crlf = NOTEBOOK.replace('\n', "\r\n") + "\r\n";
-    let edited =
-        edited_notebook(&crlf, json!({"cell_number": 1, "new_source": "print(3)\nprint(4)"})).expect("replace");
-    assert!(edited.ends_with("}\r\n"), "{edited:?}");
-    assert_eq!(edited.matches('\n').count(), edited.matches("\r\n").count(), "every line ends with CRLF");
-    assert!(rendered(&edited).contains("print(3)\nprint(4)"), "the cell's own text is unchanged");
-    let bare = edited_notebook(NOTEBOOK, json!({"cell_number": 1, "new_source": "print(3)"})).expect("replace");
-    assert!(bare.ends_with('}') && !bare.contains('\r'), "{bare:?}");
-}
-
-#[test]
-fn an_edited_notebook_is_pretty_printed_in_the_order_its_keys_came() {
-    let edited = edited_notebook(NOTEBOOK, json!({"cell_number": 1, "new_source": "print(3)"})).expect("replace");
-    let mut expected: serde_json::Value = serde_json::from_str(NOTEBOOK).expect("notebook");
-    expected["cells"][1]["source"] = json!(["print(3)"]);
-    expected["cells"][1]["outputs"] = json!([]);
-    expected["cells"][1]["execution_count"] = serde_json::Value::Null;
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&edited).expect("json"), expected);
-    assert!(
-        edited.starts_with("{\n  \"cells\": [\n    {\n      \"cell_type\": \"markdown\",\n      \"id\": \"a\""),
-        "{edited}"
     );
 }
 
@@ -599,32 +545,9 @@ fn the_file_tools_declare_what_they_touch() {
     assert_eq!(effects("Read", json!({})), Vec::<Effect>::new());
     assert_eq!(effects("Write", json!({"file_path": "a"})), vec![Effect::WritePath(workspace.place("a"))]);
     assert_eq!(effects("Edit", json!({})), vec![Effect::Declared(crate::tools::Declared::Edits)]);
-    assert_eq!(effects("NotebookEdit", json!({"notebook_path": "n"})), vec![Effect::WritePath(workspace.place("n"))]);
     assert_eq!(effects("Grep", json!({"pattern": "x"})), vec![Effect::ReadTree(workspace.place("."))]);
     assert_eq!(shipped("Grep").summary(&json!({"pattern": "x"})), "x");
     assert_eq!(shipped("Edit").summary(&json!({"file_path": "f.rs"})), "f.rs");
     assert!(shipped("Read").spec.description.contains("Returns up to 2000 lines"));
     assert!(shipped("Grep").spec.description.contains("first 25 matches"));
-}
-
-#[test]
-fn artifact_publishes_the_written_file_and_names_it_for_the_chat() {
-    let dir = tempfile::tempdir().expect("dir");
-    let shelf = tempfile::tempdir().expect("shelf");
-    std::fs::write(dir.path().join("q3.html"), "<title>Vendas Q3</title><p>ok</p>").expect("page");
-    let mut workspace = Workspace::new(dir.path());
-    workspace.session_id = "s-9".into();
-    workspace.services.artifacts = Some(shelf.path().to_path_buf());
-    let artifact = shipped("Artifact");
-    assert!(artifact.spec.description.contains("artifact-design"), "{}", artifact.spec.description);
-    assert_eq!(artifact.summary(&json!({ "file_path": "q3.html", "title": " Q3 " })), "Q3");
-
-    let outcome = artifact.run(&json!({ "file_path": "q3.html" }), &workspace);
-
-    assert!(!outcome.is_error, "{}", outcome.content);
-    assert!(outcome.content.starts_with("Published \"Vendas Q3\" (page)."), "{}", outcome.content);
-    let id = domain::tools::artifact::id_in(&outcome.content).expect("an id");
-    assert!(shelf.path().join(id).join("q3.html").is_file());
-    let refused = artifact.run(&json!({ "file_path": "missing.html" }), &workspace);
-    assert!(refused.is_error, "{}", refused.content);
 }

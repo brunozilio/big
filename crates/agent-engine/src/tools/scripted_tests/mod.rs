@@ -9,13 +9,20 @@ use super::script_tool::{ScriptTool, builtin};
 pub(crate) fn shipped(name: &str) -> ScriptTool {
     builtin().into_iter().find(|tool| tool.spec.name == name).unwrap_or_else(|| panic!("{name} is a built-in script"))
 }
+pub(crate) fn fixture(source: &str) -> ScriptTool {
+    super::script_tool::parse_source(std::path::Path::new("tools/Fixture.ts"), source.to_owned(), true).expect("loads")
+}
+
+pub(crate) const PAGES: &str = include_str!("../../../tests/fixtures/tools/Pages.ts");
+pub(crate) const FINDER: &str = include_str!("../../../tests/fixtures/tools/Finder.ts");
+
 #[test]
 fn every_shipped_tool_declares_its_risk_profile() {
     let tools: Vec<&str> = content::paths()
         .into_iter()
         .filter(|path| path.starts_with("tools/") && path.ends_with(".ts") && !path.ends_with(".d.ts"))
         .collect();
-    assert!(tools.len() > 30, "{tools:?}");
+    assert!(!tools.is_empty());
     for path in tools {
         let spec = content::value(path, "spec").unwrap_or_else(|| panic!("{path} has no spec"));
         let declared = spec.get("profile").unwrap_or_else(|| panic!("{path} declares no spec.profile"));

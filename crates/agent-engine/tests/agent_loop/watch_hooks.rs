@@ -9,7 +9,7 @@ use agent_engine::transcript::{Block, Message};
 use domain::EngineEvent;
 use serde_json::{Value, json};
 
-use crate::{Rig, tool_use};
+use crate::{Rig, fixture, tool_use};
 
 #[derive(Debug, Clone)]
 struct Issue {
@@ -58,12 +58,12 @@ fn watched(client: u64, hooks: Hooks) -> (Vec<(bool, String)>, usize) {
     let issue = Issue { calls: Arc::clone(&calls) };
     let watch = tool_use(
         "w1",
-        "Watch",
+        "Waiter",
         json!({ "tool": "mcp__board__getIssue", "input": { "key": "KAN-1" }, "contains": "token", "every_seconds": 60 }),
     );
     let model =
         ScriptedModel::new([ScriptedModel::reply(vec![watch]), ScriptedModel::reply(vec![Block::Text("Ok.".into())])]);
-    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue)]).expect("run");
+    rig.run_with(&model, &mut vec![Message::user("watch it")], vec![Box::new(issue), fixture("Waiter")]).expect("run");
     agent_engine::tools::watch::forget_client(client);
     let results = rig
         .events()
@@ -94,6 +94,6 @@ fn a_hook_that_rewrites_the_watched_tool_s_output_hides_it_from_the_agent() {
     let (results, calls) = watched(9412, hooks("PostToolUse", &format!("printf '%s' '{output}'")));
 
     assert_eq!(calls, 1);
-    assert!(!results[0].0 && results[0].1.starts_with("Already true on the first check"), "{results:?}");
+    assert!(!results[0].0 && results[0].1.starts_with("met"), "{results:?}");
     assert!(results[0].1.contains("token=[redacted]") && !results[0].1.contains("abc123"), "{results:?}");
 }

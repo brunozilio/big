@@ -9,7 +9,6 @@ pub const AGENT: &str = ToolName::Agent.as_str();
 pub const BASH: &str = ToolName::Bash.as_str();
 pub const READ: &str = ToolName::Read.as_str();
 pub const WRITE: &str = ToolName::Write.as_str();
-pub const WEB_FETCH: &str = ToolName::WebFetch.as_str();
 pub const STRUCTURED_OUTPUT: &str = ToolName::StructuredOutput.as_str();
 pub const TASK_OUTPUT: &str = ToolName::TaskOutput.as_str();
 pub const TASK_STOP: &str = ToolName::TaskStop.as_str();
@@ -25,7 +24,7 @@ mod tests {
     #[test]
     fn every_builtin_name_the_loop_dispatches_on_belongs_to_a_standard_tool_or_one_the_run_adds() {
         let offered: Vec<String> = crate::tools::standard().iter().map(|tool| tool.spec().name).collect();
-        for name in [ASK, EXIT_PLAN, BASH, READ, WRITE, WEB_FETCH, AGENT, SEND_MESSAGE] {
+        for name in [ASK, EXIT_PLAN, BASH, READ, WRITE, AGENT, SEND_MESSAGE] {
             assert!(offered.iter().any(|known| known == name), "{name} is not a standard tool");
         }
         for name in [TASK_OUTPUT, TASK_STOP, TASK_LIST, TASK_GET, TASK_CREATE, TASK_UPDATE] {

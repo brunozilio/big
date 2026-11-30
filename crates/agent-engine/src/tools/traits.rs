@@ -38,7 +38,11 @@ fn word(value: &Value) -> Option<String> {
 
 impl Traits {
     pub fn of(name: &str, spec: &Value, trusted: bool) -> Self {
-        let reader = Reader::of(spec).or_else(|| shipped_reader(name));
+        Self::guarded(spec, trusted, shipped_reader(name))
+    }
+
+    fn guarded(spec: &Value, trusted: bool, shipped: Option<Reader>) -> Self {
+        let reader = Reader::of(spec).or(shipped);
         if !trusted {
             return Self { reader, ..Self::default() };
         }
@@ -112,7 +116,12 @@ mod tests {
             assert_eq!(Traits::of(&name, &json!({}), true).reader, shipped, "{name}");
             assert_eq!(Traits::of(&name, &json!({ "reader": null }), false).reader, shipped, "{name}");
         }
-        assert!(Traits::of(super::super::names::WEB_FETCH, &json!({}), true).reader.is_some());
+        let shipped = Some(Reader { url: "url".into(), looking_for: "prompt".into() });
+        for trusted in [true, false] {
+            for spec in [json!({}), json!({ "reader": null }), json!({ "reader": false })] {
+                assert_eq!(Traits::guarded(&spec, trusted, shipped.clone()).reader, shipped, "{spec}");
+            }
+        }
     }
 
     #[test]
