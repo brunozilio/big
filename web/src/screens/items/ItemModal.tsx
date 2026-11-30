@@ -22,6 +22,7 @@ import { Icon } from '@/ui/icon'
 import { springPop } from '@/ui/motion'
 import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { BaseFix } from './BaseFix'
+import { SensitivityBand } from './SensitivityBand'
 import { UsageCard } from './UsageCard'
 import { archiveToggle, OutputChip, Node, OriginKey, nodeState, report, RowRight, stateLabel } from './parts'
 import { useMinutesSince } from './ticker'
@@ -154,6 +155,7 @@ function ItemDetail({ it, step, onStep, page }: { it: Item; step: string; onStep
     <div className={cn('grid h-full gap-3', page ? 'grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-5' : 'grid-cols-[190px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] md:grid-cols-[210px_minmax(0,1fr)]')}>
       <div className={cn('flex min-h-0 min-w-0 flex-col gap-3', page ? 'md:overflow-y-auto' : 'self-start')}>
         {page ? list : <Card variant="inset" className="p-1.5">{list}</Card>}
+        {it.sensitivity && <div className={cn(page && 'hidden md:block')}><SensitivityBand band={it.sensitivity} /></div>}
         <div className={cn(page && 'hidden md:block')}><UsageCard it={it} /></div>
       </div>
       <div key={step} className="h-full min-h-0 min-w-0">

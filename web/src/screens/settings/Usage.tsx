@@ -13,6 +13,7 @@ import { pageTitleClass } from '@/ui/layout'
 import { Counter } from '@/ui/motion'
 import { useT } from '@/i18n'
 import { LimitsSection } from './UsageLimits'
+import { hitRate, RunsCard } from './usageRuns'
 import { accountLabel, tidyUsage } from './usageTidy'
 import { axis, axisUsd, ChartCard, ChartTooltip, compact, RankCard, seriesOf, StatCard, usd } from './usageCards'
 
@@ -98,16 +99,18 @@ function UsageBody({ usage: raw }: { usage: Usage }) {
   }
   const t = usage.totals
   const tokens = t.input + t.output + t.cacheRead + t.cacheWrite
+  const hit = hitRate(t.cacheHitRate)
   return (
     <>
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard index={0} icon="dollar" label={tr('settings.usage_cost')} value={<Counter value={t.costUsd} format={usd} />} hint={t.unpricedCalls ? tr('settings.usage_unpriced', { n: t.unpricedCalls }) : undefined} />
-        <StatCard index={1} icon="cpu" label={tr('settings.usage_tokens')} value={<Counter value={tokens} format={compact} />} hint={tr('settings.usage_cache', { n: compact(t.cacheRead) })} />
+        <StatCard index={1} icon="cpu" label={tr('settings.usage_tokens')} value={<Counter value={tokens} format={compact} />} hint={hit ? tr('settings.usage_cacheHit', { n: compact(t.cacheRead), p: hit }) : tr('settings.usage_cache', { n: compact(t.cacheRead) })} />
         <StatCard index={2} icon="flash" label={tr('settings.usage_calls')} value={<Counter value={t.calls} />} />
         <StatCard index={3} icon="chat" label={tr('settings.usage_sessions')} value={<Counter value={t.sessions} />} />
       </div>
       <UsageCharts usage={usage} />
       <UsageRanks usage={usage} />
+      <RunsCard runs={usage.byRun ?? []} />
     </>
   )
 }

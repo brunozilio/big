@@ -1,3 +1,4 @@
+import { usageRunsFixture } from './usageRuns'
 import type { Agent, Model, Person, Provider, PlaceField, RepositoryKind, Usage, UsageDays, UsageLimits } from '../contract'
 import { drawn } from './marks'
 import { codePicks, trackerPicks } from './picks'
@@ -211,6 +212,8 @@ export function usageFixture(days: UsageDays, today: Date): Usage {
   const daily = Array.from({ length: days }, (_, i) => usageDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i), 12), providers, models, accounts))
   const tokens = daily.reduce((n, d) => n + d.tokens, 0)
   const calls = daily.reduce((n, d) => n + d.calls, 0)
+  const output = Math.round(tokens * 0.04)
+  const cacheRead = Math.round(tokens * 0.83)
   return {
     days,
     from: daily[0]?.date ?? localDate(today),
@@ -218,9 +221,10 @@ export function usageFixture(days: UsageDays, today: Date): Usage {
     totals: {
       costUsd: daily.reduce((n, d) => n + d.costUsd, 0),
       input: Math.round(tokens * 0.08),
-      output: Math.round(tokens * 0.04),
-      cacheRead: Math.round(tokens * 0.83),
-      cacheWrite: tokens - Math.round(tokens * 0.08) - Math.round(tokens * 0.04) - Math.round(tokens * 0.83),
+      output,
+      cacheRead,
+      cacheWrite: tokens - Math.round(tokens * 0.08) - output - cacheRead,
+      cacheHitRate: tokens > output ? cacheRead / (tokens - output) : null,
       calls,
       sessions: Math.round(calls / 9),
     },
@@ -231,6 +235,7 @@ export function usageFixture(days: UsageDays, today: Date): Usage {
     })),
     byModel: ranked([...models].map(([id, t]) => ({ id, name: id, ...t }))),
     byAccount: ranked([...accounts].map(([id, t]) => ({ id, provider: id.slice(0, id.indexOf(':')), account: id.slice(id.indexOf(':') + 1), ...t }))),
+    byRun: usageRunsFixture(),
   }
 }
 

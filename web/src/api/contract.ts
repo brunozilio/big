@@ -181,6 +181,16 @@ export interface Item {
   accepting?: boolean
   joinable?: boolean
   application?: ItemApplication | null
+  sensitivity?: Sensitivity | null
+}
+
+export interface Sensitivity {
+  label: string | null
+  from: string | null
+  rank: number | null
+  levels: string[]
+  external: string[]
+  mode: 'shadow' | 'enforce'
 }
 
 export interface ItemApplication {
@@ -520,6 +530,7 @@ export interface UsageTotals {
   output: number
   cacheRead: number
   cacheWrite: number
+  cacheHitRate?: number | null
   calls: number
   sessions: number
 }
@@ -534,13 +545,33 @@ export interface UsageDay {
   byModel: Record<string, number>
 }
 
-export interface UsageRow {
-  id: string
-  name: string
+export interface UsageShare {
   costUsd: number
   unpricedCalls?: number
   tokens: number
   calls: number
+  cacheHitRate?: number | null
+}
+
+export interface UsageRow extends UsageShare {
+  id: string
+  name: string
+}
+
+export interface UsageSubagent extends UsageShare {
+  index: number
+  kind: string
+  summary: string
+}
+
+export interface UsageRun extends UsageShare {
+  id: string
+  title: string | null
+  agent: string | null
+  item: string | null
+  step: string | null
+  lead: UsageShare
+  subagents: UsageSubagent[]
 }
 
 export interface UsageProviderRow extends UsageRow {
@@ -567,6 +598,7 @@ export interface Usage {
   byModel: UsageRow[]
   byAccount: UsageAccountRow[]
   byAgent?: UsageRow[]
+  byRun?: UsageRun[]
 }
 
 export interface ItemSpent {
