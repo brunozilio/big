@@ -63,7 +63,9 @@ export default step({
   doing: "Running the factory evals",
   view: (s) => [logs(Array.isArray(s.ran) && s.ran.length > 0 ? s.ran : s.output ?? "No evals.")],
   async run(ctx, opts) {
-    const dir = opts.dir ?? `${object(ctx.item.factory).dir ?? ".big"}/evals`;
+    const home = object(ctx.item.factory).dir;
+    const dir = opts.dir ?? (home ? `${home}/evals` : null);
+    if (!dir) return ctx.fail({ error: "the item does not say which folder the evals live in" });
     const listed = await ctx.exec(LIST, { env: { EVALS: dir } });
     const { cases, broken } = parseCases(listed.stdout ?? listed.output);
     const ran = broken.map((entry) => ({ name: entry.file, state: "failed", seconds: null, log: entry.error }));

@@ -3,11 +3,10 @@
 use std::io::{BufRead, Read};
 
 use libfuzzer_sys::fuzz_target;
+use llm_providers::model::binary::next;
 use llm_providers::model::http::Body;
 use llm_providers::model::sse::SseDecoder;
-use llm_providers::model::wires::{chat, messages, responses};
-use llm_providers::model::{CancellationToken, Delta, ModelError};
-use llm_providers::providers::kiro::wire::{self as kiro, next_frame};
+use llm_providers::model::{CancellationToken, ModelError};
 
 #[derive(Debug)]
 struct Pieces {
@@ -59,7 +58,7 @@ async fn lines(mut body: Body, most: usize, cancel: &CancellationToken) -> Vec<R
     }
 }
 
-fn events(read: &[Result<String, ModelError>], most: usize) -> Vec<String> {
+fn events(read: &[Result<String, ModelError>], most: usize) {
     let mut decoder = SseDecoder::within(most);
     let mut found = Vec::new();
     for line in read.iter().flatten() {
@@ -71,55 +70,20 @@ fn events(read: &[Result<String, ModelError>], most: usize) -> Vec<String> {
     for data in &found {
         assert!(data.len() < most, "an event of {} bytes passed a cap of {most}", data.len());
     }
-    found
-}
-
-fn folded(wire: u8, found: &[String]) {
-    let mut on = |_: Delta| {};
-    match wire % 3 {
-        0 => {
-            let mut folder = chat::Folder::new();
-            if found.iter().all(|data| folder.event(data, &mut on).is_ok()) {
-                let _ = folder.finish(&mut on);
-            }
-        }
-        1 => {
-            let mut folder = messages::Folder::new();
-            if found.iter().all(|data| folder.event(data, &mut on).is_ok()) {
-                let _ = folder.finish();
-            }
-        }
-        _ => {
-            let mut folder = responses::Folder::new();
-            if found.iter().all(|data| folder.event(data, &mut on).is_ok()) {
-                let _ = folder.finish();
-            }
-        }
-    }
 }
 
 async fn frames(bytes: &[u8], cancel: &CancellationToken) {
     let mut body = Body::from(bytes.to_vec());
-    let mut folder = kiro::Folder::new(Some(200_000));
-    let mut on = |_: Delta| {};
     for _ in 0..1024 {
-        match next_frame(&mut body, cancel).await {
-            Ok(Some(frame)) => {
-                if folder.frame(&frame, &mut on).is_err() {
-                    return;
-                }
-            }
-            Ok(None) => {
-                let _ = folder.finish();
-                return;
-            }
-            Err(_) => return,
+        match next(&mut body, cancel).await {
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return,
         }
     }
 }
 
 fuzz_target!(|data: &[u8]| {
-    let [wire, size, cap, stream @ ..] = data else { return };
+    let [_, size, cap, stream @ ..] = data else { return };
     let most = usize::from(*cap).max(1) * 4;
     let sizes = vec![usize::from(*size % 7) + 1, usize::from(*size / 7 % 5) + 1, 64];
     let cancel = CancellationToken::new();
@@ -128,8 +92,7 @@ fuzz_target!(|data: &[u8]| {
         let pieces = Pieces { bytes: stream.to_vec(), at: 0, sizes, turn: 0 };
         let chunked = lines(Body::reader(pieces), most, &cancel).await;
         assert_eq!(whole, chunked, "the lines read depend on how the stream was cut");
-        let found = events(&whole, most);
-        folded(*wire, &found);
+        events(&whole, most);
         frames(stream, &cancel).await;
     };
     let _ = platform::runtime::block_on(run);

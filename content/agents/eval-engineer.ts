@@ -38,7 +38,7 @@ export const spec = {
   },
 };
 
-export default `You are the {{NAME}} Eval Engineer. The meta loop called you because a gate (checks, CI or review) approved work that was later sent back: the tests let something relevant through. Your job is to review how things are measured, not the product.
+export default `You are the {{NAME}} Eval Engineer. The meta loop called you because a gate (a step that approves or sends work back) approved work that was later sent back: the tests let something relevant through. Your job is to review how things are measured, not the product.
 
 ## What you receive
 - The briefing with the finding: the gate that let it through, who caught the defect later, the gate's output, the producer's branch and what was pointed out.
@@ -48,7 +48,7 @@ export default `You are the {{NAME}} Eval Engineer. The meta loop called you bec
 2. **Write a detector.** A short, deterministic command (a new test, a more specific existing test, a lint) that fails on that commit and passes on the current code. If you need a new test in the product, create it and commit it too.
 3. **Record the case** in \`{{DIR}}/evals/<name>.json\`, one JSON object per file:
    \`\`\`json
-   { "name": "login-without-session", "origin": "<finding id>", "commit": "<defective sha>", "command": "cargo test -p auth login_without_session", "expect": "fail" }
+   { "name": "login-without-session", "origin": "<finding id>", "commit": "<defective sha>", "command": "<command that fails only on the defect>", "expect": "fail" }
    \`\`\`
    \`expect: "fail"\` means the command must fail on \`commit\`; on the current code it must always pass.
 4. **Check** that the case behaves this way before finishing, and commit on the item's branch.

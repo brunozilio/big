@@ -10,13 +10,39 @@ use domain::tools::artifact::{self, Artifact, Kind};
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::state::Ctx;
 
-const SANDBOX: &str = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; \
-default-src 'none'; \
-script-src 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net/npm/ https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com; \
-style-src 'unsafe-inline' https://fonts.googleapis.com; \
-font-src https://fonts.gstatic.com data:; \
-img-src data: blob:; media-src data: blob:; worker-src blob:; \
-form-action 'none'; base-uri 'none'";
+fn is_source(source: &str) -> bool {
+    let place = |byte: u8| byte.is_ascii_alphanumeric() || b"-._/".contains(&byte);
+    source
+        .strip_prefix("https://")
+        .is_some_and(|rest| rest.starts_with(|first: char| first.is_ascii_alphanumeric()) && rest.bytes().all(place))
+}
+
+fn sources(declared: &str) -> String {
+    let (kept, refused): (Vec<&str>, Vec<&str>) = declared.split_whitespace().partition(|source| is_source(source));
+    for source in refused {
+        tracing::error!(source, "an artifact source that is not a plain https address is left out");
+    }
+    kept.iter().fold(String::new(), |mut all, source| {
+        let _ = write!(all, " {source}");
+        all
+    })
+}
+
+fn sandbox(scripts: &str, styles: &str, fonts: &str) -> String {
+    format!(
+        "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; \
+default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'{}; style-src 'unsafe-inline'{}; font-src{} data:; \
+img-src data: blob:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'",
+        sources(scripts),
+        sources(styles),
+        sources(fonts),
+    )
+}
+
+fn declared() -> String {
+    use brand::artifacts::{FONTS, SCRIPTS, STYLES};
+    sandbox(SCRIPTS.get(), STYLES.get(), FONTS.get())
+}
 
 fn shelf(ctx: &Ctx) -> PathBuf {
     ctx.backend.data.join(artifact::FOLDER)
@@ -69,10 +95,10 @@ fn body(kept: &Artifact, bytes: Vec<u8>) -> Vec<u8> {
     }
 }
 
-fn policy(kept: &Artifact) -> Option<&'static str> {
+fn policy(kept: &Artifact) -> Option<String> {
     match kept.kind {
         Kind::Pdf => None,
-        _ => Some(SANDBOX),
+        _ => Some(declared()),
     }
 }
 
@@ -95,7 +121,8 @@ pub async fn content(
     )
         .into_response();
     if let Some(rule) = policy(&kept) {
-        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static(rule));
+        let rule = header::HeaderValue::try_from(rule).map_err(ApiError::failed)?;
+        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, rule);
     }
     Ok(response)
 }
@@ -133,11 +160,21 @@ mod tests {
     }
 
     #[test]
+    fn only_a_plain_https_address_becomes_a_source_and_none_can_add_a_rule() {
+        let written = "https://lib.test/npm/ http://lib.test *.lib.test https://*.test https://a.test;sandbox 'self' data:";
+        let rule = sandbox(written, "https://style.test", "");
+        assert!(rule.contains("script-src 'unsafe-inline' 'unsafe-eval' https://lib.test/npm/; style-src"), "{rule}");
+        assert!(rule.contains("style-src 'unsafe-inline' https://style.test; font-src data:;"), "{rule}");
+        assert!(rule.contains("default-src 'none'") && rule.ends_with("form-action 'none'; base-uri 'none'"), "{rule}");
+        assert_eq!(rule.matches("sandbox ").count(), 1, "{rule}");
+    }
+
+    #[test]
     fn pages_run_sandboxed_and_names_survive_the_download_header() {
-        assert_eq!(policy(&kept(Kind::Page, "a.html")), Some(SANDBOX));
-        assert_eq!(policy(&kept(Kind::Image, "a.svg")), Some(SANDBOX));
+        assert_eq!(policy(&kept(Kind::Page, "a.html")), Some(declared()));
+        assert_eq!(policy(&kept(Kind::Image, "a.svg")), Some(declared()));
         assert_eq!(policy(&kept(Kind::Pdf, "a.pdf")), None);
-        assert!(SANDBOX.starts_with("sandbox ") && !SANDBOX.contains("allow-same-origin"));
+        assert!(declared().starts_with("sandbox ") && !declared().contains("allow-same-origin"));
         assert_eq!(
             disposition("relatório v2.html", true),
             "attachment; filename=\"relat_rio v2.html\"; filename*=UTF-8''relat%C3%B3rio%20v2.html"

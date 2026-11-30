@@ -107,12 +107,21 @@ impl Environment {
     }
 }
 
+pub(crate) fn present(path: &str) {
+    if content::source(path).is_none() {
+        tracing::error!(path, "a prompt the engine asks for is missing; the model goes without it");
+    }
+}
+
 pub fn render(path: &str, data: &serde_json::Value) -> String {
+    present(path);
     content::render(path, &content::with_brand(data))
 }
 
 pub fn text(name: &str) -> String {
-    content::text(&format!("prompts/{name}.js"))
+    let path = format!("prompts/{name}.js");
+    present(&path);
+    content::text(&path)
 }
 
 pub fn system(environment: &Environment) -> String {

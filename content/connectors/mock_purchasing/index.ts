@@ -1,6 +1,6 @@
 import { type Creds, type Language, connect, fail, optionalText, pick, text, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { binding, bindingField } from "sdk/connectors/contracts.ts";
-import { purchasing } from "sdk/connectors/purchasing.ts";
+import { purchasing } from "./contracts.ts";
 import { INVOICES, ORDERS, priced, totalOf } from "./books.ts";
 
 export const KEY = "mock-purchasing";

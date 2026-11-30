@@ -1,4 +1,4 @@
-import { type Action, alters, looks, object, read, write } from "./contracts.ts";
+import { type Action, alters, looks, object, read, write } from "sdk/connectors/contracts.ts";
 
 const party = () => object([["document", "string"], ["name", "string"]]);
 

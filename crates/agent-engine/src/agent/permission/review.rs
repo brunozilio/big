@@ -54,6 +54,7 @@ impl Agent<'_> {
             ORIGIN,
         );
         let instructions = self.workspace.prompt_context.as_ref().map(|context| context.instructions.as_slice());
+        crate::prompt::present(RULES);
         let action = transcript(asking.parent, asking.called.name, asking.called.input);
         TurnRequest {
             system: content::noted(&content::text(RULES), NOTES),

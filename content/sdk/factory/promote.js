@@ -25,7 +25,8 @@ export default step({
   view: (s) => [logs(s.diff ?? ""), ...(s.inherited ? [markdown(`Inherited by \`${s.base}\`:\n${s.inherited}`)] : [])],
   async run(ctx, opts) {
     const factory = object(ctx.item.factory);
-    const dir = factory.dir ?? ".big";
+    const dir = factory.dir;
+    if (!dir) return ctx.fail({ error: "the item does not say which folder the factory lives in" });
     const base = String((await ctx.exec(BASE)).stdout ?? "").trim();
     const diff = tail((await ctx.exec(DIFF, { env: { BASE: base, DIR: dir } })).output ?? "", 20000);
     const answer = await approved(ctx, opts.autonomy ?? factory.autonomy ?? "near", diff);

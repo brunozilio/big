@@ -93,7 +93,6 @@ const PROFILES: Record<string, Profile> = {
   "messaging.list_chats": looks(false, true, ["pii"]),
   "messaging.list_messages": { ...looks(true, true, ["pii"]), outputLevel: "internal" },
   "messaging.send_message": alters("medium", "compensate", { recipients: ["chat"], freeText: ["text"], maxInputLevel: "internal" }),
-  "design.frame": looks(true),
   "assistant.ask": { ...looks(true, false, ["consumes-budget"]), freeText: ["question", "context"] },
   "audit.deliver": { ...alters("low", true, { effects: ["send-external"] }), visibility: "host" },
 };
@@ -143,7 +142,6 @@ const DESCRIPTIONS: Record<string, string> = {
   "messaging.list_chats": "List the chats the person is in.",
   "messaging.list_messages": "List the latest messages of a chat.",
   "messaging.send_message": "Send a message to a chat.",
-  "design.frame": "Read a design frame by its link.",
   "assistant.ask": "Ask the connected assistant a question.",
   "audit.deliver": "Deliver audit events, oldest first, and answer how many were taken.",
 };
@@ -251,21 +249,6 @@ export function messaging(): Action[] {
   ];
 }
 
-export function design(): Action[] {
-  const frame = object(
-    [["ref", "string"], ["name", "string"]],
-    [
-      ["file", "string"],
-      ["url", "string"],
-      ["texts", "array"],
-      ["outline", "string"],
-      ["image", ["string", "null"]],
-      ["picture", ["object", "null"]],
-    ],
-  );
-  return [read("design.frame", object([["url", "string"]]), frame)];
-}
-
 export function assistant(): Action[] {
   const asked = object([["question", "string"]], [["context", "string"], ["thread", "string"], ["mode", "string"]]);
   const answered = object([["answer", "string"], ["thread", "string"], ["sources", "array"]], [["model", "string"]]);
@@ -273,7 +256,7 @@ export function assistant(): Action[] {
 }
 
 export function gitHosts(): string[] {
-  const CATALOGS: Record<string, () => Action[]> = { code, audit, mcp, email, files, messaging, design, assistant };
+  const CATALOGS: Record<string, () => Action[]> = { code, audit, mcp, email, files, messaging, assistant };
   const offers = ([capability, listed]: [string, () => Action[]]) => listed().some((action) => action.name === `${capability}.git_credentials`);
   return Object.entries(CATALOGS).filter(offers).map(([capability]) => capability);
 }

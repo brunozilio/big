@@ -292,3 +292,36 @@ fn stable_additions_come_before_the_volatile_environment() {
     assert!(stable < volatile, "{prompt}");
     assert!(prompt.contains("- Today: 2026-11-07"));
 }
+
+fn rust_files(dir: &std::path::Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).expect("folder").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
+            found.push(std::fs::read_to_string(&path).expect("source"));
+        }
+    }
+}
+
+fn asked_by(source: &str) -> Vec<String> {
+    let after = |mark: &str| {
+        let parts: Vec<String> =
+            source.split(mark).skip(1).filter_map(|rest| Some(rest.split_once('"')?.0.to_owned())).collect();
+        parts
+    };
+    let named = after("prompt::text(\"").into_iter().map(|name| format!("prompts/{name}.js"));
+    let paths = after("\"prompts/").into_iter().filter(|rest| !rest.contains('{') && (rest.ends_with(".js") || rest.ends_with(".md")));
+    named.chain(paths.map(|rest| format!("prompts/{rest}"))).collect()
+}
+
+#[test]
+fn every_prompt_the_engine_asks_for_by_name_is_shipped_with_a_text() {
+    let mut sources = Vec::new();
+    rust_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut sources);
+    let asked: std::collections::BTreeSet<String> = sources.iter().flat_map(|source| asked_by(source)).collect();
+    assert!(asked.len() >= 17, "{asked:?}");
+    for path in &asked {
+        assert!(content::builtin_text(path).is_some_and(|text| !text.trim().is_empty()), "{path} is asked for by name");
+    }
+}

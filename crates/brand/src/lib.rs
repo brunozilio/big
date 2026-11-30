@@ -34,6 +34,14 @@ pub fn section(name: &str) -> &'static [(&'static str, &'static str)] {
         .unwrap_or(&[])
 }
 
+const SPOKEN: [&str; 1] = ["artifacts"];
+
+fn configured(template: &str) -> String {
+    SPOKEN.iter().fold(template.to_owned(), |text, name| {
+        section(name).iter().fold(text, |text, (key, value)| text.replace(&format!("{{{{{name}.{key}}}}}"), value))
+    })
+}
+
 pub fn text(template: &str) -> String {
     if !template.contains("{{") {
         return template.to_owned();
@@ -48,7 +56,7 @@ pub fn text(template: &str) -> String {
         ("{{COMPANY}}", COMPANY),
     ]
     .iter()
-    .fold(template.to_owned(), |text, (placeholder, value)| text.replace(placeholder, value))
+    .fold(configured(template), |text, (placeholder, value)| text.replace(placeholder, value))
 }
 
 #[cfg(test)]
@@ -83,6 +91,12 @@ mod tests {
     fn a_section_lists_its_pairs_and_an_unknown_one_is_empty() {
         assert!(section("server").iter().any(|(key, _)| *key == "port"));
         assert!(section("nope").is_empty());
+    }
+
+    #[test]
+    fn a_text_names_what_the_configuration_lets_an_artifact_load_and_no_other_setting() {
+        let filled = text("{{artifacts.styles}} {{web.user_agent}}");
+        assert_eq!(filled, format!("{} {{{{web.user_agent}}}}", artifacts::STYLES));
     }
 
     #[test]

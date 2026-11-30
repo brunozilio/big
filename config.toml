@@ -22,6 +22,11 @@ routing_catalog_seconds = "300"
 [web]
 user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
+[artifacts]
+scripts = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net/npm/ https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com"
+styles = "https://fonts.googleapis.com"
+fonts = "https://fonts.gstatic.com"
+
 [network]
 ca_files = ""
 https_proxy = ""
