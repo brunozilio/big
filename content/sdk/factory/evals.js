@@ -1,5 +1,5 @@
 import { step, logs } from "sdk";
-import { defined, object, tail } from "sdk/steps/context.js";
+import { defined, object, tail } from "workflows/steps/context.js";
 
 const LIST = 'for f in "$EVALS"/*.json; do [ -f "$f" ] || continue; printf "%s\\t" "$f"; tr -d "\\n\\r" < "$f"; echo; done';
 

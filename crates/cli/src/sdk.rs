@@ -64,9 +64,6 @@ pub fn install(folder: &Path) -> Result<String, String> {
     write(&folder.join("package.json"), manifest().as_bytes())?;
     for (path, bytes) in files {
         write(&target.join(path), bytes)?;
-        if let Some(address) = content::published_address(path) {
-            write(&target.join(address), bytes)?;
-        }
     }
     Ok(package_name())
 }
@@ -103,7 +100,8 @@ mod tests {
         let name = install(&folder).expect("install");
         assert_eq!(name, package_name());
         assert!(folder.join(CONTENT).join(ENTRY).is_file());
-        assert!(folder.join(CONTENT).join("sdk/steps/index.js").is_file(), "the steps keep their published address");
+        assert!(folder.join(CONTENT).join(content::declarations::STEPS).join("index.js").is_file());
+        assert!(!folder.join(CONTENT).join("sdk/steps").exists());
         let manifest: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(folder.join("package.json")).expect("manifest"))
                 .expect("json");

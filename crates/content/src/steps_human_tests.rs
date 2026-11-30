@@ -4,7 +4,7 @@ use super::{drive, of_kind, source};
 
 const ROUTED: &str = r#"
 import { workflow, role, admins } from "sdk";
-import { approve, askHuman, handoff } from "sdk/steps";
+import { approve, askHuman, handoff } from "workflows/steps";
 
 export default workflow({
   name: "compra",
@@ -86,7 +86,7 @@ fn a_rejection_fails_the_approval_and_offers_the_usual_way_out() {
 fn a_wait_without_an_assignee_sends_none() {
     let plain = r#"
 import { workflow } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "simples", steps: [approve()] });
 "#;
     let mut desk = Desk::default();
@@ -99,7 +99,7 @@ export default workflow({ name: "simples", steps: [approve()] });
 
 const TIMED: &str = r#"
 import { workflow, role } from "sdk";
-import { approve, handoff } from "sdk/steps";
+import { approve, handoff } from "workflows/steps";
 export default workflow({
   name: "prazo",
   steps: [

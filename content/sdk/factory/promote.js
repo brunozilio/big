@@ -1,5 +1,5 @@
 import { step, actions, logs, markdown } from "sdk";
-import { defined, object, tail } from "sdk/steps/context.js";
+import { defined, object, tail } from "workflows/steps/context.js";
 
 const BASE = 'main=$(git worktree list --porcelain | awk \'/^branch /{print $2; exit}\'); git merge-base HEAD "${main:-HEAD}"';
 

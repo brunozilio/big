@@ -3,6 +3,8 @@ use std::path::{Component, Path, PathBuf};
 
 use script::typescript::compile_named;
 
+use super::declarations::STEPS;
+
 const ENDINGS: [&str; 5] = ["", ".ts", ".js", "/index.ts", "/index.js"];
 
 pub fn normalized(path: &Path) -> Option<String> {
@@ -60,6 +62,14 @@ pub fn sdk_path(spec: &str) -> Option<String> {
         return Some("sdk".to_owned());
     }
     rest.strip_prefix('/').filter(|rest| !rest.is_empty()).map(|rest| format!("sdk/{rest}"))
+}
+
+pub fn shared_path(spec: &str) -> Option<String> {
+    let Some(rest) = spec.strip_prefix(STEPS) else { return sdk_path(spec) };
+    if rest.is_empty() {
+        return Some(format!("{STEPS}/index"));
+    }
+    rest.strip_prefix('/').filter(|rest| !rest.is_empty()).map(|_| spec.to_owned())
 }
 
 pub struct Walk<'a> {
@@ -148,10 +158,7 @@ impl Source for Layered<'_> {
             return Path::new(path).is_file();
         }
         super::shipped(path).is_some()
-            || self.folder.is_some_and(|folder| {
-                let mine = |place: &str| super::override_path(folder, place).is_some_and(|file| file.is_file());
-                super::scopes::places(path).iter().any(|place| mine(place))
-            })
+            || self.folder.and_then(|folder| super::override_path(folder, path)).is_some_and(|file| file.is_file())
     }
 
     fn base(&self, from: &str, spec: &str) -> Result<String, String> {
@@ -160,10 +167,10 @@ impl Source for Layered<'_> {
             let joined = parent.join(spec);
             let base = if on_disk(from) { absolute(&joined) } else { normalized(&joined) };
             base.ok_or_else(|| format!("the import {spec} leaves the content folder"))
-        } else if let Some(path) = sdk_path(spec) {
+        } else if let Some(path) = shared_path(spec) {
             Ok(path)
         } else {
-            Err(format!("the import {spec} is neither the sdk nor a relative path"))
+            Err(format!("the import {spec} is neither the sdk, the steps nor a relative path"))
         }
     }
 
@@ -172,7 +179,6 @@ impl Source for Layered<'_> {
             .iter()
             .map(|ending| format!("{base}{ending}"))
             .filter(|candidate| candidate.ends_with(".ts") || candidate.ends_with(".js"))
-            .map(super::scopes::published)
             .collect()
     }
 }

@@ -11,8 +11,8 @@
     "typeRoots": ["./web/node_modules/@types", "./web/node_modules"],
     "paths": {
       "sdk": ["./content/sdk/index.js"],
-      "sdk/steps": ["./content/workflows/steps/index.js"],
-      "sdk/steps/*": ["./content/workflows/steps/*"],
+      "workflows/steps": ["./content/workflows/steps/index.js"],
+      "workflows/steps/*": ["./content/workflows/steps/*"],
       "sdk/*": ["./content/sdk/*"]
     }
   },

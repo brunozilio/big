@@ -192,7 +192,7 @@ fn beside(path: &str, source: &str) -> Vec<(String, String)> {
     let Ok((entry, modules)) = super::modules_with(super::folder().as_deref(), path, source) else {
         return Vec::new();
     };
-    modules.into_iter().filter(|(name, _)| *name != entry && !name.starts_with("sdk/")).collect()
+    modules.into_iter().filter(|(name, _)| *name != entry && !name.starts_with("sdk/") && !name.starts_with(super::declarations::STEPS)).collect()
 }
 
 fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<Value, Failure> {
@@ -461,7 +461,7 @@ export default `You are a drafter.`;
 export default `You watch.`;
 "##;
 
-    const WORKFLOW: &str = "import { workflow } from \"sdk\";\nimport { draft, verify, deliver } from \"sdk/steps/general.js\";\n\nexport default workflow({\n  name: \"drafted\",\n  steps: [\n    draft({ agent: \"drafter\" }),\n    verify({ id: \"checks\", agent: \"verifier\", onFail: \"draft\", retries: 3 }),\n    deliver(),\n  ],\n});\n";
+    const WORKFLOW: &str = "import { workflow } from \"sdk\";\nimport { draft, verify, deliver } from \"workflows/steps/general.js\";\n\nexport default workflow({\n  name: \"drafted\",\n  steps: [\n    draft({ agent: \"drafter\" }),\n    verify({ id: \"checks\", agent: \"verifier\", onFail: \"draft\", retries: 3 }),\n    deliver(),\n  ],\n});\n";
 
     fn about(section: &str, path: &str, source: &str, exported: &[&str]) -> Value {
         let section = Section {
@@ -627,9 +627,9 @@ export default `You watch.`;
         let keys: Vec<&str> = templates.iter().filter_map(|template| template["key"].as_str()).collect();
         assert_eq!(keys, ["general"]);
         for (template, wanted, module) in [
-            ("general", "draft({", "sdk/steps/draft.js"),
-            ("other", "draft({", "sdk/steps/draft.js"),
-            ("", "draft({", "sdk/steps/draft.js"),
+            ("general", "draft({", "workflows/steps/draft.js"),
+            ("other", "draft({", "workflows/steps/draft.js"),
+            ("", "draft({", "workflows/steps/draft.js"),
         ] {
             let asked = if template.is_empty() { Value::Null } else { json!(template) };
             let made = run("create", json!({ "section": "workflows", "name": "Novo", "template": asked }));

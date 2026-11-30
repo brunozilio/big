@@ -5,7 +5,7 @@ use super::*;
 
 const UNBOUND: &str = r#"
 import { workflow, step } from "sdk";
-import { unbound } from "sdk/steps/context.js";
+import { unbound } from "workflows/steps/context.js";
 import { projectOf } from "sdk/bindings.js";
 const planned = step({ name: "planned", async run(ctx) { return ctx.pass({ title: "Tela de pedidos" }); } });
 const filed = step({
@@ -62,7 +62,7 @@ async fn an_application_bound_to_a_desk_project_still_opens_the_ticket_there() {
 
 const LATER: &str = r#"
 import { workflow, step } from "sdk";
-import { unbound } from "sdk/steps/context.js";
+import { unbound } from "workflows/steps/context.js";
 import { projectOf } from "sdk/bindings.js";
 const waiting = step({ name: "waiting", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({ seen: Object.keys(ctx.item.application.bindings || {}) }); } });
 const filed = step({

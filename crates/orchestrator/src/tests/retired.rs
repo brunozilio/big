@@ -10,7 +10,7 @@ use crate::resources::Resources;
 
 const OLD: &str = r#"
 import { workflow } from "sdk";
-import { draft, deliver } from "sdk/steps";
+import { draft, deliver } from "workflows/steps";
 
 export default workflow({
   name: "velho",
@@ -18,8 +18,8 @@ export default workflow({
 });
 "#;
 
-const MOVED: &str = r#"{ "schema_version": 1, "exports": [{ "from": "sdk/steps/index.js", "to": "kit/index.js",
-  "names": ["draft"], "becomes": { "draft": "sdk/steps/general.js" }, "alias": "sdk/steps/kit.js" }] }"#;
+const MOVED: &str = r#"{ "schema_version": 1, "exports": [{ "from": "workflows/steps/index.js", "to": "kit/index.js",
+  "names": ["draft"], "becomes": { "draft": "workflows/steps/general.js" }, "alias": "workflows/steps/kit.js" }] }"#;
 
 pub(crate) fn with_table(table: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("content folder");
@@ -81,14 +81,14 @@ fn an_old_workflow_that_imports_a_name_that_moved_still_loads_and_is_warned() {
     let warned = lines.iter().find(|line| line.contains("leave this module soon")).cloned().unwrap_or_default();
     assert!(warned.contains("draft") && !warned.contains("deliver") && warned.contains("workflows/velho.ts"), "{lines:?}");
     assert!(
-        lines.iter().any(|line| line.contains("sdk/steps/general.js") && line.contains("name=draft")),
+        lines.iter().any(|line| line.contains("workflows/steps/general.js") && line.contains("name=draft")),
         "{lines:?}"
     );
 }
 
 const LINKED_TABLE: &str = r#"{ "schema_version": 1,
-  "imports": [{ "from": "sdk/steps/pack.js", "to": "kit/pack.js" }],
-  "exports": [{ "from": "sdk/steps/index.js", "to": "kit/index.js", "names": ["build", "ship"] }] }"#;
+  "imports": [{ "from": "workflows/steps/pack.js", "to": "kit/pack.js" }],
+  "exports": [{ "from": "workflows/steps/index.js", "to": "kit/index.js", "names": ["build", "ship"] }] }"#;
 
 const KIT_STEP: &str = r#"import { step } from "sdk";
 export default step({ name: "build", async run(ctx) { return ctx.pass(1); } });
@@ -100,8 +100,8 @@ export { default as ship } from "./build.js";
 
 const LINKED_OLD: &str = r#"
 import { workflow } from "sdk";
-import { draft, build } from "sdk/steps";
-import pack from "sdk/steps/pack.js";
+import { draft, build } from "workflows/steps";
+import pack from "workflows/steps/pack.js";
 
 export default workflow({
   name: "ligado",
@@ -138,15 +138,15 @@ fn a_linked_folder_s_redirects_are_honored_together_with_the_shipped_steps() {
 }
 
 const STAR_TABLE: &str = r#"{ "schema_version": 1, "exports": [
-  { "from": "sdk/steps/index.js", "to": "kit/index.js", "names": ["build"] },
+  { "from": "workflows/steps/index.js", "to": "kit/index.js", "names": ["build"] },
   { "from": "lib/old.js", "to": "kit/index.js", "names": ["build"] }] }"#;
 
 const STAR_FILES: [(&str, &str); 6] = [
     ("kit/build.js", KIT_STEP),
     ("kit/index.js", "export { default as build } from \"./build.js\";\n"),
     ("lib/old.js", "export default \"rotulado\";\nexport const kept = 1;\n"),
-    ("lib/all.ts", "export * from \"sdk/steps\";\n"),
-    ("lib/some.ts", "export { build as made, draft } from \"sdk/steps\";\n"),
+    ("lib/all.ts", "export * from \"workflows/steps\";\n"),
+    ("lib/some.ts", "export { build as made, draft } from \"workflows/steps\";\n"),
     ("lib/none.ts", "export * from \"sdk\";\n"),
 ];
 
@@ -176,7 +176,7 @@ fn warned_build(lines: &[String]) -> bool {
 
 #[test]
 fn a_namespace_import_of_a_module_whose_names_moved_still_sees_them_and_is_warned() {
-    let source = "import { workflow } from \"sdk\";\nimport * as steps from \"sdk/steps\";\nexport default workflow({ name: \"estrela\", steps: [steps.draft({ agent: \"drafter\" }), steps.build()] });\n";
+    let source = "import { workflow } from \"sdk\";\nimport * as steps from \"workflows/steps\";\nexport default workflow({ name: \"estrela\", steps: [steps.draft({ agent: \"drafter\" }), steps.build()] });\n";
     let (kinds, lines, _) = star_kinds("estrela", source);
     assert_eq!(kinds, ["draft", "build"]);
     assert!(warned_build(&lines), "{lines:?}");
@@ -202,7 +202,7 @@ fn a_module_that_reexports_a_module_whose_names_moved_passes_them_on() {
 
 #[test]
 fn a_namespace_import_with_no_moved_names_and_a_named_import_without_them_are_left_alone() {
-    let source = "import * as sdk from \"../lib/none.ts\";\nimport { deliver } from \"sdk/steps\";\nexport default sdk.workflow({ name: \"estrela\", steps: [deliver()] });\n";
+    let source = "import * as sdk from \"../lib/none.ts\";\nimport { deliver } from \"workflows/steps\";\nexport default sdk.workflow({ name: \"estrela\", steps: [deliver()] });\n";
     let (kinds, lines, _) = star_kinds("estrela", source);
     assert_eq!(kinds, ["deliver"]);
     assert!(!lines.iter().any(|line| line.contains("leave this module soon")), "{lines:?}");

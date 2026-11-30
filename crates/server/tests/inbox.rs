@@ -80,7 +80,7 @@ async fn a_review_and_a_permission_from_two_items_wait_together_and_are_answered
 
 const HELD: &str = r#"
 import { workflow } from "sdk";
-import { wait } from "sdk/steps/general.js";
+import { wait } from "workflows/steps/general.js";
 export default workflow({ name: "held", default: true, steps: [wait({ id: "hold", label: "Conferência própria", human: "Confira." })] });
 "#;
 

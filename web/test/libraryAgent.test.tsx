@@ -230,8 +230,8 @@ describe('ajuda no código do workflow', () => {
     expect(labels('workflow({ default: | })')).toEqual(['true', 'false'])
     expect(labels('workflow({ accepts: ["record", |] })')).toEqual(['text'])
     expect(labels('workflow({ triggers: [on("desk.record.created", { | })] })')).toEqual(['type', 'status'])
-    expect(labels('import { | } from "sdk/steps";')).toContain('outline')
-    expect(labels('import { workflow } from "|";')).toEqual(['sdk', 'sdk/steps'])
+    expect(labels('import { | } from "workflows/steps";')).toContain('outline')
+    expect(labels('import { workflow } from "|";')).toEqual(['sdk', 'workflows/steps'])
     expect(labels('|')).toEqual(['workflow'])
     for (const quiet of ['// wor|', '/* wor| */', 'workflow({ run: (ctx) => ctx.| })', 'workflow({ run(ctx) { st| } })', 'const x = `wor|`']) expect(labels(quiet)).toEqual([])
   })
@@ -259,7 +259,7 @@ describe('ajuda no código do workflow', () => {
     expect(chosen('workflow(|)', 'name')).toBe('workflow({ name: "|" })')
     expect(chosen('import { on } from "sdk";\nworkflow({ triggers: [|] })', 'on')).toBe('import { on } from "sdk";\nworkflow({ triggers: [on("|")] })')
     expect(chosen('workflow({ accepts: | })', 'text')).toBe('workflow({ accepts: ["text"]| })')
-    expect(chosen('import { check } from "sdk/steps";\nworkflow({ steps: [che|] })', 'check')).toBe('import { check } from "sdk/steps";\nworkflow({ steps: [check({ | })] })')
+    expect(chosen('import { check } from "workflows/steps";\nworkflow({ steps: [che|] })', 'check')).toBe('import { check } from "workflows/steps";\nworkflow({ steps: [check({ | })] })')
   })
 
   test('o hover e a lista trazem um exemplo', () => {
@@ -280,8 +280,8 @@ describe('ajuda no código do workflow', () => {
       const change = importChange(state, deliver)
       return change && `${doc.slice(0, change.from)}${change.insert}${doc.slice(change.from)}`
     }
-    expect(added('import { outline } from "sdk/steps";')).toBe('import { outline, deliver } from "sdk/steps";')
-    expect(added('import { workflow } from "sdk";')).toBe('import { workflow } from "sdk";\nimport { deliver } from "sdk/steps";')
-    expect(added('import { deliver } from "sdk/steps";')).toBeNull()
+    expect(added('import { outline } from "workflows/steps";')).toBe('import { outline, deliver } from "workflows/steps";')
+    expect(added('import { workflow } from "sdk";')).toBe('import { workflow } from "sdk";\nimport { deliver } from "workflows/steps";')
+    expect(added('import { deliver } from "workflows/steps";')).toBeNull()
   })
 })

@@ -72,7 +72,7 @@ fn of_kind<'a>(asked: &'a [Value], kind: &str) -> Vec<&'a Value> {
 fn a_script_step_asks_the_host_for_one_effect_and_passes_what_it_returned() {
     let text = r#"
 import { workflow } from "sdk";
-import { script } from "sdk/steps";
+import { script } from "workflows/steps";
 export default workflow({
   name: "so-script",
   steps: [script({ name: "count-matches", input: (ctx) => ({ pattern: ctx.item.title }), pure: true })],
@@ -92,7 +92,7 @@ export default workflow({
 
 const ASKING: &str = r#"
 import { workflow } from "sdk";
-import { ask } from "sdk/steps";
+import { ask } from "workflows/steps";
 export default workflow({
   name: "so-ask",
   async run(ctx) {

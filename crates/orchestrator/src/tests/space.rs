@@ -5,7 +5,7 @@ use super::*;
 
 const DRAFT_ONLY: &str = r#"
 import { workflow } from "sdk";
-import { draft } from "sdk/steps/general.js";
+import { draft } from "workflows/steps/general.js";
 export default workflow({ name: "rascunho", steps: [draft({ agent: "worker" })] });
 "#;
 
@@ -46,7 +46,7 @@ async fn an_agent_outside_any_space_runs_as_before() {
 
 const LOOKUP: &str = r#"
 import { workflow } from "sdk";
-import { act } from "sdk/steps/general.js";
+import { act } from "workflows/steps/general.js";
 export default workflow({ name: "consulta", steps: [act({ capability: "window", action: "get", args: { change: "GMUD-1" } })] });
 "#;
 

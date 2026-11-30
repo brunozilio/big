@@ -10,7 +10,7 @@ const HOUR: u64 = 3_600_000;
 
 const TIMED: &str = r#"
 import { workflow, role } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({
   name: "prazo",
   steps: [approve({ text: "Aprovar a compra", assignTo: role("gerente"), sla: "24h", remind: ["4h"], escalate: [role("diretor")], onExpire: "fail" })],
@@ -19,19 +19,19 @@ export default workflow({
 
 const BUSINESS: &str = r#"
 import { workflow } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "uteis", steps: [approve({ sla: "1d", calendar: true })] });
 "#;
 
 const WALL: &str = r#"
 import { workflow } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "corrido", steps: [approve({ sla: "1d" })] });
 "#;
 
 const PLAIN: &str = r#"
 import { workflow } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "simples", steps: [approve({ waitTimeout: 3600000 })] });
 "#;
 
@@ -102,7 +102,7 @@ async fn without_an_answer_the_request_is_reminded_climbs_to_the_next_role_and_t
 
 const PICKY: &str = r#"
 import { workflow, role } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "exigente", steps: [approve({ assignTo: role("gerente"), sla: "24h", remind: ["20h"], escalate: [role("diretor"), role("ceo")] })] });
 "#;
 
@@ -178,7 +178,7 @@ async fn a_wait_without_an_sla_keeps_no_clock_and_the_tick_leaves_it_alone() {
 
 const HELD: &str = r#"
 import { workflow, role } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 export default workflow({ name: "segura", steps: [approve({ sla: "24h", escalate: [role("diretor")] })] });
 "#;
 

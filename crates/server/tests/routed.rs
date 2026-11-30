@@ -12,7 +12,7 @@ use tower::ServiceExt;
 
 const PURCHASE: &str = r#"
 import { workflow, role, admins } from "sdk";
-import { approve, handoff } from "sdk/steps";
+import { approve, handoff } from "workflows/steps";
 
 export default workflow({
   name: "compra",
@@ -207,7 +207,7 @@ async fn an_admin_frees_a_claim_a_lost_role_frees_it_too_and_an_ended_item_leave
 
 const TIMED: &str = r#"
 import { workflow, role } from "sdk";
-import { approve } from "sdk/steps";
+import { approve } from "workflows/steps";
 
 export default workflow({
   name: "prazo",

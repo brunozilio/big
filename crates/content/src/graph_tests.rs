@@ -424,7 +424,7 @@ workflow({ name: "w", statuses: ["A"], steps: [
 
 const COMPOSED: &str = r#"
 import { workflow, group } from "sdk";
-import { command, agent } from "sdk/steps";
+import { command, agent } from "workflows/steps";
 
 export default workflow({
   name: "montado",

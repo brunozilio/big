@@ -5,7 +5,7 @@ use super::*;
 
 const ANSWER: &str = r#"
 import { workflow } from "sdk";
-import { draft, review, act, deliver } from "sdk/steps/general.js";
+import { draft, review, act, deliver } from "workflows/steps/general.js";
 
 export default workflow({
   name: "resposta",
@@ -44,7 +44,7 @@ async fn a_draft_is_reviewed_acted_on_and_delivered_with_no_code_connector() {
 
 const DRAFT_ONLY: &str = r#"
 import { workflow } from "sdk";
-import { draft } from "sdk/steps/general.js";
+import { draft } from "workflows/steps/general.js";
 export default workflow({ name: "rascunho", steps: [draft({ agent: "worker" })] });
 "#;
 
@@ -78,7 +78,7 @@ async fn an_agent_whose_bound_repository_has_no_folder_still_fails_as_before() {
 
 const CHECKED: &str = r#"
 import { workflow } from "sdk";
-import { wait, act, verify, review, deliver } from "sdk/steps/general.js";
+import { wait, act, verify, review, deliver } from "workflows/steps/general.js";
 
 export default workflow({
   name: "conferencia",

@@ -183,7 +183,7 @@ async fn an_effect_past_its_timeout_resolves_as_timeout() {
 
 const OVERRIDE: &str = r#"
 import { workflow } from "sdk";
-import { command } from "sdk/steps";
+import { command } from "workflows/steps";
 export default workflow({ name: "mine", steps: [command()] });
 "#;
 
@@ -202,7 +202,7 @@ export default step({
 async fn a_client_step_replaces_the_built_in_one() {
     let world = World::new();
     world.workflow("mine", OVERRIDE);
-    world.write("sdk/steps/command.js", CLIENT_COMMAND);
+    world.write("workflows/steps/command.js", CLIENT_COMMAND);
     let kernel = world.start().await;
     let id = kernel.create_item("mine", json!({})).expect("item");
     let item = ended(&kernel, &id).await;
@@ -217,7 +217,7 @@ async fn a_client_step_replaces_the_built_in_one() {
 async fn an_unchanged_step_is_viewed_again_without_running_the_script() {
     let world = World::new();
     world.workflow("mine", OVERRIDE);
-    world.write("sdk/steps/command.js", CLIENT_COMMAND);
+    world.write("workflows/steps/command.js", CLIENT_COMMAND);
     let kernel = world.start().await;
     let id = kernel.create_item("mine", json!({})).expect("item");
     ended(&kernel, &id).await;

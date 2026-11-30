@@ -7,7 +7,7 @@ const change = (ref) => block("change", { change: ref, capability: "code" });
 const reviewing = (ref) => block("review", { change: ref, capability: "code" });
 const merging = (ref, methods) => block("merge", { change: ref, capability: "code", methods: methods || [] });
 const belt = (run) => block("belt", { run: String(run ?? ""), capability: "belts", gate: null });
-import { defined, feedbackText, gitOf, object, repositoriesOf, writableOf } from "sdk/steps/context.js";
+import { defined, feedbackText, gitOf, object, repositoriesOf, writableOf } from "workflows/steps/context.js";
 
 const FINISHED = ["passed", "failed", "cancelled", "skipped"];
 const SUCCEEDED = ["passed", "skipped"];

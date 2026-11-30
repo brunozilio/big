@@ -45,7 +45,7 @@ function code(section: string, path: string, title: string, description: string,
 }
 
 const WORKFLOW = `import { workflow, on } from "sdk";
-import { outline, write, check, present, approve, deliver } from "sdk/steps";
+import { outline, write, check, present, approve, deliver } from "workflows/steps";
 import urgentRecord from "./triggers/urgent-record.ts";
 
 export default workflow({
@@ -185,7 +185,7 @@ function hintsFor(source: string, agents: string[]): LibraryHint[] {
   const back = { name: 'onFail', type: 'string', info: 'Etapa para onde volta quando falha', values: steps }
   const retries = { name: 'retries', type: 'number', info: 'Quantas vezes volta antes de perguntar a uma pessoa' }
   const agent = { name: 'agent', type: 'string', info: 'Agente que faz o trabalho', values: agents.map((value) => ({ value })) }
-  const step = (name: string, info: string, fields: LibraryHintField[]): LibraryHint => ({ name, info, from: 'sdk/steps', within: 'steps', fields: [...fields, { name: 'id', type: 'string', info: 'Nome da etapa dentro do workflow' }, { name: 'label', type: 'string', info: 'Texto mostrado na etapa' }] })
+  const step = (name: string, info: string, fields: LibraryHintField[]): LibraryHint => ({ name, info, from: 'workflows/steps', within: 'steps', fields: [...fields, { name: 'id', type: 'string', info: 'Nome da etapa dentro do workflow' }, { name: 'label', type: 'string', info: 'Texto mostrado na etapa' }] })
   return [
     {
       name: 'workflow', from: 'sdk', info: 'Declara o workflow',

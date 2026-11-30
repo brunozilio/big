@@ -6,7 +6,7 @@ const PATH: &str = "workflows/counted.ts";
 
 const COUNTED: &str = r#"
 import { workflow } from "sdk";
-import { wait, act, verify, review, deliver } from "sdk/steps/general.js";
+import { wait, act, verify, review, deliver } from "workflows/steps/general.js";
 
 type Entry = { owner: string; total: number };
 

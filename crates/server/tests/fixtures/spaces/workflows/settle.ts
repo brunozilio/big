@@ -1,5 +1,5 @@
 import { workflow } from "sdk";
-import { act, deliver, review, verify } from "sdk/steps/general.js";
+import { act, deliver, review, verify } from "workflows/steps/general.js";
 
 type Item = { title: string };
 

@@ -1,5 +1,5 @@
 import { workflow } from "sdk";
-import { aside } from "sdk/steps";
+import { aside } from "workflows/steps";
 
 export default workflow({
   schema_version: 1,

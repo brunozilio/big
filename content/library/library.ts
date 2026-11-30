@@ -487,7 +487,7 @@ const AREAS = [
     key: "general",
     label: (language: Language) => pick(language, "General", "General", "Geral"),
     source: (slug: string) =>
-      workflowSource(slug, `import { draft, review, deliver } from "sdk/steps/general.js";`, ["text"], [
+      workflowSource(slug, `import { draft, review, deliver } from "workflows/steps/general.js";`, ["text"], [
         `draft({ agent: "drafter", status: { category: "doing" } })`,
         `review({ onChanges: "draft" })`,
         `deliver({ doneStatus: { category: "done" } })`,
@@ -497,8 +497,8 @@ const AREAS = [
 
 const STEP_ROOTS: Root[] = [
   { entry: "steps/index.js", from: "../steps/index.js" },
-  { entry: "sdk/steps/general.js", from: "sdk/steps/general.js" },
-  { entry: "sdk/steps/index.js", from: "sdk/steps" },
+  { entry: "workflows/steps/general.js", from: "workflows/steps/general.js" },
+  { entry: "workflows/steps/index.js", from: "workflows/steps" },
   { entry: "sdk/factory/index.js", from: "sdk/factory" },
 ];
 

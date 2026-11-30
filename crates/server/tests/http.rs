@@ -811,7 +811,7 @@ async fn requested(world: &World, wanted: impl Fn(&domain::PromptRequest) -> boo
 
 const BTW: &str = r#"
 import { workflow } from "sdk";
-import { aside } from "sdk/steps";
+import { aside } from "workflows/steps";
 export default workflow({
   name: "btw", aside: true, accepts: [], triggers: [], statuses: ["Conversando", "Feito"],
   steps: [aside({ agent: "aside", status: "Conversando", doneStatus: "Feito" })],

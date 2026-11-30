@@ -1,7 +1,5 @@
-use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
-use super::declarations::{STEPS, STEPS_PLACE};
 use super::modules::Source;
 
 pub type Graph = (String, Vec<(String, String)>);
@@ -11,28 +9,12 @@ const ENTRY: &str = "&entry=";
 const SPLIT: char = ',';
 const NEAR: char = '@';
 const SDK: &str = "sdk";
-const OVERRIDABLE: [&str; 2] = ["steps/", "views/"];
+const OVERRIDABLE: &str = "views/";
 const SCRIPT_EXTENSIONS: [&str; 2] = ["ts", "js"];
 
 pub fn layer_aliases(path: &str) -> Vec<&str> {
-    let alias = path.strip_prefix("sdk/").filter(|rest| OVERRIDABLE.iter().any(|dir| rest.starts_with(dir)));
+    let alias = path.strip_prefix("sdk/").filter(|rest| rest.starts_with(OVERRIDABLE));
     [Some(path), alias].into_iter().flatten().collect()
-}
-
-pub(crate) fn places(path: &str) -> Vec<Cow<'_, str>> {
-    let moved = path.strip_prefix(STEPS).map(|rest| Cow::Owned(format!("{STEPS_PLACE}{rest}")));
-    std::iter::once(Cow::Borrowed(path)).chain(moved).collect()
-}
-
-pub fn published_address(path: &str) -> Option<String> {
-    path.strip_prefix(STEPS_PLACE).map(|rest| format!("{STEPS}{rest}"))
-}
-
-pub(crate) fn published(path: String) -> String {
-    match published_address(&path) {
-        Some(address) if super::place::platform(&path).is_some() => address,
-        _ => path,
-    }
 }
 
 pub fn script_candidates(base: &str) -> Vec<String> {
@@ -49,16 +31,15 @@ pub fn layer_base(from: &str, spec: &str) -> Result<String, String> {
     if spec.starts_with("./") || spec.starts_with("../") {
         let folder = Path::new(from).parent().unwrap_or(Path::new(""));
         super::normalized(&folder.join(spec)).ok_or_else(|| format!("the import {spec} leaves the resource folders"))
-    } else if let Some(path) = super::sdk_path(spec) {
+    } else if let Some(path) = super::shared_path(spec) {
         Ok(path)
     } else {
-        Err(format!("the import {spec} is not the sdk nor a relative path"))
+        Err(format!("the import {spec} is neither the sdk, the steps nor a relative path"))
     }
 }
 
 pub fn layer_candidates(base: &str) -> Vec<String> {
-    let candidates = script_candidates(if base == SDK { "sdk/index" } else { base });
-    candidates.into_iter().map(published).collect()
+    script_candidates(if base == SDK { "sdk/index" } else { base })
 }
 
 pub fn layer_tables<'a>(dirs: impl Iterator<Item = &'a Path>) -> Vec<String> {
@@ -238,45 +219,65 @@ mod tests {
         assert_eq!(scope_of(&builtin).map(|(roots, _)| roots), Some(Roots(vec![repo])));
     }
 
-    #[test]
-    fn the_published_steps_are_read_from_the_workflows_folder_and_a_layer_replaces_one_at_any_of_its_places() {
-        assert!(crate::builtin("workflows/steps/general.js").is_some());
-        assert!(crate::builtin("sdk/steps/general.js").is_none());
-        assert!(crate::shipped("sdk/steps/general.js").is_some());
-        let package = crate::package();
-        let layer = tempfile::tempdir().expect("layer");
-        let roots = Roots(vec![layer.path().to_path_buf()]);
-        for spec in ["sdk/steps", "sdk/steps/general.js", &format!("{package}/steps"), "./steps/index.js"] {
-            placed(layer.path(), "workflows/zz.ts", &format!("export {{ draft }} from \"{spec}\";\n"));
-            let sources: [&dyn Source; 2] =
-                [&roots, &crate::modules::Layered { folder: Some(layer.path()), entry: None }];
-            for source in sources {
-                let mut walk = crate::Walk::new(source);
-                walk.visit("workflows/zz.ts").expect(spec);
-                let names: Vec<String> = walk.modules().into_iter().map(|(name, _)| name).collect();
-                assert!(names.contains(&"sdk/steps/draft.js".to_owned()), "{spec}: {names:?}");
-                assert!(!names.iter().any(|name| name.starts_with("workflows/steps/")), "{spec}: one module per step");
-            }
-        }
-        for place in ["workflows/steps/draft.js", "steps/draft.js", "sdk/steps/draft.js"] {
-            let layer = tempfile::tempdir().expect("layer");
-            placed(layer.path(), place, "export default 1;\n");
-            let text = Roots(vec![layer.path().to_path_buf()]).text("sdk/steps/draft.js");
-            assert_eq!(text.as_deref(), Some("export default 1;"), "{place}");
-        }
+    fn names_in(source: &dyn Source, entry: &str) -> Result<Vec<String>, String> {
+        let mut walk = crate::Walk::new(source);
+        walk.visit(entry)?;
+        Ok(walk.modules().into_iter().map(|(name, _)| name).collect())
+    }
+
+    fn each_source(layer: &Path, check: &dyn Fn(&dyn Source)) {
+        check(&Roots(vec![layer.to_path_buf()]));
+        check(&crate::modules::Layered { folder: Some(layer), entry: None });
     }
 
     #[test]
-    fn a_step_only_a_layer_has_is_imported_beside_its_workflows_and_as_an_sdk_step() {
+    fn the_steps_are_one_module_each_at_their_own_address_and_have_none_in_the_sdk() {
+        assert!(crate::builtin("workflows/steps/general.js").is_some());
         let layer = tempfile::tempdir().expect("layer");
-        placed(layer.path(), "workflows/lib/word.js", "export const word = 1;\n");
-        placed(layer.path(), "workflows/steps/zz-mine.js", "import { word } from \"../lib/word.js\";\nexport default word;\n");
-        placed(layer.path(), "workflows/zz.ts", "export { default } from \"./steps/zz-mine.js\";\n");
+        placed(layer.path(), "workflows/steps.ts", "export const draft = 1;\n");
+        for spec in ["workflows/steps", "workflows/steps/general.js", "./steps/index.js"] {
+            placed(layer.path(), "workflows/zz.ts", &format!("export {{ draft }} from \"{spec}\";\n"));
+            each_source(layer.path(), &|source| {
+                let names = names_in(source, "workflows/zz.ts").expect(spec);
+                assert_eq!(names.iter().filter(|name| name.ends_with("/draft.js")).count(), 1, "{spec}: {names:?}");
+                assert!(names.contains(&"workflows/steps/draft.js".to_owned()), "{spec}: {names:?}");
+            });
+        }
+        let package = crate::package();
+        for spec in ["sdk/steps", "sdk/steps/general.js", &format!("{package}/steps")] {
+            placed(layer.path(), "workflows/zz.ts", &format!("export {{ draft }} from \"{spec}\";\n"));
+            each_source(layer.path(), &|source| {
+                let error = names_in(source, "workflows/zz.ts").expect_err(spec);
+                assert!(error.contains(&format!("the import {spec} of workflows/zz.ts was not found")), "{error}");
+            });
+        }
+        each_source(layer.path(), &|source| {
+            assert!(source.base("workflows/zz.ts", "workflows/other.ts").is_err(), "only the steps have an address");
+        });
+    }
+
+    #[test]
+    fn a_layer_replaces_a_step_at_its_place_and_reads_what_is_beside_it() {
+        let layer = tempfile::tempdir().expect("layer");
+        placed(layer.path(), "steps/draft.js", "export default 1;\n");
         let roots = Roots(vec![layer.path().to_path_buf()]);
-        let mut walk = crate::Walk::new(&roots);
-        walk.visit("workflows/zz.ts").expect("modules");
-        let names: Vec<String> = walk.modules().into_iter().map(|(name, _)| name).collect();
-        assert_eq!(names, ["workflows/lib/word.js", "workflows/steps/zz-mine.js", "workflows/zz.ts"]);
-        assert!(roots.exists("sdk/steps/zz-mine.js"));
+        assert_ne!(roots.text("workflows/steps/draft.js").as_deref(), Some("export default 1;"));
+        placed(layer.path(), "workflows/lib/word.js", "export const word = 1;\n");
+        placed(layer.path(), "workflows/steps/draft.js", "import { word } from \"../lib/word.js\";\nexport default word;\n");
+        placed(layer.path(), "workflows/zz.ts", "export { draft } from \"workflows/steps\";\n");
+        each_source(layer.path(), &|source| {
+            let names = names_in(source, "workflows/zz.ts").expect("modules");
+            assert!(names.contains(&"workflows/lib/word.js".to_owned()), "{names:?}");
+        });
+    }
+
+    #[test]
+    fn a_step_only_a_layer_has_is_one_module_however_it_is_imported() {
+        let layer = tempfile::tempdir().expect("layer");
+        placed(layer.path(), "workflows/steps/zz-mine.js", "export default 1;\n");
+        placed(layer.path(), "workflows/zz.ts", "export { default as a } from \"./steps/zz-mine.js\";\nexport { default as b } from \"workflows/steps/zz-mine\";\n");
+        each_source(layer.path(), &|source| {
+            assert_eq!(names_in(source, "workflows/zz.ts").expect("modules"), ["workflows/steps/zz-mine.js", "workflows/zz.ts"]);
+        });
     }
 }
