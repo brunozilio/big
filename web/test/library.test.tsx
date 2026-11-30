@@ -57,6 +57,15 @@ describe('biblioteca', () => {
     expect(view.queryByRole('list', { name: 'Agentes' })).toBeNull()
   })
 
+  test('os gatilhos têm a própria seção e um novo nasce na pasta deles', async () => {
+    const { library } = serve()
+    const view = show()
+    fireEvent.click(await view.findByRole('button', { name: /Gatilhos/ }))
+    const triggers = await view.findByRole('list', { name: 'Gatilhos' })
+    expect(within(triggers).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringContaining('Registro urgente')])
+    expect(library.create('triggers', 'Fim do mês').path).toStartWith('workflows/triggers/')
+  })
+
   test('a busca filtra por título, descrição e caminho', async () => {
     serve()
     const view = show()

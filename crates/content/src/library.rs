@@ -76,7 +76,8 @@ fn sections(language: &str) -> Result<(Vec<Section>, Vec<String>), Failure> {
 
 fn library(language: &str) -> Result<Library, Failure> {
     let (sections, folders) = sections(language)?;
-    let paths: Vec<String> = folders.iter().flat_map(|folder| super::listed(folder)).collect();
+    let paths: BTreeSet<String> = folders.iter().flat_map(|folder| super::listed(folder)).collect();
+    let paths: Vec<String> = paths.into_iter().collect();
     let listed = ask("listing", &json!({ "paths": paths }))?;
     let mut items = Vec::new();
     for item in listed.as_array().into_iter().flatten() {
@@ -442,7 +443,7 @@ export default `You watch.`;
         let listed = listing("pt-BR").expect("listing");
         let sections = listed["sections"].as_array().expect("sections");
         let keys: Vec<&str> = sections.iter().filter_map(|section| section["key"].as_str()).collect();
-        assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "tools", "styles", "scripts"]);
+        assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "triggers", "tools", "styles", "scripts"]);
         for section in sections {
             let items = section["items"].as_array().expect("items");
             assert!(
@@ -601,6 +602,32 @@ export default `You watch.`;
             assert!(word(&made["source"]).contains(wanted), "{template}: {made}");
             assert!(crate::shipped(module).is_some(), "{module} is shipped");
         }
+    }
+
+    #[test]
+    fn a_new_trigger_is_kept_beside_the_workflows_is_valid_and_is_not_one_of_them() {
+        let asked = json!({ "section": "triggers", "name": "Fim do mês", "language": "pt-BR" });
+        let made = run("create", asked);
+        assert_eq!(made["path"], "workflows/triggers/fim-do-mes.ts");
+        let source = word(&made["source"]);
+        let section = Section {
+            key: "triggers".into(),
+            folder: "workflows/triggers/".into(),
+            exports: vec!["default".into()],
+            shown: Value::Null,
+        };
+        assert_eq!(checked(&section, true, "workflows/triggers/fim-do-mes.ts", &source), Ok(()), "{source}");
+        let card = run("card", about("triggers", "workflows/triggers/fim-do-mes.ts", &source, &["default"]));
+        assert_eq!((&card["title"], &card["description"]), (&json!("Fim do mês"), &json!("item.step.finished")));
+        let listed = run("listing", json!({ "paths": ["workflows/a.ts", "workflows/steps/b.ts", "workflows/triggers/c.ts"] }));
+        let found: Vec<(String, String)> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| (word(&item["section"]), word(&item["path"])))
+            .collect();
+        let wanted = [("workflows", "workflows/a.ts"), ("triggers", "workflows/triggers/c.ts")];
+        assert_eq!(found, wanted.map(|(section, path)| (section.to_owned(), path.to_owned())));
     }
 
     #[test]

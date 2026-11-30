@@ -98,6 +98,13 @@ impl Script {
         self.call("host.admits", &[self.target.clone(), member.clone()]).map(|said| said == true)
     }
 
+    pub fn fires(&self, at: usize, event: &Value) -> Result<bool, String> {
+        if self.shape()["triggers"][at]["when"] != true {
+            return Ok(true);
+        }
+        self.call("host.fires", &[self.target.clone(), json!(at), event.clone()]).map(|said| said == true)
+    }
+
     pub fn shape(&self) -> &Value {
         let shapes = self.described["workflows"].as_array().into_iter().flatten();
         shapes.into_iter().find(|shape| shape["name"] == self.target["workflow"]).unwrap_or(&NULL)

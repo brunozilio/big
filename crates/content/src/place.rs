@@ -233,10 +233,11 @@ pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {
     if super::disabled(path) {
         return None;
     }
-    if let Some(bytes) = linked(path) {
+    let places = super::scopes::places(path);
+    if let Some(bytes) = places.iter().find_map(|place| linked(place)) {
         return Some(Cow::Owned(bytes));
     }
-    platform(path)
+    places.iter().find_map(|place| platform(place))
 }
 
 pub(crate) fn platform(path: &str) -> Option<Cow<'static, [u8]>> {

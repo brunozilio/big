@@ -293,3 +293,17 @@ async fn a_new_platform_event_is_heard_live_and_read_back_by_being_declared() {
     kernel.record(&other, &name("after")).expect("named");
     assert_eq!(output(&ended(&kernel, &id).await), json!(["before", "after"]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_progress_of_an_item_starts_a_workflow_only_when_the_trigger_s_function_says_so() {
+    let world = world();
+    let deciding = CHOOSY
+        .replace("admits: (member) => member.input.lane === \"kept\" && member.steps.some((run) => run.id === \"merge\")", "")
+        .replace("title: \"Bundle\" }", "title: \"Bundle\", when: (event) => event.data.step === \"nothing\" }")
+        .replace("triggers: [", "triggers: [on(\"item.step.finished\", {}, { title: \"Never\", when: () => { throw new Error(\"no\"); } }), ");
+    world.workflow("bundle", &deciding);
+    let kernel = world.start().await;
+    merged_in(&kernel, "left").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(bundles_now(&kernel).is_empty(), "no trigger answered true");
+}

@@ -11,6 +11,7 @@ use crate::events::Wake;
 use crate::links::{CAPABILITY, admitted, application_of, claimed_by_peers};
 use crate::platform_events::{Logged, Table, Told};
 use crate::shared::Shared;
+use crate::triggers::Fired;
 
 pub const ACCEPTING: &str = "accepting";
 
@@ -101,11 +102,6 @@ pub fn watch(shared: &Arc<Shared>) {
     });
 }
 
-fn trigger_of(shape: &Value, kind: &str) -> Value {
-    let triggers = shape["triggers"].as_array().cloned().unwrap_or_default();
-    triggers.into_iter().find(|on| on["kind"] == kind).unwrap_or(Value::Null)
-}
-
 fn fresh_input(trigger: &Value, origin: &WorkItem, event: &Value) -> Value {
     let mut input = json!({ "title": trigger["title"].as_str().unwrap_or_default(), "event": event });
     for field in ["application", "language", "model", "effort"] {
@@ -128,15 +124,13 @@ impl Orchestrator {
         let value = serde_json::to_value(event).unwrap_or(Value::Null);
         let all = self.shared.store.items()?;
         let mut made = 0;
-        for workflow in self.triggered(&event.names(), &value, &origin.input) {
+        for Fired { workflow, trigger } in self.triggered(&event.names(), &value, &origin.input) {
             if workflow == origin.workflow || claimed_by_peers(&all, &workflow).contains(&origin.id) {
                 continue;
             }
-            let Some(shape) = self.shape_within(&workflow, &origin.input) else { continue };
             if !admitted(&self.shared, &origin.input, &workflow, origin) {
                 continue;
             }
-            let trigger = trigger_of(&shape, &event.kind);
             let accepting = trigger["route"] == ACCEPTING;
             let open = all.iter().find(|peer| {
                 peer.workflow == workflow

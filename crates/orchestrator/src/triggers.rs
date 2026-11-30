@@ -2,6 +2,8 @@ use connectors::catalog::namespace;
 use connectors::{Connectors, ExternalEvent};
 use serde_json::{Value, json};
 
+use crate::activation::Script;
+use crate::matching::event_matches;
 use crate::platform_events::{EVENTS, Table, names};
 
 pub const SOURCES: (&str, &str) = ("event-sources.ts", "SOURCES");
@@ -29,6 +31,28 @@ pub fn checked(connectors: &Connectors, platform: Table, described: &Value, work
         }
     }
     Ok(())
+}
+
+pub struct Fired {
+    pub workflow: String,
+    pub trigger: Value,
+}
+
+pub fn fired(script: &Script, workflow: &str, names: &[&str], event: &Value) -> Option<Value> {
+    let decided = |at: usize, trigger: &Value| {
+        script.fires(at, event).unwrap_or_else(|error| {
+            let (kind, name) = (trigger["kind"].as_str(), trigger["name"].as_str());
+            tracing::warn!(workflow, kind, name, %error, "a trigger could not decide on an event; it does not fire");
+            false
+        })
+    };
+    let triggers = script.shape()["triggers"].as_array()?;
+    let named = |trigger: &Value| trigger["kind"].as_str().is_some_and(|kind| names.contains(&kind));
+    let found = triggers
+        .iter()
+        .enumerate()
+        .find(|(at, trigger)| named(trigger) && event_matches(&trigger["filter"], event) && decided(*at, trigger));
+    found.map(|(_, trigger)| trigger.clone())
 }
 
 const TYPO: usize = 2;

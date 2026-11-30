@@ -34,8 +34,8 @@ impl Contract {
 
     fn migrations(self) -> &'static [Migration] {
         match self {
-            Self::Connector => &[stamped, stamped],
-            Self::Workflow | Self::Options | Self::Trigger | Self::Policy => &[stamped],
+            Self::Connector | Self::Trigger => &[stamped, stamped],
+            Self::Workflow | Self::Options | Self::Policy => &[stamped],
         }
     }
 }

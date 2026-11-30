@@ -76,10 +76,19 @@ const assigneeOf = (value) => {
   return kind ? { [kind]: value[kind].trim() } : undefined;
 };
 
-export const TRIGGER_SCHEMA = 1;
+export const TRIGGER_SCHEMA = 2;
+const SCHEDULE = "schedule";
 
-export const on = (kind, filter, options) =>
-  Object.freeze({ schema_version: TRIGGER_SCHEMA, ...(options || {}), type: "trigger", kind, filter: filter || {} });
+export const on = (kind, filter, options) => {
+  const { name, when } = options || {};
+  if (name !== undefined && (typeof name !== "string" || !name.trim())) throw new TypeError(`on('${kind}'): name must be a text`);
+  if (when !== undefined && typeof when !== "function") throw new TypeError(`on('${kind}'): when must be a function of the event`);
+  if (when && kind === SCHEDULE) throw new TypeError(`on('${SCHEDULE}') takes no when: a schedule has no event to decide on, its cron says when it fires`);
+  return Object.freeze({ schema_version: TRIGGER_SCHEMA, ...(options || {}), type: "trigger", kind, filter: filter || {} });
+};
+
+const decides = (trigger) => typeof objectOf(trigger).when === "function";
+const toldTrigger = (trigger) => (decides(trigger) ? { ...trigger, when: true } : trigger);
 
 const outcome = (kind, fields) => Object.freeze({ type: "outcome", outcome: kind, ...fields });
 const isOutcome = (value) => value !== null && typeof value === "object" && value.type === "outcome";
@@ -1263,7 +1272,7 @@ function describe() {
     groups: found.groups,
     aside: found.aside,
     statuses: found.statuses,
-    triggers: found.triggers,
+    triggers: found.triggers.map(toldTrigger),
     reconcile: found.reconcile,
     accepts: found.accepts,
     output: found.output,
@@ -1292,6 +1301,13 @@ function admits(target, member) {
   return found.admits(objectOf(member)) === true;
 }
 
+async function fires(target, at, event) {
+  const found = registry.workflows.get(objectOf(target).workflow);
+  const trigger = found && found.triggers[at];
+  if (!decides(trigger)) return true;
+  return (await trigger.when(plain(objectOf(event)))) === true;
+}
+
 export const PROTOCOL = 1;
 
-export const host = Object.freeze({ protocol: PROTOCOL, activate, view, describe, branch, admits });
+export const host = Object.freeze({ protocol: PROTOCOL, activate, view, describe, branch, admits, fires });

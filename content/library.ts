@@ -460,6 +460,34 @@ const workflows: Kind = {
   },
 };
 
+function triggerSource(name: string): string {
+  const options = literal({ name }, "").replace(/\n\}$/, "\n  when: (event) => event.data !== undefined,\n}");
+  return `import { on } from "sdk";\n\nexport default on("item.step.finished", { data: { state: "passed" } }, ${options});\n`;
+}
+
+const triggers: Kind = {
+  key: "triggers",
+  about: "a reusable trigger: TypeScript whose default export is on(event, filter, { name, when }); a workflow imports it and lists it in triggers, and the optional when(event) answers true for it to fire",
+  ideas: (language) =>
+    pick(language, ["Explain when this fires", "Fire only on weekdays", "Filter by another field"], ["Explica cuándo se dispara", "Dispara solo en días hábiles", "Filtra por otro campo"], ["Explique quando isto dispara", "Dispare só em dias úteis", "Filtre por outro campo"]),
+  folder: "workflows/triggers/",
+  icon: "trigger",
+  exports: ["default"],
+  needs: [],
+  creatable: true,
+  label: (language) => pick(language, "Triggers", "Disparadores", "Gatilhos"),
+  hint: (language) => pick(language, "What starts a workflow, reusable by name", "Lo que inicia un workflow, reutilizable por nombre", "O que inicia um workflow, reutilizável pelo nome"),
+  main: flat(3, [".ts"]),
+  card({ path, exports }) {
+    const declared = record(exports.default);
+    return { title: text(declared.name) || stem(path), description: text(declared.kind) };
+  },
+  open: ({ path }) => code(path),
+  save: ({ source }) => source,
+  hints: (asked) => workflowHints([], asked, []).filter((call) => call.name === "on").map((call) => ({ ...call, within: undefined })),
+  create: (name, slug) => ({ path: `workflows/triggers/${slug}.ts`, source: triggerSource(name) }),
+};
+
 const brief = (value: string): string => {
   const first = value.split(/(?<=\.)\s/)[0] ?? "";
   return first.length > 180 ? `${first.slice(0, 177)}…` : first;
@@ -587,7 +615,7 @@ const scripts: Kind = {
   },
 };
 
-const KINDS: Kind[] = [agents, skills, prompts, workflows, tools, styles, scripts];
+const KINDS: Kind[] = [agents, skills, prompts, workflows, triggers, tools, styles, scripts];
 
 const kind = (key: string): Kind => KINDS.find((item) => item.key === key) ?? fail(`there is no ${key} section`);
 

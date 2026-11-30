@@ -37,7 +37,7 @@ pub use edit::{Origin, editable, editing_root, origin, restore, write};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use graphs::modules_from;
 pub use scopes::{
-    Roots, layer_aliases, layer_base, layer_candidates, layer_tables, scope_of, scoped, scoped_modules, script_candidates,
+    Roots, layer_aliases, layer_base, layer_candidates, layer_tables, published_address, scope_of, scoped, scoped_modules, script_candidates,
     unscoped,
 };
 pub use modules::{
@@ -100,11 +100,10 @@ pub fn override_path(folder: &Path, path: &str) -> Option<PathBuf> {
 
 pub fn user_text(folder: Option<&Path>, path: &str) -> Option<String> {
     let folder = folder?;
-    let file = override_path(folder, path)?;
-    let bytes = std::fs::read(file).ok()?;
-    if install::untouched(folder, path, &bytes) {
-        return None;
-    }
+    let bytes = scopes::places(path).iter().find_map(|place| {
+        let bytes = std::fs::read(override_path(folder, place)?).ok()?;
+        (!install::untouched(folder, place, &bytes)).then_some(bytes)
+    })?;
     let text = String::from_utf8(bytes).ok()?;
     Some(brand::text(text.trim_end_matches('\n')))
 }

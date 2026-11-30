@@ -10,6 +10,7 @@ use crate::api::Orchestrator;
 use crate::error::Result;
 use crate::resources::{FACTORIES, Origin, Resources};
 use crate::shared::Shared;
+use crate::triggers::Fired;
 
 pub const ESCAPED: &str = "factory.gate.escaped";
 pub const RECURRING: &str = "factory.step.recurring";
@@ -221,7 +222,7 @@ impl Orchestrator {
             return Ok(0);
         }
         let mut created = 0;
-        for workflow in self.triggered(&[kind], &event, &origin.input) {
+        for Fired { workflow, .. } in self.triggered(&[kind], &event, &origin.input) {
             let known =
                 existing.iter().any(|item| item.input["factory"]["subject"] == subject && item.workflow == workflow);
             if known {

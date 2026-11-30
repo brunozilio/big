@@ -120,6 +120,7 @@ impl Orchestrator {
         let fresh: Vec<String> = self
             .triggered(&event.names(), value, &input)
             .into_iter()
+            .map(|fired| fired.workflow)
             .filter(|workflow| {
                 !existing.iter().any(|item| &item.workflow == workflow && domain::workflow::reference::mentions(&item.input, &event.subject))
             })

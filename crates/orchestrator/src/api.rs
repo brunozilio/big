@@ -15,11 +15,11 @@ use crate::defaults::{self, Candidate};
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
 use crate::ledger::Ledger;
-use crate::matching::event_matches;
 use crate::rewind;
 use crate::runner::ensure;
 use crate::shared::Shared;
 use crate::sink::KernelSink;
+use crate::triggers::Fired;
 use crate::views::{ItemSummary, StepView, attempts, ends, live_blocks, summary, view_state};
 
 #[derive(Debug, Clone)]
@@ -439,14 +439,13 @@ impl Orchestrator {
         listed.iter().filter_map(Value::as_str).map(str::to_owned).collect()
     }
 
-    pub(crate) fn triggered(&self, names: &[&str], event: &Value, within: &Value) -> Vec<String> {
+    pub(crate) fn triggered(&self, names: &[&str], event: &Value, within: &Value) -> Vec<Fired> {
+        let homes = self.shared.homes(within);
         let mut fired = Vec::new();
         for workflow in self.workflows_within(within) {
-            let Some(shape) = self.shape_within(&workflow, within) else { continue };
-            let triggers = shape["triggers"].as_array().cloned().unwrap_or_default();
-            let named = |on: &Value| on["kind"].as_str().is_some_and(|kind| names.contains(&kind));
-            if triggers.iter().any(|on| named(on) && event_matches(&on["filter"], event)) {
-                fired.push(workflow);
+            let Ok(script) = self.shared.script_in(&homes, &workflow) else { continue };
+            if let Some(trigger) = crate::triggers::fired(&script, &workflow, names, event) {
+                fired.push(Fired { workflow, trigger });
             }
         }
         fired

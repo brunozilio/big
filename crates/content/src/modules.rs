@@ -148,7 +148,10 @@ impl Source for Layered<'_> {
             return Path::new(path).is_file();
         }
         super::shipped(path).is_some()
-            || self.folder.and_then(|folder| super::override_path(folder, path)).is_some_and(|file| file.is_file())
+            || self.folder.is_some_and(|folder| {
+                let mine = |place: &str| super::override_path(folder, place).is_some_and(|file| file.is_file());
+                super::scopes::places(path).iter().any(|place| mine(place))
+            })
     }
 
     fn base(&self, from: &str, spec: &str) -> Result<String, String> {
@@ -169,6 +172,7 @@ impl Source for Layered<'_> {
             .iter()
             .map(|ending| format!("{base}{ending}"))
             .filter(|candidate| candidate.ends_with(".ts") || candidate.ends_with(".js"))
+            .map(super::scopes::published)
             .collect()
     }
 }
