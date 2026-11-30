@@ -122,6 +122,33 @@ async fn what_was_entered_to_connect_is_told_to_its_owner_and_not_to_the_other_m
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_group_connection_is_reconnected_in_place_by_who_manages_the_group() {
+    let world = group_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    let caio = signed(&world, "caio");
+    send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Lead).expect("lead");
+    world.store.set_member("a", &UserId("bia".into()), GroupRole::Member).expect("member");
+    let settings = json!({ "site": "eu.test" });
+    let record = ConnectionRecord { provider: "web".to_owned(), settings, ..connection("shared") };
+    world.store.save_connection(&record).expect("saved");
+    world.store.set_owner(CONNECTION, "shared", "group:a").expect("owned");
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let held = listed["connections"].as_array().into_iter().flatten().find(|held| held["id"] == "shared");
+    assert_eq!(held.map(|held| &held["fields"]), Some(&json!({ "site": "eu.test" })), "{listed}");
+    let path = "/api/connections/web/start";
+    let body = json!({ "fields": { "token": "t2", "site": "us.test" }, "method": "api_token", "connection": "shared" });
+    assert_eq!(send(&world, &bia, Method::POST, path, Some(body.clone())).await.0, 403, "a member does not manage it");
+    assert_eq!(send(&world, &caio, Method::POST, path, Some(body.clone())).await.0, 404, "an outsider does not see it");
+    let (status, started) = send(&world, &ana, Method::POST, path, Some(body)).await;
+    assert_eq!(status, 200, "{started}");
+    let flow = json!({ "flow": started["flow"] });
+    let (_, done) = send(&world, &ana, Method::POST, "/api/connections/device/poll", Some(flow)).await;
+    assert_eq!((&done["connection"]["id"], &done["connection"]["label"]), (&json!("shared"), &json!("us.test")), "{done}");
+    assert_eq!(world.store.owner_of(CONNECTION, "shared").expect("owner"), "group:a");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administrator_sets_it() {
     let world = group_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));

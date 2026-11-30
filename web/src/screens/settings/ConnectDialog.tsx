@@ -74,7 +74,7 @@ function firstStep(resume: string | null): Step {
   return resume ? { kind: 'resume', flow: resume } : { kind: 'start' }
 }
 
-function useSignIn(provider: Provider | null, way: Way | null, fields: Record<string, string>, resume: string | null, onClose: () => void) {
+function useSignIn(provider: Provider | null, way: Way | null, fields: Record<string, string>, account: Connection | null, resume: string | null, onClose: () => void) {
   const [step, setStep] = useState<Step>(() => firstStep(resume))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -114,7 +114,7 @@ function useSignIn(provider: Provider | null, way: Way | null, fields: Record<st
     setError(null)
     setPasted('')
     setChoice(null)
-    run(api().startSignIn(provider.key, fields, way.method).then((start) => {
+    run(api().startSignIn(provider.key, fields, way.method, account?.id).then((start) => {
       current.current = start.flow
       if (start.kind === 'token') return setStep({ kind: 'resume', flow: start.flow })
       if (start.kind === 'redirect' && start.relay) return relayThenLeave(start, start.relay)
@@ -209,7 +209,7 @@ export function ConnectDialog({ provider: key, account: accountId, resume, onClo
   const [method, setMethod] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const way = provider ? wayOf(provider, method, t) : null
-  const signIn = useSignIn(provider, way, fields, resume ?? null, onClose)
+  const signIn = useSignIn(provider, way, fields, account, resume ?? null, onClose)
   useEffect(() => setMethod(null), [key])
   useEffect(() => {
     setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, account?.fields?.[f.name] ?? f.value ?? ''])))

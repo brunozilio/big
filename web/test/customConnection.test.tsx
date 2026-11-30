@@ -77,10 +77,11 @@ describe('conexão customizada', () => {
     const dialog = dialogOf('c-mcp-docs')
     expect((dialog.getByLabelText(/^Nome/) as HTMLInputElement).value).toBe('Docs')
     expect((dialog.getByLabelText(/^Endereço/) as HTMLInputElement).value).toBe('http://localhost:9/mcp')
+    fireEvent.change(dialog.getByLabelText(/^Nome/), { target: { value: 'Docs novos' } })
     fireEvent.click(dialog.getByRole('button', { name: /Reconectar/ }))
     expect(await dialog.findByText('Conectado', {}, { timeout: 6000 })).toBeTruthy()
     const held = getState().connections?.connections.filter((c) => c.provider === 'mcp')
-    expect(held?.map((c) => [c.id, c.status])).toEqual([['c-mcp', 'ok'], ['c-mcp-docs', 'ok']])
+    expect(held?.map((c) => [c.id, c.label, c.status])).toEqual([['c-mcp', 'Linear', 'ok'], ['c-mcp-docs', 'Docs novos', 'ok']])
   }, 10000)
 
   test('sem texto declarado, o cartão mostra a conta', () => {

@@ -45,6 +45,7 @@ pub struct Flow {
     pub fields: Value,
     pub owner: String,
     pub holder: String,
+    pub connection: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -81,6 +82,7 @@ impl Flows {
             fields,
             owner: domain::principal::LOCAL_USER.to_owned(),
             holder: domain::principal::LOCAL_USER.to_owned(),
+            connection: None,
         };
         flows.insert(id.clone(), flow);
         Ok(id)
@@ -90,10 +92,11 @@ impl Flows {
         held(&self.0).get(id).cloned()
     }
 
-    pub fn own(&self, id: &str, person: &str, holder: &str) {
+    pub fn own(&self, id: &str, person: &str, holder: &str, connection: Option<&str>) {
         if let Some(flow) = held(&self.0).get_mut(id) {
             person.clone_into(&mut flow.owner);
             holder.clone_into(&mut flow.holder);
+            flow.connection = connection.map(str::to_owned);
         }
     }
 
@@ -604,15 +607,24 @@ fn nothing_to_choose(found: &ProviderDescriptor, language: Language) -> String {
     )
 }
 
+fn connection_id(shared: &Shared, flow: &Flow, label: &str) -> Option<String> {
+    let store = &shared.backend.store;
+    if let Some(id) = &flow.connection {
+        return store.connection(id).ok().flatten().map(|record| record.id);
+    }
+    let records = store.connections_of(&flow.holder).unwrap_or_default();
+    let same = records.iter().find(|record| record.provider == flow.provider && record.account.as_deref() == Some(label));
+    Some(same.map_or_else(|| format!("c-{}", random_id().unwrap_or_default()), |record| record.id.clone()))
+}
+
 async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOption) -> Stage {
     let provider = flow.provider.as_str();
     let Ok(found) = offered(shared, provider, grant.method.as_deref().or(flow.method.as_deref())) else {
         return unknown_provider(shared.language());
     };
-    let records = shared.backend.store.connections_of(&flow.holder).unwrap_or_default();
-    let same =
-        records.iter().find(|record| record.provider == provider && record.account.as_deref() == Some(&chosen.label));
-    let id = same.map_or_else(|| format!("c-{}", random_id().unwrap_or_default()), |record| record.id.clone());
+    let Some(id) = connection_id(shared, flow, &chosen.label) else {
+        return Stage::Failed(crate::connections::no_such_connection().in_language(shared.language()));
+    };
     let record = ConnectionRecord {
         id: id.clone(),
         provider: provider.to_owned(),

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
 use sync::ConnectionState;
 
-use crate::error::{ApiError, ApiResult, done, json as reply, said};
+use crate::error::{ApiError, ApiResult, Spoken, done, json as reply, said};
 use crate::marks::logo;
 use crate::state::{Ctx, Shared};
 
@@ -149,6 +149,10 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
     Some(provider)
 }
 
+pub fn no_such_connection() -> Spoken {
+    said("There is no such connection.", "No existe esa conexión.", "Não há essa conexão.")
+}
+
 fn declared_fields(shared: &Shared, provider: &str) -> Vec<TokenField> {
     let Ok(descriptor) = shared.backend.connectors.descriptor(&ProviderKey::from(provider)) else { return Vec::new() };
     ways_of(shared, descriptor).iter().flat_map(|way| auth_fields(&way.auth, shared.language())).collect()
@@ -170,7 +174,8 @@ fn recalled(declared: &[TokenField], record: &ConnectionRecord) -> serde_json::M
 }
 
 pub fn record_json(shared: &Shared, record: &ConnectionRecord, status: &str, viewer: &str) -> Value {
-    let theirs = shared.backend.store.owns(store::ownership::CONNECTION, &record.id, viewer).unwrap_or(false);
+    let owner = shared.backend.store.owner_of(store::ownership::CONNECTION, &record.id);
+    let theirs = owner.is_ok_and(|owner| crate::scope::manages(shared, viewer, &owner).unwrap_or(false));
     let mut told = json!({
         "id": record.id, "provider": record.provider, "label": record.label,
         "account": record.account.clone().unwrap_or_default(), "capabilities": record.capabilities, "status": status,
@@ -251,10 +256,14 @@ pub async fn start(
     let body = body.map(|Json(body)| body).unwrap_or(Value::Null);
     let fields = body["fields"].clone();
     if is_connector(&ctx, &provider) {
-        let owner = crate::scope::chosen_connection_owner(&ctx, &person, body["owner"].as_str())?;
+        let again = body["connection"].as_str().filter(|id| !id.is_empty());
+        let owner = match again {
+            Some(id) => crate::scope::reconnected_owner(&ctx, &person, &provider, id)?,
+            None => crate::scope::chosen_connection_owner(&ctx, &person, body["owner"].as_str())?,
+        };
         let started = crate::sign_in::start(&ctx, &provider, &fields, body["method"].as_str(), person.owner()).await?;
         if let Some(flow) = started["flow"].as_str() {
-            ctx.flows.own(flow, person.owner(), &owner);
+            ctx.flows.own(flow, person.owner(), &owner, again);
         }
         return Ok(reply(started));
     }
@@ -320,11 +329,7 @@ pub async fn remove(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult
         blocking(move || crate::ai::disconnect(&shared, &id)).await?;
     } else {
         if !ctx.backend.store.delete_connection(&id)? {
-            return Err(ApiError::missing(said(
-                "There is no such connection.",
-                "No existe esa conexión.",
-                "Não há essa conexão.",
-            )));
+            return Err(ApiError::missing(no_such_connection()));
         }
         ctx.backend.store.forget_owner(store::ownership::CONNECTION, &id)?;
         let _ = ctx.backend.connectors.keeper().store().remove(&ConnectionId::from(id.as_str())).await;
@@ -336,7 +341,7 @@ pub async fn remove(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult
 
 pub async fn call(State(ctx): State<Ctx>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let record = ctx.backend.store.connection(&id)?.ok_or_else(|| {
-        ApiError::missing(said("There is no such connection.", "No existe esa conexión.", "Não há essa conexão."))
+        ApiError::missing(no_such_connection())
     })?;
     let action = body["action"]
         .as_str()

@@ -4,11 +4,16 @@ mod support;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use store::ConnectionRecord;
 use support::{World, fixture};
 
 async fn connected(world: &World, fields: Value) -> (StatusCode, Value) {
-    let (status, started) =
-        world.send(Method::POST, "/api/connections/mcp/start", Some(json!({ "fields": fields }))).await;
+    connected_as(world, fields, None).await
+}
+
+async fn connected_as(world: &World, fields: Value, connection: Option<&str>) -> (StatusCode, Value) {
+    let body = json!({ "fields": fields, "connection": connection });
+    let (status, started) = world.send(Method::POST, "/api/connections/mcp/start", Some(body)).await;
     if status != StatusCode::OK {
         return (status, started);
     }
@@ -50,4 +55,19 @@ async fn a_remote_mcp_server_becomes_a_connection_whose_tools_every_run_gets() {
         world.engine.requests().into_iter().flat_map(|request| request.host.credentials.remote_mcp).collect();
     let expected = domain::mcp::RemoteMcp::named("Docs Abertos", "https://open.test/mcp", "");
     assert!(!remote.is_empty() && remote.iter().all(|found| Some(found) == expected.as_ref()), "{remote:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnecting_with_another_name_and_address_keeps_the_same_connection() {
+    let world = World::new().await;
+    let (_, done) = connected(&world, json!({ "url": "https://open.test/mcp", "label": "Docs" })).await;
+    let id = done["connection"]["id"].as_str().expect("id");
+    let moved = json!({ "url": "https://moved.test/mcp", "label": "Docs Novos" });
+    let (_, again) = connected_as(&world, moved.clone(), Some(id)).await;
+    assert_eq!((&again["connection"]["id"], &again["connection"]["fields"]), (&json!(id), &moved), "{again}");
+    let held: Vec<ConnectionRecord> =
+        world.store.connections().expect("listed").into_iter().filter(|held| held.provider == "mcp").collect();
+    assert_eq!(held.iter().map(|held| held.label.as_str()).collect::<Vec<_>>(), ["Docs Novos"]);
+    assert_eq!(connected_as(&world, moved.clone(), Some("c1")).await.0, StatusCode::NOT_FOUND, "of another provider");
+    assert_eq!(connected_as(&world, moved, Some("gone")).await.0, StatusCode::NOT_FOUND);
 }

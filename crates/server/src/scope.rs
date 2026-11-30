@@ -1,5 +1,5 @@
 use axum::http::{Method, StatusCode};
-use domain::principal::Principal;
+use domain::principal::{Principal, UserId};
 use connectors::ownership::{Holder, PersonalAccounts, SignInPolicy, may_connect};
 use domain::tenancy::{Access, Owner};
 use domain::workflow::ItemId;
@@ -239,6 +239,26 @@ pub fn viewer_of(shared: &Shared, owner: Option<&str>) -> ApiResult<app::Viewer>
 pub fn access_of(shared: &Shared, person: &Principal) -> ApiResult<Access> {
     let memberships = shared.backend.store.memberships_of(&person.user)?;
     Ok(Access { org_admin: is_admin(shared, person), memberships })
+}
+
+pub fn manages(shared: &Shared, viewer: &str, owner: &str) -> ApiResult<bool> {
+    if viewer == owner {
+        return Ok(true);
+    }
+    let Some(found) = Owner::parse(owner) else { return Ok(false) };
+    let user = UserId(viewer.to_owned());
+    let known = shared.backend.store.user(&user)?;
+    let person = known.unwrap_or(Principal { user, email: String::new(), name: String::new() });
+    Ok(access_of(shared, &person)?.can_manage(&found))
+}
+
+pub fn reconnected_owner(shared: &Shared, person: &Principal, provider: &str, id: &str) -> ApiResult<String> {
+    let record = shared.backend.store.connection(id)?.filter(|record| record.provider == provider);
+    let owner = shared.backend.store.owner_of(CONNECTION, id)?;
+    if record.is_none() || (shared_mode() && !may_see(shared, person, &owner)?) {
+        return Err(ApiError::missing(crate::connections::no_such_connection()));
+    }
+    chosen_connection_owner(shared, person, Some(&owner))
 }
 
 pub fn may_see(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<bool> {

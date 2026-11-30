@@ -491,10 +491,10 @@ fn open_mcp(http: FakeHttp) -> FakeHttp {
     let initialized = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
     let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"search"}]}}"#;
     let listed = [(200, initialized), (202, ""), (200, tools)];
-    let answers = [(200, initialized), (202, "")].into_iter().chain(listed).chain(listed);
-    answers
-        .into_iter()
-        .fold(http, |http, (status, body)| http.once(connectors::Method::Post, "open.test/mcp", status, body))
+    ["open.test/mcp", "moved.test/mcp"].into_iter().fold(http, |http, server| {
+        let answers = [(200, initialized), (202, "")].into_iter().chain(listed).chain(listed);
+        answers.fold(http, |http, (status, body)| http.once(connectors::Method::Post, server, status, body))
+    })
 }
 
 fn http() -> FakeHttp {

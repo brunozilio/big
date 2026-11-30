@@ -1239,7 +1239,7 @@ export interface Api extends SettingsApi {
   stopJob(session: string, job: string): Promise<void>
   openFile(session: string, file: FileRef): Promise<void>
   connections(): Promise<Connections>
-  startSignIn(provider: string, fields: Record<string, string>, method?: string): Promise<SignInStart>
+  startSignIn(provider: string, fields: Record<string, string>, method?: string, connection?: string): Promise<SignInStart>
   pollSignIn(request: SignInPollRequest): Promise<SignInPoll>
   disconnect(connection: string): Promise<void>
   models(): Promise<Models>

@@ -34,7 +34,7 @@ export function wireModels(): Models {
   return { models: served, default: served[0]?.id ?? null }
 }
 
-interface Flow { provider: string; polls: number; chosen: string | null; started: number; fields: Record<string, string>; pasted?: boolean }
+interface Flow { provider: string; polls: number; chosen: string | null; started: number; fields: Record<string, string>; connection?: string; pasted?: boolean }
 
 function mcpServer(fields: Record<string, string>) {
   const url = (fields.url ?? '').trim()
@@ -208,16 +208,16 @@ export function mockApi(options: MockOptions = {}): Api {
       throw new Error(say('unknownAction', { action }))
     }, 120)
 
-  const startSignIn = (provider: string, fields: Record<string, string>, method?: string): Promise<SignInStart> =>
+  const startSignIn = (provider: string, fields: Record<string, string>, method?: string, connection?: string): Promise<SignInStart> =>
     wait(() => {
       const p = allProviders().find((x) => x.key === provider)
       if (!p) throw new Error(say('unknownProvider', { provider }))
       const server = provider === 'mcp' ? mcpServer(fields) : null
       const flow = `f-${provider}-${Date.now()}`
-      flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields })
+      flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields, connection })
       const pasted = method !== undefined && (p.alternatives?.find((a) => a.key === method)?.signIn ?? p.signIn) === 'token'
       if (method === 'api_token' || method === 'access_keys' || pasted || server?.open) {
-        flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields, pasted: true })
+        flows.set(flow, { provider, polls: 0, chosen: null, started: Date.now(), fields, connection, pasted: true })
         return { flow, kind: 'token' }
       }
       if (p.signIn === 'device' || p.signIn === 'sso' || method === 'sso') {
@@ -234,7 +234,7 @@ export function mockApi(options: MockOptions = {}): Api {
     const n = store.connections.filter((c) => c.provider === f.provider).length
     const named = f.fields.label?.trim() || (f.provider === 'mcp' ? mcpServer(f.fields).host : '')
     const label = option?.label ?? (named || p?.name || f.provider)
-    const held = p?.custom ? store.connections.find((c) => c.provider === f.provider && c.label === label) : undefined
+    const held = p?.custom ? store.connections.find((c) => c.provider === f.provider && (f.connection ? c.id === f.connection : c.label === label)) : undefined
     const entered = p?.custom ? { fields: Object.fromEntries(p.fields.filter((field) => !field.secret).map((field) => [field.name, f.fields[field.name] || (field.name === 'label' ? label : '')])) } : {}
     const c = { id: held?.id ?? `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [], ...entered, ...(f.pasted && p?.capabilities.includes('ai') ? { way: 'api' as const } : {}) }
     connect(c)
@@ -358,7 +358,7 @@ export function mockApi(options: MockOptions = {}): Api {
     openFile: () => wait(() => undefined),
     openFolders: () => wait(() => undefined),
     connections: () => wait(wireConnections),
-    startSignIn: (provider, fields, method) => startSignIn(provider, fields, method),
+    startSignIn: (provider, fields, method, connection) => startSignIn(provider, fields, method, connection),
     pollSignIn,
     disconnect: (id) => wait(() => {
       disconnect(id)
