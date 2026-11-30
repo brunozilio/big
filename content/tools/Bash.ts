@@ -44,8 +44,6 @@ Background: set \`run_in_background\` for something that keeps running (a dev se
 
 Git:
 - Interactive flags (\`git rebase -i\`, \`git add -i\`) do not work here: there is no terminal.
-- Use the \`gh\` CLI for GitHub (pull requests, issues, the API).
-- GitHub notifies the owner of any \`@name\` written in a pull request, issue or comment. Write a bare \`@name\` only for a real login you mean to notify; put roles, placeholders and code (\`@reviewer\`, \`@types/node\`) in backticks or drop the \`@\`.
 - Commit or push only when the user asks. On the default branch, create a branch first.
 - Never force-push, rewrite published history or skip hooks unless the user asks for that.`,
   profile: { effects: ["write", "send-external", "destructive"], risk: "high", reversible: false, untrusted: false, sensitive: false },

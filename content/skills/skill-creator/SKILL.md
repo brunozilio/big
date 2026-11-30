@@ -100,12 +100,12 @@ These word counts are approximate and you can feel free to go longer if needed.
 
 **Domain organization**: When a skill supports multiple domains/frameworks, organize by variant:
 ```
-cloud-deploy/
+monthly-report/
 ├── SKILL.md (workflow + selection)
 └── references/
-    ├── aws.md
-    ├── gcp.md
-    └── azure.md
+    ├── finance.md
+    ├── sales.md
+    └── support.md
 ```
 The agent reads only the relevant reference file.
 

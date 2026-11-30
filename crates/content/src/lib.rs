@@ -127,6 +127,17 @@ pub fn layers(path: &str) -> Vec<String> {
     user.into_iter().chain(linked).chain(embedded).collect()
 }
 
+pub const NOTES: &str = "{{NOTES}}";
+
+pub fn noted(text: &str, path: &str) -> String {
+    let notes = layers(path).into_iter().rev().map(|note| note.trim().to_owned()).filter(|note| !note.is_empty());
+    let notes = notes.collect::<Vec<String>>().join("\n\n");
+    if text.contains(NOTES) {
+        return text.replacen(NOTES, &notes, 1);
+    }
+    if notes.is_empty() { text.to_owned() } else { format!("{text}\n\n{notes}") }
+}
+
 pub fn builtin_text(path: &str) -> Option<String> {
     shipped(path).map(|bytes| brand::text(String::from_utf8_lossy(&bytes).trim_end_matches('\n')))
 }
@@ -196,6 +207,23 @@ mod tests {
             assert!(shipped(&inside).is_none(), "{item} is still read");
         }
         assert!(!disabled("providers/any/index.ts"));
+    }
+
+    #[test]
+    fn the_notes_of_each_layer_join_a_text_where_it_asks_for_them_or_at_its_end() {
+        let base = tempfile::tempdir().expect("folder");
+        let layers = ["first", "second"].map(|name| base.path().join(name));
+        for layer in &layers {
+            std::fs::create_dir_all(layer.join("prompt-notes")).expect("dir");
+            let name = layer.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            std::fs::write(layer.join("prompt-notes/zz.md"), format!("From the {name}.\n")).expect("write");
+        }
+        assert_eq!(noted("Rules.", "prompt-notes/zz.md"), "Rules.", "no layer has a note");
+        assert_eq!(noted("Rules. {{NOTES}}End.", "prompt-notes/zz.md"), "Rules. End.");
+        assert!(use_links(layers.to_vec()).is_ok());
+        let joined = "From the second.\n\nFrom the first.";
+        assert_eq!(noted("Rules.", "prompt-notes/zz.md"), format!("Rules.\n\n{joined}"));
+        assert_eq!(noted("Rules. {{NOTES}} End.", "prompt-notes/zz.md"), format!("Rules. {joined} End."));
     }
 
     #[test]

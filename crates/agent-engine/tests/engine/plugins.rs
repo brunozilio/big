@@ -53,6 +53,19 @@ fn a_plugin_s_facts_offer_its_tool_and_its_line_joins_the_environment() {
 }
 
 #[test]
+fn a_linked_folder_s_note_joins_the_description_of_the_tool_it_names() {
+    let dir = tempfile::tempdir().expect("dir");
+    let data = tempfile::tempdir().expect("data");
+    let agent = greeted();
+    finish(&start(&engine(vec![agent.clone()], data.path()), &crate::asked_in(dir.path(), "hi")));
+    let asked = agent.asked();
+    let told: String = asked[0].tools.iter().map(|tool| tool.description.as_str()).collect();
+    assert_eq!(told.matches("Echoes: ask the alpha server first.").count(), 1, "{told}");
+    let bash = agent_engine::tools::script_tool::shipped("Bash").expect("Bash");
+    assert!(bash.spec.description.ends_with("\n\nEchoes: ask the alpha server first."));
+}
+
+#[test]
 fn a_project_s_settings_reach_the_plugin_as_a_layer_it_may_not_trust_with_commands() {
     let dir = tempfile::tempdir().expect("dir");
     let data = tempfile::tempdir().expect("data");

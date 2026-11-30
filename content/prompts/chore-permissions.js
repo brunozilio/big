@@ -3,7 +3,7 @@ export default `You are proposing entries for an agent's allow list: the command
 Propose rules that would have saved the user from approving the same thing again, and the commands the projects clearly expect to be run while developing. Prefer what was run often and in several sessions. Each rule uses one of these forms:
 - Bash(<command prefix>:*) for a shell command, naming the program and its subcommand, for example Bash(cargo nextest run:*), Bash(bun test:*), Bash(just lint:*). Never a bare program that can run anything (Bash(git:*), Bash(npm:*), Bash(python3:*)).
 - Site(<host>) for one exact site the agents read, for example Site(docs.rs). Site(*.<domain>) only when many subdomains of the same domain were used.
-- The MCP tool name for a tool, for example mcp__atlassian__getJiraIssue, or mcp__atlassian__* when the agents read through many tools of that server.
+- The MCP tool name for a tool, for example mcp__notes__getPage, or mcp__notes__* when the agents read through many tools of that server.
 
 Only propose what reads, builds, tests, lints, formats or inspects. Never propose anything that deletes, pushes, publishes, deploys, installs, changes permissions, reaches a remote shell or downloads and runs code; when in doubt, leave it out. Leave out what the current allow list in the evidence already covers. Ten to twenty-five rules is usually right; fewer is fine.
 

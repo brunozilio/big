@@ -56,7 +56,7 @@ impl Agent<'_> {
         let instructions = self.workspace.prompt_context.as_ref().map(|context| context.instructions.as_slice());
         let action = transcript(asking.parent, asking.called.name, asking.called.input);
         TurnRequest {
-            system: content::text("prompts/auto-mode.md"),
+            system: content::noted(&content::text(RULES), NOTES),
             messages: vec![Message::user(format!("{}{action}", instruction_files(instructions.unwrap_or_default())))],
             tools: Vec::new(),
             effort: Effort::Low,
@@ -65,6 +65,10 @@ impl Agent<'_> {
         }
     }
 }
+
+const RULES: &str = "prompts/auto-mode.md";
+
+const NOTES: &str = "prompt-notes/auto-mode.md";
 
 const READ_ONLY_COMMANDS: &str = "safety/read-only-commands.json";
 

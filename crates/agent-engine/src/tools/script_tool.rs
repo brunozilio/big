@@ -343,7 +343,7 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
         capabilities,
         spec: ToolSpec {
             name: name.to_owned(),
-            description: described(&loaded, &spec),
+            description: content::noted(&described(&loaded, &spec), &note_path(path)),
             schema: spec.get("input").cloned().unwrap_or_else(|| serde_json::json!({ "type": "object" })),
         },
         declared,
@@ -360,6 +360,10 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
         profile,
         plugin: spec["plugin"].as_str().map(str::to_owned),
     })
+}
+
+fn note_path(path: &Path) -> String {
+    format!("tool-notes/{}.md", path.file_stem().unwrap_or_default().to_string_lossy())
 }
 
 fn described(loaded: &Loaded, spec: &Value) -> String {
@@ -382,7 +386,7 @@ fn parsed_once(path: &str, source: String) -> Option<ScriptTool> {
     static PARSED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, Option<ScriptTool>>>> =
         std::sync::OnceLock::new();
     let mut hasher = std::hash::DefaultHasher::new();
-    std::hash::Hash::hash(&(path, &source), &mut hasher);
+    std::hash::Hash::hash(&(path, &source, content::layers(&note_path(Path::new(path)))), &mut hasher);
     let key = std::hash::Hasher::finish(&hasher);
     let cache = PARSED.get_or_init(Default::default);
     if let Some(found) = cache.lock().ok().and_then(|parsed| parsed.get(&key).cloned()) {
