@@ -4,7 +4,7 @@ export type ErrorKind = "transient" | "auth" | "conflict" | "permanent" | "rate_
 
 export type Creds = { connection: string; token: string; settings: Record<string, unknown>; method?: string | null };
 
-export type Field = { name: string; label: string; help?: string; secret?: boolean; setting?: boolean; value?: string; optional?: boolean };
+export type Field = { name: string; label: string; help?: string; secret?: boolean; setting?: boolean; value?: string; optional?: boolean; names?: boolean; recalled?: boolean };
 
 export type { ConfigField, ConfigSchema } from "../config.ts";
 
@@ -236,6 +236,10 @@ export function tokenField(name: string, label: string, help: string, secret: bo
 export function settingField(name: string, label: string, help: string, value = ""): Field {
   return { name, label, help, secret: false, setting: true, value };
 }
+
+export const namingField = (field: Field): Field => ({ ...field, names: true });
+
+export const recalledField = (field: Field): Field => ({ ...field, recalled: true });
 
 export const optionalField = (field: Field): Field => ({ ...field, optional: true });
 

@@ -23,6 +23,7 @@ async fn a_remote_mcp_server_becomes_a_connection_whose_tools_every_run_gets() {
     let listed = world.get("/api/connections").await;
     let shown = listed["providers"].as_array().into_iter().flatten().find(|p| p["key"] == "mcp");
     assert_eq!(shown.map(|p| &p["custom"]), Some(&json!(true)), "the MCP space is listed as a custom connection");
+    assert_eq!(shown.map(|p| &p["accountDescription"]), Some(&json!("Customizado")));
     let unsafe_address = connected(&world, json!({ "url": "http://open.test/mcp", "label": "Docs" })).await;
     assert_eq!(unsafe_address.0, StatusCode::BAD_REQUEST, "{}", unsafe_address.1);
     let (status, done) = connected(&world, json!({ "url": " https://open.test/mcp ", "label": "Docs Abertos" })).await;
@@ -30,6 +31,11 @@ async fn a_remote_mcp_server_becomes_a_connection_whose_tools_every_run_gets() {
     assert_eq!(done["connection"]["label"], "Docs Abertos");
     assert_eq!(done["connection"]["capabilities"], json!(["mcp"]));
     let id = done["connection"]["id"].as_str().expect("id");
+    let kept = json!({ "url": "https://open.test/mcp", "label": "Docs Abertos" });
+    assert_eq!(done["connection"]["fields"], kept);
+    let listed = world.get("/api/connections").await;
+    let held = listed["connections"].as_array().into_iter().flatten().find(|held| held["id"] == id);
+    assert_eq!(held.map(|held| &held["fields"]), Some(&kept), "a reconnection starts from what was entered");
     let record = world.store.connection(id).expect("store").expect("record");
     assert_eq!(record.settings["url"], "https://open.test/mcp");
     let call = json!({ "action": "mcp.tools", "args": {} });

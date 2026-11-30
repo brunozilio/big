@@ -431,7 +431,7 @@ impl Provider for Web {
 
     fn alternatives(&self, language: domain::Language) -> Vec<AlternateAuth> {
         let token = TokenField::new("token", "API token", "Gere o token.", true);
-        let site = TokenField::setting("site", "Site", "").filled("web.test");
+        let site = TokenField { recalled: true, ..TokenField::setting("site", "Site", "").filled("web.test") };
         let service = AlternateAuth {
             key: "service_login".into(),
             label: "Entrar com a conta de serviço".into(),

@@ -1,4 +1,4 @@
-import { type ConfigSchema, type Creds, type Language, classOf, connect, fail, missing, pick, setting, tokenField, unknownAction } from "sdk/connectors/index.ts";
+import { type ConfigSchema, type Creds, type Language, classOf, connect, fail, missing, namingField, pick, recalledField, setting, tokenField, unknownAction } from "sdk/connectors/index.ts";
 import { mcp } from "sdk/connectors/contracts.ts";
 
 export const URL_FIELD = "url";
@@ -50,6 +50,7 @@ export function presentation({ language }: { language: Language }) {
     site: pick(language, "the MCP server", "del servidor MCP", "do servidor MCP"),
     choose_title: pick(language, "MCP server", "Servidor MCP", "Servidor MCP"),
     custom: true,
+    account_description: pick(language, "Custom", "Personalizado", "Customizado"),
   };
 }
 
@@ -65,7 +66,7 @@ export const signIn = {
       "Los agentes ven las herramientas como mcp__nombre__herramienta.",
       "Os agentes veem as ferramentas como mcp__nome__ferramenta.",
     );
-    return [tokenField(URL_FIELD, address, example, false), tokenField(LABEL, name, help, false)];
+    return [recalledField(tokenField(URL_FIELD, address, example, false)), namingField(tokenField(LABEL, name, help, false))];
   },
   forFields: ({ fields, language }, ctx) => ({ state: { server: enteredUrl(ctx, fields, language) } }),
   withoutSignIn({ state }: { state: State }, ctx) {

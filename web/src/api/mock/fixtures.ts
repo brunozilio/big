@@ -84,7 +84,7 @@ export const providers = (): MockProvider[] => [
     }],
   },
   {
-    key: 'mcp', name: say('mcpName'), group: 'customization', custom: true, description: say('mcpDescription'), logo: MCP_LOGO, button: say('connect'), site: say('siteMcp'), signIn: 'oauth', multiple: true, capabilities: ['mcp'], accounts: [],
+    key: 'mcp', name: say('mcpName'), group: 'customization', custom: true, accountDescription: say('mcpAccount'), description: say('mcpDescription'), logo: MCP_LOGO, button: say('connect'), site: say('siteMcp'), signIn: 'oauth', multiple: true, capabilities: ['mcp'], accounts: [],
     fields: [
       { name: 'url', label: say('mcpUrl'), kind: 'text', mono: true, help: say('mcpUrlHelp') },
       { name: 'label', label: say('name'), kind: 'text', mono: true, help: say('mcpNameHelp') },
@@ -115,6 +115,8 @@ export const initialConnections = (): ConnectionState[] => [
   { id: 'c-copilot', provider: 'copilot', label: 'Copilot Business', account: 'Copilot Business · acme', capabilities: ['ai'], status: 'error' },
   { id: 'c-grok-api', provider: 'grok', label: 'xAI API', account: 'API key · acme', capabilities: ['ai'], way: 'api' },
   { id: 'c-kiro', provider: 'kiro', label: 'Kiro', account: 'Kiro Pro · bruno@acme.com.br', capabilities: ['ai'], status: 'blocked', reason: say('personalNotUsed', { name: 'Kiro' }) },
+  { id: 'c-mcp', provider: 'mcp', label: 'Linear', account: 'Linear', capabilities: ['mcp'], fields: { url: 'https://mcp.linear.app/mcp', label: 'Linear' } },
+  { id: 'c-mcp-docs', provider: 'mcp', label: 'Docs', account: 'Docs', capabilities: ['mcp'], status: 'error', fields: { url: 'http://localhost:9/mcp', label: 'Docs' } },
 ]
 
 export const NEED_PROVIDER: Record<Need, string> = { ai: 'claude', tracker: 'jira', code: 'github', cloud: 'deployment', security: 'veracode', quality: 'sonar' }

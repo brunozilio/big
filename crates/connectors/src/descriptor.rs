@@ -229,6 +229,10 @@ pub struct TokenField {
     pub placeholder: String,
     #[serde(default)]
     pub optional: bool,
+    #[serde(default)]
+    pub names: bool,
+    #[serde(default)]
+    pub recalled: bool,
 }
 
 impl TokenField {
@@ -242,6 +246,8 @@ impl TokenField {
             value: String::new(),
             placeholder: String::new(),
             optional: false,
+            names: false,
+            recalled: false,
         }
     }
 
@@ -314,6 +320,7 @@ pub struct Presentation {
     pub choose_title: String,
     pub hidden: bool,
     pub custom: bool,
+    pub account_description: String,
     pub bindings: Vec<BindingSpec>,
     pub capability_labels: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

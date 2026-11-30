@@ -73,7 +73,7 @@ export interface SimItem {
   triage?: Triage | null
 }
 
-export interface ConnectionState { id: string; provider: string; label: string; account: string; capabilities: string[]; status?: 'ok' | 'error' | 'blocked'; reason?: string; way?: 'subscription' | 'api' }
+export interface ConnectionState { id: string; provider: string; label: string; account: string; capabilities: string[]; status?: 'ok' | 'error' | 'blocked'; reason?: string; fields?: Record<string, string>; way?: 'subscription' | 'api' }
 
 export const store = { clock: 0, items: [] as SimItem[], connections: [] as ConnectionState[] }
 
@@ -449,7 +449,9 @@ export function createItem(text: string, issueKey: string | null, model: string,
 }
 
 export function connect(c: ConnectionState) {
-  store.connections.push(c)
+  const at = store.connections.findIndex((held) => held.id === c.id)
+  if (at >= 0) store.connections[at] = c
+  else store.connections.push(c)
   store.items.forEach((it) => {
     if (isBlocked(it) && hasNeed(STEPS[it.cur].needs)) startStep(it, it.cur)
   })

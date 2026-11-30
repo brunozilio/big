@@ -634,5 +634,5 @@ async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOpt
         health.reconnected(&ConnectionId::from(id.as_str()));
     }
     crate::connections::announce(shared);
-    Stage::Done(crate::connections::record_json(&record, "ok"))
+    Stage::Done(crate::connections::record_json(shared, &record, "ok", &flow.owner))
 }

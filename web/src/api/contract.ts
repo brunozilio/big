@@ -717,6 +717,7 @@ export interface Provider {
   label?: string
   ai?: boolean
   custom?: boolean
+  accountDescription?: string | null
   bindings?: BindingSpec[]
   picks?: PickSpec[]
 }
@@ -758,6 +759,7 @@ export interface Connection {
   capabilities: string[]
   status: 'ok' | 'error' | 'blocked'
   reason?: string
+  fields?: Record<string, string>
 }
 
 export interface Connections {

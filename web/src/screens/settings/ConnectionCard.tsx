@@ -33,9 +33,8 @@ function CardStatus({ accounts, onConnect }: { accounts: Connection[]; onConnect
 }
 
 export function ConnectionCard({ provider: p, accounts, account, onConnect }: { provider: Provider; accounts: Connection[]; account?: Connection; onConnect: OnConnect }) {
-  const t = useT()
   const title = account ? account.label : p.name
-  const hint = account ? t('settings.custom') : p.description
+  const hint = account ? accountDescription(p, account) : p.description
   const open = () => onConnect(p.key, account?.id)
   return (
     <div role="button" tabIndex={0} data-provider={p.key} data-account={account?.id} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} className="flex h-14 cursor-pointer items-center gap-3 rounded-card bg-surface px-3 shadow-card transition-shadow hover:shadow-pop">
@@ -47,6 +46,10 @@ export function ConnectionCard({ provider: p, accounts, account, onConnect }: { 
       <CardStatus accounts={accounts} onConnect={open} />
     </div>
   )
+}
+
+export function accountDescription(provider: Provider, account: Connection) {
+  return provider.accountDescription || account.account || provider.description
 }
 
 export function accountsOf(provider: Provider, connections: Connection[]) {

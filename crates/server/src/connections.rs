@@ -7,7 +7,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Json};
 use connectors::{AuthSpec, Presentation, ProviderDescriptor, SettingsSink, TokenField};
 use domain::Language;
-use domain::connection::ConnectionId;
+use domain::connection::{ConnectionId, ProviderKey};
 use domain::principal::Principal;
 use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
@@ -39,13 +39,22 @@ fn fields_of(fields: &[TokenField]) -> Value {
     Value::Array(fields)
 }
 
-fn sign_in_of(auth: &AuthSpec, language: Language) -> (&'static str, Value) {
+fn auth_fields(auth: &AuthSpec, language: Language) -> Vec<TokenField> {
     match auth {
-        AuthSpec::Loopback(sign_in) => ("oauth", fields_of(&sign_in.0.fields(language))),
-        AuthSpec::Device(_) => ("device", json!([])),
-        AuthSpec::Steps(sign_in) => ("device", fields_of(&sign_in.0.fields(language))),
-        AuthSpec::Token(spec) => ("token", fields_of(&spec.fields)),
+        AuthSpec::Loopback(sign_in) => sign_in.0.fields(language),
+        AuthSpec::Device(_) => Vec::new(),
+        AuthSpec::Steps(sign_in) => sign_in.0.fields(language),
+        AuthSpec::Token(spec) => spec.fields.clone(),
     }
+}
+
+fn sign_in_of(auth: &AuthSpec, language: Language) -> (&'static str, Value) {
+    let kind = match auth {
+        AuthSpec::Loopback(_) => "oauth",
+        AuthSpec::Device(_) | AuthSpec::Steps(_) => "device",
+        AuthSpec::Token(_) => "token",
+    };
+    (kind, fields_of(&auth_fields(auth, language)))
 }
 
 fn said_with(shared: &Shared, english: &str, spanish: &str, portuguese: &str, name: &str) -> String {
@@ -130,6 +139,7 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
         "alternatives": alternatives, "offers": offers_of(shared, descriptor, &look, &first),
         "bindings": look.bindings,
         "custom": look.custom,
+        "accountDescription": (!look.account_description.is_empty()).then_some(&look.account_description),
         "picks": picks_of(shared, descriptor, &look),
     });
     if let Some(method) = first.method {
@@ -139,11 +149,39 @@ fn provider_json(shared: &Shared, descriptor: &ProviderDescriptor) -> Option<Val
     Some(provider)
 }
 
-pub fn record_json(record: &ConnectionRecord, status: &str) -> Value {
-    json!({
+fn declared_fields(shared: &Shared, provider: &str) -> Vec<TokenField> {
+    let Ok(descriptor) = shared.backend.connectors.descriptor(&ProviderKey::from(provider)) else { return Vec::new() };
+    ways_of(shared, descriptor).iter().flat_map(|way| auth_fields(&way.auth, shared.language())).collect()
+}
+
+fn recalled(declared: &[TokenField], record: &ConnectionRecord) -> serde_json::Map<String, Value> {
+    let hidden = |name: &str| declared.iter().any(|field| field.secret && field.name == name);
+    let kept = declared.iter().filter(|field| !hidden(&field.name)).filter_map(|field| {
+        let value = if field.names {
+            Some(record.label.as_str())
+        } else if field.recalled {
+            record.settings[&field.name].as_str()
+        } else {
+            None
+        };
+        value.filter(|value| !value.is_empty()).map(|value| (field.name.clone(), json!(value)))
+    });
+    kept.collect()
+}
+
+pub fn record_json(shared: &Shared, record: &ConnectionRecord, status: &str, viewer: &str) -> Value {
+    let theirs = shared.backend.store.owns(store::ownership::CONNECTION, &record.id, viewer).unwrap_or(false);
+    let mut told = json!({
         "id": record.id, "provider": record.provider, "label": record.label,
         "account": record.account.clone().unwrap_or_default(), "capabilities": record.capabilities, "status": status,
-    })
+    });
+    if theirs {
+        let fields = recalled(&declared_fields(shared, &record.provider), record);
+        if !fields.is_empty() {
+            told["fields"] = Value::Object(fields);
+        }
+    }
+    told
 }
 
 fn status(shared: &Shared, record: &ConnectionRecord, lapsed: &BTreeSet<ConnectionId>) -> &'static str {
@@ -171,7 +209,7 @@ pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
     let records = shared.backend.store.connections_of(owner)?;
     let lapsed = connectors.keeper().lapsed();
     let mut connections: Vec<Value> =
-        records.iter().map(|record| record_json(record, status(shared, record, &lapsed))).collect();
+        records.iter().map(|record| record_json(shared, record, status(shared, record, &lapsed), owner)).collect();
     connections.extend(ai.iter().flat_map(|summary| crate::ai::connections_of(summary, shared.language())));
     let kinds = orchestrator::kinds::listed(shared.language());
     let fields = orchestrator::kinds::fields(shared.language());
@@ -322,5 +360,33 @@ impl SettingsSink for StoredSettings {
         if let Err(error) = self.0.save_connection(&record) {
             tracing::warn!(%error, connection = %connection, "the settings learned for a connection could not be kept");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_the_connector_declares_is_recalled_and_a_secret_never_is() {
+        let field = |name: &str, secret: bool| TokenField { recalled: true, ..TokenField::new(name, name, "", secret) };
+        let declared = [
+            TokenField { names: true, ..TokenField::new("title", "", "", false) },
+            field("address", false),
+            field("token", true),
+            field("key", false),
+            field("key", true),
+            TokenField::setting("site", "", ""),
+        ];
+        let settings = json!({ "address": "https://a.test", "token": "t", "key": "k", "site": "eu", "title": "other" });
+        let record = ConnectionRecord {
+            id: "c1".into(),
+            provider: "x".into(),
+            label: "Mine".into(),
+            account: None,
+            capabilities: Vec::new(),
+            settings,
+        };
+        assert_eq!(Value::Object(recalled(&declared, &record)), json!({ "title": "Mine", "address": "https://a.test" }));
     }
 }

@@ -101,6 +101,27 @@ async fn a_team_connection_is_seen_by_its_members_and_hidden_from_the_others() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_was_entered_to_connect_is_told_to_its_owner_and_not_to_the_other_members() {
+    let world = team_world().await;
+    let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
+    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
+    world.store.set_member("a", &UserId("ana".into()), TeamRole::Member).expect("member");
+    for (id, owner) in [("own", "ana"), ("shared", "team:a")] {
+        let settings = json!({ "site": "eu.test", "token": "k1" });
+        let record = ConnectionRecord { provider: "web".to_owned(), settings, ..connection(id) };
+        world.store.save_connection(&record).expect("saved");
+        world.store.set_owner(CONNECTION, id, owner).expect("owned");
+    }
+    let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
+    let fields = |id: &str| {
+        let held = listed["connections"].as_array().into_iter().flatten().find(|held| held["id"] == id);
+        held.map(|held| held["fields"].clone())
+    };
+    assert_eq!(fields("own"), Some(json!({ "site": "eu.test" })), "{listed}");
+    assert_eq!(fields("shared"), Some(Value::Null), "{listed}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administrator_sets_it() {
     let world = team_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));

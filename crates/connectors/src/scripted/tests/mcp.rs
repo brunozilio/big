@@ -39,12 +39,15 @@ fn entered(fields: Value) -> Result<Loopback, String> {
 
 #[test]
 fn the_person_enters_the_server_address_and_a_name_and_only_safe_addresses_pass() {
-    let names: Vec<String> = generic().0.fields(Language::Portuguese).into_iter().map(|field| field.name).collect();
-    assert_eq!(names, ["url", "label"]);
+    let fields = generic().0.fields(Language::Portuguese);
+    let declared: Vec<(&str, bool, bool)> =
+        fields.iter().map(|field| (field.name.as_str(), field.names, field.recalled)).collect();
+    assert_eq!(declared, [("url", false, true), ("label", true, false)]);
     assert_eq!(loaded("mcp").descriptor().key.0, "mcp");
     assert_eq!(loaded("mcp").descriptor().capabilities, vec![Capability::from("mcp")]);
     let look = loaded("mcp").presentation(Language::Portuguese);
     assert!(look.custom && !look.hidden, "{look:?}");
+    assert_eq!(look.account_description, "Customizado");
     assert!(entered(json!({})).is_err());
     assert!(entered(json!({ "url": "http://tools.test/mcp" })).is_err());
     assert!(entered(json!({ "url": "http://localhost:3000/mcp" })).is_ok());

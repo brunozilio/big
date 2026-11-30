@@ -10,6 +10,7 @@ import { Icon } from '@/ui/icon'
 import { tweenClose } from '@/ui/motion'
 import { Dialog } from '@/ui/overlay'
 import { type T, useLanguage, useT } from '@/i18n'
+import { accountDescription } from './ConnectionCard'
 import {
   AccountChoice,
   BrowserWait,
@@ -211,8 +212,8 @@ export function ConnectDialog({ provider: key, account: accountId, resume, onClo
   const signIn = useSignIn(provider, way, fields, resume ?? null, onClose)
   useEffect(() => setMethod(null), [key])
   useEffect(() => {
-    setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, f.value ?? (f.name === 'label' ? account?.label : undefined) ?? ''])))
-  }, [way?.fields, account?.label])
+    setFields(Object.fromEntries((way?.fields ?? []).map((f) => [f.name, account?.fields?.[f.name] ?? f.value ?? ''])))
+  }, [way?.fields, account?.id])
   const ready = !way?.fields.some((f) => !f.optional && !fields[f.name]?.trim())
   const primary = way ? primaryOf(signIn, way, ready, account ? [account] : listed, onClose, t) : null
   const held = account && signIn.step.kind === 'start' ? account : null
@@ -256,7 +257,7 @@ export function ConnectDialog({ provider: key, account: accountId, resume, onClo
     <Dialog open={!!provider && !gone} onOpenChange={(o) => !o && !signIn.busy && onClose()} title={settled ? t('settings.connected') : provider ? t('settings.signIn_title', { name: account?.label ?? provider.name }) : ''} footer={footer}>
       {provider && way && (
         <div className={cn('flex flex-col gap-4', !settled && 'min-h-[242px]')}>
-          <ConnectHeader logo={provider.logo} name={account?.label ?? provider.name} description={account ? t('settings.custom') : provider.description} />
+          <ConnectHeader logo={provider.logo} name={account?.label ?? provider.name} description={account ? accountDescription(provider, account) : provider.description} />
           {settled ? held.reason && <p className="text-sm text-muted">{held.reason}</p> : (
             <motion.div key={`${signIn.step.kind}-${method ?? ''}`} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={tweenClose}>
               <Body signIn={signIn} way={way} accounts={listed} fields={fields} onField={(name, value) => setFields((v) => ({ ...v, [name]: value }))} toggle={toggle} />

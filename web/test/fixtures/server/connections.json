@@ -15,6 +15,7 @@
   ],
   "providers": [
     {
+      "accountDescription": null,
       "alternatives": [],
       "bindings": [],
       "button": "Entrar com Fake",
@@ -140,6 +141,7 @@
       "site": "do Fake"
     },
     {
+      "accountDescription": null,
       "alternatives": [],
       "bindings": [
         {
@@ -212,6 +214,7 @@
       "site": "do Picky"
     },
     {
+      "accountDescription": null,
       "alternatives": [
         {
           "button": "Conectar",
@@ -371,6 +374,7 @@
       "site": "do Web"
     },
     {
+      "accountDescription": null,
       "alternatives": [],
       "bindings": [],
       "button": "Entrar com Handoff",
@@ -420,6 +424,7 @@
       "site": "do Handoff"
     },
     {
+      "accountDescription": "Customizado",
       "alternatives": [],
       "bindings": [],
       "button": "Conectar",

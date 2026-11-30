@@ -234,7 +234,9 @@ export function mockApi(options: MockOptions = {}): Api {
     const n = store.connections.filter((c) => c.provider === f.provider).length
     const named = f.fields.label?.trim() || (f.provider === 'mcp' ? mcpServer(f.fields).host : '')
     const label = option?.label ?? (named || p?.name || f.provider)
-    const c = { id: `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [], ...(f.pasted && p?.capabilities.includes('ai') ? { way: 'api' as const } : {}) }
+    const held = p?.custom ? store.connections.find((c) => c.provider === f.provider && c.label === label) : undefined
+    const entered = p?.custom ? { fields: Object.fromEntries(p.fields.filter((field) => !field.secret).map((field) => [field.name, f.fields[field.name] || (field.name === 'label' ? label : '')])) } : {}
+    const c = { id: held?.id ?? `c-${f.provider}${n ? `-${n + 1}` : ''}`, provider: f.provider, label, account: option ? `${option.label} · ${option.detail}` : named || (p?.accounts[0] ?? ''), capabilities: p?.capabilities ?? [], ...entered, ...(f.pasted && p?.capabilities.includes('ai') ? { way: 'api' as const } : {}) }
     connect(c)
     publish({ type: 'connections', connections: wireConnections() })
     const { way: _w, ...shown } = c
