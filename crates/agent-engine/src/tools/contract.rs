@@ -31,10 +31,10 @@ pub(crate) fn quick_in(
     loaded.run(call, Arc::new(Quiet), stop)
 }
 
-pub fn effects(value: &Value, workspace: &Workspace) -> Result<Vec<Effect>, String> {
+pub fn effects(value: &Value, workspace: &Workspace, plugin: Option<&str>) -> Result<Vec<Effect>, String> {
     match value {
         Value::Null => Ok(Vec::new()),
-        Value::Array(list) => list.iter().filter_map(|entry| effect(entry, workspace).transpose()).collect(),
+        Value::Array(list) => list.iter().filter_map(|entry| effect(entry, workspace, plugin).transpose()).collect(),
         other => Err(format!("effects must be a list, not {other}")),
     }
 }
@@ -49,11 +49,31 @@ fn spawned(kind: &str) -> Result<SpawnKind, String> {
     }
 }
 
-fn install(value: &Value, workspace: &Workspace) -> Result<Option<Effect>, String> {
-    let field = |name: &str| {
-        value.get(name).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("install.{name} must be a string"))
-    };
-    let (plugin, name, what) = (field("plugin")?, field("name")?, field("what")?);
+struct Changed {
+    plugin: String,
+    name: String,
+    what: Option<String>,
+}
+
+fn changed(effect: &str, value: &Value, workspace: &Workspace, plugin: Option<&str>) -> Result<Changed, String> {
+    let name = value.get("name").and_then(Value::as_str).ok_or_else(|| format!("{effect}.name must be a string"))?;
+    let named = value.get("plugin").and_then(Value::as_str);
+    let plugin = super::host::owner::owned(plugin, named).map_err(|why| format!("{effect}: {why}"))?;
+    let language = workspace.language.unwrap_or(domain::Language::English);
+    let what = value.get("what").and_then(|what| super::install_texts::said(what, language));
+    Ok(Changed { plugin: plugin.to_owned(), name: name.to_owned(), what })
+}
+
+fn uninstall(value: &Value, workspace: &Workspace, plugin: Option<&str>) -> Result<Effect, String> {
+    let Changed { plugin, name, what } = changed("uninstall", value, workspace, plugin)?;
+    let language = workspace.language.unwrap_or(domain::Language::English);
+    let what = super::install_texts::removal(language, &plugin, &name, what.as_deref());
+    Ok(Effect::Uninstall { plugin, name, what })
+}
+
+fn install(value: &Value, workspace: &Workspace, plugin: Option<&str>) -> Result<Option<Effect>, String> {
+    let Changed { plugin, name, what } = changed("install", value, workspace, plugin)?;
+    let what = what.ok_or("install.what must be a text, or texts by language")?;
     let listed = |key: &str| -> Vec<String> {
         let found = value.get("unless").and_then(|unless| unless.get(key)).and_then(Value::as_array);
         found.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
@@ -70,7 +90,7 @@ fn install(value: &Value, workspace: &Workspace) -> Result<Option<Effect>, Strin
     Ok(Some(Effect::Install { plugin, name, what }))
 }
 
-fn effect(entry: &Value, workspace: &Workspace) -> Result<Option<Effect>, String> {
+fn effect(entry: &Value, workspace: &Workspace, plugin: Option<&str>) -> Result<Option<Effect>, String> {
     let fields = entry.as_object().filter(|fields| fields.len() == 1);
     let (key, value) = fields
         .and_then(|fields| fields.iter().next())
@@ -97,7 +117,8 @@ fn effect(entry: &Value, workspace: &Workspace) -> Result<Option<Effect>, String
         "session" => Effect::Session { to: text()? },
         "resource" => Effect::Resource { server: field("server")?, uri: field("uri")? },
         "remote" => Effect::Remote { server: text()? },
-        "install" => return install(value, workspace),
+        "install" => return install(value, workspace, plugin),
+        "uninstall" => return uninstall(value, workspace, plugin).map(Some),
         other => return Err(format!("{other} is not an effect")),
     }))
 }
@@ -164,6 +185,7 @@ mod tests {
         let read = effects(
             &json!([{ "read": "a.txt" }, { "exec": "ls" }, { "spawn": "agent" }, { "net": null }, { "edits": true }]),
             &workspace,
+            None,
         )
         .expect("effects");
         assert_eq!(read.len(), 5);
@@ -172,10 +194,10 @@ mod tests {
         assert_eq!(read[2], Effect::Spawn(SpawnKind::Agent));
         assert_eq!(read[3], Effect::Net { host: None });
         assert_eq!(read[4], Effect::Declared(Declared::Edits));
-        assert_eq!(effects(&Value::Null, &workspace), Ok(Vec::new()));
-        assert!(effects(&json!([{ "teleport": 1 }]), &workspace).is_err());
-        assert!(effects(&json!([{ "read": "a", "write": "b" }]), &workspace).is_err());
-        assert!(effects(&json!("read"), &workspace).is_err());
+        assert_eq!(effects(&Value::Null, &workspace, None), Ok(Vec::new()));
+        assert!(effects(&json!([{ "teleport": 1 }]), &workspace, None).is_err());
+        assert!(effects(&json!([{ "read": "a", "write": "b" }]), &workspace, None).is_err());
+        assert!(effects(&json!("read"), &workspace, None).is_err());
     }
 
     #[test]

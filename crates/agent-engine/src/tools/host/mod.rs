@@ -12,8 +12,10 @@ mod install;
 mod mcp;
 mod media;
 mod observer;
+mod own_server;
+pub(crate) mod owner;
 mod proc;
-mod process;
+pub(crate) mod process;
 mod schema;
 mod search;
 mod session;
@@ -23,6 +25,7 @@ mod worklog;
 use serde_json::Value;
 
 pub use fence::Fence;
+pub use owner::Owner;
 
 use super::Workspace;
 
@@ -84,7 +87,10 @@ pub fn call(reach: &Reach<'_>, function: &str, arguments: &Value) -> Result<Valu
 pub fn run_alone(script: &super::script_tool::ScriptTool, input: &Value, workspace: &Workspace) -> super::Outcome {
     let effects = super::Tool::effects(script, input, workspace);
     let streams = crate::model::script_http::Streams::default();
-    let reach = Reach { workspace, fence: Fence::of(&effects), streams: Some(&streams), deadline: None };
+    let path = script.shown_path();
+    let plugin = crate::plugins::owner_of(workspace, script);
+    let fence = Fence::of(&effects).owned_by(Owner::of(plugin.as_deref(), &path));
+    let reach = Reach { workspace, fence, streams: Some(&streams), deadline: None };
     let data = super::script_tool::quick_data(workspace);
     let stop = workspace.stop.flag();
     let loaded = match script.loaded() {

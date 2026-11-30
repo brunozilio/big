@@ -51,6 +51,7 @@ pub enum Effect {
     Operation(Operation),
     Declared(Declared),
     Install { plugin: String, name: String, what: String },
+    Uninstall { plugin: String, name: String, what: String },
     Memory(super::MemoryAccess),
 }
 
@@ -78,8 +79,13 @@ impl Effect {
             | Self::Resource { .. }
             | Self::Remote { .. }
             | Self::Install { .. }
+            | Self::Uninstall { .. }
             | Self::Declared(Declared::Executes) => true,
         }
+    }
+
+    pub fn asked_every_time(&self) -> bool {
+        matches!(self, Self::Uninstall { .. })
     }
 
     pub fn changes_files(&self) -> bool {

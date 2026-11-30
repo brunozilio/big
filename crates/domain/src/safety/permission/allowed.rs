@@ -252,7 +252,8 @@ impl Allowed {
     }
 
     pub fn covers(&self, call: &Call<'_>) -> bool {
-        self.tool_is(call.tool, Behavior::Allow) || call.effects.iter().all(|effect| self.effect_allowed(effect))
+        let whole = self.tool_is(call.tool, Behavior::Allow) && !call.effects.iter().any(Effect::asked_every_time);
+        whole || call.effects.iter().all(|effect| self.effect_allowed(effect))
     }
 
     pub fn verdict(&self, call: &Call<'_>) -> Option<Behavior> {
@@ -267,6 +268,9 @@ impl Allowed {
 
     pub fn learned(call: &Call<'_>) -> Vec<Grant> {
         let mut learned = Vec::new();
+        if call.effects.iter().any(Effect::asked_every_time) {
+            return learned;
+        }
         let mut whole_tool = false;
         for effect in call.effects.iter().filter(|effect| effect.acts()) {
             match effect {

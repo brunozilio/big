@@ -5,6 +5,7 @@ pub(crate) mod conversation_key;
 pub mod binary;
 pub mod fetch;
 pub mod framing;
+pub mod here_http;
 pub mod http;
 pub mod intent;
 pub mod pooled;

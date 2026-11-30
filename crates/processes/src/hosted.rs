@@ -4,6 +4,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::install::{Installs, Listed, Status, Step, Wanted};
+use super::pool::{Found, Pool};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -33,7 +34,46 @@ pub fn which_asked(arguments: &Value) -> Value {
     super::process::which(command).map_or(Value::Null, |found| json!(found))
 }
 
+pub const INSTALL_CALLS: [&str; 5] = ["folder", "list", "status", "run", "remove"];
+
+pub fn listed_processes(pool: &Pool, prefixes: &[&str]) -> Value {
+    let found = prefixes.iter().flat_map(|prefix| pool.list_under(prefix).into_iter().map(|found| process_shown(&found, prefix)));
+    Value::Array(found.collect())
+}
+
+fn process_shown(found: &Found, prefix: &str) -> Value {
+    json!({
+        "key": found.key.strip_prefix(prefix).unwrap_or(&found.key),
+        "state": found.status.name(),
+        "busy": found.used.is_some_and(|used| used.busy),
+        "unusedMs": found.used.map(|used| u64::try_from(used.unused.as_millis()).unwrap_or(u64::MAX)),
+        "port": found.used.and_then(|used| used.port),
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Stopping<'a> {
+    pub keys: &'a [&'a str],
+    pub most: Duration,
+    pub stop: &'a AtomicBool,
+}
+
+pub fn stop_call(pool: &Pool, arguments: &Value, stopping: &Stopping<'_>) -> Value {
+    let given = |name: &str| arguments.get(name).and_then(Value::as_u64).map(Duration::from_millis);
+    let Some(unused) = given("unusedMs") else {
+        stopping.keys.iter().for_each(|key| pool.stop(key));
+        return json!(true);
+    };
+    let wait = given("waitMs").unwrap_or_default().min(stopping.most);
+    let deadline = std::time::Instant::now() + wait;
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
+    json!(stopping.keys.iter().all(|key| pool.stop_unused(key, unused, left(), stopping.stop)))
+}
+
 pub fn install_call(installs: &Installs, call: &str, arguments: &Value, asked: &Asked<'_>) -> Result<Value, String> {
+    if !INSTALL_CALLS.contains(&call) {
+        return Err(format!("ctx.install.{call} is not a function"));
+    }
     let plugin = asked.plugin;
     let wanted = || -> Result<Wanted<'_>, String> {
         Ok(Wanted { plugin, name: text(arguments, "name")?, program: text(arguments, "program")? })

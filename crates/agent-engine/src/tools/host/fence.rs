@@ -1,15 +1,26 @@
 use std::path::Path;
 
+use super::Owner;
 use crate::tools::{Declared, Effect};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Fence<'a> {
     effects: &'a [Effect],
+    owner: Owner<'a>,
 }
 
 impl<'a> Fence<'a> {
     pub fn of(effects: &'a [Effect]) -> Self {
-        Self { effects }
+        Self { effects, owner: Owner::Nobody }
+    }
+
+    #[must_use]
+    pub fn owned_by(self, owner: Owner<'a>) -> Self {
+        Self { owner, ..self }
+    }
+
+    pub fn owner(&self) -> Owner<'a> {
+        self.owner
     }
 
     fn anything(&self) -> bool {
@@ -51,6 +62,12 @@ impl<'a> Fence<'a> {
     pub fn installs(&self, plugin: &str, name: &str) -> bool {
         self.effects.iter().any(|effect| {
             matches!(effect, Effect::Install { plugin: declared, name: named, .. } if declared == plugin && named == name)
+        })
+    }
+
+    pub fn removes(&self, plugin: &str, name: &str) -> bool {
+        self.effects.iter().any(|effect| {
+            matches!(effect, Effect::Uninstall { plugin: declared, name: named, .. } if declared == plugin && named == name)
         })
     }
 

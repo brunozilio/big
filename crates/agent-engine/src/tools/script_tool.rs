@@ -294,6 +294,7 @@ pub struct ScriptTool {
     pub skills: Vec<super::skill::FoundSkill>,
     pub interceptors: Vec<crate::intercept::Interceptor>,
     pub profile: Option<Profile>,
+    pub plugin: Option<String>,
 }
 
 pub fn profile_of(shown: &str, spec: &Value) -> Result<Option<Profile>, String> {
@@ -357,6 +358,7 @@ pub(crate) fn parse_source(path: &Path, source: String, trusted: bool) -> Result
         skills: Vec::new(),
         interceptors,
         profile,
+        plugin: spec["plugin"].as_str().map(str::to_owned),
     })
 }
 
@@ -482,12 +484,15 @@ impl ScriptTool {
 }
 
 impl ScriptTool {
-    fn installing_first(&self, input: &Value, workspace: &Workspace) -> Option<String> {
-        let what = Tool::effects(self, input, workspace).into_iter().find_map(|effect| match effect {
-            Effect::Install { what, .. } => Some(what),
-            _ => None,
-        })?;
-        Some(format!("First {what}\nthen {}", Tool::summary(self, input)))
+    fn with_changes_first(&self, input: &Value, workspace: &Workspace, shown: Option<String>) -> Option<String> {
+        let effects = Tool::effects(self, input, workspace);
+        let language = workspace.language.unwrap_or(domain::Language::English);
+        let changes = super::install_texts::changes(&effects);
+        if changes.is_empty() {
+            return shown;
+        }
+        let summary = shown.unwrap_or_else(|| Tool::summary(self, input));
+        Some(super::install_texts::first(language, &changes, &summary))
     }
 }
 
@@ -516,7 +521,10 @@ impl Tool for ScriptTool {
         let data = quick_data(workspace);
         let found = self
             .quick("effects", std::slice::from_ref(input), &data)
-            .and_then(|value| super::contract::effects(&value, workspace));
+            .and_then(|value| {
+                let plugin = crate::plugins::owner_of(workspace, self);
+                super::contract::effects(&value, workspace, plugin.as_deref())
+            });
         found.unwrap_or_else(|error| {
             tracing::warn!(%error, tool = %self.spec.name, "a tool's effects do not read; it is asked about");
             vec![Effect::Declared(Declared::Executes)]
@@ -537,11 +545,12 @@ impl Tool for ScriptTool {
 
     fn shown(&self, input: &Value, workspace: &Workspace) -> Option<String> {
         if !self.exports.shown {
-            return self.installing_first(input, workspace);
+            return self.with_changes_first(input, workspace, None);
         }
         let data = serde_json::json!({ "cwd": workspace.cwd.display().to_string() });
         let shown = self.quick("shown", std::slice::from_ref(input), &data);
-        shown.ok().and_then(|value| value.as_str().map(str::to_owned))
+        let shown = shown.ok().and_then(|value| value.as_str().map(str::to_owned));
+        self.with_changes_first(input, workspace, shown)
     }
 
     fn offered(&self, workspace: &Workspace) -> bool {

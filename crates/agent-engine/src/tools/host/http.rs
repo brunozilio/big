@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{Reach, text};
+use super::{Reach, own_server, text};
 use crate::model::http::{Http, reason};
 use crate::model::{CancellationToken, ModelError};
 use crate::tools::Workspace;
@@ -41,15 +41,19 @@ fn reading(workspace: &Workspace) -> Value {
 }
 
 fn fetch(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
-    let url = guard::secure(text(arguments, "url")?);
-    reach.fence.reaches(&domain::site::site(&url).unwrap_or_default())?;
-    let Some(web) = &reach.workspace.services.network else {
-        return Err(guard::refusal_by_name(&url).unwrap_or_else(|| "The web is not available to this run.".into()));
-    };
+    let asked = text(arguments, "url")?;
     let mut headers = vec![("User-Agent".to_owned(), brand::web::USER_AGENT.get().to_owned())];
     if let Some(accept) = arguments.get("accept").and_then(Value::as_str) {
         headers.push(("Accept".to_owned(), accept.to_owned()));
     }
+    if let Some(own) = own_server::own(reach, asked) {
+        return own_server::fetch(reach, own, &headers);
+    }
+    let url = guard::secure(asked);
+    reach.fence.reaches(&domain::site::site(&url).unwrap_or_default())?;
+    let Some(web) = &reach.workspace.services.network else {
+        return Err(guard::refusal_by_name(&url).unwrap_or_else(|| "The web is not available to this run.".into()));
+    };
     let cancel = reach.workspace.stop.token();
     under(cancel, fetched(&*web.0, &url, &headers, cancel))
 }
@@ -79,7 +83,14 @@ async fn fetched(
 fn scripted(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
     let streams = reach.streams.ok_or_else(|| format!("ctx.{SPACE}.{name} is not available here"))?;
     let mut arguments = arguments.clone();
+    if name.ends_with(".next") || name.ends_with(".close") {
+        return own_server::scripted(reach, streams, name, &arguments);
+    }
     if let Some(url) = arguments.get("url").and_then(Value::as_str) {
+        if let Some(own) = own_server::own(reach, url) {
+            arguments["url"] = Value::String(own);
+            return own_server::scripted(reach, streams, name, &arguments);
+        }
         let url = guard::secure(url);
         reach.fence.reaches(&domain::site::site(&url).unwrap_or_default())?;
         arguments["url"] = Value::String(url);

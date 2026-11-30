@@ -115,6 +115,20 @@ impl Status {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Use {
+    pub busy: bool,
+    pub unused: Duration,
+    pub port: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub key: String,
+    pub status: Status,
+    pub used: Option<Use>,
+}
+
 #[derive(Debug)]
 pub enum Opened {
     Ready { process: Arc<Process>, started: bool, opened: Vec<Value> },
@@ -127,7 +141,7 @@ impl Pool {
         let slot = self.slot(key)?;
         let deadline = Instant::now() + wait;
         let mut started = false;
-        let mut state = slot.state.lock().map_err(|_| format!("{key} is unavailable"))?;
+        let mut state = slot.state.lock().map_err(|_| format!("{} is unavailable", spoken(key)))?;
         loop {
             match state.take().unwrap_or(State::Empty) {
                 State::Running { process, opened, idle, .. } if process.is_alive() => {
@@ -148,7 +162,7 @@ impl Pool {
                         return Err("cancelled".into());
                     }
                     let left = deadline.saturating_duration_since(Instant::now()).min(TICK * 4);
-                    state = slot.changed.wait_timeout(state, left).map_err(|_| format!("{key} is unavailable"))?.0;
+                    state = slot.changed.wait_timeout(state, left).map_err(|_| format!("{} is unavailable", spoken(key)))?.0;
                 }
                 State::Empty | State::Running { .. } | State::Failed { .. } => {
                     *state = Some(State::Starting);
@@ -185,6 +199,67 @@ impl Pool {
             Some(State::Failed { at, retry, .. }) if at.elapsed() < *retry => Status::Failed,
             _ => Status::Absent,
         }
+    }
+
+    pub fn lease_port_under(&self, prefix: &str, port: u16) -> Option<Lease> {
+        let slots: Vec<Arc<Slot>> = self.under(prefix).into_iter().map(|(_, slot)| slot).collect();
+        leased_port(slots, port)
+    }
+
+    pub fn list_under(&self, prefix: &str) -> Vec<Found> {
+        let now = Instant::now();
+        let mut found: Vec<Found> = self
+            .under(prefix)
+            .into_iter()
+            .map(|(key, slot)| Found { status: self.status(&key), used: used(&slot, now), key })
+            .filter(|found| found.status != Status::Absent)
+            .collect();
+        found.sort_by(|a, b| a.key.cmp(&b.key));
+        found
+    }
+
+    fn under(&self, prefix: &str) -> Vec<(String, Arc<Slot>)> {
+        let Ok(slots) = self.inner.slots.lock() else { return Vec::new() };
+        let of_prefix = slots.iter().filter(|(key, _)| key.starts_with(prefix));
+        of_prefix.map(|(key, slot)| (key.clone(), Arc::clone(slot))).collect()
+    }
+
+    pub fn stop_unused(&self, key: &str, unused: Duration, wait: Duration, stop: &AtomicBool) -> bool {
+        let deadline = Instant::now() + wait;
+        loop {
+            if self.stopped_unused(key, unused) {
+                return true;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || stop.load(Ordering::Relaxed) {
+                return false;
+            }
+            std::thread::sleep(left.min(TICK));
+        }
+    }
+
+    fn stopped_unused(&self, key: &str, unused: Duration) -> bool {
+        let Ok(mut slots) = self.inner.slots.lock() else { return false };
+        let Some(slot) = slots.get(key).cloned() else { return true };
+        let Ok(mut state) = slot.state.try_lock() else { return false };
+        let free = match state.as_ref() {
+            Some(State::Starting) => false,
+            Some(State::Running { process, used, .. }) if process.is_alive() => {
+                let held = slot.busy.load(Ordering::SeqCst) > 0 || Arc::strong_count(process) > 1;
+                !held && used.elapsed() >= unused
+            }
+            _ => true,
+        };
+        let being_opened = Arc::strong_count(&slot) > 2;
+        let free = free && !being_opened;
+        if free {
+            slots.remove(key);
+            let ending = state.take();
+            drop(state);
+            drop(slots);
+            drop(ending);
+        }
+        free
     }
 
     pub fn stop(&self, key: &str) {
@@ -257,11 +332,7 @@ pub fn lease_url(url: &str) -> Option<Lease> {
 
 impl Inner {
     fn lease_port(&self, port: u16) -> Option<Lease> {
-        let slots: Vec<Arc<Slot>> = self.slots.lock().ok()?.values().cloned().collect();
-        slots.into_iter().find_map(|slot| {
-            let process = listening(&slot, port)?;
-            Some(Lease::of(slot, process))
-        })
+        leased_port(self.slots.lock().ok()?.values().cloned().collect(), port)
     }
 
     fn sweep(&self, now: Instant) {
@@ -288,6 +359,28 @@ impl Inner {
     }
 }
 
+fn leased_port(slots: Vec<Arc<Slot>>, port: u16) -> Option<Lease> {
+    slots.into_iter().find_map(|slot| {
+        let process = listening(&slot, port)?;
+        Some(Lease::of(slot, process))
+    })
+}
+
+fn used(slot: &Slot, now: Instant) -> Option<Use> {
+    let state = slot.state.lock().ok()?;
+    match state.as_ref()? {
+        State::Running { process, used, .. } if process.is_alive() => {
+            let busy = slot.busy.load(Ordering::SeqCst) > 0 || Arc::strong_count(process) > 1;
+            Some(Use { busy, unused: now.saturating_duration_since(*used), port: process.port() })
+        }
+        _ => None,
+    }
+}
+
+fn spoken(key: &str) -> &str {
+    key.rsplit('\u{0}').next().unwrap_or(key)
+}
+
 fn listening(slot: &Slot, port: u16) -> Option<Arc<Process>> {
     let mut state = slot.state.lock().ok()?;
     match state.as_mut()? {
@@ -311,7 +404,7 @@ fn running(slot: &Slot) -> Option<Arc<Process>> {
 }
 
 fn start(key: &str, launch: Launch, slot: Arc<Slot>) {
-    let name = key.to_owned();
+    let name = spoken(key).to_owned();
     let unstarted = Arc::clone(&slot);
     let retry = launch.retry();
     let work = move || {
@@ -329,7 +422,7 @@ fn start(key: &str, launch: Launch, slot: Arc<Slot>) {
     };
     let thread = std::thread::Builder::new().name(format!("{}-process-start", brand::COMMAND));
     if let Err(error) = thread.spawn(work) {
-        let reason = format!("{key} could not start: {error}");
+        let reason = format!("{} could not start: {error}", spoken(key));
         settle(&unstarted, State::Failed { reason, at: Instant::now(), retry });
     }
 }

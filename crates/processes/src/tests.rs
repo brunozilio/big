@@ -277,6 +277,61 @@ fn a_process_in_use_still_ends_when_it_is_stopped_outright() {
     }
 }
 
+fn served(fake: &Fake) -> Launch {
+    Launch::read(&json!({
+        "command": "/bin/sh", "args": ["-c", "sleep 30"], "cwd": fake.dir.path(), "port": true
+    }))
+    .expect("launch")
+}
+
+#[test]
+fn a_process_in_use_is_not_stopped_by_who_only_wants_the_unused_ones() {
+    let fake = Fake::new();
+    let pool = Arc::new(Pool::default());
+    let never = AtomicBool::new(false);
+    drop(ready(&pool, "used", &served(&fake)));
+    let lease = pool.lease("used").expect("leased");
+    assert!(!pool.stop_unused("used", Duration::ZERO, Duration::from_millis(100), &never), "still in use");
+    assert!(lease.is_alive());
+    let ending = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(lease);
+    });
+    assert!(pool.stop_unused("used", Duration::ZERO, WAIT, &never), "it waits for the use to end");
+    ending.join().expect("ended");
+    assert_eq!(pool.status("used"), Status::Absent);
+    assert!(pool.stop_unused("absent", Duration::ZERO, Duration::ZERO, &never), "nothing to stop");
+
+    drop(ready(&pool, "fresh", &served(&fake)));
+    assert!(!pool.stop_unused("fresh", Duration::from_secs(60), Duration::ZERO, &never), "just asked for");
+    let stopped = AtomicBool::new(true);
+    assert!(!pool.stop_unused("fresh", Duration::from_secs(60), WAIT, &stopped), "a cancelled wait ends at once");
+    assert_eq!(pool.status("fresh"), Status::Running);
+}
+
+#[test]
+fn processes_are_listed_and_found_by_port_only_under_the_prefix_asked() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let (process, ..) = ready(&pool, "a\u{0}one", &served(&fake));
+    let port = process.port().expect("port");
+    drop(process);
+    drop(ready(&pool, "b\u{0}two", &served(&fake)));
+    let mine = listed_processes(&pool, &["a\u{0}"]);
+    assert_eq!((mine[0]["key"].as_str(), mine[0]["state"].as_str(), mine[0]["busy"].as_bool()), (Some("one"), Some("running"), Some(false)));
+    assert_eq!((mine[0]["port"].as_u64(), mine.as_array().map(Vec::len)), (Some(u64::from(port)), Some(1)), "{mine}");
+    let lease = pool.lease_port_under("a\u{0}", port).expect("its own port");
+    assert_eq!(listed_processes(&pool, &["a\u{0}"])[0]["busy"], true);
+    drop(lease);
+    assert!(pool.lease_port_under("b\u{0}", port).is_none(), "another's port");
+    let never = AtomicBool::new(false);
+    let stopping = Stopping { keys: &["a\u{0}one"], most: WAIT, stop: &never };
+    assert_eq!(stop_call(&pool, &json!({ "unusedMs": 3_600_000 }), &stopping), json!(false));
+    assert_eq!(stop_call(&pool, &json!({ "unusedMs": 0 }), &stopping), json!(true));
+    assert!(pool.lease_port_under("a\u{0}", port).is_none(), "stopped");
+    assert_eq!(stop_call(&pool, &json!({}), &stopping), json!(true));
+}
+
 #[test]
 fn a_start_that_fails_is_not_tried_again_right_away() {
     let fake = Fake::new();
@@ -292,6 +347,8 @@ fn a_start_that_fails_is_not_tried_again_right_away() {
     let refusing = fake.launch(json!({ "opening": [{ "method": "fail" }] }));
     let refused = pool.open("refusing", &refusing, WAIT, &never).expect_err("refused");
     assert_eq!(refused, "refusing refused fail: no such thing");
+    let owned = pool.open("owner\u{0}refusing", &refusing, WAIT, &never).expect_err("refused");
+    assert_eq!(owned, refused, "a message says the key without its owner");
 }
 
 #[test]

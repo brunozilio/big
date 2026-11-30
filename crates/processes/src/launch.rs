@@ -92,10 +92,12 @@ pub struct Launch {
     pub ready: Option<Ready>,
 }
 
+pub const TAKEN: [&str; 3] = ["key", "shared", "waitMs"];
+
 impl Launch {
     pub fn read(options: &Value) -> Result<Self, String> {
         let mut fields = options.as_object().cloned().ok_or("the start options must be an object")?;
-        for taken in ["key", "shared", "waitMs"] {
+        for taken in TAKEN {
             fields.remove(taken);
         }
         serde_json::from_value(Value::Object(fields)).map_err(|error| format!("the start options: {error}"))

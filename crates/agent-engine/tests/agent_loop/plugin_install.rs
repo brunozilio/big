@@ -30,8 +30,12 @@ fn program(data: &tempfile::TempDir) -> std::path::PathBuf {
 }
 
 fn echoed(rig: &Rig) -> (String, bool) {
+    asking(rig, json!({ "file_path": "main.alpha" }))
+}
+
+fn asking(rig: &Rig, input: serde_json::Value) -> (String, bool) {
     let model = ScriptedModel::new([
-        ScriptedModel::reply(vec![tool_use("e", "Echoes", json!({ "file_path": "main.alpha" }))]),
+        ScriptedModel::reply(vec![tool_use("e", "Echoes", input)]),
         ScriptedModel::reply(vec![Block::Text("Done".into())]),
     ]);
     let mut history = vec![Message::user("echo")];
@@ -121,4 +125,40 @@ fn what_is_already_installed_is_used_without_asking() {
     assert!(!is_error, "{content}");
     assert_eq!(content, "alpha handles main.alpha");
     assert!(asked(&rig).is_empty());
+}
+
+fn removing(name: &str) -> serde_json::Value {
+    json!({ "file_path": "main.beta", "remove": name })
+}
+
+#[test]
+fn removing_an_install_is_asked_on_its_own_and_a_refusal_removes_nothing() {
+    let (mut rig, data) = rig(Rig::new(domain::Reviewer::Human), true);
+    rig.workspace.language = Some(domain::Language::Portuguese);
+    let answerer = answering(&rig, Decision::Deny);
+    let (content, is_error) = asking(&rig, removing("alpha"));
+    answerer.join().expect("answerer");
+    let asked = asked(&rig);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("Primeiro remover a instalação alpha do plugin echoes\ne depois "), "{asked:?}");
+    assert!(is_error, "{content}");
+    assert!(program(&data).exists());
+}
+
+#[test]
+fn a_removal_the_user_allows_runs() {
+    let (rig, data) = rig(Rig::new(domain::Reviewer::Human), true);
+    let answerer = answering(&rig, Decision::Allow);
+    let (content, is_error) = asking(&rig, removing("alpha"));
+    answerer.join().expect("answerer");
+    assert!(!is_error, "{content}");
+    assert!(!program(&data).exists());
+}
+
+#[test]
+fn a_removal_the_call_did_not_declare_is_refused_even_where_nobody_reviews() {
+    let (rig, data) = rig(Rig::new(domain::Reviewer::Nobody), true);
+    let (content, is_error) = asking(&rig, removing("unasked"));
+    assert!(is_error && content.contains("removing alpha was not approved"), "{content}");
+    assert!(program(&data).exists());
 }

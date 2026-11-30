@@ -1,5 +1,6 @@
 export const spec = {
   name: "echoes",
+  tools: ["Echoes"],
   settings: [
     {
       key: "echoServers",
@@ -37,7 +38,7 @@ function located(ctx, server: Server) {
   const found = ctx.process.which({ command: server.command });
   if (typeof found === "string") return found;
   if (typeof ctx.data !== "string") return null;
-  const installed = ctx.install.status({ plugin: "echoes", name: server.name, program: `bin/${server.command}` });
+  const installed = ctx.install.status({ name: server.name, program: `bin/${server.command}` });
   return installed.state === "installed" ? installed.program : null;
 }
 

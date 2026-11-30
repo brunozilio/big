@@ -5,7 +5,7 @@ use crate::model::http::{Http, Response, reason};
 use crate::model::web_client::private_among;
 
 pub const MOST_REDIRECTS: usize = 5;
-const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
+pub const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 
 #[derive(Debug)]
 pub struct Reached {

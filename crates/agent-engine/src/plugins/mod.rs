@@ -1,6 +1,10 @@
 mod after;
 mod start;
 #[cfg(test)]
+#[cfg(unix)]
+mod surface_tests;
+mod ties;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
@@ -15,6 +19,7 @@ use crate::tools::script_modules::{Call, Loaded};
 
 pub use crate::model::fetch::NetFetch;
 pub use start::equip;
+pub(crate) use ties::owner_of;
 
 const FOLDER: &str = "plugins/";
 const MOST_AFTER: Duration = Duration::from_secs(30);
@@ -34,6 +39,7 @@ pub struct Plugin {
     pub sections: Vec<Section>,
     pub after_write: Option<Duration>,
     pub starts: bool,
+    pub tools: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -118,7 +124,9 @@ fn read(path: &str, source: String) -> Result<Plugin, String> {
         let seconds = spec["afterWrite"]["timeoutSeconds"].as_f64().filter(|seconds| *seconds > 0.0).unwrap_or(5.0);
         Duration::from_secs_f64(seconds).min(MOST_AFTER)
     });
-    Ok(Plugin { name: name.to_owned(), path: path.to_owned(), sections, after_write, starts: loaded.exports("sessionStart"), source })
+    let listed = spec["tools"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let (tools, starts) = (listed.map(str::to_owned).collect(), loaded.exports("sessionStart"));
+    Ok(Plugin { name: name.to_owned(), path: path.to_owned(), sections, after_write, starts, tools, source })
 }
 
 fn top_level(path: &str) -> bool {
@@ -145,16 +153,12 @@ fn parsed_once(path: &str, source: String) -> Option<Plugin> {
 }
 
 pub fn declared() -> Vec<Plugin> {
-    let mut plugins: Vec<Plugin> = Vec::new();
-    for path in content::listed(FOLDER).into_iter().filter(|path| top_level(path)) {
-        let Some(plugin) = content::source(&path).and_then(|source| parsed_once(&path, source)) else { continue };
-        if plugins.iter().any(|known| known.name == plugin.name) {
-            tracing::warn!(path, name = plugin.name, "a plugin repeats another's name and is left out");
-            continue;
-        }
-        plugins.push(plugin);
-    }
-    plugins
+    let paths = content::listed(FOLDER).into_iter().filter(|path| top_level(path));
+    let found = paths.filter_map(|path| content::source(&path).and_then(|source| parsed_once(&path, source))).collect();
+    ties::distinct(found, &|plugin| content::homes::of(&plugin.path))
+        .into_iter()
+        .filter(|plugin| !ties::taken_over(&plugin.path, &plugin.source))
+        .collect()
 }
 
 #[cfg(test)]
@@ -176,12 +180,13 @@ pub(crate) struct Run<'a> {
 
 pub(crate) fn run(workspace: &Workspace, session: &Session, run: &Run<'_>) -> Result<Value, String> {
     let loaded: Loaded = crate::tools::script_modules::given(&run.plugin.path, &run.plugin.source)?;
+    let streams = crate::model::script_http::Streams::default();
     let effects = [crate::tools::Effect::ReadTree(workspace.place("."))];
     let deadline = Instant::now() + run.limit;
     let reach = crate::tools::host::Reach {
         workspace,
-        fence: crate::tools::host::Fence::of(&effects),
-        streams: None,
+        fence: crate::tools::host::Fence::of(&effects).owned_by(crate::tools::host::Owner::Plugin(&run.plugin.name)),
+        streams: Some(&streams),
         deadline: Some(deadline),
     };
     let data = session.data_for(run.plugin, workspace);

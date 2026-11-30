@@ -8,15 +8,27 @@ use super::{Reach, text};
 
 pub const SPACE: &str = "process";
 
+pub const CALLS: [&str; 14] = [
+    "which", "start", "status", "stop", "list", "request", "notify", "waitFor", "kept", "forget", "state", "setState",
+    "next", "output",
+];
+
 const START_WAIT: Duration = Duration::from_secs(60);
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
+    if !CALLS.contains(&name) {
+        return Err(format!("ctx.{SPACE}.{name} is not a function"));
+    }
     match name {
         "which" => Ok(processes::which_asked(arguments)),
         "start" => start(reach, arguments),
         "status" => Ok(json!(status(reach, arguments)?.name())),
         "stop" => stop(reach, arguments),
+        "list" => {
+            let (own, shared) = (own_prefix(reach)?, shared_prefix(reach)?);
+            Ok(processes::listed_processes(pool(reach)?, &[&own, &shared]))
+        }
         "request" => request(reach, arguments),
         other => with_process(reach, other, arguments),
     }
@@ -27,8 +39,26 @@ fn pool<'r>(reach: &'r Reach<'_>) -> Result<&'r Arc<processes::Pool>, String> {
     Ok(&session.host.pool)
 }
 
-fn own_key(reach: &Reach<'_>, key: &str) -> String {
-    format!("{}\u{0}{key}", reach.workspace.session_id)
+fn own_prefix(reach: &Reach<'_>) -> Result<String, String> {
+    reach.fence.owner().prefix(&reach.workspace.session_id)
+}
+
+fn shared_prefix(reach: &Reach<'_>) -> Result<String, String> {
+    reach.fence.owner().prefix("")
+}
+
+fn own_key(reach: &Reach<'_>, key: &str) -> Result<String, String> {
+    Ok(format!("{}{key}", own_prefix(reach)?))
+}
+
+fn shared_key(reach: &Reach<'_>, key: &str) -> Result<String, String> {
+    Ok(format!("{}{key}", shared_prefix(reach)?))
+}
+
+pub fn lease_port(reach: &Reach<'_>, port: u16) -> Option<Lease> {
+    let pool = pool(reach).ok()?;
+    let own = pool.lease_port_under(&own_prefix(reach).ok()?, port);
+    own.or_else(|| pool.lease_port_under(&shared_prefix(reach).ok()?, port))
 }
 
 fn key_of(reach: &Reach<'_>, arguments: &Value) -> Result<String, String> {
@@ -37,13 +67,14 @@ fn key_of(reach: &Reach<'_>, arguments: &Value) -> Result<String, String> {
         return Err("a process key must be a plain text".into());
     }
     let shared = arguments.get("shared").and_then(Value::as_bool) == Some(true);
-    Ok(if shared { key.to_owned() } else { own_key(reach, key) })
+    if shared { shared_key(reach, key) } else { own_key(reach, key) }
 }
 
 fn found(reach: &Reach<'_>, arguments: &Value) -> Result<Option<Lease>, String> {
     let key = text(arguments, "key")?;
     let pool = pool(reach)?;
-    Ok(pool.lease(&own_key(reach, key)).or_else(|| pool.lease(key)))
+    let shared = shared_key(reach, key)?;
+    Ok(pool.lease(&own_key(reach, key)?).or_else(|| pool.lease(&shared)))
 }
 
 fn running(reach: &Reach<'_>, arguments: &Value) -> Result<Lease, String> {
@@ -77,16 +108,17 @@ fn start(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
 fn status(reach: &Reach<'_>, arguments: &Value) -> Result<processes::Status, String> {
     let key = text(arguments, "key")?;
     let pool = pool(reach)?;
-    let own = pool.status(&own_key(reach, key));
-    Ok(if own == processes::Status::Absent { pool.status(key) } else { own })
+    let own = pool.status(&own_key(reach, key)?);
+    let shared = shared_key(reach, key)?;
+    Ok(if own == processes::Status::Absent { pool.status(&shared) } else { own })
 }
 
 fn stop(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let key = text(arguments, "key")?;
-    let pool = pool(reach)?;
-    pool.stop(&own_key(reach, key));
-    pool.stop(key);
-    Ok(Value::Null)
+    let (own, shared) = (own_key(reach, key)?, shared_key(reach, key)?);
+    let most = reach.bounded(START_WAIT);
+    let stopping = processes::Stopping { keys: &[&own, &shared], most, stop: &reach.workspace.stop };
+    Ok(processes::stop_call(pool(reach)?, arguments, &stopping))
 }
 
 fn request(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {

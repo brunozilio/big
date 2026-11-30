@@ -9,13 +9,13 @@ mod ready;
 mod steps;
 
 pub use framing::Framing;
-pub use hosted::{Asked, Change, install_call, which_asked};
+pub use hosted::{Asked, Change, INSTALL_CALLS, Stopping, install_call, listed_processes, stop_call, which_asked};
 pub use install::{
     Archive, Fetch, Installs, Listed, State as InstallState, Status as InstallStatus, Step, Wanted, plain, relative, stated,
 };
 pub use kept::at;
-pub use launch::{IDLE, Launch, RETRY};
-pub use pool::{Lease, Opened, Pool, Status, lease_url};
+pub use launch::{IDLE, Launch, RETRY, TAKEN};
+pub use pool::{Found, Lease, Opened, Pool, Status, Use, lease_url};
 pub use process::{Matching, Process, Reply, RequestError, which};
 pub use ready::{answers_ok, free_port};
 

@@ -21,6 +21,11 @@ impl PolicyEngine {
 
     pub fn judge(call: &Call<'_>, cx: &PolicyContext<'_>) -> Judgement {
         let mut judgement = weighed(call, cx);
+        if call.effects.iter().any(Effect::asked_every_time)
+            && let Verdict::Ask { rememberable, .. } = &mut judgement.verdict
+        {
+            *rememberable = false;
+        }
         judgement.verdict = cx.bounds.hard.tightened(call, judgement.verdict);
         judgement
     }
@@ -41,7 +46,10 @@ fn weighed(call: &Call<'_>, cx: &PolicyContext<'_>) -> Judgement {
     let planned = cx.mode() == PermissionMode::Plan && (only_commands(call) || super::only_fetch(call.effects));
     let browses = cx.mode() == PermissionMode::Plan && super::only_devices(call.effects);
     let mode = if browses { PermissionMode::Auto } else { cx.mode() };
-    let decided = by_mode(mode, stood.standing, call.tool, &stood.subject, cx.remembered);
+    let forgotten = Remembered::default();
+    let again = call.effects.iter().any(Effect::asked_every_time);
+    let remembered = if again { &forgotten } else { cx.remembered };
+    let decided = by_mode(mode, stood.standing, call.tool, &stood.subject, remembered);
     let verdict = match if planned { Verdict::Allow } else { decided } {
         Verdict::Ask { .. } => {
             let reason = match (&stood.guarded, stood.standing) {

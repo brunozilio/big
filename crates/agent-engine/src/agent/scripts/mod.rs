@@ -36,6 +36,7 @@ struct Script<'a> {
     capabilities: Capabilities,
     effects: Vec<crate::tools::Effect>,
     streams: crate::model::script_http::Streams,
+    owner: crate::tools::host::Owner<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -176,8 +177,10 @@ impl Agent<'_> {
         let capabilities = tool.capabilities.clone();
         let effects = tool.effects(input, self.workspace);
         let streams = crate::model::script_http::Streams::default();
-        let script =
-            Script { name: &tool.spec.name, path: &path, source: &tool.source, origin, capabilities, effects, streams };
+        let plugin = crate::plugins::owner_of(self.workspace, tool);
+        let owner = crate::tools::host::Owner::of(plugin.as_deref(), &path);
+        let (name, source) = (&tool.spec.name, &tool.source);
+        let script = Script { name, path: &path, source, origin, capabilities, effects, streams, owner };
         self.run_js(within, &script, input)
     }
 
@@ -277,7 +280,7 @@ impl Agent<'_> {
                  exec and fetch"
             ));
         }
-        let fence = crate::tools::host::Fence::of(&script.effects);
+        let fence = crate::tools::host::Fence::of(&script.effects).owned_by(script.owner);
         let reach = crate::tools::host::Reach { workspace: self.workspace, fence, streams: Some(&script.streams), deadline: None };
         crate::tools::host::call(&reach, function, arguments)
     }

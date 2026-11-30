@@ -71,24 +71,35 @@ pub fn answer(local: &Local, function: &str, arguments: &Value) -> Option<Result
     }
 }
 
+pub(super) const PROCESS_CALLS: [&str; 6] = ["which", "start", "status", "stop", "output", "list"];
+
+fn prefix_of(provider: &str) -> String {
+    format!("{provider}\u{0}")
+}
+
 fn key_of(provider: &str, arguments: &Value) -> Result<String, String> {
     let key = text(arguments, "key")?;
     if key.is_empty() || key.contains('\u{0}') {
         return Err("a process key must be a plain text".into());
     }
-    Ok(format!("{provider}\u{0}{key}"))
+    Ok(format!("{}{key}", prefix_of(provider)))
 }
 
 fn process(provider: &str, name: &str, arguments: &Value) -> Result<Value, String> {
+    if !PROCESS_CALLS.contains(&name) {
+        return Err(format!("ctx.process.{name} is not a function"));
+    }
     let pool = &machine().pool;
     match name {
         "which" => Ok(processes::which_asked(arguments)),
         "start" => start(provider, arguments),
         "status" => Ok(json!(pool.status(&key_of(provider, arguments)?).name())),
         "stop" => {
-            pool.stop(&key_of(provider, arguments)?);
-            Ok(Value::Null)
+            let key = key_of(provider, arguments)?;
+            let stopping = processes::Stopping { keys: &[&key], most: START_WAIT, stop: &NEVER };
+            Ok(processes::stop_call(pool, arguments, &stopping))
         }
+        "list" => Ok(processes::listed_processes(pool, &[&prefix_of(provider)])),
         "output" => {
             Ok(json!(pool.lease(&key_of(provider, arguments)?).map(|process| process.output()).unwrap_or_default()))
         }

@@ -93,3 +93,35 @@ fn a_provider_starts_its_own_server_in_its_data_folder_lists_what_it_installed_a
     assert_eq!(shown, vec![("hosted:tool".to_owned(), "installed tool".to_owned())]);
     assert_eq!(listed["listed"][0]["files"][0]["bytes"], Value::from(3));
 }
+
+const ASKING: &str = r#"
+export function provider() { return { id: "asking", name: "Asking", access: "code" }; }
+export function fields({ language }, ctx) {
+  const tried = (name) => {
+    try { ctx.call(`process.${name}`, {}); return "answered"; }
+    catch (error) { return String(error.message ?? error); }
+  };
+  const names = [...NAMES, "teleport"];
+  return names.map((name) => ({ name, said: tried(name) }));
+}
+"#;
+
+#[test]
+fn the_sdk_types_name_the_process_calls_a_provider_has() {
+    let file = "sdk/machine.ts";
+    let text = content::builtin_text(file).expect("the types are built in");
+    let surface = script::exported(file, &text, "surface").expect("surface");
+    let mut typed: Vec<String> =
+        surface["providerProcess"].as_object().expect("calls").keys().cloned().collect();
+    typed.sort();
+    let mut real = crate::scripted::machine::PROCESS_CALLS.map(str::to_owned).to_vec();
+    real.sort();
+    assert_eq!(typed, real);
+    let source = ASKING.replace("NAMES", &serde_json::to_string(&typed).expect("names"));
+    let asking = fixture("asking", &[("index.ts", &source)]);
+    let said = asking.fields(domain::Language::English);
+    for field in said.as_array().expect("fields") {
+        let refused = field["said"].as_str().is_some_and(|said| said.contains("is not a function"));
+        assert_eq!(refused, field["name"] == "teleport", "{field}");
+    }
+}

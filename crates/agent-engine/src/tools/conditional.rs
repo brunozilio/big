@@ -43,6 +43,7 @@ pub fn tool(name: &str, data: &Value) -> Option<ScriptTool> {
         skills: Vec::new(),
         interceptors: Vec::new(),
         profile,
+        plugin: None,
     })
 }
 

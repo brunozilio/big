@@ -12,6 +12,7 @@ struct Shared {
 
 static SECURE: OnceLock<Result<Shared, String>> = OnceLock::new();
 static PLAIN: OnceLock<Result<Shared, String>> = OnceLock::new();
+static HERE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
 const REDIRECTS_AT_MOST: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,20 @@ fn shared(roots: Roots) -> Result<&'static Shared, ModelError> {
     cell(roots).get_or_init(|| build(roots)).as_ref().map_err(|error| ModelError::Network(error.clone()))
 }
 
+fn here() -> Result<&'static reqwest::Client, ModelError> {
+    let built = HERE.get_or_init(|| {
+        let runtime = platform::runtime::shared().map_err(|error| error.to_string())?;
+        let _entered = runtime.enter();
+        reqwest::Client::builder()
+            .no_proxy()
+            .tls_built_in_native_certs(false)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| described(&error))
+    });
+    built.as_ref().map_err(|error| ModelError::Network(error.clone()))
+}
+
 async fn ready(roots: Roots, cancel: &CancellationToken) -> Result<&'static Shared, ModelError> {
     if cell(roots).get().is_none() {
         let built = tokio::task::spawn_blocking(move || shared(roots).map(|_| ()));
@@ -104,12 +119,13 @@ pub(crate) struct Ask<'a> {
     pub total: Option<Duration>,
     pub idle: Option<Duration>,
     pub one_hop: bool,
+    pub here: bool,
 }
 
 impl<'a> Ask<'a> {
     pub(crate) fn new(url: &'a str, headers: &'a [(String, String)], body: Option<&'a str>) -> Self {
         let method = if body.is_some() { "POST" } else { "GET" };
-        Self { method, url, headers, body, total: None, idle: None, one_hop: false }
+        Self { method, url, headers, body, total: None, idle: None, one_hop: false, here: false }
     }
 }
 
@@ -123,7 +139,7 @@ pub(crate) async fn fetch(ask: Ask<'_>, cancel: &CancellationToken) -> Result<Re
     let first = sent(ask, roots, cancel).await;
     audited(&ask, started, &first);
     let mut response = first?;
-    if roots == Roots::Skipped && !ask.one_hop && leaves_for_https(&response) {
+    if roots == Roots::Skipped && !ask.one_hop && !ask.here && leaves_for_https(&response) {
         drop(response);
         response = sent(ask, Roots::Loaded, cancel).await?;
     }
@@ -165,8 +181,11 @@ fn answered(method: &str, address: &platform::address::Address, status: u16, dur
 }
 
 async fn sent(ask: Ask<'_>, roots: Roots, cancel: &CancellationToken) -> Result<reqwest::Response, ModelError> {
-    let shared = ready(roots, cancel).await?;
-    let client = if ask.one_hop { &shared.web } else { &shared.client };
+    let client = match ask.here {
+        true => here()?,
+        false if ask.one_hop => &ready(roots, cancel).await?.web,
+        false => &ready(roots, cancel).await?.client,
+    };
     let method = reqwest::Method::from_bytes(ask.method.to_ascii_uppercase().as_bytes())
         .map_err(|_| ModelError::Network(format!("{} is not an HTTP method", ask.method)))?;
     let mut request = client.request(method, ask.url);

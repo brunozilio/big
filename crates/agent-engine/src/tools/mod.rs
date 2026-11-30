@@ -16,6 +16,7 @@ pub(crate) mod hard_floor;
 pub mod host;
 pub mod hosted;
 pub mod inbox;
+mod install_texts;
 pub mod names;
 mod outside;
 pub mod peers;

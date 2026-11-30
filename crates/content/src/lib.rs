@@ -15,6 +15,7 @@ mod factory_tests;
 #[cfg(test)]
 mod graph_tests;
 mod graphs;
+pub mod homes;
 mod install;
 pub mod library;
 mod modules;

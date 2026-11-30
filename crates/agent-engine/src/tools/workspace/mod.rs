@@ -43,6 +43,7 @@ pub struct Workspace {
     pub session_id: String,
     pub trace: Option<String>,
     pub owner: Option<String>,
+    pub language: Option<domain::Language>,
     pub rules: Vec<crate::prompt::rules::Rule>,
     pub anchored_memories: Vec<domain::Memory>,
     pub worktree: Option<crate::agent_runtime::WorktreeState>,
@@ -73,6 +74,7 @@ impl Workspace {
             session_id: uuid::Uuid::new_v4().to_string(),
             trace: None,
             owner: None,
+            language: None,
             rules: Vec::new(),
             anchored_memories: Vec::new(),
             worktree: None,
@@ -103,6 +105,7 @@ impl Workspace {
             environment: request.host.environment.clone(),
             models: Models::new(request.session.model.clone()),
             owner: request.host.owner.clone(),
+            language: request.session.language,
             ..Self::new(&request.session.cwd)
         }
     }
@@ -127,6 +130,7 @@ impl Workspace {
             session_id: self.session_id.clone(),
             trace: self.trace.clone(),
             owner: self.owner.clone(),
+            language: self.language,
             rules: self.rules.clone(),
             anchored_memories: self.anchored_memories.clone(),
             worktree: None,

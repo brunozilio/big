@@ -411,6 +411,36 @@ fn what_an_operation_declares_only_tightens_how_it_is_asked() {
 }
 
 #[test]
+fn removing_an_install_is_asked_each_time_whatever_was_allowed_for_the_tool_or_for_installing() {
+    let named = |name: &str| ("echoes".to_owned(), name.to_owned(), format!("change {name}"));
+    let (plugin, name, what) = named("alpha");
+    let install = Effect::Install { plugin, name, what };
+    let (plugin, name, what) = named("alpha");
+    let remove = Effect::Uninstall { plugin, name, what };
+    let list = Allowed::of([Grant::Tool("Echoes".into())]);
+    let mut remembered = Remembered::default();
+    remembered.remember("Echoes", Standing::Acts, "a");
+    let bounds = bounds();
+    let judged = |effects: &[Effect], mode, allowed: Option<&Allowed>| {
+        let call = Call { tool: "Echoes", subject: "a", effects };
+        PolicyEngine::decide(&call, &PolicyContext { allowed, ..context(mode, &remembered, &bounds) })
+    };
+    let asked = Verdict::Ask { reason: Reason::Mode, rememberable: false };
+    for mode in [PermissionMode::Ask, PermissionMode::Auto] {
+        for allowed in [None, Some(&list)] {
+            assert_eq!(judged(std::slice::from_ref(&install), mode, allowed), Verdict::Allow, "already allowed");
+            assert_eq!(judged(std::slice::from_ref(&remove), mode, allowed), asked);
+            assert_eq!(judged(&[install.clone(), remove.clone()], mode, allowed), asked);
+        }
+    }
+    assert!(judged(std::slice::from_ref(&remove), PermissionMode::Plan, None).denies());
+    let both = [install, remove];
+    assert!(Allowed::learned(&Call { tool: "Echoes", subject: "a", effects: &both }).is_empty());
+    let denied = Allowed::of([Rule::new(Grant::Tool("Echoes".into()), Behavior::Deny)]);
+    assert!(judged(&both, PermissionMode::Auto, Some(&denied)).denies());
+}
+
+#[test]
 fn a_remembered_always_for_an_action_now_strict_is_reported_as_overridden() {
     use crate::operation::{Kind, Risk};
     let mut remembered = Remembered::default();
