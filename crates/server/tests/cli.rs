@@ -89,3 +89,21 @@ async fn an_unknown_model_or_workflow_is_refused_with_its_reason() {
     let (status, _) = sent(&world, Method::POST, "/api/cli/runs", &token, Some(json!({ "workflow": "missing" }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_command_line_borrows_a_provider_process_only_with_the_token_and_from_a_known_provider() {
+    agent_engine::providers::install_testing();
+    let world = World::with(&[("workflows/hello.ts", HELLO)], Vec::new()).await;
+    let asked = || Some(json!({ "key": "server" }));
+    let (status, _) = sent(&world, Method::POST, "/api/cli/processes/keyed/status", "wrong", asked()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(sent(&world, Method::GET, "/api/cli/held/1", "wrong", None).await.0, StatusCode::UNAUTHORIZED);
+    let token = std::fs::read_to_string(world.dir.path().join("data").join(server::CLI_TOKEN_FILE)).expect("token");
+    let token = token.trim();
+    let (status, body) = sent(&world, Method::POST, "/api/cli/processes/keyed/status", token, asked()).await;
+    assert_eq!((status, json_of(&body)), (StatusCode::OK, json!({ "answer": "absent" })));
+    let (status, body) = sent(&world, Method::POST, "/api/cli/processes/nobody/status", token, asked()).await;
+    assert!(status == StatusCode::BAD_REQUEST && json_of(&body).to_string().contains("nobody"), "{}", json_of(&body));
+    let (status, _) = sent(&world, Method::GET, "/api/cli/held/1", token, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "only a provider's own process is held");
+}

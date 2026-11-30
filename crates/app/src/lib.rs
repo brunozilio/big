@@ -79,6 +79,16 @@ pub fn stop_provider_processes() {
     llm_providers::scripted::stop_processes();
 }
 
+pub use llm_providers::scripted::{Hold, Lender, borrow_from as borrow_processes_from, held_here as held_process};
+
+pub fn lent_process(provider: &str, call: &str, arguments: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let known = llm_providers::providers::all().into_iter().any(|found| found.id() == provider);
+    if !known {
+        return Err(format!("no provider is called {provider}"));
+    }
+    llm_providers::scripted::lent(provider, call, arguments)
+}
+
 pub fn reload_providers() -> usize {
     llm_providers::providers::reload()
 }

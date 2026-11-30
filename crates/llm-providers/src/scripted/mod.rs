@@ -1,5 +1,6 @@
 mod bridge;
 mod host;
+mod lender;
 mod machine;
 mod sign_in;
 #[cfg(test)]
@@ -17,7 +18,9 @@ use serde_json::{Map, Value, json};
 pub use bridge::Script;
 use bridge::{WRAPPER, Worker, invoked, wrapper};
 use host::Local;
-pub use machine::{keep_data, stop_processes};
+pub(crate) use lender::held;
+pub use lender::{Hold, Lender, borrow_from, held_here};
+pub use machine::{keep_data, lent, stop_processes};
 #[cfg(test)]
 pub use machine::sweep_processes;
 

@@ -14,6 +14,13 @@ pub struct Remote {
     http: reqwest::Client,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum Lent {
+    Answered(Value),
+    Refused(String),
+    Unreachable,
+}
+
 async fn said(reply: reqwest::Response) -> Result<Value, String> {
     let status = reply.status();
     let body: Value = reply.json().await.unwrap_or(Value::Null);
@@ -92,6 +99,27 @@ impl Remote {
 
     pub async fn cancel(&self, id: &ItemId) -> Result<(), String> {
         self.post(&format!("runs/{id}/cancel"), json!({})).await.map(|_| ())
+    }
+
+    pub async fn process(&self, provider: &str, call: &str, arguments: &Value) -> Lent {
+        let url = format!("{}/api/cli/processes/{provider}/{call}", self.base);
+        let Ok(reply) = self.http.post(url).bearer_auth(&self.token).json(arguments).send().await else {
+            return Lent::Unreachable;
+        };
+        if matches!(reply.status().as_u16(), 401 | 404 | 405) {
+            return Lent::Unreachable;
+        }
+        match said(reply).await {
+            Ok(mut body) => Lent::Answered(body["answer"].take()),
+            Err(reason) => Lent::Refused(reason),
+        }
+    }
+
+    pub async fn hold(&self, port: u16) {
+        let url = format!("{}/api/cli/held/{port}", self.base);
+        let Ok(reply) = self.http.get(url).bearer_auth(&self.token).send().await else { return };
+        let mut body = reply.bytes_stream();
+        while let Some(Ok(_)) = body.next().await {}
     }
 
     pub async fn reload(&self) -> Result<Value, String> {

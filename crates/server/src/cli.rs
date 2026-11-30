@@ -19,10 +19,12 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use crate::state::Ctx;
+use app::Hold;
 
 pub const PREFIX: &str = "/api/cli/";
 pub const TOKEN_FILE: &str = "cli.token";
 const KEPT_EVENTS: usize = 4096;
+const HELD_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 const KEPT_STARTS: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +97,8 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/cli/runs/{id}/steps/{step}", post(human))
         .route("/api/cli/asks/{ask}", post(answer))
         .route("/api/cli/reload", post(reload))
+        .route("/api/cli/processes/{provider}/{call}", post(process))
+        .route("/api/cli/held/{port}", get(hold))
 }
 
 #[derive(Debug, Deserialize)]
@@ -274,6 +278,37 @@ async fn answer(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
     }
+}
+
+async fn process(
+    State(ctx): State<Ctx>,
+    headers: HeaderMap,
+    Route((provider, call)): Route<(String, String)>,
+    Json(arguments): Json<Value>,
+) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    match tokio::task::spawn_blocking(move || app::lent_process(&provider, &call, &arguments)).await {
+        Ok(Ok(answer)) => Json(json!({ "answer": answer })).into_response(),
+        Ok(Err(error)) => failed(StatusCode::BAD_REQUEST, error),
+        Err(error) => failed(StatusCode::INTERNAL_SERVER_ERROR, error),
+    }
+}
+
+async fn hold(State(ctx): State<Ctx>, headers: HeaderMap, Route(port): Route<u16>) -> Response {
+    if !allowed(&ctx, &headers) {
+        return refused(&ctx.backend.data);
+    }
+    let Some(held) = app::held_process(port) else {
+        return failed(StatusCode::NOT_FOUND, format!("no process of a provider listens on port {port}"));
+    };
+    let waiting = stream::unfold(held, |held| async move {
+        let _held = held;
+        std::future::pending::<Option<(Result<Event, Infallible>, Hold)>>().await
+    });
+    let every = KeepAlive::new().interval(HELD_CHECK);
+    Sse::new(waiting).keep_alive(every).into_response()
 }
 
 async fn reload(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {

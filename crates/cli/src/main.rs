@@ -5,6 +5,7 @@ mod git_credential;
 mod http;
 mod instance;
 mod lease;
+mod lent;
 mod link;
 mod live;
 mod remote;
@@ -99,7 +100,10 @@ fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
         Some(Internal::Sdk(args)) => sdk::run(args),
         Some(Internal::Link(args)) => link::run(args),
         Some(Internal::Workflow(args)) => workflow::run(args),
-        Some(Internal::Agent(args)) => agent::run(args),
+        Some(Internal::Agent(args)) => data_dir().and_then(|data| {
+            lent::from_the_open_app(&data);
+            agent::run(args)
+        }),
         Some(Internal::Reload) => live::reload(),
         Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
         None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
