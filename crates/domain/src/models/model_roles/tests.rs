@@ -228,6 +228,9 @@ fn each_feature_is_named_once_and_a_purpose_not_mapped_is_served_by_the_group() 
     assert_eq!(served(Feature::DeviceTools), Some("small"));
     assert_eq!((tiers.own(Feature::Reading), tiers.own(Feature::DeviceTools)), (None, None));
     assert_eq!(Tiers::default().for_feature(Feature::Title), None);
+    assert_eq!(served(Feature::Stuck), None, "an agent that is stuck is not moved to the background's model");
+    let strong = Tiers::read(&json!([{ "name": "small", "purposes": ["background"] }, { "name": "strong", "purposes": ["stuck"] }]));
+    assert_eq!(strong.for_feature(Feature::Stuck).map(|spec| spec.name.as_str()), Some("strong"));
 }
 
 #[test]

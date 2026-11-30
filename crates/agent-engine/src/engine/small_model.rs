@@ -82,8 +82,18 @@ pub fn separate(session: &ModelOption, tiers: &Tiers, roles: &ModelRoles, catalo
             || tiers.own(feature).is_some()
             || provider.is_some_and(|provider| provider.tier_model(feature.name()).is_some())
     };
-    let features = FEATURES.iter().map(|listed| listed.feature).filter(|feature| apart(*feature));
+    let features = FEATURES.iter().map(|listed| listed.feature);
+    let features = features.filter(|feature| feature.in_background() && apart(*feature));
     features.map(|feature| (feature, pick(session, &Chore { tiers, roles, feature: Some(feature) }, catalog))).collect()
+}
+
+pub fn when_stuck(session: &ModelOption, tiers: &Tiers, roles: &ModelRoles, catalog: &[ModelOption]) -> SmallChoice {
+    let roles = roles.settled(tiers);
+    match (roles.feature(Feature::Stuck), tiers.for_feature(Feature::Stuck)) {
+        (Some(name), _) => configured(session, name, None, &offered_by(session.provider, catalog, |_| None)),
+        (None, Some(spec)) => of_tier(session, tiers, spec, (&roles, None), catalog),
+        (None, None) => SmallChoice::default(),
+    }
 }
 
 pub fn pick(session: &ModelOption, asked: &Chore<'_>, catalog: &[ModelOption]) -> SmallChoice {

@@ -34,7 +34,7 @@ function fields(directory: DirectoryState, rules: AiRule[]): AiField[] {
     searched(directory, rules, 'person', say('fieldPerson')),
     searched(directory, rules, 'group', say('fieldGroup')),
     { key: 'role', label: say('fieldRole'), values: [{ id: 'main', label: say('roleMain') }, { id: 'plan', label: say('rolePlan') }, { id: 'explore', label: say('roleExplore') }, { id: 'small', label: say('roleSmall') }] },
-    { key: 'purpose', label: say('fieldPurpose'), values: [{ id: 'title', label: say('purposeTitle') }, { id: 'recap', label: say('purposeRecap') }, { id: 'permission-review', label: say('purposePermissionReview') }, { id: 'reading', label: say('purposeReading') }] },
+    { key: 'purpose', label: say('fieldPurpose'), values: [{ id: 'title', label: say('purposeTitle') }, { id: 'recap', label: say('purposeRecap') }, { id: 'permission-review', label: say('purposePermissionReview') }, { id: 'reading', label: say('purposeReading') }, { id: 'stuck', label: say('purposeStuck') }] },
     { key: 'application', label: say('fieldApplication'), values: [{ id: 'app-store', label: say('appStore') }, { id: 'app-finance', label: say('appFinance') }] },
     { key: 'workflow', label: say('fieldWorkflow'), values: [{ id: 'feature', label: 'feature' }, { id: 'bugfix', label: 'bugfix' }] },
     { key: 'provider', label: say('fieldProvider'), values: known.map((p) => ({ id: p.key, label: p.name })) },

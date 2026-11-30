@@ -16,6 +16,7 @@ pub enum Feature {
     Reading,
     ScriptAdaptation,
     DeviceTools,
+    Stuck,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +32,7 @@ const fn spec(feature: Feature, name: &'static str, label: [&'static str; 3]) ->
 
 pub const BACKGROUND: &str = "background";
 
-pub const FEATURES: [FeatureSpec; 11] = [
+pub const FEATURES: [FeatureSpec; 12] = [
     spec(Feature::Title, "title", ["Titles", "Títulos", "Títulos"]),
     spec(Feature::Suggestion, "suggestion", ["Suggested message", "Mensaje sugerido", "Mensagem sugerida"]),
     spec(Feature::Recap, "recap", ["Summaries", "Resúmenes", "Resumos"]),
@@ -59,6 +60,7 @@ pub const FEATURES: [FeatureSpec; 11] = [
         "device-tools",
         ["Device tools", "Herramientas de dispositivo", "Ferramentas de dispositivo"],
     ),
+    spec(Feature::Stuck, "stuck", ["Stuck agent", "Agente atascado", "Agente travado"]),
 ];
 
 pub fn purposes() -> impl Iterator<Item = &'static str> {
@@ -68,6 +70,10 @@ pub fn purposes() -> impl Iterator<Item = &'static str> {
 impl Feature {
     pub fn name(self) -> &'static str {
         FEATURES.iter().find(|listed| listed.feature == self).map_or(BACKGROUND, |listed| listed.name)
+    }
+
+    pub fn in_background(self) -> bool {
+        self != Self::Stuck
     }
 
     pub fn named(word: &str) -> Option<Self> {

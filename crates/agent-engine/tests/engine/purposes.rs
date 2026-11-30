@@ -165,6 +165,32 @@ fn a_run_s_own_purpose_takes_its_own_model_then_background() {
     assert_eq!(reviewed(&place(&json!({ name: GROUP })), &[(&role_key(name), APART)]), APART);
 }
 
+fn stuck(request: &PromptRequest) -> Vec<String> {
+    let failing = |at: usize| {
+        vec![Block::ToolUse { id: format!("b{at}"), name: "Bash".into(), input: json!({ "command": "exit 1" }) }]
+    };
+    ran(request, InMemorySessions::default(), vec![failing(0), failing(1), failing(2), vec![Block::Text("Done.".into())]])
+}
+
+#[test]
+fn a_stuck_agent_moves_to_the_model_of_its_purpose_and_never_to_background() {
+    let own = model().id;
+    let stays = vec![own.clone(); 4];
+    let moved = [own.as_str(), own.as_str(), own.as_str(), APART];
+    assert_eq!(stuck(&request(&place(&json!({ "background": GROUP })))), stays);
+    assert_eq!(stuck(&request(&place(&json!({ "stuck": APART, "background": GROUP })))), moved);
+    assert_eq!(stuck(&request(&place(&json!({ "stuck": own.as_str() })))), stays);
+}
+
+#[test]
+fn a_stuck_agent_moves_to_the_tier_that_declares_its_purpose() {
+    let _folder = declared(
+        r#"export const tiers = [{ name: "main", session: true }, { name: "small", purposes: ["background"] }, { name: "strong", purposes: ["stuck"] }];"#,
+    );
+    let asked = stuck(&request(&place(&json!({ "strong": APART, "small": GROUP }))));
+    assert_eq!(asked.last().map(String::as_str), Some(APART));
+}
+
 #[test]
 fn an_unknown_purpose_in_the_content_is_told_and_nothing_fails() {
     let _folder = declared(
@@ -187,6 +213,7 @@ fn every_feature_of_the_table_has_a_call_site_tested_with_its_own_purpose() {
         Feature::Reading,
         Feature::ScriptAdaptation,
         Feature::DeviceTools,
+        Feature::Stuck,
     ];
     let mut tested: Vec<Feature> = CHORES.iter().map(|(_, feature)| *feature).chain(in_a_run).collect();
     tested.sort();

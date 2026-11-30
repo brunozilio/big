@@ -144,6 +144,9 @@ impl Tiers {
     }
 
     pub fn for_feature(&self, feature: Feature) -> Option<&TierSpec> {
+        if !feature.in_background() {
+            return self.serving(Purpose::Feature(feature));
+        }
         self.own(feature).or_else(|| self.background())
     }
 

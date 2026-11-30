@@ -63,6 +63,11 @@ impl Job {
             .into_iter()
             .map(|(feature, choice)| (feature, self.usable(choice)))
             .collect();
+        let stuck = small_model::when_stuck(session, &models.tiers, roles, &catalog);
+        if let Some(why) = &stuck.ignored {
+            tracing::warn!("{why}");
+        }
+        models.escalation = stuck.model;
     }
 
     pub(in crate::engine) fn small_model(

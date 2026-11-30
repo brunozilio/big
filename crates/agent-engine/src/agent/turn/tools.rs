@@ -66,7 +66,7 @@ impl Agent<'_> {
         if !due {
             return None;
         }
-        let model = self.workspace.models.escalation.clone()?;
+        let model = self.workspace.models.escalation.clone().filter(|model| *model != self.workspace.models.model.id)?;
         if let Some(why) = self.workspace.models.unmet(&model) {
             tracing::warn!(model, %why, "the escalation model does not meet the data policy; the model stays as it was");
             return None;

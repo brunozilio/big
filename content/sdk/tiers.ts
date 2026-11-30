@@ -11,6 +11,7 @@ export const TIER_PURPOSES = [
   "reading",
   "script-adaptation",
   "device-tools",
+  "stuck",
 ] as const;
 
 export type TierPurpose = (typeof TIER_PURPOSES)[number];

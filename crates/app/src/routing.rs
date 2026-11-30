@@ -161,14 +161,28 @@ impl Asked<'_> {
         if !self.names(routing.rule.as_deref(), &fields) {
             return;
         }
-        let pool = self.pool(&routing, &wants);
+        let mut pool = self.pool(&routing, &wants);
+        if !feature.in_background() {
+            pool.retain(|account| self.names(account.rule.as_deref(), &fields));
+        }
         let Some(model) = pool.first().map(|account| account.model.id.clone()) else { return };
         let key = role_key(feature.name());
+        if !feature.in_background() && self.held_by_another(&model, &pool) {
+            tracing::warn!(model, purpose = feature.name(), "another rule already holds this model on other accounts; the purpose keeps the session's model");
+            self.request.session.roles.set(&key, None);
+            return;
+        }
         if model == session {
             self.request.session.roles.set(&key, Some(model));
             return;
         }
         self.pin(&key, model, &routing, pool);
+    }
+
+    fn held_by_another(&self, model: &str, pool: &[PoolAccount]) -> bool {
+        let labels = |accounts: &[PoolAccount]| accounts.iter().map(|account| account.label.clone()).collect::<Vec<_>>();
+        let held = self.request.host.credentials.pinned.iter().find(|pinned| pinned.model == model);
+        held.is_some_and(|pinned| labels(&pinned.accounts) != labels(pool))
     }
 
     fn pin(&mut self, role: &str, model: String, routing: &Routing, pool: Vec<PoolAccount>) {

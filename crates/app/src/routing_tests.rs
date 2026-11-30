@@ -268,3 +268,42 @@ fn a_purpose_rule_that_lands_on_the_session_s_model_pins_nothing_over_the_sessio
     assert_eq!(request.session.roles.iter().collect::<Vec<_>>(), [("purpose:title", "m")]);
     assert!(request.host.credentials.pinned.is_empty());
 }
+
+fn stuck_rule(account: &str, model: &str) -> AiRule {
+    rule(&format!(
+        r#"{{"id":"stuck","when":[{{"field":"purpose","values":["stuck"]}}],"use":[{{"account":"{account}"}}],"model":"{model}"}}"#
+    ))
+}
+
+#[test]
+fn a_rule_for_a_stuck_agent_names_the_model_and_keeps_only_its_own_accounts() {
+    let (providers, first, _, other) = rig();
+    let small = rule(&format!(
+        r#"{{"id":"small","when":[{{"field":"role","values":["small"]}}],"use":[{{"account":"{other}"}}],"model":"keyed-too:mini"}}"#
+    ));
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![small.clone(), team.clone()]));
+    let mut without = run("ana");
+    apply(&providers, &mut without);
+    assert_eq!(without.session.roles.get("purpose:stuck"), None, "the small model is not where a stuck agent goes");
+    crate::install_ai_routing(rules(vec![small, stuck_rule(&other, "keyed-too:strong"), team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    assert_eq!(request.session.roles.get("purpose:stuck"), Some("keyed-too:strong"));
+    let pinned = request.host.credentials.pinned.iter().find(|pinned| pinned.model == "keyed-too:strong").expect("pinned");
+    assert_eq!(pooled(&pinned.accounts), [("…cccc", "keyed-too:strong", "stuck")]);
+}
+
+#[test]
+fn a_stuck_agent_is_not_moved_to_a_model_another_rule_holds_on_other_accounts() {
+    let (providers, first, second, _) = rig();
+    let small = rule(&format!(
+        r#"{{"id":"small","when":[{{"field":"role","values":["small"]}}],"use":[{{"account":"{first}"}}],"model":"strong"}}"#
+    ));
+    let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}}]}}"#));
+    crate::install_ai_routing(rules(vec![small, stuck_rule(&second, "strong"), team]));
+    let mut request = run("ana");
+    apply(&providers, &mut request);
+    assert_eq!(request.session.roles.get("small"), Some("strong"));
+    assert_eq!(request.session.roles.get("purpose:stuck"), None);
+}
