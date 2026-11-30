@@ -105,6 +105,28 @@ impl Store {
             .collect()
     }
 
+    pub fn finished_steps_since(&self, at: i64) -> Result<Vec<(ItemId, u64, i64, WorkflowEvent)>> {
+        let rows = self.read(|conn| {
+            let rows = conn.query(
+                "SELECT item, seq, at, event FROM work_events WHERE at >= ?1 AND event LIKE ?2 ORDER BY at, item, seq",
+                args![at, "%\"step_finished\"%"],
+            )?;
+            Ok(rows
+                .iter()
+                .map(|row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?, row.get::<i64>(2)?, row.get::<String>(3)?)))
+                .collect::<database::Result<Vec<_>>>()?)
+        })?;
+        rows.into_iter()
+            .filter_map(|(item, seq, at, text)| match crate::legacy::event(&text) {
+                Ok(Some(event @ WorkflowEvent::StepFinished { .. })) => {
+                    Some(unsigned(seq).map(|seq| (ItemId::from(item.as_str()), seq, at, event)))
+                }
+                Ok(_) => None,
+                Err(error) => Some(Err(error.into())),
+            })
+            .collect()
+    }
+
     pub fn snapshot_versions(&self, item: &ItemId) -> Result<Vec<u64>> {
         let versions: Vec<i64> = self.read(|conn| {
             Ok(conn.all("SELECT seq FROM snapshots WHERE item = ?1 ORDER BY seq", args![item.as_str()])?)

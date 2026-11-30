@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::effect::Call;
+use domain::effect::{Call, Effect};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 
@@ -14,6 +14,10 @@ pub const UNLINK: &str = "items.unlink";
 pub const ACCEPT: &str = "items.accept";
 pub const GET: &str = "items.get";
 pub const UNCLAIMED: &str = "items.unclaimed";
+
+pub fn reads(effect: &Effect) -> bool {
+    matches!(effect, Effect::ConnectorCall(call) if [GET, UNCLAIMED].contains(&call.action.as_str()))
+}
 
 fn failure(error: impl std::fmt::Display) -> Failure {
     Failure::permanent(error.to_string())

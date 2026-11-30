@@ -230,3 +230,68 @@ async fn a_field_left_out_of_the_declaration_is_never_reconciled() {
     assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
     assert!(h.fake.writes().is_empty());
 }
+
+fn size(rule: &str) -> serde_json::Value {
+    let read = json!({ "action": "desk.ticket", "args": { "id": "$subject" } });
+    let reapply = json!({ "action": MOVE, "args": { "id": "$subject", "value": "$local" } });
+    json!({ "on": "ticket", "read": read, "remote": "/fields/size", "local": "/size", "rule": rule, "reapply": reapply })
+}
+
+fn planned(size: &str) -> WorkflowEvent {
+    let output = json!({ "size": size });
+    let state = domain::workflow::StepState::Passed;
+    WorkflowEvent::StepFinished { step: "plan".into(), branch: None, state, output }
+}
+
+#[tokio::test]
+async fn a_value_the_item_changes_while_the_tracker_is_read_is_neither_put_back_nor_adopted_over() {
+    for rule in ["local", "remote", "event"] {
+        let h = harness().await;
+        standard_item(&h, "i1");
+        h.add("i1", &[planned("small")]);
+        h.view.set_policy("flow", declared(json!({ "size": size(rule) })));
+        h.fake.world().fields.insert("K-1".into(), json!({ "size": "large" }));
+        h.fake.world().during = Some((h.store.clone(), "i1".into(), vec![planned("large")]));
+        let report = h.sync.reconcile_now().await.unwrap();
+        assert_eq!(report.corrections, 0, "{rule}: {report:?}");
+        assert!(h.fake.writes().is_empty(), "{rule}");
+        assert!(h.item("i1").observed.is_empty(), "{rule}");
+        assert!(h.sink.delivered().is_empty(), "{rule}");
+    }
+}
+
+#[tokio::test]
+async fn a_value_still_being_sent_by_the_call_that_reapplies_it_is_not_put_back() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.add("i1", &[planned("small")]);
+    h.view.set_policy("flow", declared(json!({ "size": size("local") })));
+    h.fake.world().fields.insert("K-1".into(), json!({ "size": "large" }));
+    let [asked, _] = support::call("i1", 9, MOVE, "desk", json!({ "id": "K-1" }), json!({}));
+    h.add("i1", &[asked]);
+    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
+    assert!(h.fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_state_the_item_learns_while_the_reference_is_read_is_not_replaced_by_the_older_one() {
+    let h = harness().await;
+    standard_item(&h, "i1");
+    h.view.set_policy("flow", declared(json!({ "stage": { "rule": "remote" } })));
+    h.fake.world().jobs.insert("J-7".into(), "review".into());
+    let newer = json!({ "state": "shipped" });
+    let seen = domain::workflow::Observed {
+        id: "e1".into(),
+        connection: LINE_CONNECTION.into(),
+        kind: "line.job.shipped".into(),
+        subject: "J-7".into(),
+        data: newer,
+        at: 10,
+        aliases: Vec::new(),
+        capability: String::new(),
+    };
+    let seen = vec![WorkflowEvent::ExternalObserved(seen)];
+    h.fake.world().during = Some((h.store.clone(), "i1".into(), seen));
+    assert_eq!(h.sync.reconcile_now().await.unwrap().corrections, 0);
+    assert!(!h.item("i1").observed.values().any(|seen| seen.data["reconciled"] == true));
+}

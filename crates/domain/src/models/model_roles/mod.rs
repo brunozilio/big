@@ -36,6 +36,8 @@ pub struct TierSpec {
     #[serde(default)]
     pub fallback: Option<String>,
     #[serde(default)]
+    pub weight: Option<String>,
+    #[serde(default)]
     pub session: bool,
     #[serde(default)]
     pub label: Option<TierLabel>,
@@ -86,6 +88,19 @@ impl Tiers {
     pub fn find(&self, name: &str) -> Option<&TierSpec> {
         let wanted = name.trim();
         self.0.iter().find(|spec| spec.name.eq_ignore_ascii_case(wanted))
+    }
+
+    pub fn weight(&self, tier: &str) -> Option<&str> {
+        let mut current = self.find(tier);
+        for _ in 0..=self.0.len() {
+            let spec = current?;
+            let own = spec.weight.as_deref().map(str::trim).filter(|weight| !weight.is_empty());
+            if own.is_some() {
+                return own;
+            }
+            current = spec.fallback.as_deref().and_then(|next| self.find(next));
+        }
+        None
     }
 
     pub fn roles(&self) -> impl Iterator<Item = &TierSpec> {

@@ -440,8 +440,9 @@ impl Provider for ScriptedProvider {
     fn catalog_tiers(&self) -> bool {
         self.catalog_tiers
     }
-    fn tier_pick(&self, tier: &str, way: &str, models: &[ModelOption]) -> Option<String> {
-        let picked: Option<String> = self.quiet("tierModel", json!({ "tier": tier, "way": way, "models": models }));
+    fn tier_pick(&self, (tier, weight): (&str, Option<&str>), way: &str, models: &[ModelOption]) -> Option<String> {
+        let asked = json!({ "tier": tier, "weight": weight, "way": way, "models": models });
+        let picked: Option<String> = self.quiet("tierModel", asked);
         picked.map(|picked| picked.trim().to_owned()).filter(|picked| !picked.is_empty())
     }
     fn serves_listed(&self) -> bool {

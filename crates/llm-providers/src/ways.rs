@@ -45,12 +45,12 @@ pub fn catalog_tiers(provider: &dyn Provider, method: &str) -> bool {
 pub fn catalog_pick(
     provider: &dyn Provider,
     method: &str,
-    tier: &str,
+    (tier, weight): (&str, Option<&str>),
     models: &[domain::ModelOption],
 ) -> Option<String> {
     let usable: Vec<domain::ModelOption> = models.iter().filter(|model| !model.id.trim().is_empty()).cloned().collect();
     let tier = tier.trim().to_ascii_lowercase();
-    let picked = provider.tier_pick(&tier, method.trim(), &usable).and_then(|picked| {
+    let picked = provider.tier_pick((&tier, weight), method.trim(), &usable).and_then(|picked| {
         let found = usable.iter().find(|model| model.is_named(&picked));
         if found.is_none() {
             tracing::warn!(provider = provider.id(), picked, "a provider picked a model its catalog does not list");

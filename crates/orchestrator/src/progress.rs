@@ -23,15 +23,20 @@ pub struct Progress {
 }
 
 pub fn finished(item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Vec<Progress> {
-    events
+    let versions = (0..=version).rev();
+    let mut found: Vec<Progress> = events
         .iter()
-        .filter_map(|event| match event {
+        .rev()
+        .zip(versions)
+        .filter_map(|(event, version)| match event {
             WorkflowEvent::StepFinished { step, state, .. } => {
                 Some(Progress { item: item.clone(), step: step.clone(), state: *state, version })
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    found.reverse();
+    found
 }
 
 pub fn event_of(progress: &Progress, item: &WorkItem) -> ExternalEvent {
@@ -54,6 +59,19 @@ pub fn event_of(progress: &Progress, item: &WorkItem) -> ExternalEvent {
         scope: String::new(),
         aliases: Vec::new(),
     }
+}
+
+pub fn announced_since(shared: &Shared, since: i64) -> Result<Vec<(i64, ExternalEvent)>> {
+    let mut found = Vec::new();
+    for (item, seq, at, event) in shared.store.finished_steps_since(since)? {
+        let WorkflowEvent::StepFinished { step, state, .. } = event else { continue };
+        let Ok(origin) = shared.item(&item) else { continue };
+        let progress = Progress { item, step, state, version: seq };
+        let mut event = event_of(&progress, &origin);
+        event.at = jiff::Timestamp::from_millisecond(at).unwrap_or(event.at);
+        found.push((at, event));
+    }
+    Ok(found)
 }
 
 pub fn watch(shared: &Arc<Shared>) {

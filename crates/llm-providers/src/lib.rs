@@ -128,7 +128,7 @@ pub trait Provider: Sync {
         false
     }
 
-    fn tier_pick(&self, _tier: &str, _way: &str, _models: &[ModelOption]) -> Option<String> {
+    fn tier_pick(&self, _tier: (&str, Option<&str>), _way: &str, _models: &[ModelOption]) -> Option<String> {
         None
     }
 

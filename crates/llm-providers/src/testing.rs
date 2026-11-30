@@ -67,7 +67,7 @@ impl Provider for Stand {
     fn catalog_tiers(&self) -> bool {
         std::ptr::eq(self, &BROWSER)
     }
-    fn tier_pick(&self, tier: &str, _way: &str, models: &[domain::ModelOption]) -> Option<String> {
+    fn tier_pick(&self, (tier, _): (&str, Option<&str>), _way: &str, models: &[domain::ModelOption]) -> Option<String> {
         let last = models.last().map(|model| model.id.clone());
         (std::ptr::eq(self, &BROWSER) && tier == domain::model_roles::SMALL).then_some(last).flatten()
     }

@@ -28,6 +28,7 @@ pub struct World {
     pub calls: Vec<(String, Value, String)>,
     pub fail: Option<ActionError>,
     pub moving: Option<(Arc<Store>, ItemId, String)>,
+    pub during: Option<(Arc<Store>, ItemId, Vec<WorkflowEvent>)>,
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +60,9 @@ pub const BATCH: &str = "line.batch";
 
 fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, ActionError> {
     let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
+    if let Some((store, item, events)) = world.during.take() {
+        store.append(&item, &events).unwrap();
+    }
     match action {
         TICKET => {
             if let Some((store, item, to)) = world.moving.take() {

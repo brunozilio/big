@@ -20,6 +20,8 @@ mod tests {
         assert_eq!(names, ["main", "plan", "explore", "small"]);
         assert!(tiers.find("main").is_some_and(|spec| spec.session));
         assert_eq!(tiers.find("explore").and_then(|spec| spec.fallback.as_deref()), Some("small"));
+        let weights = names.iter().map(|name| tiers.weight(name));
+        assert_eq!(weights.collect::<Vec<_>>(), [None, None, Some("light"), Some("light")]);
         assert!(tiers.all().iter().all(|spec| !spec.about.is_empty()));
         assert_eq!(
             domain::model_roles::ModelRole::parse("small").map(|role| role.name().to_owned()),

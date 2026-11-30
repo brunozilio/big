@@ -56,14 +56,13 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
                 kind: launch.command.text("kind"),
                 filter: launch.command.args["filter"].clone(),
             };
+            shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
             match seen_before(shared, &wait)? {
                 Some(value) => {
+                    shared.forget_waits(item, Some(&launch.key));
                     shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
                 }
-                None => {
-                    shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait);
-                    shared.hurry();
-                }
+                None => shared.hurry(),
             }
         }
         SLEEP => {
@@ -80,20 +79,32 @@ pub fn launch(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> crate::err
 fn seen_before(shared: &Shared, wait: &EventWait) -> crate::error::Result<Option<Value>> {
     let state = shared.item(&wait.item)?;
     let ledger = crate::ledger::Ledger::load(&shared.store, &wait.item)?;
-    let since = ledger.requested_at.get(&wait.key.seq).copied().unwrap_or(i64::MAX);
-    let mut seen: Vec<_> = state.observed.values().filter(|seen| seen.answers(&wait.kind) && seen.at >= since).collect();
-    seen.sort_by_key(|seen| seen.at);
+    let Some(listened) = ledger.listened(wait.key.seq) else { return Ok(None) };
+    let mut seen: Vec<(i64, Value)> = state
+        .observed
+        .values()
+        .filter(|seen| seen.answers(&wait.kind) && seen.at >= listened.asked)
+        .map(|seen| (seen.at, observed_value(shared, seen)))
+        .collect();
+    if wait.kind == crate::progress::STEP_FINISHED {
+        let announced = crate::progress::announced_since(shared, listened.since)?;
+        seen.extend(announced.into_iter().filter(|(_, event)| !listened.taken.contains(&event.id)).map(|(at, event)| {
+            (at, serde_json::to_value(event).unwrap_or(Value::Null))
+        }));
+    }
+    seen.sort_by_key(|(at, _)| *at);
+    Ok(seen.into_iter().map(|(_, value)| value).find(|value| event_matches(&wait.filter, value)))
+}
+
+fn observed_value(shared: &Shared, seen: &domain::workflow::Observed) -> Value {
+    let at = jiff::Timestamp::from_millisecond(seen.at).map(|at| at.to_string()).unwrap_or_default();
     let connectors = &shared.config.connectors;
-    Ok(seen.into_iter().find_map(|seen| {
-        let at = jiff::Timestamp::from_millisecond(seen.at).map(|at| at.to_string()).unwrap_or_default();
-        let declared = || connectors.event(&seen.kind).map(|spec| spec.capability.to_string()).unwrap_or_default();
-        let capability = if seen.capability.is_empty() { declared() } else { seen.capability.clone() };
-        let value = json!({
-            "id": seen.id, "connection": seen.connection, "capability": capability,
-            "kind": seen.kind, "aliases": seen.aliases, "subject": seen.subject, "data": seen.data, "at": at,
-        });
-        event_matches(&wait.filter, &value).then_some(value)
-    }))
+    let declared = || connectors.event(&seen.kind).map(|spec| spec.capability.to_string()).unwrap_or_default();
+    let capability = if seen.capability.is_empty() { declared() } else { seen.capability.clone() };
+    json!({
+        "id": seen.id, "connection": seen.connection, "capability": capability,
+        "kind": seen.kind, "aliases": seen.aliases, "subject": seen.subject, "data": seen.data, "at": at,
+    })
 }
 
 fn timer(shared: &Shared, item: &ItemId, id: &str, after: Duration) -> crate::error::Result<i64> {

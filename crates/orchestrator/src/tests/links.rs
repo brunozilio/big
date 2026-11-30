@@ -73,7 +73,7 @@ async fn merged_stories_gather_in_the_open_bundle_until_it_is_sealed_and_then_a_
     let opened = bundles(&kernel, 1).await;
     assert_eq!(opened.len(), 1);
     let bundle = opened[0].id.clone();
-    let kept = until(&kernel, &bundle, |item| item.links == vec![first.clone()] && item.waiting_human()).await;
+    let kept = until(&kernel, &bundle, |item| item.links == vec![first.clone()]).await;
     assert!(kept.accepting);
     assert_eq!(kept.input["title"], "Bundle");
     let second = merged(&kernel).await;
@@ -137,4 +137,69 @@ async fn the_grouping_workflow_says_which_items_join_it_and_the_others_open_noth
     assert!(!item.links.contains(&left));
     let described = kernel.grouping_workflow(&Value::Null);
     assert_eq!(described.as_deref(), Some("bundle"));
+}
+
+const LINKING: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "bundle",
+  triggers: [on("item.step.finished", { data: { step: "merge", state: "passed" } }, { route: "accepting", title: "Bundle" })],
+  async run(ctx) {
+    for (;;) {
+      const found = await ctx.unclaimed("merge");
+      await ctx.waitHuman([]);
+      for (const id of found) await ctx.link(id);
+      await ctx.event("item.step.finished", { data: { step: "merge", state: "passed" } });
+    }
+  },
+});
+"#;
+
+const GATED: &str = r#"import { workflow, on } from "sdk";
+export default workflow({
+  name: "bundle",
+  triggers: [on("item.step.finished", { data: { step: "merge", state: "passed" } }, { route: "accepting", title: "Bundle" })],
+  async run(ctx) {
+    for (;;) {
+      for (const id of await ctx.unclaimed("merge")) await ctx.link(id);
+      const said = await ctx.waitHuman([]);
+      if (said.action === "done") return null;
+      await ctx.event("item.step.finished", { data: { step: "merge", state: "passed" } });
+    }
+  },
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_that_finishes_after_the_group_read_its_members_and_before_it_waits_still_reaches_the_wait() {
+    let world = world();
+    world.workflow("bundle", GATED);
+    let kernel = world.start().await;
+    let first = merged(&kernel).await;
+    let bundle = bundles(&kernel, 1).await.remove(0).id;
+    until(&kernel, &bundle, |item| item.links == vec![first.clone()] && item.waiting_human()).await;
+    let second = merged(&kernel).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!kernel.item(&bundle).expect("store").expect("item").links.contains(&second));
+    kernel.human_input(&bundle, "", "next", json!({})).expect("next");
+    let item = until(&kernel, &bundle, |item| item.links.contains(&second)).await;
+    assert_eq!(item.links, vec![first, second]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_that_finishes_before_the_group_links_what_it_read_still_reaches_the_wait_once() {
+    let world = world();
+    world.workflow("bundle", LINKING);
+    let kernel = world.start().await;
+    let first = merged(&kernel).await;
+    let bundle = bundles(&kernel, 1).await.remove(0).id;
+    until(&kernel, &bundle, WorkItem::waiting_human).await;
+    let second = merged(&kernel).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    kernel.human_input(&bundle, "", "next", json!({})).expect("next");
+    until(&kernel, &bundle, |item| item.links == vec![first.clone()] && item.waiting_human()).await;
+    kernel.human_input(&bundle, "", "next", json!({})).expect("next");
+    until(&kernel, &bundle, |item| item.links == vec![first.clone(), second.clone()]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let item = kernel.item(&bundle).expect("store").expect("item");
+    assert!(!item.waiting_human(), "the event already taken does not come back");
 }

@@ -97,8 +97,8 @@ export function ways() { return [{ key: "local" }, { key: "fixed", catalogTiers:
 #[test]
 fn a_provider_picks_each_tier_s_model_from_the_catalog_or_the_first_one_listed_serves() {
     let declared = r#"export function provider() { return { id: "picky", name: "Picky", catalogTiers: true, servesAll: true }; }
-export function tierModel({ tier, way, models }) {
-  if (tier === "small") return models.reduce((a, b) => (a.capabilities.size <= b.capabilities.size ? a : b)).id;
+export function tierModel({ weight, way, models }) {
+  if (weight === "light") return models.reduce((a, b) => (a.capabilities.size <= b.capabilities.size ? a : b)).id;
   if (way === "odd") return "not-listed";
   return null;
 }"#;
@@ -111,14 +111,14 @@ export function tierModel({ tier, way, models }) {
         model
     };
     let models = [domain::ModelOption::new(" ", ""), sized("big", 30), sized("tiny", 2), sized("mid", 9)];
-    let pick = |tier: &str, way: &str| crate::ways::catalog_pick(&picky, way, tier, &models);
-    assert_eq!(pick("Small", "").as_deref(), Some("tiny"));
-    assert_eq!(pick("main", "").as_deref(), Some("big"), "nothing picked takes the first listed");
-    assert_eq!(pick("main", "odd").as_deref(), Some("big"), "a model the catalog does not list is not taken");
+    let pick = |tier: (&str, Option<&str>), way: &str| crate::ways::catalog_pick(&picky, way, tier, &models);
+    assert_eq!(pick(("Chores", Some("light")), "").as_deref(), Some("tiny"));
+    assert_eq!(pick(("main", None), "").as_deref(), Some("big"), "nothing picked takes the first listed");
+    assert_eq!(pick(("main", None), "odd").as_deref(), Some("big"), "a model the catalog does not list is not taken");
     assert!(picky.serves_listed());
     let plain =
         fixture("plain", &[("index.ts", r#"export function provider() { return { id: "plain", name: "Plain" }; }"#)]);
-    assert_eq!(crate::ways::catalog_pick(&plain, "", "small", &models).as_deref(), Some("big"));
+    assert_eq!(crate::ways::catalog_pick(&plain, "", ("small", None), &models).as_deref(), Some("big"));
     assert!(!plain.serves_listed());
 }
 

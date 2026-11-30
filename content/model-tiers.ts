@@ -19,6 +19,7 @@ export const tiers = [
   {
     name: "small",
     about: "background chores and mechanical agents: titles, effort picks, web reading, summaries",
+    weight: "light",
     label: { en: "Small tasks", es: "Tareas pequeñas", pt: "Tarefas pequenas" },
   },
 ];

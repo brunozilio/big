@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use domain::effect::{EffectOutcome, EffectRequest, IdempotencyKey};
+use domain::effect::{Effect, EffectOutcome, EffectRequest, IdempotencyKey};
 use domain::workflow::{ItemId, WorkflowEvent};
 use serde_json::Value;
 use store::Store;
@@ -29,6 +29,20 @@ pub struct Pause {
     pub ask: String,
     pub from: i64,
     pub to: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listened {
+    pub asked: i64,
+    pub since: i64,
+    pub taken: BTreeSet<String>,
+}
+
+fn listens(request: &EffectRequest) -> Option<(&str, &Value)> {
+    match &request.effect {
+        Effect::WaitEvent { kind, filter, .. } => Some((kind, filter)),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -162,6 +176,26 @@ impl Ledger {
             .collect()
     }
 
+    pub fn listened(&self, seq: u64) -> Option<Listened> {
+        let (kind, filter) = listens(self.requested.get(&seq)?)?;
+        let asked = *self.requested_at.get(&seq)?;
+        let same: Vec<u64> = self
+            .requested
+            .range(..=seq)
+            .filter(|(_, request)| listens(request) == Some((kind, filter)))
+            .map(|(seq, _)| *seq)
+            .collect();
+        let first = *same.first()?;
+        let read = self.requested.range(..first).find(|(_, request)| crate::links::reads(&request.effect));
+        let since = *self.requested_at.get(&read.map_or(first, |(seq, _)| *seq))?;
+        let taken = same
+            .iter()
+            .filter(|earlier| self.resolved.get(earlier).is_some_and(|resolved| **earlier != seq && resolved.at <= asked))
+            .filter_map(|earlier| self.value(*earlier)?["id"].as_str().map(str::to_owned))
+            .collect();
+        Some(Listened { asked, since, taken })
+    }
+
     pub fn open(&self) -> impl Iterator<Item = &EffectRequest> {
         self.requested.values().filter(|request| !self.resolved.contains_key(&request.key.seq))
     }
@@ -192,7 +226,6 @@ impl Ledger {
 
 #[cfg(test)]
 mod tests {
-    use domain::effect::{Effect, EffectRequest};
     use serde_json::json;
 
     use super::*;
@@ -211,5 +244,47 @@ mod tests {
         ledger.apply(&progress(json!({ "asks": null })), 40);
         let spans: Vec<_> = ledger.pauses.iter().map(|pause| (pause.ask.as_str(), pause.from, pause.to)).collect();
         assert_eq!(spans, [("a", 10, Some(20)), ("b", 30, Some(40))]);
+    }
+
+    fn request(ledger: &mut Ledger, seq: u64, effect: Effect, at: i64) -> IdempotencyKey {
+        let key = IdempotencyKey::new("i1", "", None, seq, 1);
+        ledger.apply(&WorkflowEvent::EffectRequested(EffectRequest::new(key.clone(), effect)), at);
+        key
+    }
+
+    fn read(action: &str) -> Effect {
+        Effect::ConnectorCall(domain::effect::Call {
+            capability: crate::links::CAPABILITY.into(),
+            action: action.into(),
+            connection: None,
+            args: json!({}),
+            operation: None,
+        })
+    }
+
+    fn waiting(step: &str) -> Effect {
+        Effect::WaitEvent { kind: "item.step.finished".into(), filter: json!({ "step": step }), timeout: None }
+    }
+
+    #[test]
+    fn a_wait_listens_from_the_first_read_before_it_and_skips_what_an_equal_wait_took() {
+        let mut ledger = Ledger::default();
+        request(&mut ledger, 1, read(crate::links::UNCLAIMED), 10);
+        request(&mut ledger, 2, read(crate::links::LINK), 20);
+        let first = request(&mut ledger, 3, waiting("merge"), 30);
+        assert_eq!(ledger.listened(3), Some(Listened { asked: 30, since: 10, taken: BTreeSet::new() }));
+        let outcome = EffectOutcome::Ok { value: json!({ "id": "a" }) };
+        ledger.apply(&WorkflowEvent::EffectResolved { key: first, outcome }, 40);
+        request(&mut ledger, 4, waiting("merge"), 50);
+        assert_eq!(ledger.listened(4), Some(Listened { asked: 50, since: 10, taken: BTreeSet::from(["a".into()]) }));
+    }
+
+    #[test]
+    fn a_wait_with_no_read_before_it_listens_from_when_it_was_asked() {
+        let mut ledger = Ledger::default();
+        request(&mut ledger, 1, read(crate::links::LINK), 10);
+        request(&mut ledger, 2, waiting("merge"), 30);
+        assert_eq!(ledger.listened(2).map(|found| found.since), Some(30));
+        assert_eq!(ledger.listened(1), None);
     }
 }

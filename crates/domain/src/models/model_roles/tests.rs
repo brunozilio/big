@@ -105,3 +105,17 @@ fn a_role_is_parsed_against_the_declared_tiers() {
     assert_eq!(ModelRole::parse("main"), None);
     assert_eq!(ModelRole::parse("implement"), None);
 }
+
+#[test]
+fn a_tier_weighs_what_it_declares_or_what_the_tier_it_falls_back_to_declares() {
+    let tiers = Tiers::read(&json!([
+        { "name": "main", "session": true },
+        { "name": "search", "fallback": "chores" },
+        { "name": "chores", "weight": "light" },
+        { "name": "deep", "fallback": "chores", "weight": "heavy" },
+        { "name": "round", "fallback": "around" },
+        { "name": "around", "fallback": "round" },
+    ]));
+    let weights = ["main", "search", "chores", "deep", "round", "unknown"].map(|tier| tiers.weight(tier));
+    assert_eq!(weights, [None, Some("light"), Some("light"), Some("heavy"), None, None]);
+}

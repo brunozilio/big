@@ -5,7 +5,7 @@ use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value, json};
 
 use crate::book::{Book, Entry};
-use crate::desired::Desired;
+use crate::desired::{Desired, desired_of};
 use crate::error::Error;
 use crate::policy::{Call, DeclaredField, FieldPolicy, Local};
 use crate::runner::{ReconcileReport, Synchronizer, observed, reconciled};
@@ -25,14 +25,21 @@ pub(crate) struct Divergence {
 
 type Fields<'a> = Vec<(&'a str, &'a DeclaredField)>;
 
-fn pushing(item: &WorkItem, kept: Option<&Local>) -> bool {
-    item.effects.values().any(|entry| {
-        let pushed = match entry.request.effect {
-            Effect::StatusSet { .. } => Local::Status,
-            Effect::ImpedimentSet { .. } => Local::Impediment,
-            _ => return false,
-        };
-        entry.outcome.is_none() && Some(&pushed) == kept
+fn pushing(item: &WorkItem, kept: &Local, divergence: &Divergence) -> bool {
+    item.effects.values().filter(|entry| entry.outcome.is_none()).any(|entry| match &entry.request.effect {
+        Effect::StatusSet { .. } => *kept == Local::Status,
+        Effect::ImpedimentSet { .. } => *kept == Local::Impediment,
+        Effect::ConnectorCall(call) => divergence.reapply.as_ref().is_some_and(|(action, _)| action == &call.action),
+        _ => false,
+    })
+}
+
+fn kept_same(item: &Desired, fresh: &Desired, reference: &Reference, name: &str, kept: &Local) -> bool {
+    let known = fresh.references.iter().find(|known| known.kind == reference.kind && known.subject == reference.subject);
+    known.is_some_and(|known| {
+        !known.done
+            && known.connection == reference.connection
+            && local_of(item, reference, name, kept) == local_of(fresh, known, name, kept)
     })
 }
 
@@ -191,7 +198,7 @@ impl Synchronizer {
         let mut corrections = 0;
         for (name, field) in fields {
             if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field))
-                && self.unchanged(item, field.local()).await?
+                && self.unchanged(item, reference, field, &divergence).await?
             {
                 corrections += self.settle(entry, item, divergence).await?;
             }
@@ -199,19 +206,22 @@ impl Synchronizer {
         Ok(corrections)
     }
 
-    async fn unchanged(&self, item: &Desired, kept: Option<Local>) -> Result<bool, Error> {
-        if !matches!(kept, Some(Local::Status | Local::Impediment)) {
-            return Ok(true);
-        }
+    async fn unchanged(
+        &self,
+        item: &Desired,
+        reference: &Reference,
+        field: &DeclaredField,
+        divergence: &Divergence,
+    ) -> Result<bool, Error> {
+        let Some(kept) = field.local() else { return Ok(false) };
         let id = item.item.clone();
-        let fresh = crate::stored::stored(&self.store, move |store| store.item(&id)).await?;
-        Ok(fresh.is_some_and(|fresh| {
-            let same = match kept {
-                Some(Local::Status) => fresh.status == item.status,
-                _ => fresh.impediment.is_some() == item.impediment.is_some(),
-            };
-            same && !fresh.is_ended() && !pushing(&fresh, kept.as_ref())
-        }))
+        let Some(stored) = crate::stored::stored(&self.store, move |store| store.item(&id)).await? else {
+            return Ok(false);
+        };
+        let fresh = desired_of(&stored, item.policy.clone());
+        Ok(!stored.is_ended()
+            && kept_same(item, &fresh, reference, &divergence.field, &kept)
+            && !pushing(&stored, &kept, divergence))
     }
 
     async fn settle(&self, entry: &Entry, item: &Desired, divergence: Divergence) -> Result<usize, Error> {

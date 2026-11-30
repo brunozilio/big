@@ -73,7 +73,9 @@ impl ModelProviders {
         if let Some(kept) = kept {
             return kept;
         }
-        let picked = llm_providers::ways::catalog_pick(agent_engine::providers::find(provider)?, way, tier, &models);
+        let tiers = agent_engine::tiers::current();
+        let asked = (tier, tiers.weight(tier));
+        let picked = llm_providers::ways::catalog_pick(agent_engine::providers::find(provider)?, way, asked, &models);
         if let Some(held) = self.listed.locked().get_mut(&account.handle) {
             held.picks.insert(tier.to_owned(), picked.clone());
         }
