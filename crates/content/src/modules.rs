@@ -77,7 +77,7 @@ fn missing(spec: &str, from: &str, installed: bool) -> String {
     if installed || sdk_path(spec).is_none() {
         return unfound;
     }
-    format!("{unfound}: the SDK is not installed (`{} sdk install`)", brand::COMMAND)
+    format!("{unfound}: the SDK is not installed (`{} sdk install <repository> --path {}`)", brand::COMMAND, super::SDK)
 }
 
 pub struct Walk<'a> {
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn an_import_of_the_sdk_that_is_not_installed_says_so() {
-        assert!(missing("sdk/flow.js", "workflows/a.ts", false).contains("sdk install"));
+        assert!(missing("sdk/flow.js", "workflows/a.ts", false).contains("sdk install <repository> --path sdk"));
         for (spec, installed) in [("sdk/flow.js", true), ("./flow.js", false)] {
             assert!(missing(spec, "workflows/a.ts", installed).ends_with("was not found"));
         }
