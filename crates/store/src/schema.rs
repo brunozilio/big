@@ -356,6 +356,32 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX team_groups_by_member ON team_groups (member);
 ",
+    "
+    CREATE TABLE directory_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    );
+    INSERT INTO directory_groups (id, name) SELECT id, name FROM teams;
+    CREATE TABLE group_members (
+        group_id TEXT NOT NULL,
+        \"user\" TEXT NOT NULL,
+        role TEXT NOT NULL,
+        PRIMARY KEY (group_id, \"user\")
+    ) WITHOUT ROWID;
+    INSERT INTO group_members (group_id, \"user\", role) SELECT team, \"user\", role FROM team_members;
+    CREATE INDEX group_members_by_user ON group_members (\"user\");
+    DROP TABLE team_groups;
+    DROP TABLE team_members;
+    DROP TABLE teams;
+    UPDATE ownership SET owner = 'group:' || SUBSTR(owner, 6) WHERE owner LIKE 'team:%';
+    UPDATE service_accounts SET owner = 'group:' || SUBSTR(owner, 6) WHERE owner LIKE 'team:%';
+    UPDATE owner_grants SET grantor = 'group:' || SUBSTR(grantor, 6) WHERE grantor LIKE 'team:%';
+    UPDATE owner_grants SET grantee = 'group:' || SUBSTR(grantee, 6) WHERE grantee LIKE 'team:%';
+    UPDATE spend SET owner = 'group:' || SUBSTR(owner, 6) WHERE owner LIKE 'team:%';
+    UPDATE ai_rules SET data = REPLACE(data, '\"field\":\"team\"', '\"field\":\"group\"');
+    ALTER TABLE users ADD COLUMN external INTEGER NOT NULL DEFAULT 0;
+    UPDATE users SET external = 1 WHERE id IN (SELECT \"user\" FROM user_roles WHERE source = 'sso');
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
@@ -409,23 +435,38 @@ mod tests {
     use super::MIGRATIONS;
 
     #[test]
-    fn people_and_teams_written_before_the_directory_are_kept() {
+    fn people_and_nested_teams_become_people_and_flat_groups_with_their_direct_members() {
         let database = Database::sqlite_in_memory().expect("database");
-        database.migrate("store_schema", &MIGRATIONS[..MIGRATIONS.len() - 1]).expect("older schema");
+        let at = MIGRATIONS.iter().position(|step| step.contains("CREATE TABLE directory_groups")).expect("groups step");
+        database.migrate("store_schema", &MIGRATIONS[..at]).expect("older schema");
         database
             .write(|conn| {
                 conn.batch(
                     "INSERT INTO users (id, email, name, created, seen) VALUES ('u-1', 'ana@example.com', 'Ana', 1, 1);
-                     INSERT INTO teams (id, name) VALUES ('loja', 'Loja');
-                     INSERT INTO team_members (team, \"user\", role) VALUES ('loja', 'u-1', 'lead');",
+                     INSERT INTO teams (id, name) VALUES ('eng', 'Engenharia');
+                     INSERT INTO teams (id, name, parent) VALUES ('loja', 'Loja', 'eng');
+                     INSERT INTO team_groups (team, member) VALUES ('eng', 'loja');
+                     INSERT INTO team_members (team, \"user\", role) VALUES ('loja', 'u-1', 'lead');
+                     INSERT INTO ownership (kind, id, owner) VALUES ('connection', 'c-1', 'team:loja');
+                     INSERT INTO service_accounts (key, owner) VALUES ('service:workflow:x', 'team:loja');
+                     INSERT INTO owner_grants (grantor, grantee) VALUES ('team:eng', 'team:loja');
+                     INSERT INTO ai_rules (position, id, data) VALUES (0, 'r',
+                       '{\"id\":\"r\",\"when\":[{\"field\":\"team\",\"values\":[\"loja\"]}],\"use\":[]}');",
                 )
             })
             .expect("older rows");
         let store = crate::Store::with_database(database, 100).expect("migrated");
         let ana = store.user(&UserId("u-1".into())).expect("read").expect("kept");
         assert_eq!((ana.email.as_str(), ana.name.as_str()), ("ana@example.com", "Ana"));
-        let directory = store.directory().expect("directory");
-        assert_eq!(directory.area("loja").map(|area| (area.name.as_str(), area.parent.clone())), Some(("Loja", None)));
-        assert_eq!(store.memberships_of(&UserId("u-1".into())).expect("held")[0].team, "loja");
+        let names: Vec<String> = store.group_names().expect("groups").into_iter().map(|(_, name)| name).collect();
+        assert_eq!(names, ["Engenharia", "Loja"]);
+        let held = store.memberships_of(&UserId("u-1".into())).expect("held");
+        assert_eq!(held.iter().map(|found| found.group.as_str()).collect::<Vec<_>>(), ["loja"], "only the direct group");
+        assert_eq!(store.owner_of("connection", "c-1").expect("owner"), "group:loja");
+        assert_eq!(store.service_owner("service:workflow:x").expect("service"), Some("group:loja".to_owned()));
+        assert_eq!(store.grants_from("group:eng").expect("grants"), ["group:loja"]);
+        let book = store.ai_routing(&domain::routing_rules::Upgrade::default()).expect("rules");
+        assert_eq!(book.rules[0].when[0].field, "group");
+        assert!(store.external_people().expect("external").is_empty());
     }
 }

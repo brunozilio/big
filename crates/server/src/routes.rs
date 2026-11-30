@@ -15,14 +15,14 @@ use crate::{applications, attachments, branding, connections, folders, items, le
 
 const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 
-fn teams() -> Router<Ctx> {
+fn groups() -> Router<Ctx> {
     Router::new()
-        .route("/api/admin/service-accounts", put(crate::teams::assign_service))
-        .route("/api/teams", get(crate::teams::list).post(crate::teams::create))
+        .route("/api/admin/service-accounts", put(crate::groups::assign_service))
+        .route("/api/groups", get(crate::groups::list).post(crate::groups::create))
         .route("/api/ai/routing", get(crate::ai_routing::get).put(crate::ai_routing::put))
-        .route("/api/teams/{team}", patch(crate::teams::rename).delete(crate::teams::remove))
-        .route("/api/teams/{team}/members/{user}", put(crate::teams::set_member).delete(crate::teams::remove_member))
-        .route("/api/teams/{team}/grants/{to}", put(crate::teams::grant).delete(crate::teams::revoke))
+        .route("/api/groups/{group}", patch(crate::groups::rename).delete(crate::groups::remove))
+        .route("/api/groups/{group}/members/{user}", put(crate::groups::set_member).delete(crate::groups::remove_member))
+        .route("/api/groups/{group}/grants/{to}", put(crate::groups::grant).delete(crate::groups::revoke))
         .merge(directory())
 }
 
@@ -32,10 +32,9 @@ fn directory() -> Router<Ctx> {
         .route("/api/admin/directory", get(d::list))
         .route("/api/admin/directory/people", post(d::add_person))
         .route("/api/admin/directory/people/{id}", patch(d::edit_person).delete(d::remove_person))
-        .route("/api/admin/directory/areas", post(d::create_area))
-        .route("/api/admin/directory/areas/{area}", patch(d::edit_area).delete(d::remove_area))
-        .route("/api/admin/directory/areas/{area}/people/{person}", put(d::add_member).delete(d::remove_member))
-        .route("/api/admin/directory/areas/{area}/areas/{member}", put(d::add_area).delete(d::remove_area_member))
+        .route("/api/admin/directory/groups", post(d::create_group))
+        .route("/api/admin/directory/groups/{group}", patch(d::rename_group).delete(d::remove_group))
+        .route("/api/admin/directory/groups/{group}/people/{person}", put(d::set_member).delete(d::remove_member))
 }
 
 fn work() -> Router<Ctx> {
@@ -58,7 +57,7 @@ fn work() -> Router<Ctx> {
 }
 
 fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes()).merge(teams()).merge(work()).merge(crate::cli::routes())
+    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes())
         .route("/api/sessions/{id}", get(sessions::open))
         .route("/api/sessions/{id}/messages", post(sessions::send))
         .route("/api/sessions/{id}/respond", post(sessions::respond))

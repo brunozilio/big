@@ -128,6 +128,7 @@ async fn finish(shared: &Shared, code: &str, state: &str) -> ApiResult<(HeaderMa
         return Err(ApiError::bad(format!("{} is not allowed", domain_of(&person.email))));
     }
     let person = shared.backend.store.ensure_user(&person, settings::now())?;
+    shared.backend.store.mark_external(&person.user)?;
     let roles = crate::roles::roles().roles_in(&claims);
     shared.backend.store.set_roles(&person.user, crate::roles::SSO, &roles)?;
     tracing::info!(target: "audit", user = %person.user, roles = %roles.join(","), "auth.sso_roles");

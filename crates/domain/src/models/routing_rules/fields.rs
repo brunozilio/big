@@ -246,8 +246,8 @@ mod tests {
         let read = read_fields(&json!([
             { "key": "who", "fact": "a.b", "values": "people", "label": { "en": "Who", "pt": "Quem" } },
             { "key": "level", "fact": ["x.level", " ", "y.level", "x.level"], "values": ["low", { "id": "high", "label": { "en": "High" } }] },
-            { "key": "who", "fact": "c", "values": "teams" },
-            { "key": " ", "values": "teams" },
+            { "key": "who", "fact": "c", "values": "groups" },
+            { "key": " ", "values": "groups" },
             { "key": "bare" },
             { "key": "rich", "values": { "from": "things.all", "label": "name" } },
             "nonsense",

@@ -87,32 +87,32 @@ pub fn sweep(shared: &Shared, parent: &ItemId, ledger: &Ledger) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use domain::tenancy::TeamRole;
+    use domain::tenancy::GroupRole;
     use store::Store;
 
     use super::*;
 
     #[test]
-    fn a_child_of_a_person_runs_as_that_person_and_a_child_of_another_team_is_refused() {
+    fn a_child_of_a_person_runs_as_that_person_and_a_child_of_another_group_is_refused() {
         let store = Store::in_memory(100).expect("store");
-        store.create_team("a", "A").expect("a");
-        store.create_team("b", "B").expect("b");
-        store.set_member("a", &domain::principal::UserId("ana".into()), TeamRole::Member).expect("ana");
-        store.set_service_owner("service:workflow:compra", "team:b").expect("compra belongs to b");
+        store.create_group("a", "A").expect("a");
+        store.create_group("b", "B").expect("b");
+        store.set_member("a", &domain::principal::UserId("ana".into()), GroupRole::Member).expect("ana");
+        store.set_service_owner("service:workflow:compra", "group:b").expect("compra belongs to b");
         assert_eq!(owner_of_child(&store, "ana", "entrega").expect("personal"), "ana");
         let refused = owner_of_child(&store, "ana", "compra");
         assert!(matches!(refused, Err(crate::error::Error::Script(_))), "{refused:?}");
     }
 
     #[test]
-    fn a_child_is_allowed_once_the_owning_team_grants_the_caller_team() {
+    fn a_child_is_allowed_once_the_owning_group_grants_the_caller_group() {
         let store = Store::in_memory(100).expect("store");
-        store.create_team("a", "A").expect("a");
-        store.create_team("b", "B").expect("b");
-        store.set_service_owner("service:workflow:compra", "team:b").expect("compra belongs to b");
-        store.set_service_owner("service:workflow:entrega", "team:a").expect("entrega belongs to a");
+        store.create_group("a", "A").expect("a");
+        store.create_group("b", "B").expect("b");
+        store.set_service_owner("service:workflow:compra", "group:b").expect("compra belongs to b");
+        store.set_service_owner("service:workflow:entrega", "group:a").expect("entrega belongs to a");
         assert!(owner_of_child(&store, "service:workflow:entrega", "compra").is_err());
-        store.grant("team:b", "team:a").expect("b grants a");
+        store.grant("group:b", "group:a").expect("b grants a");
         assert_eq!(
             owner_of_child(&store, "service:workflow:entrega", "compra").expect("granted"),
             "service:workflow:compra"

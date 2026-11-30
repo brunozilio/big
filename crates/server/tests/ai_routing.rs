@@ -5,7 +5,7 @@ mod support;
 use axum::http::Method;
 use domain::ModelProvider;
 use domain::principal::{Principal, UserId};
-use domain::tenancy::TeamRole;
+use domain::tenancy::GroupRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use support::World;
@@ -61,9 +61,9 @@ async fn rig() -> Rig {
     agent_engine::providers::install_testing();
     let world = World::new().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
-    for (team, name) in [("a", "Time A"), ("b", "Time B")] {
-        world.store.create_team(team, name).expect("team");
-        world.store.set_member(team, &UserId("ana".into()), TeamRole::Member).expect("member");
+    for (group, name) in [("a", "Grupo A"), ("b", "Grupo B")] {
+        world.store.create_group(group, name).expect("group");
+        world.store.set_member(group, &UserId("ana".into()), GroupRole::Member).expect("member");
     }
     world.client.connect_provider(KEYED, None, json!({ "key": "sk-key-0123456789aaaa" })).expect("a service key");
     let tokens = r#"{"access_token":"a","refresh_token":"r","expires_at":"2099-01-01T00:00:00Z","email":"a@x.io"}"#;
@@ -100,7 +100,7 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let Rig { world, boss, ana, key, .. } = rig().await;
     let saved = json!({
         "rules": [
-            { "id": "r-1", "name": "", "when": [{ "field": "team", "values": ["a"] }], "use": [{ "pool": "p-1" }],
+            { "id": "r-1", "name": "", "when": [{ "field": "group", "values": ["a"] }], "use": [{ "pool": "p-1" }],
               "model": null, "spread": "headroom" },
             { "id": "r-2", "name": "All", "when": [], "use": [{ "account": key }], "model": "keyed:big", "spread": "rotate" },
         ],
@@ -114,14 +114,14 @@ async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     assert_eq!((&listed["rules"], &listed["pools"]), (&saved["rules"], &saved["pools"]));
     let keys: Vec<&str> =
         listed["fields"].as_array().into_iter().flatten().filter_map(|field| field["key"].as_str()).collect();
-    for wanted in ["person", "team", "role", "application", "workflow", "provider", "agent"] {
+    for wanted in ["person", "group", "role", "application", "workflow", "provider", "agent"] {
         assert!(keys.contains(&wanted), "{wanted}: {keys:?}");
     }
     assert!(listed["fields"].as_array().into_iter().flatten().all(|field| field["label"].is_string()));
     let roles = field(&listed, "role")["values"].to_string();
     assert!(roles.contains("\"main\"") && roles.contains("\"small\""), "{roles}");
-    let teams = field(&listed, "team")["values"].to_string();
-    assert!(teams.contains("Time A") && teams.contains("Time B"), "{teams}");
+    let groups = field(&listed, "group")["values"].to_string();
+    assert!(groups.contains("Grupo A") && groups.contains("Grupo B"), "{groups}");
     assert!(field(&listed, "person")["values"].to_string().contains("\"ana\""), "{listed}");
     let accounts = listed["accounts"].as_array().cloned().unwrap_or_default();
     let keyed = accounts.iter().find(|account| account["id"] == key.as_str()).expect("the key");
@@ -154,7 +154,7 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
     assert_eq!(put(book(vec![pooled])).await.0, 400, "no such pool");
     let planet = json!([{ "field": "planet", "values": ["mars"] }]);
     assert_eq!(put(book(vec![rule("x", planet, &[&key])])).await.0, 400, "no such field");
-    let (status, said) = put(book(vec![rule("x", json!([{ "field": "team", "values": ["nope"] }]), &[&key])])).await;
+    let (status, said) = put(book(vec![rule("x", json!([{ "field": "group", "values": ["nope"] }]), &[&key])])).await;
     assert!(status == 400 && said.to_string().contains("nope"), "{said}");
     let giant = json!([{ "field": "role", "values": ["giant"] }]);
     assert_eq!(put(book(vec![rule("x", giant, &[&key])])).await.0, 400, "no such role");
@@ -166,7 +166,7 @@ async fn a_book_naming_what_does_not_exist_is_refused_and_only_use_is_required()
     let pools =
         json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": ["gone-account"] }], "accounts": [] });
     assert_eq!(put(pools).await.0, 400);
-    let empty = json!([{ "field": "team", "values": [] }]);
+    let empty = json!([{ "field": "group", "values": [] }]);
     assert_eq!(put(book(vec![rule("x", empty, &[&key])])).await.0, 400, "a condition needs a value");
     let nested = json!({ "rules": [], "pools": [{ "id": "p", "name": "", "accounts": [{ "pool": "q" }] }], "accounts": [] });
     assert_eq!(put(nested).await.0, 422, "pools hold account ids only");
@@ -190,21 +190,21 @@ fn routed(world: &World, owner: &str, role: &str) -> Option<domain::routing_rule
 #[tokio::test(flavor = "multi_thread")]
 async fn matching_rules_chain_in_list_order_past_a_blocked_subscription() {
     let Rig { world, boss, key, personal, .. } = rig().await;
-    let small = json!([{ "field": "role", "values": ["small"] }, { "field": "team", "values": ["a"] }]);
+    let small = json!([{ "field": "role", "values": ["small"] }, { "field": "group", "values": ["a"] }]);
     let rules = book(vec![
         rule("mine", json!([{ "field": "person", "values": ["ana"] }]), &[&personal]),
-        rule("team-b", json!([{ "field": "team", "values": ["b"] }]), &[&key]),
+        rule("group-b", json!([{ "field": "group", "values": ["b"] }]), &[&key]),
         rule("small", small, &[&key]),
     ]);
     assert_eq!(send(&world, &boss, Method::PUT, "/api/ai/routing", Some(rules)).await.0, 200);
     let ana = routed(&world, "ana", "main").expect("ana's rules");
-    assert_eq!(ana.rule.as_deref(), Some("team-b"), "the person's rule had nothing usable: {ana:?}");
+    assert_eq!(ana.rule.as_deref(), Some("group-b"), "the person's rule had nothing usable: {ana:?}");
     assert_eq!(ana.accounts, [key]);
-    assert_eq!(ana.matched, ["Rule mine", "Rule team-b"]);
+    assert_eq!(ana.matched, ["Rule mine", "Rule group-b"]);
     assert_eq!(ana.skipped[0].account, personal);
     signed(&world, "bia");
-    world.store.set_member("a", &UserId("bia".into()), TeamRole::Member).expect("member");
-    assert!(routed(&world, "bia", "main").is_none(), "bia's team has a rule only for small");
+    world.store.set_member("a", &UserId("bia".into()), GroupRole::Member).expect("member");
+    assert!(routed(&world, "bia", "main").is_none(), "bia's group has a rule only for small");
     assert_eq!(routed(&world, "bia", "small").and_then(|routing| routing.rule).as_deref(), Some("small"));
     assert!(routed(&world, "caio", "main").is_none(), "no rule leaves the run as before");
     let only = book(vec![rule("mine", json!([{ "field": "person", "values": ["ana"] }]), &[&personal])]);

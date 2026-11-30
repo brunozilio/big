@@ -346,11 +346,11 @@ mod reach_tests {
     }
 
     #[test]
-    fn a_person_memory_is_reached_only_by_that_identity_and_team_or_shared_ones_by_members() {
-        let reach = vec!["ana".to_owned(), "team:a".to_owned()];
+    fn a_person_memory_is_reached_only_by_that_identity_and_group_or_shared_ones_by_members() {
+        let reach = vec!["ana".to_owned(), "group:a".to_owned()];
         assert!(reachable(&kept(None), &[]));
         assert!(reachable(&kept(Some("ana")), &reach));
-        assert!(reachable(&kept(Some("team:a")), &reach));
+        assert!(reachable(&kept(Some("group:a")), &reach));
         assert!(!reachable(&kept(Some("bia")), &reach));
         assert!(!reachable(&kept(Some("service:workflow:entrega")), &reach));
         assert!(!reachable(&kept(Some("ana")), &["service:workflow:entrega".to_owned()]));

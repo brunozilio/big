@@ -41,13 +41,13 @@ fn account_key(kind: &str, name: &str) -> String {
 }
 
 fn is_shared(owner: &str) -> bool {
-    matches!(Owner::parse(owner), Some(Owner::Team(_) | Owner::Org))
+    matches!(Owner::parse(owner), Some(Owner::Group(_) | Owner::Org))
 }
 
 #[cfg(test)]
 mod tests {
     use domain::principal::UserId;
-    use domain::tenancy::TeamRole;
+    use domain::tenancy::GroupRole;
     use store::Store;
 
     use super::*;
@@ -57,17 +57,17 @@ mod tests {
         let store = Store::in_memory(100).expect("store");
         assert_eq!(workflow_identity(&store, "entrega", "ana").expect("ana"), "ana");
         assert_eq!(workflow_identity(&store, "entrega", "bia").expect("bia"), "bia", "bia is not the account's owner");
-        store.set_service_owner("service:workflow:entrega", "team:a").expect("moved to a team");
+        store.set_service_owner("service:workflow:entrega", "group:a").expect("moved to a group");
         assert_eq!(workflow_identity(&store, "entrega", "bia").expect("shared"), "service:workflow:entrega");
     }
 
     #[test]
-    fn a_shared_workflow_keeps_its_team_connections_after_its_creator_leaves_the_team() {
+    fn a_shared_workflow_keeps_its_group_connections_after_its_creator_leaves_the_group() {
         let store = Store::in_memory(100).expect("store");
         let ana = UserId("ana".into());
-        store.create_team("a", "A").expect("team");
-        store.set_member("a", &ana, TeamRole::Lead).expect("ana leads");
-        store.set_service_owner("service:workflow:entrega", "team:a").expect("account");
+        store.create_group("a", "A").expect("group");
+        store.set_member("a", &ana, GroupRole::Lead).expect("ana leads");
+        store.set_service_owner("service:workflow:entrega", "group:a").expect("account");
         store.remove_member("a", &ana).expect("ana leaves");
         let identity = workflow_identity(&store, "entrega", "ana").expect("identity");
         assert_eq!(identity, "service:workflow:entrega");
@@ -77,9 +77,9 @@ mod tests {
     #[test]
     fn an_agent_of_a_shared_item_gets_its_own_account_under_the_same_owner() {
         let store = Store::in_memory(100).expect("store");
-        store.set_service_owner("service:workflow:entrega", "team:a").expect("account");
+        store.set_service_owner("service:workflow:entrega", "group:a").expect("account");
         assert_eq!(agent_identity(&store, "service:workflow:entrega", "dev").expect("agent"), "service:agent:dev");
-        assert_eq!(store.service_owner("service:agent:dev").expect("read"), Some("team:a".to_owned()));
+        assert_eq!(store.service_owner("service:agent:dev").expect("read"), Some("group:a".to_owned()));
         assert_eq!(agent_identity(&store, "ana", "dev").expect("personal"), "ana");
     }
 }

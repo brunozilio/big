@@ -22,7 +22,7 @@ function fields(directory: DirectoryState): AiField[] {
   const listed = directoryChoices(directory, (id) => (id === directory.me ? say('you') : say('unnamed')))
   return [
     { key: 'person', label: say('fieldPerson'), values: listed.people },
-    { key: 'team', label: say('fieldTeam'), values: listed.areas },
+    { key: 'group', label: say('fieldGroup'), values: listed.groups },
     { key: 'role', label: say('fieldRole'), values: [{ id: 'main', label: say('roleMain') }, { id: 'plan', label: say('rolePlan') }, { id: 'explore', label: say('roleExplore') }, { id: 'small', label: say('roleSmall') }] },
     { key: 'application', label: say('fieldApplication'), values: [{ id: 'app-store', label: say('appStore') }, { id: 'app-finance', label: say('appFinance') }] },
     { key: 'workflow', label: say('fieldWorkflow'), values: [{ id: 'feature', label: 'feature' }, { id: 'bugfix', label: 'bugfix' }] },
@@ -45,7 +45,7 @@ function initialPools(): AiPool[] {
 
 function initialRules(): AiRule[] {
   return [
-    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'team', values: ['a-loja'] }, { field: 'role', values: ['plan'] }], use: [{ account: accountId('c-claude') }], model: 'claude-opus', spread: 'order' },
+    { id: 'r-store-plans', name: say('ruleStorePlans'), when: [{ field: 'group', values: ['g-loja'] }, { field: 'role', values: ['plan'] }], use: [{ account: accountId('c-claude') }], model: 'claude-opus', spread: 'order' },
     { id: 'r-caio', name: say('ruleCaioPool'), when: [{ field: 'person', values: ['u-caio'] }], use: [{ pool: POOL }], model: null, spread: 'headroom' },
     { id: 'r-always', name: '', when: [], use: [{ pool: POOL }, { account: accountId('c-grok-api') }], model: null, spread: 'rotate' },
   ]

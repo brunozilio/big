@@ -45,9 +45,9 @@ mod tests {
         let store = Store::in_memory(100).expect("store");
         let key = "service:workflow:entrega";
         assert_eq!(store.ensure_service_owner(key, "org").expect("first"), "org");
-        assert_eq!(store.ensure_service_owner(key, "team:b").expect("again"), "org");
-        store.set_service_owner(key, "team:a").expect("moved");
-        assert_eq!(store.service_owner(key).expect("read"), Some("team:a".to_owned()));
+        assert_eq!(store.ensure_service_owner(key, "group:b").expect("again"), "org");
+        store.set_service_owner(key, "group:a").expect("moved");
+        assert_eq!(store.service_owner(key).expect("read"), Some("group:a".to_owned()));
         assert_eq!(store.service_accounts().expect("listed").len(), 1);
     }
 }

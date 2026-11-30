@@ -6,10 +6,10 @@ export const fields = [
     label: { en: "Person", es: "Persona", pt: "Pessoa" },
   },
   {
-    key: "team",
-    fact: ["person.teams", "team", "application.team"],
-    values: "teams",
-    label: { en: "Area", es: "Área", pt: "Área" },
+    key: "group",
+    fact: ["person.groups", "group", "application.group"],
+    values: "groups",
+    label: { en: "Group", es: "Grupo", pt: "Grupo" },
   },
   {
     key: "role",

@@ -107,8 +107,8 @@ describe('senha', () => {
   }, 20000)
 
   test('o admin cria pessoa com login e define a senha de alguém pelo diretório', async () => {
-    const bia = { id: 'p1', email: 'bia', name: 'Bia', password: false, sessions: 0, areas: [] }
-    const listing = { me: 'p0', people: [bia], areas: [] }
+    const bia = { id: 'p1', email: 'bia', name: 'Bia', external: false, sessions: 0, groups: [] }
+    const listing = { me: 'p0', people: [bia], groups: [] }
     const calls = serve({
       [`GET ${AUTH.methods}`]: shared(['password']),
       [`GET ${AUTH.directory}`]: { status: 200, body: listing },
@@ -132,10 +132,10 @@ describe('senha', () => {
   }, 20000)
 
   test('sem senha ligada o admin não vê os controles de senha', async () => {
-    const person = { id: 'p1', email: 'a@b.co', name: '', password: false, sessions: 1, areas: [] }
+    const person = { id: 'p1', email: 'a@b.co', name: '', external: false, sessions: 1, groups: [] }
     serve({
       [`GET ${AUTH.methods}`]: shared(['email']),
-      [`GET ${AUTH.directory}`]: { status: 200, body: { me: 'p0', people: [person], areas: [] } },
+      [`GET ${AUTH.directory}`]: { status: 200, body: { me: 'p0', people: [person], groups: [] } },
     })
     const view = render(<TooltipProvider><PeopleView /></TooltipProvider>)
     fireEvent.click(await view.findByRole('button', { name: 'a@b.co' }, wait))

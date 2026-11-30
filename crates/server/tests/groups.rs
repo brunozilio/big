@@ -4,7 +4,7 @@ mod support;
 
 use axum::http::Method;
 use domain::principal::{Principal, UserId};
-use domain::tenancy::TeamRole;
+use domain::tenancy::GroupRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use store::ConnectionRecord;
@@ -51,7 +51,7 @@ fn connection(id: &str) -> ConnectionRecord {
     }
 }
 
-async fn team_world() -> World {
+async fn group_world() -> World {
     server::force_auth_mode(server::AuthMode::Shared);
     World::new().await
 }
@@ -63,35 +63,35 @@ fn administrator(world: &World, user: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_an_administrator_creates_teams_and_a_lead_manages_only_its_own() {
-    let world = team_world().await;
+async fn only_an_administrator_creates_groups_and_a_lead_manages_only_its_own() {
+    let world = group_world().await;
     let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
-    let (status, _) = send(&world, &ana, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
+    let (status, _) = send(&world, &ana, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
     assert_eq!(status, 403);
     let (status, created) =
-        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "Time A" }))).await;
+        send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "Grupo A" }))).await;
     assert_eq!(status, 200, "{created}");
-    let lead = "/api/teams/a/members/ana";
+    let lead = "/api/groups/a/members/ana";
     let (status, _) = send(&world, &boss, Method::PUT, lead, Some(json!({ "role": "lead" }))).await;
     assert_eq!(status, 200);
     let (status, _) =
-        send(&world, &ana, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "member" }))).await;
+        send(&world, &ana, Method::PUT, "/api/groups/a/members/bia", Some(json!({ "role": "member" }))).await;
     assert_eq!(status, 200);
     let (status, _) =
-        send(&world, &bia, Method::PUT, "/api/teams/a/members/bia", Some(json!({ "role": "lead" }))).await;
+        send(&world, &bia, Method::PUT, "/api/groups/a/members/bia", Some(json!({ "role": "lead" }))).await;
     assert_eq!(status, 403);
-    let (_, outsider) = send(&world, &signed(&world, "caio"), Method::GET, "/api/teams", None).await;
-    assert_eq!(outsider["teams"].as_array().map(Vec::len), Some(0), "{outsider}");
+    let (_, outsider) = send(&world, &signed(&world, "caio"), Method::GET, "/api/groups", None).await;
+    assert_eq!(outsider["groups"].as_array().map(Vec::len), Some(0), "{outsider}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_connection_is_seen_by_its_members_and_hidden_from_the_others() {
-    let world = team_world().await;
+async fn a_group_connection_is_seen_by_its_members_and_hidden_from_the_others() {
+    let world = group_world().await;
     let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
-    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
-    world.store.set_member("a", &UserId("ana".into()), TeamRole::Member).expect("member");
+    send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Member).expect("member");
     world.store.save_connection(&connection("jira-a")).expect("saved");
-    world.store.set_owner(CONNECTION, "jira-a", "team:a").expect("owned by the team");
+    world.store.set_owner(CONNECTION, "jira-a", "group:a").expect("owned by the group");
     let (_, mine) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     assert!(mine.to_string().contains("jira-a"), "{mine}");
     let (_, theirs) = send(&world, &bia, Method::GET, "/api/connections", None).await;
@@ -123,15 +123,15 @@ async fn what_was_entered_to_connect_is_told_to_its_owner_and_not_to_the_other_m
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administrator_sets_it() {
-    let world = team_world().await;
+    let world = group_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
-    send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": "a", "name": "A" }))).await;
-    let body = json!({ "key": "service:workflow:default", "owner": "team:a" });
+    send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": "a", "name": "A" }))).await;
+    let body = json!({ "key": "service:workflow:default", "owner": "group:a" });
     let (status, _) = send(&world, &ana, Method::PUT, "/api/admin/service-accounts", Some(body.clone())).await;
     assert_eq!(status, 403);
     let (status, _) = send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(body)).await;
     assert_eq!(status, 204);
-    assert_eq!(world.store.service_owner("service:workflow:default").expect("read"), Some("team:a".to_owned()));
+    assert_eq!(world.store.service_owner("service:workflow:default").expect("read"), Some("group:a".to_owned()));
     let (status, _) = send(
         &world,
         &boss,
@@ -145,7 +145,7 @@ async fn a_service_account_runs_with_the_owner_it_is_given_and_only_an_administr
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_memory_written_by_a_person_is_seen_by_that_person_only() {
-    let world = team_world().await;
+    let world = group_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
     let remembered = json!({
         "shelf": { "scope": "global" },
@@ -160,51 +160,51 @@ async fn a_memory_written_by_a_person_is_seen_by_that_person_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_grant_lets_another_team_see_the_connections_until_it_is_revoked() {
-    let world = team_world().await;
+async fn a_grant_lets_another_group_see_the_connections_until_it_is_revoked() {
+    let world = group_world().await;
     let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
-    for team in ["a", "b"] {
-        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": team, "name": team }))).await;
+    for group in ["a", "b"] {
+        send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": group, "name": group }))).await;
     }
-    world.store.set_member("a", &UserId("ana".into()), TeamRole::Lead).expect("ana leads a");
-    world.store.set_member("b", &UserId("bia".into()), TeamRole::Member).expect("bia in b");
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Lead).expect("ana leads a");
+    world.store.set_member("b", &UserId("bia".into()), GroupRole::Member).expect("bia in b");
     world.store.save_connection(&connection("jira-a")).expect("saved");
-    world.store.set_owner(CONNECTION, "jira-a", "team:a").expect("owned by a");
+    world.store.set_owner(CONNECTION, "jira-a", "group:a").expect("owned by a");
     let (_, before) = send(&world, &bia, Method::GET, "/api/connections", None).await;
     assert!(!before.to_string().contains("jira-a"), "{before}");
-    let (status, _) = send(&world, &bia, Method::PUT, "/api/teams/a/grants/b", None).await;
+    let (status, _) = send(&world, &bia, Method::PUT, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 403, "only a lead of the owner grants");
-    let (status, granted) = send(&world, &ana, Method::PUT, "/api/teams/a/grants/b", None).await;
+    let (status, granted) = send(&world, &ana, Method::PUT, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 200, "{granted}");
     let (_, after) = send(&world, &bia, Method::GET, "/api/connections", None).await;
     assert!(after.to_string().contains("jira-a"), "{after}");
-    let (status, _) = send(&world, &ana, Method::DELETE, "/api/teams/a/grants/b", None).await;
+    let (status, _) = send(&world, &ana, Method::DELETE, "/api/groups/a/grants/b", None).await;
     assert_eq!(status, 204);
     let (_, revoked) = send(&world, &bia, Method::GET, "/api/connections", None).await;
     assert!(!revoked.to_string().contains("jira-a"), "{revoked}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_of_a_team_is_hidden_from_the_other_team_and_refused_on_action() {
-    let world = team_world().await;
+async fn an_item_of_a_group_is_hidden_from_the_other_group_and_refused_on_action() {
+    let world = group_world().await;
     let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
-    for team in ["a", "b"] {
-        send(&world, &boss, Method::POST, "/api/teams", Some(json!({ "id": team, "name": team }))).await;
+    for group in ["a", "b"] {
+        send(&world, &boss, Method::POST, "/api/groups", Some(json!({ "id": group, "name": group }))).await;
     }
-    world.store.set_member("a", &UserId("ana".into()), TeamRole::Lead).expect("ana leads a");
-    world.store.set_member("b", &UserId("bia".into()), TeamRole::Lead).expect("bia leads b");
-    let account = json!({ "key": "service:workflow:default", "owner": "team:a" });
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Lead).expect("ana leads a");
+    world.store.set_member("b", &UserId("bia".into()), GroupRole::Lead).expect("bia leads b");
+    let account = json!({ "key": "service:workflow:default", "owner": "group:a" });
     send(&world, &boss, Method::PUT, "/api/admin/service-accounts", Some(account)).await;
     let made = json!({ "text": "Corrigir o login", "issue": null, "model": "auto", "attachments": [] });
     let (status, item) = send(&world, &ana, Method::POST, "/api/items", Some(made)).await;
     assert_eq!(status, 200, "{item}");
     let id = item["id"].as_str().expect("id").to_owned();
     let (status, _) = send(&world, &ana, Method::GET, &format!("/api/items/{id}/usage"), None).await;
-    assert_eq!(status, 200, "the team sees its item");
+    assert_eq!(status, 200, "the group sees its item");
     let (status, _) = send(&world, &bia, Method::GET, &format!("/api/items/{id}/usage"), None).await;
-    assert_eq!(status, 404, "the other team does not read it");
+    assert_eq!(status, 404, "the other group does not read it");
     let (status, _) = send(&world, &bia, Method::POST, &format!("/api/items/{id}/rerun"), None).await;
-    assert_eq!(status, 404, "the other team cannot act on it");
+    assert_eq!(status, 404, "the other group cannot act on it");
     let (_, mine) = send(&world, &ana, Method::GET, "/api/items", None).await;
     assert!(mine.to_string().contains(&id), "{mine}");
     let (_, listed) = send(&world, &bia, Method::GET, "/api/items", None).await;
@@ -213,7 +213,7 @@ async fn an_item_of_a_team_is_hidden_from_the_other_team_and_refused_on_action()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization() {
-    let world = team_world().await;
+    let world = group_world().await;
     let ana = administrator(&world, "ana");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let providers = listed["providers"].as_array().cloned().unwrap_or_default();
@@ -243,7 +243,7 @@ async fn in_shared_mode_a_connection_is_a_service_credential_of_the_organization
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_by_an_admin() {
     agent_engine::providers::install_fixtures();
-    let world = team_world().await;
+    let world = group_world().await;
     let ana = administrator(&world, "ana");
     let bia = signed(&world, "bia");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
@@ -278,7 +278,7 @@ async fn in_shared_mode_an_ai_provider_connects_only_with_a_service_key_set_up_b
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_a_person_s_ai_subscription_already_kept_is_flagged_and_not_used() {
     agent_engine::providers::install_fixtures();
-    let world = team_world().await;
+    let world = group_world().await;
     let ana = administrator(&world, "ana");
     let maker = domain::ModelProvider::new("maker-sub");
     let tokens = json!({ "auth": { "access_token": "a", "refresh_token": "r" } }).to_string();
@@ -375,7 +375,7 @@ fn install_paired() -> tempfile::TempDir {
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_a_personal_ai_way_the_provider_declares_shared_stays_offered() {
     let _root = install_paired();
-    let world = team_world().await;
+    let world = group_world().await;
     let ana = administrator(&world, "ana");
     let (_, listed) = send(&world, &ana, Method::GET, "/api/connections", None).await;
     let providers = listed["providers"].as_array().cloned().unwrap_or_default();
@@ -398,13 +398,13 @@ async fn in_shared_mode_a_personal_ai_way_the_provider_declares_shared_stays_off
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_shared_mode_only_an_administrator_writes_the_directory_and_who_signs_in_is_its_entry() {
-    let world = team_world().await;
+    let world = group_world().await;
     let (boss, ana) = (administrator(&world, "boss"), signed(&world, "ana"));
     let new_person = json!({ "name": "Caio", "email": "caio@example.com" });
     let (status, _) = send(&world, &ana, Method::POST, "/api/admin/directory/people", Some(new_person.clone())).await;
     assert_eq!(status, 403);
     let (status, _) =
-        send(&world, &ana, Method::POST, "/api/admin/directory/areas", Some(json!({ "name": "X" }))).await;
+        send(&world, &ana, Method::POST, "/api/admin/directory/groups", Some(json!({ "name": "X" }))).await;
     assert_eq!(status, 403);
     let (status, made) = send(&world, &boss, Method::POST, "/api/admin/directory/people", Some(new_person)).await;
     assert_eq!(status, 200, "{made}");

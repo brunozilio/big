@@ -24,7 +24,7 @@ fn book(rules: Vec<AiRule>) -> RoutingBook {
 }
 
 fn ana() -> Facts {
-    Facts::default().with("person", &["ana"]).with("team", &["a", "b"]).with(ROLE, &["main"])
+    Facts::default().with("person", &["ana"]).with("group", &["a", "b"]).with(ROLE, &["main"])
 }
 
 fn all_fine(_: Option<&str>, _: &str) -> Standing {
@@ -48,13 +48,13 @@ fn every_matching_rule_adds_its_accounts_in_list_order_without_repeats() {
     let rules = vec![
         rule("mine", vec![Condition::new("person", &["ana"])], &["a1", "a2"]),
         rule("other", vec![Condition::new("person", &["bia"])], &["a9"]),
-        rule("team", vec![Condition::new("team", &["b", "z"])], &["a2", "a3"]),
+        rule("group", vec![Condition::new("group", &["b", "z"])], &["a2", "a3"]),
         rule("all", Vec::new(), &["a4", "a1"]),
     ];
     let routing = routed(&book(rules), &ana(), &all_fine);
     assert_eq!(routing.accounts, ["a1", "a2", "a3", "a4"]);
     assert_eq!(routing.rule.as_deref(), Some("mine"));
-    assert_eq!(routing.matched, ["rule mine", "rule team", "rule all"]);
+    assert_eq!(routing.matched, ["rule mine", "rule group", "rule all"]);
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn a_book_naming_what_does_not_exist_is_refused() {
 #[test]
 fn a_book_reads_and_writes_structured_references() {
     let text = json!({
-        "rules": [{ "id": "r", "name": "", "when": [{ "field": "team", "values": ["a"] }],
+        "rules": [{ "id": "r", "name": "", "when": [{ "field": "group", "values": ["a"] }],
             "use": [{ "pool": "x" }, { "account": "pool:odd" }], "model": null, "spread": "headroom" }],
         "pools": [{ "id": "x", "name": "X", "accounts": ["a1"] }],
         "accounts": [{ "account": "a1", "usageCap": null, "window": "w" }],
@@ -286,7 +286,7 @@ fn a_book_reads_and_writes_structured_references() {
 fn upgrade() -> Upgrade {
     Upgrade {
         person: "who".into(),
-        team: "group".into(),
+        group: "group".into(),
         role: "tier".into(),
         former: vec![("p:1".into(), "id-1".into()), ("p:2".into(), "id-2".into()), ("p:3".into(), "id-3".into())],
     }
@@ -304,14 +304,14 @@ fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the
         json!({ "id": "both", "name": "Both", "subjects": [{ "kind": "team", "id": "a" }, { "kind": "person", "id": "ana" }],
             "role": "small", "accounts": ["p:1", "p:2"], "model": "p:mini", "spread": "rotate", "usageCap": 70,
             "fallsBack": true }),
-        json!({ "id": "team", "subjects": [{ "kind": "team", "id": "b" }], "accounts": ["p:3"] }),
+        json!({ "id": "crew", "subjects": [{ "kind": "team", "id": "b" }], "accounts": ["p:3"] }),
     ];
     let accounts = row(json!({ "ref": "p:3", "usageCap": 50 }));
     let (book, changed) = upgraded(rows, Vec::new(), accounts, &upgrade()).expect("migrated");
     assert!(changed);
     let rules = &book.rules;
     let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
-    assert_eq!(ids, ["both", "both-team", "team", "org"], "person before team before organization");
+    assert_eq!(ids, ["both", "both-group", "crew", "org"], "person before group before organization");
     assert_eq!(rules[0].when, [Condition::new("who", &["ana"]), Condition::new("tier", &["small"])]);
     assert_eq!(rules[1].when, [Condition::new("group", &["a"]), Condition::new("tier", &["small"])]);
     assert_eq!((rules[1].spread, rules[1].model.as_deref()), (Spread::Rotate, Some("p:mini")));
@@ -330,7 +330,7 @@ fn old_rules_become_conditions_on_the_fields_that_read_them_and_caps_move_to_the
     )
     .expect("kept");
     let fields: Vec<&str> = fallback.0.rules[0].when.iter().map(|condition| condition.field.as_str()).collect();
-    assert_eq!(fields, ["team", "role"], "with no field declared the condition stays under its old kind");
+    assert_eq!(fields, ["group", "role"], "with no field declared the condition goes to the group field");
 }
 
 #[test]

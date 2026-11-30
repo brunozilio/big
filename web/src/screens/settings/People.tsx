@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/api'
 import { useShared } from '@/api/me'
-import type { ServiceAccount, TeamListing } from '@/api/settingsContract'
+import type { ServiceAccount, GroupListing } from '@/api/settingsContract'
 import { type T, useT } from '@/i18n'
 import { Select } from '@/ui/form'
 import { DirectoryView } from './Directory'
@@ -15,10 +15,10 @@ export function accountName(key: string, t: T): string {
   return name || kind
 }
 
-function Account({ account, listing, onChange }: { account: ServiceAccount; listing: TeamListing; onChange: (owner: string) => void }) {
+function Account({ account, listing, onChange }: { account: ServiceAccount; listing: GroupListing; onChange: (owner: string) => void }) {
   const t = useT()
   const name = accountName(account.key, t)
-  const options = [{ value: 'org', label: t('directory.org') }, ...listing.teams.map((team) => ({ value: `team:${team.id}`, label: team.name }))]
+  const options = [{ value: 'org', label: t('directory.org') }, ...listing.groups.map((group) => ({ value: `group:${group.id}`, label: group.name }))]
   return (
     <li className="flex items-center justify-between gap-2 py-2 pl-3 pr-2">
       <span className="min-w-0 truncate text-sm text-fg">{name}</span>
@@ -29,10 +29,10 @@ function Account({ account, listing, onChange }: { account: ServiceAccount; list
 
 function ServiceAccounts() {
   const t = useT()
-  const [listing, setListing] = useState<TeamListing | null>(null)
+  const [listing, setListing] = useState<GroupListing | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
-    api().teams().then(setListing).catch(() => setListing(null))
+    api().groups().then(setListing).catch(() => setListing(null))
   }, [])
   useEffect(load, [load])
   if (!listing || listing.serviceAccounts.length === 0) return null

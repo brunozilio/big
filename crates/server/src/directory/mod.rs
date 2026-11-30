@@ -1,6 +1,6 @@
-mod areas;
+mod groups;
 
-pub use areas::{add_area, add_member, create_area, edit_area, remove_area, remove_area_member, remove_member};
+pub use groups::{create_group, remove_group, remove_member, rename_group, set_member};
 
 use axum::extract::{Path, State};
 use axum::response::Response;
@@ -10,6 +10,7 @@ use domain::tenancy::Owner;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use store::Store;
+use store::groups::{Directory, Group};
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::state::Ctx;
@@ -40,63 +41,51 @@ pub fn ensure_local(store: &Store) {
     }
 }
 
-fn person_json(store: &Store, directory: &store::directory::Directory, person: &store::Person) -> ApiResult<Value> {
+fn person_json(directory: &Directory, person: &store::Person, external: &[String]) -> Value {
     let principal = &person.principal;
-    let areas: Vec<Value> = directory
-        .held_by(&principal.user)
-        .into_iter()
-        .map(|held| json!({ "area": held.area, "via": held.via }))
-        .collect();
-    let password = store.password_of(&principal.user)?.is_some();
-    Ok(json!({
+    let groups: Vec<String> =
+        directory.memberships(&principal.user).into_iter().map(|membership| membership.group).collect();
+    json!({
         "id": principal.user,
         "name": principal.name,
         "email": principal.email,
-        "password": password,
+        "external": external.iter().any(|id| id == principal.user.as_str()),
         "sessions": person.sessions,
-        "areas": areas,
-    }))
+        "groups": groups,
+    })
 }
 
-fn area_json(store: &Store, directory: &store::directory::Directory, area: &store::directory::Area) -> ApiResult<Value> {
+fn group_json(store: &Store, directory: &Directory, group: &Group) -> ApiResult<Value> {
     let people: Vec<Value> = directory
         .members
         .iter()
-        .filter(|member| member.area == area.id)
+        .filter(|member| member.group == group.id)
         .map(|member| json!({ "person": member.user, "role": member.role.key() }))
         .collect();
-    let areas: Vec<&String> =
-        directory.nested.iter().filter(|(group, _)| *group == area.id).map(|(_, member)| member).collect();
     let grants_to: Vec<String> = store
-        .grants_from(&Owner::Team(area.id.clone()).key())?
+        .grants_from(&Owner::Group(group.id.clone()).key())?
         .into_iter()
         .filter_map(|key| match Owner::parse(&key) {
-            Some(Owner::Team(team)) => Some(team),
+            Some(Owner::Group(to)) => Some(to),
             _ => None,
         })
         .collect();
-    Ok(json!({
-        "id": area.id,
-        "name": area.name,
-        "parent": area.parent,
-        "people": people,
-        "areas": areas,
-        "grantsTo": grants_to,
-    }))
+    Ok(json!({ "id": group.id, "name": group.name, "people": people, "grantsTo": grants_to }))
 }
 
 pub fn document(ctx: &Ctx, me: &Principal) -> ApiResult<Value> {
     let store = &ctx.backend.store;
     ensure_local(store);
     let directory = store.directory()?;
+    let external = store.external_people()?;
     let people: Vec<Value> = store
         .people(crate::auth::settings::now())?
         .iter()
-        .map(|person| person_json(store, &directory, person))
-        .collect::<ApiResult<_>>()?;
-    let areas: Vec<Value> =
-        directory.areas.iter().map(|area| area_json(store, &directory, area)).collect::<ApiResult<_>>()?;
-    Ok(json!({ "me": me.user, "people": people, "areas": areas }))
+        .map(|person| person_json(&directory, person, &external))
+        .collect();
+    let groups: Vec<Value> =
+        directory.groups.iter().map(|group| group_json(store, &directory, group)).collect::<ApiResult<_>>()?;
+    Ok(json!({ "me": me.user, "people": people, "groups": groups }))
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(me): Extension<Principal>) -> ApiResult<Response> {

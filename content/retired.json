@@ -467,6 +467,39 @@
       "from": "event:mock-changes.status.changed",
       "to": null,
       "reason": "migrado para o repositório big-development-workflow (conteúdo de desenvolvimento)"
+    },
+    {
+      "from": "route:/api/teams",
+      "to": "route:/api/groups"
+    },
+    {
+      "from": "route:/api/teams/{team}",
+      "to": "route:/api/groups/{group}"
+    },
+    {
+      "from": "route:/api/teams/{team}/grants/{to}",
+      "to": "route:/api/groups/{group}/grants/{to}"
+    },
+    {
+      "from": "route:/api/teams/{team}/members/{user}",
+      "to": "route:/api/groups/{group}/members/{user}"
+    },
+    {
+      "from": "route:/api/admin/directory/areas",
+      "to": "route:/api/admin/directory/groups"
+    },
+    {
+      "from": "route:/api/admin/directory/areas/{area}",
+      "to": "route:/api/admin/directory/groups/{group}"
+    },
+    {
+      "from": "route:/api/admin/directory/areas/{area}/people/{person}",
+      "to": "route:/api/admin/directory/groups/{group}/people/{person}"
+    },
+    {
+      "from": "route:/api/admin/directory/areas/{area}/areas/{member}",
+      "to": null,
+      "reason": "groups are flat: a group is no longer a member of another"
     }
   ]
 }

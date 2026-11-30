@@ -13,7 +13,7 @@ pub const FILE: &str = "routing-fields.ts";
 const EXPORT: &str = "fields";
 
 pub const PERSON_ID: &str = "person.id";
-pub const PERSON_TEAMS: &str = "person.teams";
+pub const PERSON_GROUPS: &str = "person.groups";
 pub const ROLE: &str = "role";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +57,7 @@ pub fn upgrade(fields: &[FieldSpec], former: Vec<(String, String)>) -> Upgrade {
     let fallback = Upgrade::default();
     Upgrade {
         person: target(fields, PERSON_ID, fallback.person),
-        team: target(fields, PERSON_TEAMS, fallback.team),
+        group: target(fields, PERSON_GROUPS, fallback.group),
         role: target(fields, ROLE, fallback.role),
         former,
     }
@@ -100,11 +100,6 @@ fn people(catalog: &Catalog<'_>) -> store::Result<Value> {
     ))
 }
 
-fn areas(store: &Store) -> store::Result<Value> {
-    let directory = store.directory()?;
-    Ok(listing(directory.areas.iter().map(|area| (area.id.clone(), directory.path(&area.id)))))
-}
-
 fn tiers(language: Language) -> Value {
     let tiers = agent_engine::tiers::current();
     listing(tiers.all().iter().map(|tier| (tier.name.clone(), tier.label_in(language))))
@@ -145,7 +140,7 @@ pub fn catalog_document(catalog: &Catalog<'_>) -> store::Result<Value> {
     let applications = catalog.store.applications()?;
     Ok(json!({
         "people": people(catalog)?,
-        "teams": areas(catalog.store)?,
+        "groups": listing(catalog.store.group_names()?),
         "tiers": tiers(catalog.language),
         "applications": listing(applications.iter().map(|found| (found.id.clone(), found.name.clone()))),
         "workflows": listing(catalog.workflows.iter().map(|name| (name.clone(), name.clone()))),
@@ -190,9 +185,9 @@ fn held(store: &Store, owner: &str) -> Option<String> {
 
 fn person(store: &Store, owner: &str) -> Value {
     let user = UserId(owner.to_owned());
-    let teams: Vec<String> =
-        store.memberships_of(&user).unwrap_or_default().into_iter().map(|membership| membership.team).collect();
-    let mut shown = json!({ "id": owner, "teams": teams });
+    let groups: Vec<String> =
+        store.memberships_of(&user).unwrap_or_default().into_iter().map(|membership| membership.group).collect();
+    let mut shown = json!({ "id": owner, "groups": groups });
     if let Ok(Some(principal)) = store.user(&user) {
         shown["name"] = json!(principal.name);
         shown["email"] = json!(principal.email);
@@ -208,12 +203,12 @@ fn application(store: &Store, item: &WorkItem) -> Option<Value> {
         _ => Map::new(),
     };
     shown.insert("id".into(), json!(id));
-    let team = store.recorded_owner(APPLICATION, &id).ok().flatten().and_then(|owner| match Owner::parse(&owner) {
-        Some(Owner::Team(team)) => Some(team),
+    let group = store.recorded_owner(APPLICATION, &id).ok().flatten().and_then(|owner| match Owner::parse(&owner) {
+        Some(Owner::Group(group)) => Some(group),
         _ => None,
     });
-    if let Some(team) = team {
-        shown.insert("team".into(), json!(team));
+    if let Some(group) = group {
+        shown.insert("group".into(), json!(group));
     }
     Some(Value::Object(shown))
 }
@@ -237,7 +232,7 @@ pub fn document(store: &Store, run: Run<'_>) -> Value {
         Some((person_id, None)) => {
             document.insert("person".into(), person(store, person_id));
         }
-        Some((_, Some(Owner::Team(team)))) => put(&mut document, "team", Some(&team)),
+        Some((_, Some(Owner::Group(group)))) => put(&mut document, "group", Some(&group)),
         _ => {}
     }
     put(&mut document, ROLE, run.role);

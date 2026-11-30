@@ -41,7 +41,7 @@ function shown(screen: JSX.Element) {
 }
 
 describe('telas no modo mock', () => {
-  test('pessoas e áreas aparecem com os dados do mock, sem ir ao servidor', async () => {
+  test('pessoas e grupos aparecem com os dados do mock, sem ir ao servidor', async () => {
     const view = shown(<PeopleView />)
     await waitFor(() => expect(view.getByText('Ana Souza')).toBeTruthy(), wait)
     await waitFor(() => expect(view.getAllByText(/Financeiro/).length).toBeGreaterThan(0), wait)

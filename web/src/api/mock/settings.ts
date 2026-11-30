@@ -14,7 +14,7 @@ import type {
   Shelf,
   SignedPerson,
 } from '../settingsContract'
-import { areaOf, directoryApi, initialDirectory, teamListing, type DirectoryState } from './directory'
+import { directoryApi, groupListing, groupOf, initialDirectory, listedGroup, type DirectoryState } from './directory'
 import { routingApi } from './routing'
 import { say } from './say'
 
@@ -54,7 +54,7 @@ function shelfOf(tree: MemoryTree, shelf: Shelf): Kept | undefined {
   return tree.applications.flatMap((application) => application.repositories).find((repository) => repository.directory === shelf.directory)
 }
 
-function missing(key: 'unknownTeam' | 'unknownPerson' | 'unknownMemory' | 'unknownDevice'): ApiError {
+function missing(key: 'unknownMemory' | 'unknownDevice'): ApiError {
   return new ApiError(404, 'not_found', say(key))
 }
 
@@ -148,30 +148,24 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
   }
 }
 
-function teamsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'teams' | 'grantTeam' | 'revokeTeam' | 'assignServiceAccount'> {
-  const teamOf = (id: string) => {
-    areaOf(state, id)
-    const found = teamListing(state).teams.find((team) => team.id === id)
-    if (!found) throw missing('unknownTeam')
-    return found
-  }
+function groupsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'groups' | 'grantGroup' | 'revokeGroup' | 'assignServiceAccount'> {
   return {
-    teams: () => wait(() => teamListing(state)),
-    grantTeam: (id, to) =>
+    groups: () => wait(() => groupListing(state)),
+    grantGroup: (id, to) =>
       wait(() => {
-        const area = areaOf(state, id)
-        areaOf(state, to)
-        if (!area.grantsTo.includes(to)) area.grantsTo = [...area.grantsTo, to]
-        return teamOf(id)
+        const group = groupOf(state, id)
+        groupOf(state, to)
+        if (!group.grantsTo.includes(to)) group.grantsTo = [...group.grantsTo, to]
+        return listedGroup(group)
       }),
-    revokeTeam: (id, to) =>
+    revokeGroup: (id, to) =>
       wait(() => {
-        const area = areaOf(state, id)
-        area.grantsTo = area.grantsTo.filter((other) => other !== to)
+        const group = groupOf(state, id)
+        group.grantsTo = group.grantsTo.filter((other) => other !== to)
       }),
     assignServiceAccount: (key, owner) =>
       wait(() => {
-        state.accounts = [...state.accounts.filter((account) => account.key !== key), { key, owner }]
+        state.accounts = state.accounts.map((account) => (account.key === key ? { key, owner } : account))
       }),
   }
 }
@@ -209,7 +203,7 @@ export function mockSettings(wait: Wait, applications: () => Application[]): Set
     ...memoryApi(wait, applications),
     ...accessApi(wait),
     ...directoryApi(directory, wait),
-    ...teamsApi(directory, wait),
+    ...groupsApi(directory, wait),
     ...routingApi(wait, directory),
     artifactText: () => wait(() => say('artifactSample')),
   }

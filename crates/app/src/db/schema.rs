@@ -55,4 +55,9 @@ const MEMORY_LINEAGE: &str = "ALTER TABLE memories ADD COLUMN lineage TEXT";
 
 const MEMORY_OWNER: &str = "ALTER TABLE memories ADD COLUMN owner TEXT";
 
-pub(super) const MIGRATIONS: &[&str] = &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER];
+const MEMORY_GROUPS: &str = "
+UPDATE memories SET owner = 'group:' || SUBSTR(owner, 6) WHERE owner LIKE 'team:%';
+UPDATE memory_undo_points SET book = REPLACE(book, '\"owner\":\"team:', '\"owner\":\"group:');
+";
+
+pub(super) const MIGRATIONS: &[&str] = &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS];

@@ -7,7 +7,7 @@ import { ChipPicker, type ChipOption } from '@/ui/chipPicker'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 
-export type Picked = { kind: 'area' | 'person'; id: string } | null
+export type Picked = { kind: 'group' | 'person'; id: string } | null
 
 export interface Ops {
   directory: Directory

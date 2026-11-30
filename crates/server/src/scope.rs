@@ -213,18 +213,18 @@ fn personal(person: &Principal, policy: PersonalAccounts) -> ApiResult<String> {
         StatusCode::FORBIDDEN,
         "personal_accounts_denied",
         said(
-            "Your administrator does not allow connecting personal accounts. Connect it for a team or the organization.",
-            "Tu administrador no permite conectar cuentas personales. Conéctala para un equipo o para la organización.",
-            "Seu administrador não permite conectar contas pessoais. Conecte para um time ou para a organização.",
+            "Your administrator does not allow connecting personal accounts. Connect it for a group or the organization.",
+            "Tu administrador no permite conectar cuentas personales. Conéctala para un grupo o para la organización.",
+            "Seu administrador não permite conectar contas pessoais. Conecte para um grupo ou para a organização.",
         ),
     ))
 }
 
 fn said_owner_unknown() -> Spoken {
     said(
-        "The owner must be the organization or a team.",
-        "El dueño debe ser la organización o un equipo.",
-        "O dono precisa ser a organização ou um time.",
+        "The owner must be the organization or a group.",
+        "El dueño debe ser la organización o un grupo.",
+        "O dono precisa ser a organização ou um grupo.",
     )
 }
 

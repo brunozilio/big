@@ -1,5 +1,5 @@
 use domain::routing_rules::{AiRule, Condition, RoutingBook, Use, ValuesFrom, validate};
-use domain::tenancy::TeamRole;
+use domain::tenancy::GroupRole;
 use domain::workflow::WorkflowEvent;
 use serde_json::json;
 
@@ -7,8 +7,8 @@ use super::*;
 
 const EXTRA: &str = r#"export const fields = [
   { key: "who", fact: "person.id", values: "people", label: { en: "Who", es: "Quién", pt: "Quem" } },
-  { key: "squad", fact: ["person.teams", "team"], values: "teams" },
-  { key: "home", fact: "application.team", values: "teams" },
+  { key: "squad", fact: ["person.groups", "group"], values: "groups" },
+  { key: "home", fact: "application.group", values: "groups" },
   { key: "level", fact: ["input.level", "input.fallback"], values: ["low", { id: "high", label: { en: "High", es: "Alta", pt: "Alta" } }] },
   { key: "zone", fact: "application.name", values: { from: "applications", label: "label" } },
   { key: "helper", fact: "agent", values: "agents" },
@@ -32,48 +32,48 @@ fn choice(id: &str, label: &str) -> Choice {
 fn a_run_is_described_by_the_shipped_fields() {
     let store = Store::in_memory(100).expect("store");
     let ana = UserId("ana".into());
-    store.create_team("a", "A").expect("team");
-    store.create_team("b", "B").expect("team");
-    store.set_member("b", &ana, TeamRole::Member).expect("member");
+    store.create_group("a", "A").expect("group");
+    store.create_group("b", "B").expect("group");
+    store.set_member("b", &ana, GroupRole::Member).expect("member");
     let facts = seen(&store, "ana");
     assert_eq!(facts.of("person"), ["ana"]);
-    assert_eq!(facts.of("team"), ["b"]);
+    assert_eq!(facts.of("group"), ["b"]);
     assert_eq!((facts.of("role"), facts.of("provider")), (&["small".to_owned()][..], &["p".to_owned()][..]));
     assert!(facts.of("application").is_empty() && facts.of("workflow").is_empty() && facts.of("agent").is_empty());
-    let team = seen(&store, "team:a");
-    assert_eq!((team.of("person").len(), team.of("team")), (0, &["a".to_owned()][..]));
-    assert!(seen(&store, "org").of("team").is_empty());
+    let group = seen(&store, "group:a");
+    assert_eq!((group.of("person").len(), group.of("group")), (0, &["a".to_owned()][..]));
+    assert!(seen(&store, "org").of("group").is_empty());
 }
 
 #[test]
-fn the_run_document_carries_the_person_the_application_and_its_owner_team_apart() {
+fn the_run_document_carries_the_person_the_application_and_its_owner_group_apart() {
     let store = Store::in_memory(100).expect("store");
-    store.create_team("own", "Own").expect("team");
-    store.set_member("own", &UserId("ana".into()), TeamRole::Member).expect("member");
-    store.create_team("home", "Home").expect("team");
+    store.create_group("own", "Own").expect("group");
+    store.set_member("own", &UserId("ana".into()), GroupRole::Member).expect("member");
+    store.create_group("home", "Home").expect("group");
     let shop = store::Application { id: "app-1".into(), name: "Shop".into(), ..store::Application::default() };
     store.save_application(&shop).expect("application");
-    store.set_owner(APPLICATION, "app-1", "team:home").expect("owner");
+    store.set_owner(APPLICATION, "app-1", "group:home").expect("owner");
     item(&store, json!({ "application": { "id": "app-1" } }));
     let run = Run { owner: Some("ana"), item: Some("item-1"), role: Some("main"), ..Run::default() };
     let shown = document(&store, run);
     assert_eq!(shown["application"]["id"], "app-1");
-    assert_eq!((&shown["application"]["name"], &shown["application"]["team"]), (&json!("Shop"), &json!("home")));
+    assert_eq!((&shown["application"]["name"], &shown["application"]["group"]), (&json!("Shop"), &json!("home")));
     assert_eq!(shown["workflow"], "flow");
     let fields = declared();
     let facts = routing_rules::facts_of(&shown, &fields);
     assert_eq!(facts.of("application"), ["app-1"]);
-    assert!(facts.of("team").contains(&"home".to_owned()), "the shipped team field also reads the application's team");
+    assert!(facts.of("group").contains(&"home".to_owned()), "the shipped group field also reads the application's group");
 }
 
 #[test]
 fn the_shipped_content_declares_each_field_over_the_run_and_the_catalog() {
     let fields = declared();
     let keys: Vec<&str> = fields.iter().map(|field| field.key.as_str()).collect();
-    assert_eq!(keys, ["person", "team", "role", "application", "workflow", "provider", "agent"]);
+    assert_eq!(keys, ["person", "group", "role", "application", "workflow", "provider", "agent"]);
     assert_eq!(role_fields(&fields), ["role"]);
-    let team = fields.iter().find(|field| field.key == "team").expect("team");
-    assert_eq!(team.facts, ["person.teams", "team", "application.team"]);
+    let group = fields.iter().find(|field| field.key == "group").expect("group");
+    assert_eq!(group.facts, ["person.groups", "group", "application.group"]);
     let store = Store::in_memory(100).expect("store");
     let shipped = catalog_document(&catalog(&store)).expect("catalog");
     for field in &fields {
@@ -108,14 +108,14 @@ fn a_field_declared_by_content_over_any_path_of_the_run_routes_and_validates() {
     let store = Store::in_memory(100).expect("store");
     let shop = store::Application { id: "app-1".into(), name: "Shop".into(), ..store::Application::default() };
     store.save_application(&shop).expect("application");
-    store.create_team("home", "Home").expect("team");
-    store.set_owner(APPLICATION, "app-1", "team:home").expect("owner");
+    store.create_group("home", "Home").expect("group");
+    store.set_owner(APPLICATION, "app-1", "group:home").expect("owner");
     item(&store, json!({ "level": "high", "fallback": "low", "application": { "id": "app-1" } }));
     let run = Run { item: Some("item-1"), agent: Some("explore"), ..Run::default() };
     let facts = facts_by(&store, run, &fields);
     assert_eq!(facts.of("level"), ["high", "low"], "the values of every path are joined");
     assert_eq!((facts.of("zone"), facts.of("home")), (&["Shop".to_owned()][..], &["home".to_owned()][..]));
-    assert!(facts.of("squad").is_empty(), "the owner's teams are apart from the application's");
+    assert!(facts.of("squad").is_empty(), "the owner's groups are apart from the application's");
     assert_eq!(facts.of("helper"), ["explore"]);
     let rule = |id: &str, field: &str, value: &str| AiRule {
         id: id.into(),
@@ -128,7 +128,7 @@ fn a_field_declared_by_content_over_any_path_of_the_run_routes_and_validates() {
     let book = |rules: Vec<AiRule>| RoutingBook { rules, ..RoutingBook::default() };
     assert!(validate(&book(vec![rule("a", "level", "high"), rule("b", "zone", "app-1")]), &known).is_ok());
     assert!(validate(&book(vec![rule("a", "level", "mid")]), &known).is_err());
-    assert!(validate(&book(vec![rule("a", "team", "a")]), &known).is_err(), "only declared fields are known");
+    assert!(validate(&book(vec![rule("a", "group", "a")]), &known).is_err(), "only declared fields are known");
     let shown = listed(&Catalog { language: Language::Portuguese, ..catalog(&store) }, &fields).expect("listed");
     assert_eq!((shown[0].label.as_str(), shown[1].label.as_str()), ("Quem", "squad"));
     assert_eq!(shown[3].values, [choice("low", "low"), choice("high", "Alta")]);
@@ -137,10 +137,10 @@ fn a_field_declared_by_content_over_any_path_of_the_run_routes_and_validates() {
 }
 
 #[test]
-fn old_rules_land_on_the_fields_that_read_the_person_the_teams_and_the_role() {
+fn old_rules_land_on_the_fields_that_read_the_person_the_groups_and_the_role() {
     let (_folder, fields) = extra();
     let found = upgrade(&fields, vec![("p:1".into(), "a1".into())]);
-    assert_eq!((found.person.as_str(), found.team.as_str(), found.role.as_str()), ("who", "squad", "tier"));
+    assert_eq!((found.person.as_str(), found.group.as_str(), found.role.as_str()), ("who", "squad", "tier"));
     assert_eq!(found.former, [("p:1".to_owned(), "a1".to_owned())]);
     let none = upgrade(&[], Vec::new());
     assert_eq!(none, Upgrade::default(), "with no field declared the old names are kept");

@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { api } from '@/api'
-import { areaPath } from '@/api/directoryModel'
 import type { DirectoryPerson } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
-import { Avatar, Badge } from '@/ui/display'
+import { Avatar } from '@/ui/display'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { ConfirmRemove, messageOf, type Ops, personLabel, Picker, Section } from './directoryParts'
@@ -46,37 +45,28 @@ function Heading({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
   )
 }
 
-function Belongs({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
+function Groups({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
   const t = useT()
-  const areas = ops.directory.areas
-  const direct = person.areas.filter((held) => held.via === null)
-  const inherited = person.areas.filter((held) => held.via !== null)
-  const options = areas.filter((area) => !direct.some((held) => held.area === area.id)).map((area) => ({ value: area.id, label: areaPath(areas, area.id), icon: <Icon name="folder" size={14} className="text-muted" /> })).sort((a, b) => a.label.localeCompare(b.label))
-  const label = personLabel(person, ops.directory.me, t)
+  const byName = [...ops.directory.groups].sort((a, b) => a.name.localeCompare(b.name))
+  const held = byName.filter((group) => person.groups.includes(group.id))
+  const options = byName.filter((group) => !person.groups.includes(group.id)).map((group) => ({ value: group.id, label: group.name, icon: <Icon name="users" size={14} className="text-muted" /> }))
   return (
-    <Section title={t('directory.belongsTo')}>
-      {person.areas.length === 0 && <p className="text-sm text-faint">{t('directory.noAreas')}</p>}
-      {person.areas.length > 0 && (
-        <ul aria-label={t('directory.belongsTo')} className="divide-y rounded-control bg-surface shadow-card">
-          {[...direct, ...inherited].map((held) => {
-            const name = areaPath(areas, held.area)
-            return (
-              <li key={held.area} className="flex items-center gap-2.5 py-1.5 pl-3 pr-1.5">
-                <Icon name="folder" size={15} className="text-muted" />
-                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-fg hover:underline" onClick={() => ops.pick({ kind: 'area', id: held.area })}>{name}</button>
-                {held.via ? (
-                  <span className="truncate text-sm text-muted">{t('directory.via', { name: areaPath(areas, held.via) })}</span>
-                ) : (
-                  <IconButton size="sm" tooltip={t('directory.takeOut', { name })} aria-label={t('directory.takeOut', { name })} onClick={() => void ops.run(api().removeAreaPerson(held.area, person.id))}>
-                    <Icon name="close" size={13} />
-                  </IconButton>
-                )}
-              </li>
-            )
-          })}
+    <Section title={t('directory.personGroups')}>
+      {held.length === 0 && <p className="text-sm text-faint">{t('directory.noGroups')}</p>}
+      {held.length > 0 && (
+        <ul aria-label={t('directory.personGroups')} className="divide-y rounded-control bg-surface shadow-card">
+          {held.map((group) => (
+            <li key={group.id} className="flex items-center gap-2.5 py-1.5 pl-3 pr-1.5">
+              <Icon name="users" size={15} className="text-muted" />
+              <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-fg hover:underline" onClick={() => ops.pick({ kind: 'group', id: group.id })}>{group.name}</button>
+              <IconButton size="sm" tooltip={t('directory.takeOut', { name: group.name })} aria-label={t('directory.takeOut', { name: group.name })} onClick={() => void ops.run(api().removeGroupMember(group.id, person.id))}>
+                <Icon name="close" size={13} />
+              </IconButton>
+            </li>
+          ))}
         </ul>
       )}
-      <Picker label={t('directory.putInAreaNamed', { name: label })} options={options} onPick={(area) => void ops.run(api().addAreaPerson(area, person.id, 'member'))} />
+      <Picker label={t('directory.addGroup')} options={options} onPick={(group) => void ops.run(api().setGroupMember(group, person.id, 'member'))} />
     </Section>
   )
 }
@@ -99,15 +89,15 @@ function SignIn({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
     e.preventDefault()
     if (password) void refreshed(api().setPersonPassword(person.id, password))
   }
-  if (!person.email || (!ops.passwords && person.sessions === 0)) return null
+  const settable = ops.passwords && !person.external && !!person.email
+  if (!settable && person.sessions === 0) return null
   return (
-    <Section title={t('directory.password')}>
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        {person.password && <Badge icon={<Icon name="key" size={12} />}>{t('directory.hasPassword')}</Badge>}
-        {ops.passwords && !setting && <Button size="sm" variant="ghost" onClick={() => setSetting(true)}>{t('directory.setPassword')}</Button>}
+        {settable && !setting && <Button size="sm" variant="ghost" onClick={() => setSetting(true)}>{t('directory.setPassword')}</Button>}
         {person.sessions > 0 && <Button size="sm" variant="ghost" icon={<Icon name="logout" size={13} />} onClick={() => void refreshed(api().signOutPerson(person.id))}>{t('directory.signOut')}</Button>}
       </div>
-      {setting && (
+      {settable && setting && (
         <form onSubmit={submit} className="flex flex-wrap gap-2">
           <Input aria-label={t('directory.newPassword')} placeholder={t('directory.newPassword')} type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} className="min-w-0 flex-1" />
           <Button type="submit" size="sm" variant="primary" disabled={!password}>{t('directory.save')}</Button>
@@ -115,7 +105,7 @@ function SignIn({ person, ops }: { person: DirectoryPerson; ops: Ops }) {
         </form>
       )}
       {error && <p className="text-sm text-danger-fg">{error}</p>}
-    </Section>
+    </div>
   )
 }
 
@@ -123,7 +113,7 @@ export function PersonPane({ person, ops }: { person: DirectoryPerson; ops: Ops 
   return (
     <div className="space-y-5">
       <Heading key={person.id} person={person} ops={ops} />
-      <Belongs person={person} ops={ops} />
+      <Groups person={person} ops={ops} />
       <SignIn key={`sign-${person.id}`} person={person} ops={ops} />
     </div>
   )

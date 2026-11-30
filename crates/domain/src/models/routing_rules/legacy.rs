@@ -7,20 +7,21 @@ use super::{AccountSetting, AiRule, Condition, Pool, RoutingBook, Spread, Use};
 const OLD_CAP: u32 = 90;
 const OLD_POOL: &str = "pool:";
 const PERSON: &str = "person";
-const TEAM: &str = "team";
+const FORMER_GROUP_KIND: &str = "team";
+const GROUP: &str = "group";
 const ROLE: &str = "role";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Upgrade {
     pub person: String,
-    pub team: String,
+    pub group: String,
     pub role: String,
     pub former: Vec<(String, String)>,
 }
 
 impl Default for Upgrade {
     fn default() -> Self {
-        Self { person: PERSON.to_owned(), team: TEAM.to_owned(), role: ROLE.to_owned(), former: Vec::new() }
+        Self { person: PERSON.to_owned(), group: GROUP.to_owned(), role: ROLE.to_owned(), former: Vec::new() }
     }
 }
 
@@ -94,9 +95,9 @@ fn split(old: OldRule, upgrade: &Upgrade) -> Vec<(u8, AiRule)> {
     if old.subjects.iter().any(|subject| subject.kind == "org") {
         return vec![(2, base)];
     }
-    let (people, teams) = (ids_of(&old, PERSON), ids_of(&old, TEAM));
+    let (people, groups) = (ids_of(&old, PERSON), ids_of(&old, FORMER_GROUP_KIND));
     let mut parts: Vec<(u8, AiRule)> = Vec::new();
-    for (level, kind, field, values) in [(0, PERSON, &upgrade.person, people), (1, TEAM, &upgrade.team, teams)] {
+    for (level, kind, field, values) in [(0, PERSON, &upgrade.person, people), (1, GROUP, &upgrade.group, groups)] {
         if values.is_empty() {
             continue;
         }

@@ -51,7 +51,7 @@ fn notes_db(place: &Place) -> Db {
 fn holds_every_table_at_the_newest_version(place: &Place) {
     let db = place.open();
 
-    assert_eq!(version(&db), 3);
+    assert_eq!(version(&db), 4);
     assert_eq!(tables(&db), ["memories", "memory_books", "memory_undo_points", "schema_version", "sessions"]);
 }
 
@@ -141,6 +141,30 @@ fn opening_again_changes_nothing_on_disk() {
 }
 
 #[test]
+fn a_memory_kept_for_a_team_now_belongs_to_the_group() {
+    let place = Place::file();
+    place
+        .open_at(3)
+        .write(|conn| {
+            conn.batch(
+                "INSERT INTO memory_books (project) VALUES ('p');
+                 INSERT INTO memories (project, id, position, kind, author, text, created, owner)
+                   VALUES ('p', 1, 0, 'semantic', 'agent', 'x', 1, 'team:a'),
+                          ('p', 2, 1, 'semantic', 'agent', 'y', 1, 'ana');
+                 INSERT INTO memory_undo_points (project, book) VALUES ('p', '{\"owner\":\"team:a\"}');",
+            )
+        })
+        .expect("older rows");
+
+    let db = place.open();
+
+    let owners = db.read(|conn| conn.all::<String>("SELECT owner FROM memories ORDER BY id", &[])).expect("owners");
+    assert_eq!(owners, ["group:a", "ana"]);
+    let book = db.read(|conn| conn.one::<String>("SELECT book FROM memory_undo_points", &[])).expect("book");
+    assert_eq!(book.as_deref(), Some("{\"owner\":\"group:a\"}"));
+}
+
+#[test]
 fn only_the_migrations_a_database_has_not_seen_are_applied() {
     only_unseen_migrations_are_applied(&Place::file());
 }
@@ -153,7 +177,7 @@ fn a_migration_that_fails_leaves_the_database_at_the_version_it_had() {
 #[test]
 fn a_database_from_a_newer_version_is_refused_and_left_as_it_is() {
     a_newer_database_is_refused(&Place::file());
-    assert_eq!(MIGRATIONS.len(), 3, "a new migration is appended to the list, never edited into an old one");
+    assert_eq!(MIGRATIONS.len(), 4, "a new migration is appended to the list, never edited into an old one");
 }
 
 #[test]
@@ -183,11 +207,11 @@ fn two_opening_at_once_migrate_once(place: &Place) {
         for _ in 0..4 {
             scope.spawn(|| {
                 start.wait();
-                assert_eq!(version(&place.open()), 3);
+                assert_eq!(version(&place.open()), 4);
             });
         }
     });
-    assert_eq!(version(&place.open()), 3);
+    assert_eq!(version(&place.open()), 4);
 }
 
 #[test]
@@ -236,7 +260,7 @@ fn a_database_in_memory_has_the_same_tables_and_is_its_own() {
 fn a_database_handed_over_is_migrated_like_one_opened_from_a_file() {
     let db = Db::with_database(Database::sqlite_in_memory().expect("database")).expect("migrated");
 
-    assert_eq!(version(&db), 3);
+    assert_eq!(version(&db), 4);
     assert_eq!(tables(&db), tables(&Db::in_memory().expect("in memory")));
 }
 

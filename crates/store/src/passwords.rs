@@ -8,7 +8,7 @@ impl Store {
         let added = self.write(|conn| {
             Ok(conn.execute(
                 "INSERT INTO users (id, email, name, created, seen) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT DO NOTHING",
-                args![wanted.user.as_str(), crate::directory::email_or_none(&wanted.email), wanted.name, now],
+                args![wanted.user.as_str(), crate::people::email_or_none(&wanted.email), wanted.name, now],
             )?)
         })?;
         Ok(added > 0)

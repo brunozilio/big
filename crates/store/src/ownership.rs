@@ -87,7 +87,7 @@ impl Store {
         } else {
             let mut own = vec![owner.to_owned()];
             own.extend(
-                self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Team(held.team).key()),
+                self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Group(held.group).key()),
             );
             own
         };
@@ -147,7 +147,7 @@ impl OwnedIds {
 #[cfg(test)]
 mod tests {
     use domain::principal::UserId;
-    use domain::tenancy::TeamRole;
+    use domain::tenancy::GroupRole;
     use serde_json::json;
 
     use super::CONNECTION;
@@ -165,20 +165,20 @@ mod tests {
     }
 
     #[test]
-    fn a_team_connection_is_used_by_its_members_and_not_by_the_others() {
+    fn a_group_connection_is_used_by_its_members_and_not_by_the_others() {
         let store = Store::in_memory(100).expect("store");
         let ana = UserId("ana".into());
-        store.set_member("a", &ana, TeamRole::Member).expect("member");
-        store.save_connection(&record("team-jira")).expect("saved");
+        store.set_member("a", &ana, GroupRole::Member).expect("member");
+        store.save_connection(&record("group-jira")).expect("saved");
         store.save_connection(&record("ana-jira")).expect("saved");
         store.save_connection(&record("bia-jira")).expect("saved");
-        store.set_owner(CONNECTION, "team-jira", "team:a").expect("team owner");
+        store.set_owner(CONNECTION, "group-jira", "group:a").expect("group owner");
         store.set_owner(CONNECTION, "ana-jira", "ana").expect("person owner");
         store.set_owner(CONNECTION, "bia-jira", "bia").expect("other owner");
         let visible: Vec<String> =
             store.connections_of("ana").expect("ana").into_iter().map(|record| record.id).collect();
         assert_eq!(visible.len(), 2);
-        assert!(visible.contains(&"ana-jira".to_owned()) && visible.contains(&"team-jira".to_owned()));
+        assert!(visible.contains(&"ana-jira".to_owned()) && visible.contains(&"group-jira".to_owned()));
         let bia: Vec<String> = store.connections_of("bia").expect("bia").into_iter().map(|record| record.id).collect();
         assert_eq!(bia, vec!["bia-jira".to_owned()]);
     }

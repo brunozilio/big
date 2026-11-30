@@ -6,17 +6,17 @@ import type { Directory } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Card, EmptyState, ListSkeleton } from '@/ui/display'
 import { Icon } from '@/ui/icon'
-import { AreaPane } from './DirectoryArea'
+import { GroupPane } from './DirectoryGroup'
 import { PersonPane } from './DirectoryPerson'
-import { AreaTree, PeopleList } from './DirectoryTree'
+import { GroupList, PeopleList } from './DirectoryLists'
 import { messageOf, type Ops, type Picked } from './directoryParts'
 
 function Detail({ ops }: { ops: Ops }) {
   const t = useT()
   const { picked, directory } = ops
-  const area = picked?.kind === 'area' ? directory.areas.find((entry) => entry.id === picked.id) : undefined
+  const group = picked?.kind === 'group' ? directory.groups.find((entry) => entry.id === picked.id) : undefined
   const person = picked?.kind === 'person' ? directory.people.find((entry) => entry.id === picked.id) : undefined
-  if (area) return <AreaPane area={area} ops={ops} />
+  if (group) return <GroupPane group={group} ops={ops} />
   if (person) return <PersonPane person={person} ops={ops} />
   return <EmptyState size="inline" icon={<Icon name="users" size={20} />} title={t('directory.pick')} />
 }
@@ -61,7 +61,7 @@ export function DirectoryView() {
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       <div className="grid gap-5 md:grid-cols-[15rem_minmax(0,1fr)]">
         <div className="space-y-5">
-          <AreaTree ops={ops} />
+          <GroupList ops={ops} />
           <PeopleList ops={ops} />
         </div>
         <Card className="px-4 py-4">
