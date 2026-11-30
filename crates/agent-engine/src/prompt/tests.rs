@@ -219,23 +219,32 @@ fn project_import_cannot_read_a_sibling_private_file() {
 #[test]
 fn the_turn_reminder_guides_planning() {
     use domain::PermissionMode;
-    let planning = reminder(PermissionMode::Plan, 0, false);
+    let planning = reminder(PermissionMode::Plan, 0, false, true);
     assert!(planning.contains("Planning mode is on.") && planning.contains("**Verification**"));
     assert!(planning.contains("started empty") && planning.contains("write the plan yourself"), "{planning}");
-    let sub_agent = reminder(PermissionMode::Plan, 1, false);
+    let sub_agent = reminder(PermissionMode::Plan, 1, false, true);
     assert!(sub_agent.contains("Bash is not offered") && !sub_agent.contains("Planning mode is on."));
-    let asking = reminder(PermissionMode::Auto, 0, false);
+    let asking = reminder(PermissionMode::Auto, 0, false, true);
     assert!(!asking.contains("Planning") && !asking.contains("undefined"), "{asking}");
+}
+
+#[test]
+fn an_agent_that_presents_no_plan_is_only_told_to_read_and_one_that_asks_is_told_to_wait() {
+    use domain::PermissionMode;
+    let reading = reminder(PermissionMode::Plan, 0, false, false);
+    assert!(reading.contains("Read-only mode is on") && !reading.contains("ExitPlanMode"), "{reading}");
+    let asking = reminder(PermissionMode::Ask, 0, false, true);
+    assert!(asking.contains("Ask mode is on.") && !asking.contains("Auto mode is on"), "{asking}");
 }
 
 #[test]
 fn a_teammate_is_not_given_the_lead_planner_s_instructions() {
     use domain::PermissionMode;
-    let teammate = reminder(PermissionMode::Plan, 0, true);
+    let teammate = reminder(PermissionMode::Plan, 0, true, true);
     assert!(!teammate.contains("Planning mode is on."), "{teammate}");
     assert!(teammate.contains("do not call ExitPlanMode") && teammate.contains("not the lead"), "{teammate}");
     assert!(!teammate.contains("Collect background agent reports"), "{teammate}");
-    let working = reminder(PermissionMode::Auto, 0, true);
+    let working = reminder(PermissionMode::Auto, 0, true, true);
     assert!(working.contains("You are a teammate") && working.contains("Auto mode is on"), "{working}");
 }
 

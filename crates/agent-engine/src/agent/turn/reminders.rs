@@ -41,7 +41,9 @@ impl Reminders {
 impl crate::agent::Agent<'_> {
     pub(super) fn runtime_reminder(&self, budget: &Budget, quiet_tasks: usize, run: &ThisRun) -> String {
         let context = self.workspace.prompt_context.as_ref();
-        let reminder = crate::prompt::reminder(self.control.mode(), self.depth, self.workspace.teammate.is_some());
+        let presents = self.request.tools.iter().any(|spec| spec.name == crate::tools::names::EXIT_PLAN);
+        let teammate = self.workspace.teammate.is_some();
+        let reminder = crate::prompt::reminder(self.control.mode(), self.depth, teammate, presents);
         let today = crate::engine::date::today();
         let offers_search = self.request.tools.iter().any(|spec| spec.name == crate::tools::tool_search::TOOL_SEARCH);
         let deferred =

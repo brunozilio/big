@@ -36,7 +36,7 @@ export function fittedEffort(levels: readonly Effort[], effort: Effort): Effort 
   return below ?? levels[0] ?? effort
 }
 
-function ModelGlyph({ model, size = 14, aligned }: { model: Model; size?: number; aligned?: boolean }) {
+export function ModelGlyph({ model, size = 14, aligned }: { model: Model; size?: number; aligned?: boolean }) {
   if (!model.logo) return aligned ? <span aria-hidden style={{ width: size, height: size }} className="shrink-0" /> : null
   return <ProviderLogo logo={model.logo} name={model.name} size={size} />
 }

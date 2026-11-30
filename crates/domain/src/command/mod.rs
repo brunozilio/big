@@ -215,15 +215,21 @@ impl Command {
     }
 }
 
+const READ_ONLY: &str = "read";
+
 pub const fn mode_label(mode: PermissionMode) -> &'static str {
     match mode {
         PermissionMode::Auto => "auto",
+        PermissionMode::Ask => "ask",
         PermissionMode::Plan => "plan",
     }
 }
 
 pub fn mode_named(name: &str) -> Option<PermissionMode> {
     let name = name.trim().to_ascii_lowercase();
+    if name == READ_ONLY {
+        return Some(PermissionMode::Plan);
+    }
     PermissionMode::ALL
         .into_iter()
         .map(|mode| (mode_label(mode), mode))

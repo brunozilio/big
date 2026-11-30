@@ -26,7 +26,7 @@ pub struct Args {
 }
 
 fn parse_mode(text: &str) -> Result<PermissionMode, String> {
-    domain::command::mode_named(text).ok_or_else(|| format!("`{text}` is not auto or plan"))
+    domain::command::mode_named(text).ok_or_else(|| format!("`{text}` is not auto, ask, read or plan"))
 }
 
 pub fn listed(models: &[Model]) -> Vec<String> {

@@ -25,6 +25,7 @@ export interface ComposerImport {
 export interface ComposerSubmit {
   text: string
   attachments: string[]
+  files: { id: string; name: string }[]
   model: string | null
   effort: Effort
 }
@@ -148,7 +149,7 @@ export function Composer({
       return
     }
     if (!ready) return
-    onSubmit({ text: text.trim(), attachments: attachments.serverIds, model: chosen, effort })
+    onSubmit({ text: text.trim(), attachments: attachments.serverIds, files: attachments.items.flatMap((a) => (a.serverId ? [{ id: a.serverId, name: a.name }] : [])), model: chosen, effort })
     history.record(text)
     setText('')
     setRefusal(null)
@@ -224,7 +225,7 @@ export function Composer({
             e.target.value = ''
           }}
         />
-        <div className="flex items-center gap-1 px-2.5 pb-3">
+        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-3">
           <AddMenu onFiles={() => fileInput.current?.click()} imports={imports ?? []} />
           {leading}
           <span className="ml-auto flex items-center">

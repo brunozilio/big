@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
 
@@ -286,6 +286,7 @@ pub struct Talk {
     pub body: Option<String>,
     pub source: Option<String>,
     pub messages: Value,
+    pub context: Value,
 }
 
 fn talking(path: &str, talk: &Talk, language: &str) -> Result<Value, Failure> {
@@ -298,6 +299,7 @@ fn talking(path: &str, talk: &Talk, language: &str) -> Result<Value, Failure> {
     asking["body"] = json!(talk.body);
     asking["draft"] = json!(talk.source);
     asking["messages"] = talk.messages.clone();
+    asking["context"] = talk.context.clone();
     Ok(asking)
 }
 
@@ -309,6 +311,30 @@ pub fn outline(path: &str, source: &str, language: &str) -> Result<Value, Failur
     let library = library(language)?;
     let section = &library.sections[owner(&library, path)?.section];
     Ok(ask("outline", &json!({ "section": section.key, "source": source }))?["steps"].clone())
+}
+
+pub fn hints(path: &str, source: &str, facts: &Value, language: &str) -> Result<Value, Failure> {
+    let library = library(language)?;
+    let section = &library.sections[owner(&library, path)?.section];
+    let folder = super::folder();
+    let mut modules: BTreeMap<String, String> = BTreeMap::new();
+    for entry in words(&ask("roots", &json!({ "section": section.key }))?["entries"]) {
+        let Ok((named, found)) = super::modules_at(folder.as_deref(), &entry) else { continue };
+        let written = |(name, compiled): (String, String)| {
+            let text = super::source(&name).unwrap_or(compiled);
+            (name, text)
+        };
+        modules.extend(found.into_iter().map(written));
+        let root = modules.get(&named).cloned();
+        modules.extend(root.map(|text| (entry, text)));
+    }
+    let mut asked = facts.clone();
+    asked["section"] = json!(section.key);
+    asked["source"] = json!(source);
+    asked["paths"] = json!(library.paths);
+    asked["language"] = json!(language);
+    asked["modules"] = json!(modules.into_iter().collect::<Vec<_>>());
+    Ok(ask("hints", &asked)?["calls"].clone())
 }
 
 pub fn saying(answer: &str) -> String {
@@ -444,6 +470,50 @@ mod tests {
         assert_eq!(spec["observer"], json!(["observer"]), "untouched");
         assert!(spec.get("model").is_none());
         assert_eq!(script::exported(&path, &again, "default").expect("default"), "Use `code` and ${nothing} \\ here.");
+    }
+
+    #[test]
+    fn an_agent_is_offered_the_modes_by_name_the_observers_that_say_so_and_keeps_an_old_mode_untouched() {
+        let (path, source) = agent();
+        let mut about = about("agents", &path, &source, &["spec", "default"]);
+        about["paths"] = json!(["agents/drafter.ts", "agents/observer.ts"]);
+        let fields = run("open", about.clone())["fields"].clone();
+        let field =
+            |key: &str| fields.as_array().into_iter().flatten().find(|field| field["key"] == key).cloned().expect(key);
+        assert_eq!(field("permissionMode")["value"], "read");
+        let modes = field("permissionMode")["options"].clone();
+        let modes: Vec<&str> =
+            modes.as_array().into_iter().flatten().filter_map(|mode| mode["value"].as_str()).collect();
+        assert_eq!(modes, ["auto", "ask", "read"]);
+        assert_eq!(field("observer")["options"], json!(["observer"]));
+        about["body"] = json!("You are.");
+        about["values"] = json!({ "permissionMode": "read", "invocation": [] });
+        let kept = word(&run("save", about.clone())["source"]);
+        assert!(kept.contains("permissionMode: \"plan\"") && !kept.contains("invocation"), "{kept}");
+        about["values"] = json!({ "permissionMode": "ask", "invocation": ["observer"] });
+        let changed = word(&run("save", about)["source"]);
+        assert!(changed.contains("permissionMode: \"ask\"") && changed.contains("\"observer\""), "{changed}");
+    }
+
+    #[test]
+    fn the_chat_gets_what_was_attached_and_of_an_item_only_what_this_agent_did() {
+        let (path, source) = agent();
+        let mut asking = about("agents", &path, &source, &["spec", "default"]);
+        asking["messages"] = json!([{ "role": "user", "text": "why?" }]);
+        asking["values"] = json!({});
+        asking["body"] = Value::Null;
+        asking["context"] = json!([
+            { "kind": "file", "label": "a.md", "text": "FILE" },
+            { "kind": "item", "label": "Pay", "text": "ITEM", "runs": [
+                { "agent": "drafter", "step": "draft", "text": "MINE" },
+                { "agent": "other", "step": "ship", "text": "THEIRS" },
+            ] },
+        ]);
+        let prompt = word(&run("assist", asking)["prompt"]);
+        assert!(
+            ["FILE", "ITEM", "MINE"].iter().all(|part| prompt.contains(part)) && !prompt.contains("THEIRS"),
+            "{prompt}"
+        );
     }
 
     #[test]

@@ -1,13 +1,17 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Effort } from '@/api/contract'
 import { errorText } from '@/api/store'
+import { Composer, type ComposerSubmit } from '@/chat/Composer'
+import { DEFAULT_EFFORT } from '@/chat/ModelPicker'
+import { useRememberedTuning } from '@/chat/remembered'
+import { useT } from '@/i18n'
 import { AgentAvatar } from '@/ui/agentAvatar'
+import { CHIP } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
-import { useT } from '@/i18n'
-import { useStore } from '@/api/store'
-import { Select } from '@/ui/form'
 import { Tooltip } from '@/ui/overlay'
 import { type ChatTurn, type Draft, type LibraryItem, applied, askedOnOpen, chooseModel, chosenModel, keepTalk, libraryApi, talkOf, touches } from './libraryData'
+import { type LibraryRef, RefChips, refKey, useRefs } from './libraryRefs'
 
 type Turn = ChatTurn
 
@@ -21,7 +25,19 @@ const LOOK = { shape: 'circle' as const, color: '#8b5cf6' }
 
 function Said({ turn, onUndo }: { turn: Turn; onUndo: () => void }) {
   const t = useT()
-  if (turn.role === 'user') return <li className="ml-8 self-end whitespace-pre-wrap rounded-card bg-inset px-3 py-2 text-base text-fg">{turn.text}</li>
+  if (turn.role === 'user') {
+    return (
+      <li className="ml-8 flex flex-col items-end gap-1.5 self-end">
+        <p className="whitespace-pre-wrap rounded-card bg-inset px-3 py-2 text-base text-fg">{turn.text}</p>
+        {(turn.refs || turn.files) && (
+          <div className="flex flex-wrap justify-end gap-1">
+            <RefChips refs={turn.refs ?? []} />
+            {turn.files?.map((file) => <span key={file.id} title={file.name} className={cn(CHIP, 'max-w-[220px]')}><Icon name="attach" size={13} className="shrink-0 text-muted" /><span className="truncate">{file.name}</span></span>)}
+          </div>
+        )}
+      </li>
+    )
+  }
   return (
     <li className="flex gap-2.5">
       <AgentAvatar look={LOOK} size={20} className="mt-0.5" />
@@ -49,14 +65,6 @@ function Thinking({ live }: { live: string }) {
   )
 }
 
-function ModelChoice({ value, onChange }: { value: string | null; onChange: (id: string) => void }) {
-  const t = useT()
-  const models = useStore((s) => s.models)
-  if (!models || models.models.length < 2) return null
-  const current = models.models.find((model) => model.id === value)?.id ?? models.default ?? models.models[0].id
-  return <Select size="sm" label={t('settings.lib_chatModel')} value={current} options={models.models.map((model) => ({ value: model.id, label: model.name }))} onValueChange={onChange} className="max-w-[60%]" />
-}
-
 function Ideas({ ideas, onPick }: { ideas: string[]; onPick: (idea: string) => void }) {
   const t = useT()
   return (
@@ -74,57 +82,77 @@ function Ideas({ ideas, onPick }: { ideas: string[]; onPick: (idea: string) => v
   )
 }
 
-export function LibraryChat({ item, draft, onDraft }: Props) {
+function referred(turns: Turn[]): LibraryRef[] {
+  const known = new Map(turns.flatMap((turn) => turn.refs ?? []).map((ref) => [refKey(ref), ref]))
+  return [...known.values()]
+}
+
+const DEFAULT: Asked = { text: '', files: [], refs: [], model: null, effort: undefined }
+
+interface Asked {
+  text: string
+  files: { id: string; name: string }[]
+  refs: LibraryRef[]
+  model: string | null
+  effort: Effort | undefined
+}
+
+function useTalk({ item, draft, onDraft }: Props) {
   const t = useT()
-  const [turns, setTurns] = useState<Turn[]>(() => talkOf(item.path))
-  const [text, setText] = useState('')
+  const [turns, setTurns] = useState<Turn[]>(() => talkOf(item.item))
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState('')
-  const [model, setModel] = useState(() => chosenModel())
   const [error, setError] = useState<string | null>(null)
-  const end = useRef<HTMLDivElement>(null)
-  const first = useRef(true)
+  const [queued, setQueued] = useState<Asked | null>(null)
+  const stopping = useRef<AbortController | null>(null)
+  const latest = useRef({ draft, onDraft })
+  latest.current = { draft, onDraft }
 
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' })
-  }, [turns, busy, live])
+  useEffect(() => () => stopping.current?.abort(), [])
 
   const keep = (next: Turn[]) => {
     setTurns(next)
-    keepTalk(item.path, next)
+    keepTalk(item.item, next)
   }
 
-  const send = (asked: string) => {
-    const wanted = asked.trim()
-    if (!wanted || busy) return
-    const said: Turn[] = [...turns, { role: 'user', text: wanted }]
+  const send = (asked: Asked) => {
+    const wanted = asked.text.trim()
+    if (!wanted) return
+    if (busy) return setQueued(asked)
+    const said: Turn[] = [...turns, { role: 'user', text: wanted, ...(asked.refs.length > 0 && { refs: asked.refs }), ...(asked.files.length > 0 && { files: asked.files }) }]
+    const refs = referred(said)
+    const control = new AbortController()
+    stopping.current = control
     keep(said)
-    setText('')
     setBusy(true)
     setLive('')
     setError(null)
     libraryApi
-      .assist(item.path, draft, said.map(({ role, text: told }) => ({ role, text: told })), { model, onReply: setLive })
-      .then((answer) => {
-        const changes = touches(answer)
-        keep([...said, { role: 'assistant', text: answer.reply || t('settings.lib_chatApplied'), before: changes ? draft : undefined }])
-        if (changes) onDraft(applied(draft, answer))
+      .assist(item.path, draft, said.map(({ role, text }) => ({ role, text })), {
+        model: asked.model,
+        effort: asked.effort,
+        attachments: said.flatMap((turn) => (turn.files ?? []).map((file) => file.id)),
+        sources: refs.flatMap((ref) => (ref.kind === 'source' ? [ref.source] : [])),
+        items: refs.flatMap((ref) => (ref.kind === 'item' ? [ref.id] : [])),
+        signal: control.signal,
+        onReply: setLive,
       })
-      .catch((failure: unknown) => setError(errorText(failure)))
+      .then((answer) => {
+        if (control.signal.aborted) return
+        const changes = touches(answer)
+        const before = latest.current.draft
+        keep([...said, { role: 'assistant', text: answer.reply || t('settings.lib_chatApplied'), before: changes ? before : undefined }])
+        if (changes) latest.current.onDraft(applied(before, answer))
+      })
+      .catch((failure: unknown) => !control.signal.aborted && setError(errorText(failure)))
       .finally(() => setBusy(false))
   }
 
   useEffect(() => {
-    if (!first.current) return
-    first.current = false
-    const asked = askedOnOpen(item.path)
-    if (asked) send(asked)
+    if (busy || !queued) return
+    setQueued(null)
+    send(queued)
   })
-
-  const pick = (id: string) => {
-    chooseModel(id)
-    setModel(id)
-  }
 
   const undo = (at: number) => {
     const turn = turns[at]
@@ -133,17 +161,52 @@ export function LibraryChat({ item, draft, onDraft }: Props) {
     keep(turns.map((other, index) => (index === at ? { ...other, undone: true } : other)))
   }
 
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-    e.preventDefault()
-    send(text)
+  return { turns, busy, live, error, send, undo, clear: () => keep([]), stop: () => stopping.current?.abort() }
+}
+
+export function LibraryChat(props: Props) {
+  const t = useT()
+  const { item } = props
+  const { turns, busy, live, error, send, undo, clear, stop } = useTalk(props)
+  const [model, setModel] = useState(() => chosenModel())
+  const [tuning, setTuning] = useRememberedTuning({ effort: DEFAULT_EFFORT })
+  const references = useRefs()
+  const end = useRef<HTMLDivElement>(null)
+  const first = useRef(true)
+  const ask = (text: string) => send({ ...DEFAULT, text, model, effort: tuning.effort })
+
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end' })
+  }, [turns, busy, live])
+
+  useEffect(() => {
+    if (!first.current) return
+    first.current = false
+    const asked = askedOnOpen(item.path)
+    if (asked) ask(asked)
+  })
+
+  const pick = (id: string | null) => {
+    chooseModel(id)
+    setModel(id)
   }
+
+  const submit = (input: ComposerSubmit) => {
+    send({ text: input.text, files: input.files, refs: references.refs, model: input.model, effort: input.effort })
+    references.clear()
+  }
+
+  const clearing = turns.length > 0 && !busy && (
+    <Tooltip content={t('settings.lib_chatClear')}>
+      <button type="button" aria-label={t('settings.lib_chatClear')} onClick={clear} className="flex size-8 items-center justify-center rounded-full text-fg2 transition-colors hover:bg-inset hover:text-fg"><Icon name="trash" size={15} /></button>
+    </Tooltip>
+  )
 
   return (
     <section aria-label={t('settings.lib_chat')} className="flex min-h-0 flex-col border-b bg-subtle lg:border-b-0 lg:border-r">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-5">
         {turns.length === 0 ? (
-          <Ideas ideas={item.assist?.ideas ?? []} onPick={send} />
+          <Ideas ideas={item.assist?.ideas ?? []} onPick={ask} />
         ) : (
           <ul aria-live="polite" className="flex flex-col gap-4">
             {turns.map((turn, at) => <Said key={at} turn={turn} onUndo={() => undo(at)} />)}
@@ -154,21 +217,18 @@ export function LibraryChat({ item, draft, onDraft }: Props) {
         <div ref={end} className="h-4 shrink-0" />
       </div>
       <div className="shrink-0 px-4 pb-4">
-        <div className="ring-field-within rounded-card bg-surface p-2 shadow-card transition-shadow">
-          <textarea aria-label={t('settings.lib_chatAsk')} placeholder={t('settings.lib_chatAsk')} rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} className="max-h-40 min-h-[44px] w-full resize-none bg-transparent px-1.5 py-1 text-base text-fg outline-none placeholder:text-muted" />
-          <div className="flex items-center gap-2">
-            <ModelChoice value={model} onChange={pick} />
-            <span className="flex-1" />
-            {turns.length > 0 && !busy && (
-              <Tooltip content={t('settings.lib_chatClear')}>
-                <button type="button" aria-label={t('settings.lib_chatClear')} onClick={() => keep([])} className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"><Icon name="trash" size={15} /></button>
-              </Tooltip>
-            )}
-            <button type="button" aria-label={t('settings.lib_chatSend')} disabled={!text.trim() || busy} onClick={() => send(text)} className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg transition-[opacity,transform] duration-150 active:scale-[0.94]', (!text.trim() || busy) && 'opacity-30')}>
-              <Icon name="up" size={16} strokeWidth={2} />
-            </button>
-          </div>
-        </div>
+        <Composer
+          placeholder={t('settings.lib_chatAsk')}
+          running={busy}
+          onStop={stop}
+          model={model}
+          onModel={pick}
+          tuning={tuning}
+          onTuning={setTuning}
+          imports={references.imports}
+          leading={<>{clearing}{references.leading}</>}
+          onSubmit={submit}
+        />
       </div>
     </section>
   )

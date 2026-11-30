@@ -15,7 +15,7 @@ const EXTERNAL: &str = "external";
 
 type Refusal = (StatusCode, String);
 
-mod connector;
+pub(crate) mod connector;
 mod connector_flow;
 mod resources;
 mod session_reads;

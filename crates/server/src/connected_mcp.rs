@@ -4,6 +4,7 @@ use std::time::Duration;
 use connectors::Connectors;
 use connectors::contracts::{MCP, mcp};
 use domain::mcp::RemoteMcp;
+use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
 
 use crate::calls::connection;
@@ -30,6 +31,22 @@ pub async fn servers(store: &Store, connectors: &Connectors, owner: &str) -> Vec
     found
 }
 
+pub async fn tools(store: &Store, connectors: &Connectors, owner: &str) -> Vec<Value> {
+    let records = store.connections_of(owner).unwrap_or_default();
+    let served = records.iter().filter(|record| offers_mcp(record).is_some()).map(|record| async move {
+        let (reached, nothing) = (connection(record), json!({}));
+        let asked = connectors.call(&reached, &record.settings, mcp::TOOLS, &nothing, "");
+        let found = tokio::time::timeout(WAITS, asked).await.ok().and_then(Result::ok).unwrap_or_default();
+        let server = domain::mcp::slug(&record.label);
+        let names = found.as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str());
+        let tool = |name: &str| {
+            json!({ "value": domain::mcp::served_name(&server, name), "label": name, "group": record.label })
+        };
+        names.map(tool).collect::<Vec<_>>()
+    });
+    futures_util::future::join_all(served).await.into_iter().flatten().collect()
+}
+
 pub fn for_runs(store: Arc<Store>, connectors: Arc<Connectors>, runtime: tokio::runtime::Handle) -> app::ConnectedMcp {
     app::ConnectedMcp::new(move |owner| {
         let owner = owner.unwrap_or(domain::principal::LOCAL_USER);
@@ -42,7 +59,6 @@ pub fn for_runs(store: Arc<Store>, connectors: Arc<Connectors>, runtime: tokio::
 #[cfg(test)]
 mod tests {
     use connectors::{FakeHttp, Grant, MemoryTokenStore, SystemClock, TokenKeeper};
-    use serde_json::json;
 
     use super::*;
 

@@ -573,7 +573,7 @@ export type CallArgs<A extends CallAction> = Extract<ConnectionCall, { action: A
 export type CallResult<A extends CallAction> = Extract<ConnectionCall, { action: A }>['result']
 
 export type SessionStatus = 'idle' | 'running' | 'waiting'
-export type SessionMode = 'auto' | 'plan'
+export type SessionMode = 'auto' | 'ask' | 'plan'
 
 export interface Agent {
   id: string
@@ -1084,9 +1084,9 @@ export type LibraryValue = string | boolean | string[]
 export interface LibraryField {
   key: string
   label: string
-  kind: 'text' | 'area' | 'chips' | 'select' | 'switch' | 'color'
+  kind: 'text' | 'area' | 'chips' | 'select' | 'switch' | 'color' | 'icon'
   value: LibraryValue
-  options?: string[]
+  options?: LibraryOption[]
   from?: string
   more?: boolean
   required?: boolean
@@ -1094,6 +1094,37 @@ export interface LibraryField {
   pattern?: string
   hint?: string
   readOnly?: boolean
+  empty?: string
+  mentions?: boolean
+  copies?: boolean
+  tint?: string
+  creates?: { section: string; label: string }
+}
+
+export type LibraryOption = string | { value: string; label: string }
+
+export interface LibraryTool {
+  value: string
+  label: string
+  group: string
+}
+
+export interface LibraryHintValue {
+  value: string
+  info?: string
+}
+
+export interface LibraryHintField {
+  name: string
+  type?: string
+  info?: string
+  values?: LibraryHintValue[]
+  fields?: LibraryHintField[]
+}
+
+export interface LibraryHint extends LibraryHintField {
+  from?: string
+  within?: string
 }
 
 export interface LibraryCard {
@@ -1171,6 +1202,11 @@ export interface LibraryAssist {
 
 export interface LibraryAsk {
   model?: string | null
+  effort?: Effort
+  attachments?: string[]
+  sources?: NewSource[]
+  items?: string[]
+  signal?: AbortSignal
   onReply?: (text: string) => void
 }
 
@@ -1223,6 +1259,8 @@ export interface Api extends SettingsApi {
   restoreLibraryItem(path: string): Promise<void>
   createLibraryFile(item: string, name: string): Promise<LibraryItem>
   outlineLibrary(path: string, source: string): Promise<LibraryStep[]>
+  libraryTools(): Promise<LibraryTool[]>
+  libraryHints(path: string, source: string): Promise<LibraryHint[]>
   actLibrary(path: string, action: string): Promise<LibraryItem>
   assistLibrary(path: string, draft: LibraryDraft, messages: LibraryTurn[], ask?: LibraryAsk): Promise<LibraryAssist>
   upload(file: File): Promise<{ id: string; name: string; size: number }>
@@ -1289,6 +1327,8 @@ export const ROUTES = {
   library: '/api/library',
   libraryAssist: '/api/library/assist',
   libraryOutline: '/api/library/outline',
+  libraryTools: '/api/library/tools',
+  libraryHints: '/api/library/hints',
   libraryAct: '/api/library/act',
   libraryItem: (path: string | null) => (path ? `/api/library/item?path=${encodeURIComponent(path)}` : '/api/library/item'),
   attachments: '/api/attachments',

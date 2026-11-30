@@ -45,10 +45,10 @@ function heard<T>(block: string, onReply: ((text: string) => void) | undefined):
   return told.type === 'done' ? (told as T) : null
 }
 
-export async function streamed<T>(fetcher: Fetcher, path: string, body: unknown, onReply?: (text: string) => void): Promise<T> {
+export async function streamed<T>(fetcher: Fetcher, path: string, body: unknown, onReply?: (text: string) => void, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
-    res = await fetcher(path, { method: 'POST', headers: { accept: 'text/event-stream', 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    res = await fetcher(path, { method: 'POST', headers: { accept: 'text/event-stream', 'content-type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })
   } catch {
     throw new ApiError(0, 'offline', translate(currentLanguage(), 'app.offline'))
   }
@@ -185,8 +185,10 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
     restoreLibraryItem: (path) => call('DELETE', ROUTES.libraryItem(path)),
     createLibraryFile: (item, name) => call('POST', ROUTES.libraryItem(null), { item, name }),
     outlineLibrary: (path, source) => call('POST', ROUTES.libraryOutline, { path, source }),
+    libraryTools: () => call('GET', ROUTES.libraryTools),
+    libraryHints: (path, source) => call('POST', ROUTES.libraryHints, { path, source }),
     actLibrary: (path, action) => call('POST', ROUTES.libraryAct, { path, action }),
-    assistLibrary: (path, draft, messages, ask) => streamed(fetcher, ROUTES.libraryAssist, { path, ...draft, messages, model: ask?.model ?? null }, ask?.onReply),
+    assistLibrary: (path, draft, messages, ask) => streamed(fetcher, ROUTES.libraryAssist, { path, ...draft, messages, model: ask?.model ?? null, effort: ask?.effort ?? null, attachments: ask?.attachments ?? [], sources: ask?.sources ?? [], items: ask?.items ?? [] }, ask?.onReply, ask?.signal),
     upload: async (file) => {
       const form = new FormData()
       form.append('file', file)

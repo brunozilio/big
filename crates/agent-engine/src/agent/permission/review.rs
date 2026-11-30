@@ -24,6 +24,7 @@ impl Agent<'_> {
         match self.control.reviewer() {
             Reviewer::Nobody => Verdict::Allow,
             Reviewer::Human => verdict,
+            Reviewer::Model if self.control.mode() == domain::PermissionMode::Ask => verdict,
             Reviewer::Model if clearly_read_only(asking.called.effects) => Verdict::Allow,
             Reviewer::Model => match self.judged_by_the_model(asking) {
                 Ok(None) => Verdict::Allow,

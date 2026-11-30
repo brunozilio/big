@@ -78,15 +78,19 @@ fn anything_else_is_left_to_the_engine() {
 
 #[test]
 fn a_mode_reads_back_from_its_one_label() {
-    for (name, mode) in
-        [("auto", PermissionMode::Auto), ("plan", PermissionMode::Plan), (" PLAN ", PermissionMode::Plan)]
-    {
+    for (name, mode) in [
+        ("auto", PermissionMode::Auto),
+        ("ask", PermissionMode::Ask),
+        ("plan", PermissionMode::Plan),
+        (" PLAN ", PermissionMode::Plan),
+        ("read", PermissionMode::Plan),
+    ] {
         assert_eq!(mode_named(name), Some(mode), "{name}");
         assert_eq!(Command::parse(&format!("/mode {}", name.trim())), Some(Command::Mode(Some(mode))), "{name}");
     }
     let labels: Vec<&str> = PermissionMode::ALL.into_iter().map(mode_label).collect();
-    assert_eq!(labels, ["auto", "plan"]);
-    for gone in ["ask", "edits", "bypass", "acceptEdits", "dontAsk"] {
+    assert_eq!(labels, ["auto", "ask", "plan"]);
+    for gone in ["edits", "bypass", "acceptEdits", "dontAsk"] {
         assert_eq!(mode_named(gone), None, "{gone}");
     }
 }
@@ -100,7 +104,7 @@ fn modes_and_levels_read_back_from_their_names() {
         assert_eq!(level_named(level.cli_value()), Some(level));
     }
     let mut mode = PermissionMode::Auto;
-    for expected in [PermissionMode::Plan, PermissionMode::Auto] {
+    for expected in [PermissionMode::Ask, PermissionMode::Plan, PermissionMode::Auto] {
         mode = mode.next();
         assert_eq!(mode, expected);
     }

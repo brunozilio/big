@@ -47,6 +47,7 @@ mod view_fixtures;
 mod items;
 mod kill;
 mod library;
+mod library_context;
 mod limits;
 mod live;
 mod marks;

@@ -1,4 +1,4 @@
-import type { LibraryStep, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
+import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryStep, LibraryTool, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
 
 interface Kept {
   section: string
@@ -20,11 +20,20 @@ const SECTIONS = [
   { key: 'workflows', label: 'Workflows', hint: 'As etapas que um item percorre', icon: 'workflow', creatable: true },
 ]
 
+const REMOTE: LibraryTool[] = [
+  { value: 'mcp__linear__create_issue', label: 'create_issue', group: 'Linear' },
+  { value: 'mcp__linear__list_issues', label: 'list_issues', group: 'Linear' },
+  { value: 'mcp__connectors__jira_tracker_issue', label: 'tracker.issue', group: 'Jira' },
+  { value: 'mcp__connectors__jira_tracker_search', label: 'tracker.search', group: 'Jira' },
+  { value: 'mcp__connectors__github_code_pull_request', label: 'code.pull_request', group: 'GitHub' },
+]
+const MODES = [{ value: 'auto', label: 'Automático' }, { value: 'ask', label: 'Perguntar' }, { value: 'read', label: 'Leitura' }]
+const WAYS = [{ value: 'subagent', label: 'Outros agentes chamam' }, { value: 'observer', label: 'Observador' }]
+const SHAPES = ['circle', 'squircle', 'triangle', 'cloud', 'drop', 'pill', 'hexagon']
 const TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'Agent', 'mcp__*']
-const SKILLS = ['verify', 'simplify', 'run', 'code-review']
 
 function agent(name: string, label: string, description: string, shape: string, color: string, tools: string[], body: string): Kept {
-  return { section: 'agents', path: `agents/${name}.ts`, title: label, description, avatar: { shape, color }, origin: 'shipped', files: [], values: { label, description, tools, skills: ['verify'], permissionMode: 'auto', 'avatar.color': color, 'avatar.shape': shape, disallowedTools: [], observer: [], model: '' }, body, source: '' }
+  return { section: 'agents', path: `agents/${name}.ts`, title: label, description, avatar: { shape, color }, origin: 'shipped', files: [], values: { label, description, tools, skills: ['verify'], permissionMode: 'auto', 'avatar.color': color, 'avatar.shape': shape, disallowedTools: [], observer: [], invocation: [], model: '' }, body, source: '' }
 }
 
 function skill(name: string, description: string, body: string, files: string[] = []): Kept {
@@ -66,19 +75,22 @@ function initial(): Kept[] {
   ]
 }
 
-function fieldsOf(kept: Kept): LibraryField[] {
+const fileStem = (path: string) => (path.split('/').pop() ?? path).replace(/\.[a-z]+$/, '')
+
+function fieldsOf(kept: Kept, all: Kept[]): LibraryField[] {
   const value = (key: string) => kept.values[key]
   if (kept.section === 'agents') {
     return [
+      { key: 'avatar.shape', label: 'Ícone', kind: 'icon', value: value('avatar.shape'), options: SHAPES, tint: 'avatar.color' },
+      { key: 'avatar.color', label: 'Cor', kind: 'color', value: value('avatar.color') },
       { key: 'label', label: 'Nome', kind: 'text', value: value('label'), required: true, max: 64 },
       { key: 'description', label: 'Descrição', kind: 'area', value: value('description'), max: 1024 },
-      { key: 'tools', label: 'Ferramentas', kind: 'chips', value: value('tools'), options: TOOLS },
-      { key: 'skills', label: 'Skills', kind: 'chips', value: value('skills'), options: SKILLS },
-      { key: 'permissionMode', label: 'Modo', kind: 'select', value: value('permissionMode'), options: ['auto', 'plan'] },
-      { key: 'avatar.color', label: 'Cor', kind: 'color', value: value('avatar.color') },
-      { key: 'avatar.shape', label: 'Forma', kind: 'select', value: value('avatar.shape'), options: ['circle', 'squircle', 'triangle', 'cloud', 'drop', 'pill'] },
-      { key: 'disallowedTools', label: 'Ferramentas bloqueadas', kind: 'chips', value: value('disallowedTools'), options: TOOLS, more: true },
-      { key: 'observer', label: 'Observadores', kind: 'chips', value: value('observer'), options: ['observer'], more: true },
+      { key: 'tools', label: 'Ferramentas', kind: 'chips', value: value('tools'), options: TOOLS, from: 'tools', mentions: true, copies: true },
+      { key: 'skills', label: 'Skills', kind: 'chips', value: value('skills'), options: all.filter((one) => one.section === 'skills').map((one) => one.path.split('/')[1]), mentions: true, copies: true, creates: { section: 'skills', label: 'Criar skill' } },
+      { key: 'permissionMode', label: 'Modo', kind: 'select', value: value('permissionMode'), options: MODES },
+      { key: 'invocation', label: 'Como é chamado', kind: 'chips', value: value('invocation'), options: WAYS, empty: 'Outros agentes chamam', more: true },
+      { key: 'observer', label: 'Observadores', kind: 'chips', value: value('observer'), options: ['observer', ...all.filter((one) => Array.isArray(one.values.invocation) && one.values.invocation.includes('observer')).map((one) => fileStem(one.path))], more: true },
+      { key: 'disallowedTools', label: 'Ferramentas bloqueadas', kind: 'chips', value: value('disallowedTools'), options: TOOLS, from: 'tools', copies: true, more: true },
       { key: 'model', label: 'Modelo', kind: 'select', value: value('model'), options: ['', 'inherit'], from: 'models', more: true },
     ]
   }
@@ -109,6 +121,36 @@ export function stepsOf(source: string): LibraryStep[] {
   return found
 }
 
+function hintsFor(source: string, agents: string[]): LibraryHint[] {
+  const steps = stepsOf(source).map((step) => ({ value: step.name }))
+  const status = { name: 'status', type: 'string | { category }', info: 'Status do item quando a etapa começa', fields: [{ name: 'category', type: 'string', values: [{ value: 'todo', info: 'A fazer' }, { value: 'doing', info: 'Em andamento' }, { value: 'done', info: 'Feito' }] }] }
+  const back = { name: 'onFail', type: 'string', info: 'Etapa para onde volta quando falha', values: steps }
+  const retries = { name: 'retries', type: 'number', info: 'Quantas vezes volta antes de perguntar a uma pessoa' }
+  const agent = { name: 'agent', type: 'string', info: 'Agente que faz o trabalho', values: agents.map((value) => ({ value })) }
+  const step = (name: string, info: string, fields: LibraryHintField[]): LibraryHint => ({ name, info, from: 'sdk/steps', within: 'steps', fields: [...fields, { name: 'id', type: 'string', info: 'Nome da etapa dentro do workflow' }, { name: 'label', type: 'string', info: 'Texto mostrado na etapa' }] })
+  return [
+    {
+      name: 'workflow', from: 'sdk', info: 'Declara o workflow',
+      fields: [
+        { name: 'name', type: 'string', info: 'Nome do workflow, único' },
+        { name: 'accepts', type: 'string[]', info: 'De onde um item pode começar', values: [{ value: 'issue' }, { value: 'text' }, { value: 'pull_request' }] },
+        { name: 'triggers', type: 'on(...)[]', info: 'Eventos que iniciam um item sozinhos' },
+        { name: 'steps', type: 'step()[]', info: 'Etapas que o item percorre, em ordem' },
+        { name: 'default', type: 'boolean', info: 'Usado quando o item não escolhe outro' },
+      ],
+    },
+    { name: 'on', from: 'sdk', within: 'triggers', info: 'Um evento que inicia um item: on(evento, filtro)', values: [{ value: 'tracker.issue.created', info: 'Jira · Item criado' }, { value: 'code.review.submitted', info: 'GitHub · Revisão enviada · { verdict }' }, { value: 'item.step.finished' }] },
+    step('plan', 'Planejar', [agent, status]),
+    step('develop', 'Desenvolver', [agent, status]),
+    step('checks', 'Verificar', [agent, back, retries]),
+    step('pr', 'Abrir o pull request', []),
+    step('review', 'Revisar', [agent, { name: 'onChanges', type: 'string', info: 'Etapa para onde volta quando pedem mudanças', values: steps }]),
+    step('merge', 'Integrar', [{ name: 'method', type: 'string', info: 'Como a mudança é integrada', values: [{ value: 'squash' }, { value: 'merge' }, { value: 'rebase' }] }]),
+  ]
+}
+
+const seenIn = (ask?: LibraryAsk) => (ask?.attachments?.length ?? 0) + (ask?.sources?.length ?? 0) + (ask?.items?.length ?? 0)
+
 export function mockLibrary() {
   let kept = initial()
   const extras = new Map<string, string>([['skills/verify/examples/cli.md', '# CLI\n\nRun the command and read what it prints.\n']])
@@ -122,7 +164,7 @@ export function mockLibrary() {
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
     if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({
@@ -167,11 +209,12 @@ export function mockLibrary() {
     kept = original ? kept.map((it) => (it === item ? original : it)) : kept.filter((it) => it !== item)
   }
 
-  const assist = (path: string, draft: LibraryDraft, messages: LibraryTurn[]): LibraryAssist => {
+  const assist = (path: string, draft: LibraryDraft, messages: LibraryTurn[], ask?: LibraryAsk): LibraryAssist => {
     const item = shown(path)
+    const seen = seenIn(ask)
     const asked = messages[messages.length - 1]?.text ?? ''
     const text = item.mode === 'form' ? (draft.body ?? '') : draft.source
-    if (/\?$|expli|revis/i.test(asked.trim())) return { reply: 'Este item está claro. Eu só deixaria explícito o que fazer quando os testes falham.', values: {}, body: null, source: null }
+    if (/\?$|expli|revis/i.test(asked.trim())) return { reply: seen > 0 ? `Olhei ${seen === 1 ? 'a referência' : `as ${seen} referências`}: o agente fez o que o prompt pede. Eu só deixaria explícito o que fazer quando os testes falham.` : 'Este item está claro. Eu só deixaria explícito o que fazer quando os testes falham.', values: {}, body: null, source: null }
     const shorter = `${text.split('\n\n')[0].trim()}\n`
     const changed = shorter === text ? `${text.trimEnd()}\n\nSeja direto.\n` : shorter
     return { reply: 'Pronto: enxuguei o texto e mantive a primeira parte.', values: {}, body: item.mode === 'form' ? changed : null, source: item.mode === 'code' ? changed : null }
@@ -193,5 +236,7 @@ export function mockLibrary() {
     throw new Error(`Não foi salvo: ${path} não tem a ação ${action}`)
   }
 
-  return { list, shown, save, create, restore, assist, createFile, act }
+  const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))) : [])
+
+  return { tools: () => REMOTE, hints, list, shown, save, create, restore, assist, createFile, act }
 }

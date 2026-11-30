@@ -3,6 +3,7 @@ export const spec = {
   label: "Observer",
   description: "Follows another agent's work turn by turn and speaks up only when something matters. Does not act on the code.",
   tools: [],
+  invocation: ["observer"],
   model: "inherit",
   avatar: {
     shape: "circle",

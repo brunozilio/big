@@ -1,7 +1,10 @@
 import { api } from '@/api'
-import type { LibraryAsk, LibraryAssist, LibraryCard, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '@/api/contract'
+import type { LibraryRef } from './libraryRefs'
+import type { LibraryAsk, LibraryAssist, LibraryCard, LibraryDraft, LibraryField, LibraryItem, LibraryOption, LibraryTurn, LibraryValue } from '@/api/contract'
 
 export type { Library, LibraryCard, LibraryField, LibraryItem, LibrarySection, LibraryStep } from '@/api/contract'
+
+export type { LibraryOption, LibraryTool, LibraryHint } from '@/api/contract'
 
 export type FieldValue = LibraryValue
 
@@ -16,6 +19,8 @@ export const libraryApi = {
   assist: (path: string, draft: Draft, messages: LibraryTurn[], ask?: LibraryAsk) => api().assistLibrary(path, draft, messages, ask),
   createFile: (item: string, name: string) => api().createLibraryFile(item, name),
   outline: (path: string, source: string) => api().outlineLibrary(path, source),
+  tools: () => api().libraryTools(),
+  hints: (path: string, source: string) => api().libraryHints(path, source),
   act: (path: string, action: string) => api().actLibrary(path, action),
 }
 
@@ -58,6 +63,8 @@ export function toggled(values: string[], value: string): string[] {
 }
 
 export interface ChatTurn extends LibraryTurn {
+  refs?: LibraryRef[]
+  files?: { id: string; name: string }[]
   before?: Draft
   undone?: boolean
 }
@@ -93,24 +100,54 @@ export function talkOf(path: string): ChatTurn[] {
 }
 
 export function keepTalk(path: string, turns: ChatTurn[]) {
-  store(TALK + path, turns.length === 0 ? null : JSON.stringify(turns.slice(-KEPT).map(({ role, text }) => ({ role, text }))))
+  store(TALK + path, turns.length === 0 ? null : JSON.stringify(turns.slice(-KEPT).map(({ role, text, refs, files }) => ({ role, text, refs, files }))))
 }
 
 export const chosenModel = () => stored(MODEL)
-export const chooseModel = (id: string) => store(MODEL, id)
+export const chooseModel = (id: string | null) => store(MODEL, id)
 
 const waiting = new Map<string, string>()
 
 export function askOnOpen(path: string, text: string) {
   if (!text.trim()) return
   waiting.set(path, text.trim())
-  store('library.chat', 'open')
 }
 
 export function askedOnOpen(path: string): string | null {
   const text = waiting.get(path) ?? null
   waiting.delete(path)
   return text
+}
+
+export const optionValue = (option: LibraryOption): string => (typeof option === 'string' ? option : option.value)
+
+const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const distinct = (name: string) => /[a-z0-9][A-Z]|_/.test(name)
+
+export function mentioned(names: string[], text: string): string[] {
+  return names.filter((name) => {
+    const one = escaped(name)
+    const marked = new RegExp(`\`${one}\`|(?:^|[\\s(\\[{"'])[@/]${one}(?![\\w/-])`, 'm')
+    return marked.test(text) || (distinct(name) && new RegExp(`(?<![\\w-])${one}(?![\\w-])`).test(text))
+  })
+}
+
+const covered = (chosen: string[], name: string) => chosen.some((one) => one === name || (one.endsWith('*') && name.startsWith(one.slice(0, -1))))
+
+export function withMentions(fields: LibraryField[], before: Draft, after: Draft, offered: Record<string, string[]>): Draft {
+  if (after.body === null || after.body === before.body) return after
+  const { body } = after
+  const values = { ...after.values }
+  for (const field of fields) {
+    const value = values[field.key]
+    if (!field.mentions || !Array.isArray(value) || (value.length === 0 && field.empty)) continue
+    const names = [...new Set([...(field.options ?? []).map(optionValue), ...(offered[field.from ?? ''] ?? [])])].filter((name) => !name.endsWith('*'))
+    const had = new Set(mentioned(names, before.body ?? ''))
+    const fresh = mentioned(names, body).filter((name) => !had.has(name) && !covered(value, name))
+    if (fresh.length > 0) values[field.key] = [...value, ...fresh]
+  }
+  return { ...after, values }
 }
 
 export type Problem = { kind: 'required' } | { kind: 'long'; size: number; max: number } | { kind: 'shape'; hint: string }

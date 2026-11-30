@@ -9,6 +9,7 @@ import { Compartment, EditorState, type Extension, Prec } from '@codemirror/stat
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { cn } from './cn'
+import { type CodeHint, codeHints } from './codeHints'
 
 export type CodeLanguage = 'markdown' | 'typescript' | 'javascript' | 'json'
 
@@ -79,14 +80,17 @@ interface Props {
   onSave?: () => void
   readOnly?: boolean
   jump?: { line: number; at: number } | null
+  hints?: CodeHint[]
   className?: string
 }
 
-export function CodeEditor({ value, language, label, onChange, onSave, readOnly = false, jump = null, className }: Props) {
+export function CodeEditor({ value, language, label, onChange, onSave, readOnly = false, jump = null, hints, className }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const handlers = useRef({ onChange, onSave })
   handlers.current = { onChange, onSave }
+  const told = useRef<CodeHint[]>([])
+  told.current = hints ?? []
   const parts = useRef({ grammar: new Compartment(), locked: new Compartment() })
   const first = useRef({ value, language, readOnly, label })
 
@@ -107,6 +111,7 @@ export function CodeEditor({ value, language, label, onChange, onSave, readOnly 
           search({ top: true }),
           syntaxHighlighting(palette),
           look,
+          codeHints(() => told.current),
           EditorState.tabSize.of(2),
           EditorView.contentAttributes.of({ 'aria-label': start.label }),
           parts.current.grammar.of(grammar(start.language)),

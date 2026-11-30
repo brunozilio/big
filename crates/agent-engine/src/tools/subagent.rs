@@ -102,9 +102,11 @@ pub fn parsed(stem: &str, text: &str, namespace: Option<&str>, privileged: bool)
 pub fn chosen<'a>(agents: &'a [FoundAgent], input: &Value) -> Result<Option<&'a FoundAgent>, String> {
     let chosen = match input["subagent_type"].as_str().filter(|kind| !kind.is_empty() && *kind != GENERAL) {
         None => Ok(agents.iter().find(|agent| agent.name == GENERAL)),
-        Some(kind) => agents.iter().find(|agent| agent.name == kind).map(Some).ok_or_else(|| {
-            format!("There is no agent named {kind}. Leave subagent_type out for a general-purpose agent.")
-        }),
+        Some(kind) => {
+            agents.iter().find(|agent| agent.name == kind && agent.config.started_by_agents()).map(Some).ok_or_else(
+                || format!("There is no agent named {kind}. Leave subagent_type out for a general-purpose agent."),
+            )
+        }
     }?;
     if let Some(agent) = chosen
         && let Some(error) = &agent.config.error
@@ -116,8 +118,9 @@ pub fn chosen<'a>(agents: &'a [FoundAgent], input: &Value) -> Result<Option<&'a 
 
 pub fn tool(agents: &[FoundAgent]) -> Option<ScriptTool> {
     let mut found = super::script_tool::builtin().into_iter().find(|tool| tool.spec.name == AGENT)?;
+    let started = agents.iter().filter(|agent| agent.config.started_by_agents());
     let listed: Vec<Value> =
-        agents.iter().map(|agent| json!({ "name": agent.name, "description": agent.description })).collect();
+        started.map(|agent| json!({ "name": agent.name, "description": agent.description })).collect();
     found.spec = super::declared(AGENT, &json!({ "agents": listed }));
     Some(found)
 }
@@ -135,6 +138,20 @@ pub fn system(parent: &str, agent: Option<&FoundAgent>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_called_only_as_an_observer_is_neither_listed_nor_started_by_another() {
+        let front = |ways: &str| format!("---\nname: critic\ndescription: Watches.\n{ways}---\nWatch.");
+        let critic = |ways: &str| parsed("critic", &front(ways), None, true);
+        let asked = json!({ "subagent_type": "critic" });
+        assert!(chosen(&[critic("")], &asked).is_ok());
+        assert!(chosen(&[critic("invocation: [observer, subagent]\n")], &asked).is_ok());
+        let only = critic("invocation: [observer]\n");
+        assert_eq!(only.config.error, None);
+        assert!(chosen(std::slice::from_ref(&only), &asked).is_err());
+        let described = tool(&[only]).expect("the Agent tool").spec.description;
+        assert!(!described.contains("Watches."), "{described}");
+    }
 
     #[test]
     fn the_default_agent_uses_the_discovered_definition() {

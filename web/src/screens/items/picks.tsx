@@ -108,7 +108,7 @@ export function PickerCard({ label, children }: { label: string; children: React
   )
 }
 
-function PickerSearch({ value, onChange, placeholder, onClose }: { value: string; onChange: (q: string) => void; placeholder: string; onClose: () => void }) {
+export function PickerSearch({ value, onChange, placeholder, onClose }: { value: string; onChange: (q: string) => void; placeholder: string; onClose: () => void }) {
   const t = useT()
   return (
     <div className="flex items-center gap-1 p-1">

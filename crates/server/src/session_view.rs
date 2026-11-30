@@ -27,12 +27,14 @@ fn at_of(record: &Record) -> Option<i64> {
 pub fn mode_named(permission: &str) -> &'static str {
     match permission.to_ascii_lowercase().as_str() {
         "plan" => "plan",
+        "ask" => "ask",
         _ => "auto",
     }
 }
 
 pub fn free_mode(agent: Option<&domain::MainAgentSpec>, shown: &Shown) -> Option<PermissionMode> {
-    (agent.is_none() && shown.mode == "plan").then_some(PermissionMode::Plan)
+    let mode = domain::command::mode_named(&shown.mode).filter(|mode| *mode != PermissionMode::Auto);
+    mode.filter(|_| agent.is_none())
 }
 
 impl Shown {

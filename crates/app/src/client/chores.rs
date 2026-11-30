@@ -13,8 +13,8 @@ impl Session {
         self.chore(SessionCommand::Suggest, "")
     }
 
-    pub fn answer(&self, request: &str) -> Result<Run, Error> {
-        self.standalone_chore(SessionCommand::Answer, request)
+    pub fn answer(&self, request: &str, images: Vec<domain::Image>) -> Result<Run, Error> {
+        self.standalone(SessionCommand::Answer, request, images)
     }
 
     pub fn discover_permissions(&self, evidence: &str) -> Result<Run, Error> {

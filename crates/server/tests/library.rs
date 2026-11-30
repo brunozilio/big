@@ -13,13 +13,12 @@ async fn the_library_lists_what_the_content_declares_and_opens_an_agent_as_a_for
     let keys: Vec<&str> =
         listed["sections"].as_array().into_iter().flatten().filter_map(|section| section["key"].as_str()).collect();
     assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "tools", "styles", "scripts"]);
-    let drafted =
-        json!({ "path": "workflows/invoice-match.ts", "source": "steps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
+    let drafted = json!({ "path": "workflows/invoice-match.ts", "source": "steps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
     let (status, steps) = world.send(Method::POST, "/api/library/outline", Some(drafted)).await;
     assert_eq!((status, &steps[0]["agent"]), (StatusCode::OK, &json!("drafter")));
     let opened = world.get("/api/library/item?path=agents/drafter.ts").await;
     assert_eq!(opened["mode"], "form");
-    assert_eq!(opened["fields"][0]["key"], "label");
+    assert_eq!(opened["fields"][0]["key"], "avatar.shape");
     assert!(opened["assist"]["ideas"].as_array().is_some_and(|ideas| !ideas.is_empty()), "{opened}");
     let (status, _) = world.send(Method::GET, "/api/library/item?path=../config.toml", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -47,4 +46,46 @@ async fn a_chat_request_streams_back_the_changes_that_fit_the_item() {
     let empty = json!({ "path": "agents/drafter.ts", "messages": [] });
     let (status, _) = world.send(Method::POST, "/api/library/assist", Some(empty)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_request_takes_files_and_items_and_refuses_what_it_cannot_find() {
+    let world = World::new().await;
+    let ask = |extra: Value| {
+        let mut asked = json!({
+            "path": "agents/drafter.ts", "messages": [{ "role": "user", "text": "muda o nome" }], "effort": "high",
+        });
+        asked.as_object_mut().expect("fields").extend(extra.as_object().expect("extra").clone());
+        asked
+    };
+    let sent = Some(ask(json!({ "items": ["nope"] })));
+    let (status, _) = world.send(Method::POST, "/api/library/assist", sent).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let sent = Some(ask(json!({ "attachments": ["ab"], "items": [], "sources": [] })));
+    let (status, told) = world.send(Method::POST, "/api/library/assist", sent).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let sent = Some(ask(json!({ "effort": "enormous" })));
+    let (status, _) = world.send(Method::POST, "/api/library/assist", sent).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_s_code_is_explained_and_the_tools_of_the_connections_are_listed() {
+    let world = World::new().await;
+    let drafted = json!({ "path": "workflows/invoice-match.ts", "source": "" });
+    let (status, calls) = world.send(Method::POST, "/api/library/hints", Some(drafted)).await;
+    assert_eq!(status, StatusCode::OK, "{calls}");
+    let named = |name: &str| calls.as_array().into_iter().flatten().find(|call| call["name"] == name).cloned();
+    let workflow = named("workflow").expect("workflow");
+    let fields = workflow["fields"].as_array().expect("fields");
+    let accepts = fields.iter().find(|field| field["name"] == "accepts").expect("accepts");
+    assert!(accepts["info"].is_string() && accepts["values"].as_array().is_some_and(|values| !values.is_empty()));
+    let triggers = named("on").expect("on");
+    assert!(triggers["values"].as_array().is_some_and(|values| !values.is_empty()), "{triggers}");
+    let draft = named("draft").expect("draft");
+    let agent = draft["fields"].as_array().into_iter().flatten().find(|field| field["name"] == "agent").expect("agent");
+    let agents: Vec<&str> =
+        agent["values"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str()).collect();
+    assert!(agents.contains(&"drafter"), "{agents:?}");
+    assert!(world.get("/api/library/tools").await.is_array());
 }

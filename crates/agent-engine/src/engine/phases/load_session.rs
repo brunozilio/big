@@ -93,13 +93,14 @@ impl Job {
             requires: self.requires(),
             emit: &emit,
         };
-        let small = self.small_model(&self.request.session.roles);
+        let answering = command == SessionCommand::Answer;
+        let small = if answering { None } else { self.small_model(&self.request.session.roles) };
         let template = TurnRequest {
             model: small.unwrap_or_else(|| self.request.session.model.id.clone()),
             system: crate::prompt::text("chores"),
             messages: Vec::new(),
             tools: Vec::new(),
-            effort: domain::Effort::Low,
+            effort: if answering { self.request.session.effort } else { domain::Effort::Low },
             max_tokens: MAX_OUTPUT,
             intent: crate::model::Intent::ONCE,
         };
@@ -108,7 +109,7 @@ impl Job {
         let mut said = move |piece: String| {
             gate.emit(EngineEvent::TextDelta(piece));
         };
-        match crate::chores::answer(command, &api, &template, &self.request.prompt.text, history, stop, &mut said) {
+        match crate::chores::answer(command, &api, &template, &self.request.prompt, history, stop, &mut said) {
             Ok(Some(answer)) => {
                 self.gate.emit(EngineEvent::Chore(answer));
             }

@@ -6,17 +6,18 @@ use platform::Stop;
 use self::clean::field;
 pub use self::clean::{clean_suggestion, clean_title, conversation_text, kebab, spoken, work_text};
 use crate::model::{BlockingTurn, ModelApi, ModelError, TurnRequest};
-use crate::transcript::Message;
+use crate::transcript::{Block, Message};
 
 pub fn answer(
     command: SessionCommand,
     api: &dyn ModelApi,
     template: &TurnRequest,
-    prompt: &str,
+    asked: &domain::request::Prompt,
     history: &[Message],
     stop: &Stop,
     said: &mut (dyn FnMut(String) + Send),
 ) -> Result<Option<ChoreAnswer>, ModelError> {
+    let prompt = asked.text.as_str();
     Ok(match command {
         SessionCommand::Title => title(api, template, prompt, stop)?.map(ChoreAnswer::Title),
         SessionCommand::Suggest => suggestion(api, template, history, stop)?.map(ChoreAnswer::Suggestion),
@@ -25,7 +26,7 @@ pub fn answer(
         SessionCommand::Rename => branch_name(prompt, history).map(|name| ChoreAnswer::Title(spoken(&name))),
         SessionCommand::Learn => lesson(api, template, history, prompt, stop)?.map(ChoreAnswer::Learned),
         SessionCommand::Permissions => Some(ChoreAnswer::Permissions(permissions(api, template, prompt, stop)?)),
-        SessionCommand::Answer => Some(ChoreAnswer::Answer(plain_answer(api, template, prompt, stop, said)?)),
+        SessionCommand::Answer => Some(ChoreAnswer::Answer(plain_answer(api, template, asked, stop, said)?)),
         SessionCommand::MeasureContext
         | SessionCommand::Compact
         | SessionCommand::Rewind(_)
@@ -128,13 +129,15 @@ pub fn permissions(
 pub fn plain_answer(
     api: &dyn ModelApi,
     template: &TurnRequest,
-    request: &str,
+    asked: &domain::request::Prompt,
     stop: &Stop,
     said: &mut (dyn FnMut(String) + Send),
 ) -> Result<String, ModelError> {
+    let mut message = Message::user(asked.text.trim().to_owned());
+    message.blocks.splice(0..0, asked.images.iter().cloned().map(Block::Image));
     let turn = TurnRequest {
         system: crate::prompt::text("chore-answer"),
-        messages: vec![Message::user(request.trim().to_owned())],
+        messages: vec![message],
         tools: Vec::new(),
         ..template.clone()
     };

@@ -22,6 +22,8 @@ impl Avatar {
     }
 }
 
+const SUBAGENT: &str = "subagent";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentConfig {
     pub tools: Option<Vec<String>>,
@@ -55,6 +57,8 @@ pub struct AgentConfig {
     pub observer_message: Option<String>,
     #[serde(default)]
     pub unobserved_subagents: bool,
+    #[serde(default)]
+    pub invocation: Option<Vec<String>>,
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
@@ -171,6 +175,7 @@ impl AgentConfig {
         if let Some(avatar) = value.get("avatar") {
             config.avatar = Some(Avatar::parse(avatar)?);
         }
+        config.invocation = list("invocation")?;
         config.observe(value)?;
         Ok(config)
     }
@@ -194,6 +199,10 @@ impl AgentConfig {
             self.unobserved_subagents = !subagents.as_bool().ok_or("observeSubagents must be boolean")?;
         }
         Ok(())
+    }
+
+    pub fn started_by_agents(&self) -> bool {
+        self.invocation.as_ref().is_none_or(|ways| ways.iter().any(|way| way == SUBAGENT))
     }
 
     pub fn output_schema(&self) -> Option<Value> {

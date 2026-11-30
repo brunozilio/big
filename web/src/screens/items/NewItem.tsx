@@ -10,8 +10,8 @@ import { IconButton } from '@/ui/button'
 import { CHIP } from '@/ui/chipPicker'
 import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
-import { Popover } from '@/ui/overlay'
-import { offersOf, PickIcon, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
+import { importsOf, InlinePick, OfferChip, SETTLE_MS } from './offerChips'
+import { offersOf, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
 import { rememberApplication, rememberedApplication } from './projects'
 
 function ApplicationList({ applications, chosen, onChoose, onAdd }: { applications: Application[]; chosen: Application | null; onChoose: (application: Application) => void; onAdd: () => void }) {
@@ -40,14 +40,6 @@ function ApplicationList({ applications, chosen, onChoose, onAdd }: { applicatio
   )
 }
 
-function InlinePick({ open, onOpenChange, trigger, children }: { open: boolean; onOpenChange: (open: boolean) => void; trigger: ReactNode; children: ReactNode }) {
-  return (
-    <Popover open={open} onOpenChange={onOpenChange} side="bottom" align="start" className="w-[360px] max-w-[calc(100vw-24px)]" trigger={trigger}>
-      {children}
-    </Popover>
-  )
-}
-
 export function placesOf(application: Application | null): Place[] {
   if (!application) return [{ id: '', name: translate(currentLanguage(), 'items.repository') }]
   return application.repositories.map((r) => ({ id: r.id, name: Object.values(r.bindings ?? {})[0]?.value ?? r.directory.split('/').filter(Boolean).pop() ?? r.directory }))
@@ -67,28 +59,6 @@ export function chosenBranches(bases: Record<string, string>, places: Place[]): 
 
 export function excludedBy(chosen: Chosen[]): Set<string> {
   return new Set(chosen.flatMap((c) => c.offer.spec.excludes))
-}
-
-function OfferChip({ offer, names, described, removeLabel, open, onOpenChange, onClear, children }: { offer: Offer; names: string[]; described: string; removeLabel: string; open: boolean; onOpenChange: (open: boolean) => void; onClear: () => void; children: ReactNode }) {
-  const label = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? offer.spec.label
-  const trigger = (
-    <button aria-label={names.length ? described : offer.spec.label} title={names.join(', ') || undefined} className="flex min-w-0 items-center gap-1.5 outline-none">
-      <PickIcon offer={offer} size={14} className="shrink-0 text-muted" />
-      <span className="truncate">{label}</span>
-    </button>
-  )
-  return (
-    <span className={cn(CHIP, 'max-w-[220px] gap-1', names.length > 0 && 'pr-1')}>
-      <InlinePick open={open} onOpenChange={onOpenChange} trigger={trigger}>{children}</InlinePick>
-      {names.length > 0 && <IconButton tooltip={removeLabel} size="sm" onClick={onClear}><Icon name="close" size={13} /></IconButton>}
-    </span>
-  )
-}
-
-function importsOf(offers: Offer[], hidden: Set<string>, onPick: (offer: Offer) => void): ComposerImport[] {
-  return offers
-    .filter((o) => !hidden.has(o.spec.key))
-    .map((o) => ({ key: o.id, label: o.spec.label, icon: <PickIcon offer={o} size={16} />, onSelect: () => onPick(o) }))
 }
 
 type Picking = Offer | 'application' | null
@@ -127,8 +97,6 @@ interface LeadingProps {
   onApplication: (next: Application | null) => void
   onAddApplication: () => void
 }
-
-const SETTLE_MS = 300
 
 function Leading({ picking, onPicking, panel, offers, chosen, onUnchoose, branchNames, onClearBases, application, applications, onApplication, onAddApplication }: LeadingProps) {
   const t = useT()

@@ -77,6 +77,7 @@ pub enum Decision {
 pub enum PermissionMode {
     #[default]
     Auto,
+    Ask,
     Plan,
 }
 
@@ -95,18 +96,20 @@ impl Reviewer {
 }
 
 impl PermissionMode {
-    pub const ALL: [PermissionMode; 2] = [Self::Auto, Self::Plan];
+    pub const ALL: [PermissionMode; 3] = [Self::Auto, Self::Ask, Self::Plan];
 
     pub const fn next(self) -> Self {
         match self {
-            Self::Auto => Self::Plan,
+            Self::Auto => Self::Ask,
+            Self::Ask => Self::Plan,
             Self::Plan => Self::Auto,
         }
     }
 
     pub fn capped(self, ceiling: Option<PermissionMode>) -> PermissionMode {
-        match ceiling {
-            Some(Self::Plan) => Self::Plan,
+        match (self, ceiling) {
+            (Self::Plan, _) | (_, Some(Self::Plan)) => Self::Plan,
+            (Self::Ask, _) | (_, Some(Self::Ask)) => Self::Ask,
             _ => self,
         }
     }
@@ -122,6 +125,15 @@ mod tests {
         assert_eq!(Auto.capped(Some(Plan)), Plan);
         assert_eq!(Plan.capped(Some(Auto)), Plan);
         assert_eq!(Auto.capped(None), Auto);
+    }
+
+    #[test]
+    fn the_strictest_of_the_mode_and_the_ceiling_wins() {
+        use PermissionMode::*;
+        assert_eq!(Auto.capped(Some(Ask)), Ask);
+        assert_eq!(Ask.capped(Some(Auto)), Ask);
+        assert_eq!(Ask.capped(Some(Plan)), Plan);
+        assert_eq!(Plan.capped(Some(Ask)), Plan);
     }
 
     #[test]

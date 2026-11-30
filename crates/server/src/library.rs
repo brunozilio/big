@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::Json;
 use axum::extract::{Query, State};
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use domain::principal::Principal;
 use domain::{ChoreAnswer, EngineEvent};
 use futures_util::{StreamExt, stream};
 use orchestrator::library::{self, Change, Failure, Talk};
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
+use crate::library_context::{self, Gathered, Referred};
 use crate::state::{Ctx, Shared};
 
 #[derive(Deserialize)]
@@ -100,6 +102,24 @@ pub struct Drafted {
     source: String,
 }
 
+pub async fn hints(State(ctx): State<Ctx>, Json(drafted): Json<Drafted>) -> ApiResult<Response> {
+    let language = ctx.language().code();
+    let catalog = crate::catalog::listing(&ctx.backend.connectors, ctx.language());
+    let facts = json!({ "catalog": catalog, "kinds": crate::items::declared_kinds(&ctx) });
+    Ok(reply(worked(move || library::hints(&drafted.path, &drafted.source, &facts, language)).await?))
+}
+
+pub async fn tools(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
+    let owner = person.owner().to_owned();
+    let served = crate::connected_mcp::tools(&ctx.backend.store, &ctx.backend.connectors, &owner).await;
+    let runtime = tokio::runtime::Handle::current();
+    let shared = Arc::clone(&ctx);
+    let named = move || crate::mcp::connector::named(&shared, &owner, &runtime);
+    let mut found = tokio::task::spawn_blocking(named).await.map_err(ApiError::failed)?;
+    found.extend(served);
+    Ok(reply(found))
+}
+
 pub async fn outline(State(ctx): State<Ctx>, Json(drafted): Json<Drafted>) -> ApiResult<Response> {
     let language = ctx.language().code();
     Ok(reply(worked(move || library::outline(&drafted.path, &drafted.source, language)).await?))
@@ -132,6 +152,20 @@ pub struct Talked {
     #[serde(default)]
     messages: Vec<Value>,
     model: Option<String>,
+    #[serde(default)]
+    effort: Value,
+    #[serde(default)]
+    attachments: Value,
+    #[serde(default)]
+    sources: Vec<Value>,
+    #[serde(default)]
+    items: Vec<String>,
+}
+
+impl Talked {
+    fn referred(&self) -> Referred<'_> {
+        Referred { attachments: &self.attachments, sources: &self.sources, items: &self.items }
+    }
 }
 
 struct Started {
@@ -143,7 +177,7 @@ struct Started {
 
 const PACE: Duration = Duration::from_millis(90);
 
-fn started(shared: &Shared, talked: Talked) -> ApiResult<Started> {
+fn started(shared: &Shared, talked: Talked, gathered: Gathered) -> ApiResult<Started> {
     let asks = talked.messages.last().is_some_and(|last| {
         last["role"] == "user" && last["text"].as_str().is_some_and(|text| !text.trim().is_empty())
     });
@@ -156,13 +190,17 @@ fn started(shared: &Shared, talked: Talked) -> ApiResult<Started> {
         body: talked.body,
         source: talked.source,
         messages: Value::Array(talked.messages),
+        context: Value::Array(gathered.context),
     };
     let prompt = library::assist(&talked.path, &talk, language).map_err(refused)?;
     let models = shared.backend.client.models().map_err(ApiError::failed)?;
     let model = domain::model::choose_model(&models, talked.model.as_deref())
         .ok_or_else(|| ApiError::bad(crate::models::none()))?;
-    let session = shared.backend.client.session(PathBuf::from("."), model);
-    let run = session.answer(&prompt).map_err(ApiError::failed)?;
+    let mut session = shared.backend.client.session(PathBuf::from("."), model);
+    if let Some(effort) = crate::models::tuning(&json!({ "effort": talked.effort }))? {
+        session = session.effort(effort);
+    }
+    let run = session.answer(&prompt, gathered.images).map_err(ApiError::failed)?;
     Ok(Started { run, path: talked.path, talk, language })
 }
 
@@ -210,9 +248,15 @@ fn followed(mut started: Started, told: &mpsc::UnboundedSender<Value>) {
     let _ = told.send(finished(&started, answer, failure));
 }
 
-pub async fn assist(State(ctx): State<Ctx>, Json(talked): Json<Talked>) -> ApiResult<Response> {
+pub async fn assist(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(talked): Json<Talked>,
+) -> ApiResult<Response> {
+    let gathered = library_context::gather(&ctx, &person, &talked.referred()).await?;
     let shared = Arc::clone(&ctx);
-    let started = tokio::task::spawn_blocking(move || started(&shared, talked)).await.map_err(ApiError::failed)??;
+    let started =
+        tokio::task::spawn_blocking(move || started(&shared, talked, gathered)).await.map_err(ApiError::failed)??;
     let (told, heard) = mpsc::unbounded_channel();
     tokio::task::spawn_blocking(move || followed(started, &told));
     let events = stream::unfold(heard, |mut heard| async move { heard.recv().await.map(|event| (event, heard)) })

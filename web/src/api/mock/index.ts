@@ -396,9 +396,11 @@ export function mockApi(options: MockOptions = {}): Api {
     restoreLibraryItem: (path) => wait(() => library.restore(path)),
     createLibraryFile: (item, name) => wait(() => library.createFile(item, name)),
     outlineLibrary: (_path, source) => wait(() => stepsOf(source), 30),
+    libraryTools: () => wait(() => library.tools(), 60),
+    libraryHints: (path, source) => wait(() => library.hints(path, source), 30),
     actLibrary: (path, action) => wait(() => library.act(path, action)),
     assistLibrary: async (path, draft, messages, ask) => {
-      const answer = await wait(() => library.assist(path, draft, messages), delay * 2)
+      const answer = await wait(() => library.assist(path, draft, messages, ask), delay * 2)
       const words = answer.reply.split(' ')
       for (let at = 1; at <= words.length && delay > 0; at += 1) {
         await wait(() => null, delay / 6)

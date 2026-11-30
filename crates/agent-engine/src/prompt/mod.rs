@@ -134,8 +134,8 @@ pub const fn platform() -> &'static str {
 #[cfg(test)]
 mod tests;
 
-pub fn reminder(mode: domain::PermissionMode, depth: usize, teammate: bool) -> String {
+pub fn reminder(mode: domain::PermissionMode, depth: usize, teammate: bool, presents: bool) -> String {
     let mode = domain::command::mode_label(mode);
-    let data = serde_json::json!({ "mode": mode, "depth": depth, "teammate": teammate });
+    let data = serde_json::json!({ "mode": mode, "depth": depth, "teammate": teammate, "presents": presents });
     render("prompts/reminder.js", &data)
 }

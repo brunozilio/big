@@ -1,16 +1,16 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { errorText } from '@/api/store'
 import { AgentAvatar, knownLook } from '@/ui/agentAvatar'
 import { Button } from '@/ui/button'
 import { Badge, Card, EmptyState, ListSkeleton } from '@/ui/display'
-import { Input, SearchInput, Textarea, UnderlineTabs } from '@/ui/form'
+import { SearchInput, UnderlineTabs } from '@/ui/form'
 import { Icon, NamedIcon } from '@/ui/icon'
 import { Popover } from '@/ui/overlay'
 import { useT } from '@/i18n'
 import { LibraryEditor } from './LibraryEditor'
-import { type Library, type LibraryCard, type LibrarySection, askOnOpen, libraryApi, matching } from './libraryData'
+import { NewItemForm } from './LibraryNew'
+import { type Library, type LibraryCard, type LibrarySection, libraryApi, matching } from './libraryData'
 
 type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; library: Library }
 
@@ -56,35 +56,9 @@ function Row({ section, item, onOpen }: { section: LibrarySection; item: Library
 function NewItem({ section, onCreated }: { section: LibrarySection; onCreated: (path: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [wanted, setWanted] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim() || busy) return
-    setBusy(true)
-    setError(null)
-    libraryApi
-      .create(section.key, name.trim())
-      .then((made) => {
-        askOnOpen(made.path, wanted)
-        setOpen(false)
-        setName('')
-        setWanted('')
-        onCreated(made.path)
-      })
-      .catch((failure: unknown) => setError(errorText(failure) || t('settings.lib_saveFailed')))
-      .finally(() => setBusy(false))
-  }
   return (
     <Popover open={open} onOpenChange={setOpen} align="end" className="w-80 p-3" trigger={<Button icon={<Icon name="plus" size={15} />}>{t('settings.lib_new')}</Button>}>
-      <form onSubmit={submit} className="space-y-2.5">
-        <Input autoFocus aria-label={t('settings.lib_name')} placeholder={t('settings.lib_name')} value={name} onChange={(e) => setName(e.target.value)} />
-        <Textarea aria-label={t('settings.lib_describe')} placeholder={t('settings.lib_describe')} rows={3} value={wanted} onChange={(e) => setWanted(e.target.value)} className="resize-none text-sm" />
-        {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
-        <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={!name.trim()}>{t('settings.lib_create')}</Button>
-      </form>
+      <NewItemForm section={section.key} onCreated={(made) => (setOpen(false), onCreated(made.path))} />
     </Popover>
   )
 }
@@ -96,7 +70,7 @@ function SectionList({ section, editable, onOpen }: { section: LibrarySection; e
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2.5">
-        <SearchInput className="flex-1" aria-label={t('settings.lib_search')} placeholder={section.hint} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <SearchInput className="flex-1" aria-label={t('settings.lib_search')} placeholder={t('settings.lib_search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         {editable && section.creatable && <NewItem section={section} onCreated={onOpen} />}
       </div>
       {shown.length === 0 ? (

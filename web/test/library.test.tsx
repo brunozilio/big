@@ -31,6 +31,8 @@ function serve() {
     createLibraryItem: async (section: string, name: string) => library.create(section, name),
     restoreLibraryItem: async (path: string) => library.restore(path),
     createLibraryFile: async (item: string, name: string) => library.createFile(item, name),
+    libraryTools: async () => library.tools(),
+    libraryHints: async (path: string, source: string) => library.hints(path, source),
     outlineLibrary: async (_path: string, source: string) => stepsOf(source),
     assistLibrary: async (path: string, draft: LibraryDraft, messages: LibraryTurn[]) => {
       asks.push({ path, draft, messages })
@@ -59,9 +61,9 @@ describe('biblioteca', () => {
     serve()
     const view = show()
     await view.findByRole('list', { name: 'Agentes' })
-    fireEvent.change(view.getByRole('textbox', { name: 'Buscar' }), { target: { value: 'colleague' } })
+    fireEvent.change(view.getByRole('textbox', { name: 'Pesquisar' }), { target: { value: 'colleague' } })
     expect(within(view.getByRole('list', { name: 'Agentes' })).getAllByRole('listitem')).toHaveLength(1)
-    fireEvent.change(view.getByRole('textbox', { name: 'Buscar' }), { target: { value: 'nada disso' } })
+    fireEvent.change(view.getByRole('textbox', { name: 'Pesquisar' }), { target: { value: 'nada disso' } })
     expect(view.queryByRole('list', { name: 'Agentes' })).toBeNull()
     expect(view.getByText('Nada por aqui')).toBeTruthy()
   })
@@ -129,7 +131,7 @@ describe('assistente ao lado do editor', () => {
     const chat = within(panel).getByRole('region', { name: 'Assistente' })
     const save = within(panel).getByRole('button', { name: /Salvar/ })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Nome' }), { target: { value: 'Planejador' } })
-    const box = within(chat).getByRole('textbox', { name: 'Peça uma mudança ou tire uma dúvida' })
+    const box = within(chat).getByRole('textbox', { name: 'Mensagem' })
     fireEvent.change(box, { target: { value: 'deixa menor' } })
     fireEvent.keyDown(box, { key: 'Enter' })
     await within(chat).findByText('Pronto: enxuguei o texto e mantive a primeira parte.')
@@ -154,9 +156,8 @@ describe('assistente ao lado do editor', () => {
     expect(asks).toHaveLength(1)
     expect(within(chat).queryByText('Aplicado ao rascunho')).toBeNull()
     expect(within(panel).getByRole('button', { name: /Salvar/ })).toHaveProperty('disabled', true)
-    fireEvent.click(within(panel).getByRole('button', { name: 'Assistente' }))
-    expect(within(panel).queryByRole('region', { name: 'Assistente' })).toBeNull()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Assistente' }))
+    expect(within(panel).queryByRole('button', { name: 'Assistente' })).toBeNull()
+    expect(within(panel).getByRole('region', { name: 'Assistente' })).toBeTruthy()
   })
   test('a conversa fica guardada por item e um pedido deixado ao criar é enviado ao abrir', async () => {
     const { asks } = serve()

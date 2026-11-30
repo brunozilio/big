@@ -1,7 +1,7 @@
 import * as RCheckbox from '@radix-ui/react-checkbox'
 import { motion } from 'framer-motion'
 import { cloneElement, forwardRef, isValidElement, useId, type InputHTMLAttributes, type MouseEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
-import { ChipPicker, type PickerLook } from './chipPicker'
+import { ChipPicker, type PickerAction, type PickerLook } from './chipPicker'
 import { cn } from './cn'
 import { Kbd } from './display'
 import { Icon } from './icon'
@@ -84,14 +84,16 @@ export interface SelectOption {
   label: ReactNode
   icon?: ReactNode
   text?: string
+  search?: string
+  copy?: string
 }
 
 export function Select({ value, onValueChange, options, placeholder, className, size = 'md', label, leading, look, onSearch, onMore, hint }: { value: string; onValueChange: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; size?: 'sm' | 'md'; label?: string; leading?: ReactNode; look?: PickerLook; onSearch?: (query: string) => void; onMore?: () => void; hint?: string }) {
   return <ChipPicker value={value} onChange={onValueChange} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size={size} look={look ?? (size === 'sm' ? 'chip' : 'field')} leading={leading} className={className} onSearch={onSearch} onMore={onMore} hint={hint} />
 }
 
-export function MultiSelect({ values, onToggle, options, placeholder, className, label, onSearch, hint }: { values: readonly string[]; onToggle: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; label?: string; onSearch?: (query: string) => void; hint?: string }) {
-  return <ChipPicker value="" many={values} onChange={onToggle} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size="md" look="field" className={className} onSearch={onSearch} hint={hint} />
+export function MultiSelect({ values, onToggle, options, placeholder, className, label, onSearch, hint, actions }: { values: readonly string[]; onToggle: (v: string) => void; options: SelectOption[]; placeholder?: string; className?: string; label?: string; onSearch?: (query: string) => void; hint?: string; actions?: PickerAction[] }) {
+  return <ChipPicker value="" many={values} onChange={onToggle} options={options} label={label ?? placeholder ?? ''} empty={placeholder} size="md" look="field" className={className} onSearch={onSearch} hint={hint} actions={actions} />
 }
 
 export function SegmentedControl<T extends string>({ value, onChange, options, className, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode; badge?: ReactNode }[]; className?: string; size?: 'sm' | 'md' }) {

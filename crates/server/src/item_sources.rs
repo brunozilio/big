@@ -44,7 +44,7 @@ fn bound<'a>(application: Option<&'a Application>, capability: &str) -> Option<&
     Some(binding.connection.as_str())
 }
 
-fn record_for(
+pub fn record_for(
     shared: &Shared,
     source: &Value,
     application: Option<&Application>,
@@ -79,6 +79,20 @@ fn at(found: &Value, path: &str) -> Value {
     path.split('.').fold(found, |value, name| &value[name]).clone()
 }
 
+pub async fn read(shared: &Shared, spec: &PickSpec, record: &ConnectionRecord, subject: &str) -> ApiResult<Value> {
+    let declared = &spec.becomes["resolve"];
+    let action = declared["action"].as_str().unwrap_or_default();
+    let args = args_of(&declared["args"], subject);
+    let hub = &shared.backend.connectors;
+    hub.call(&connection(record), &record.settings, action, &args, "").await.map_err(|error| {
+        ApiError::bad(said(
+            format!("Could not read {subject}: {}", error.shown()),
+            format!("No pude leer {subject}: {}", error.shown()),
+            format!("Não consegui ler {subject}: {}", error.shown()),
+        ))
+    })
+}
+
 pub async fn resolve(
     shared: &Shared,
     spec: &PickSpec,
@@ -88,20 +102,10 @@ pub async fn resolve(
     let declared = &spec.becomes["resolve"];
     let subject = filled(&source["subject"]).unwrap_or_default();
     let record = record_for(shared, source, application, &spec.capability)?;
-    let action = declared["action"].as_str().unwrap_or_default();
-    let args = args_of(&declared["args"], &subject);
-    let hub = &shared.backend.connectors;
-    let read = hub.call(&connection(&record), &record.settings, action, &args, "").await;
-    let found = match read {
+    let found = match read(shared, spec, &record, &subject).await {
         Ok(found) => found,
         Err(_) if declared["optional"] == true => return Ok(None),
-        Err(error) => {
-            return Err(ApiError::bad(said(
-                format!("Could not read {subject}: {}", error.shown()),
-                format!("No pude leer {subject}: {}", error.shown()),
-                format!("Não consegui ler {subject}: {}", error.shown()),
-            )));
-        }
+        Err(error) => return Err(error),
     };
     let fields = &declared["fields"];
     let pick = |name: &str| fields[name].as_str().and_then(|path| filled(&at(&found, path)));

@@ -1,4 +1,5 @@
-import { type ButtonHTMLAttributes, forwardRef, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ButtonHTMLAttributes, forwardRef, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { useT } from '@/i18n'
 import { cn } from './cn'
 import { Kbd } from './display'
 import { Icon } from './icon'
@@ -9,6 +10,8 @@ export interface ChipOption<T extends string = string> {
   label: ReactNode
   icon?: ReactNode
   text?: string
+  search?: string
+  copy?: string
 }
 
 export type PickerLook = 'chip' | 'field'
@@ -42,7 +45,31 @@ function textOf(option: ChipOption<string>): string {
 
 export function matching<T extends string>(options: ChipOption<T>[], query: string): ChipOption<T>[] {
   const wanted = query.trim().toLowerCase()
-  return wanted ? options.filter((option) => textOf(option).toLowerCase().includes(wanted)) : options
+  return wanted ? options.filter((option) => (option.search ?? textOf(option)).toLowerCase().includes(wanted)) : options
+}
+
+const COPIED_MS = 1200
+
+function CopyName({ name, shown }: { name: string; shown: boolean }) {
+  const t = useT()
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    if (!done) return
+    const timer = setTimeout(() => setDone(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [done])
+  const copy = (e: MouseEvent) => {
+    e.stopPropagation()
+    navigator.clipboard
+      ?.writeText(name)
+      .then(() => setDone(true))
+      .catch(() => undefined)
+  }
+  return (
+    <button type="button" tabIndex={-1} aria-label={t('settings.copyNamed', { name })} title={t(done ? 'settings.copied' : 'settings.copy')} onClick={copy} className={cn('flex size-6 shrink-0 items-center justify-center rounded-control-sm text-muted transition-opacity hover:bg-active hover:text-fg', shown || done ? 'opacity-100' : 'opacity-0')}>
+      <Icon name={done ? 'check' : 'copy'} size={14} />
+    </button>
+  )
 }
 
 function Choice<T extends string>({ option, at, chosen, lit, numbered, onPick, onHover }: { option: ChipOption<T>; at: number; chosen: boolean; lit: boolean; numbered: boolean; onPick: () => void; onHover: () => void }) {
@@ -63,6 +90,7 @@ function Choice<T extends string>({ option, at, chosen, lit, numbered, onPick, o
     >
       {option.icon && <span aria-hidden className="flex w-4 shrink-0 justify-center">{option.icon}</span>}
       <span className="flex-1 truncate">{option.label}</span>
+      {option.copy !== undefined && <CopyName name={option.copy} shown={lit} />}
       {chosen && <Icon name="check" size={15} className="shrink-0 text-fg2" />}
       {numbered && <span aria-hidden className="w-4 shrink-0 text-right text-sm tabular-nums text-muted">{at + 1}</span>}
     </div>

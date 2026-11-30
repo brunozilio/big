@@ -115,6 +115,18 @@ fn tools_of(hub: &Connectors, records: Vec<ConnectionRecord>, methods: &Methods,
     tools
 }
 
+pub fn named(ctx: &Ctx, owner: &str, runtime: &tokio::runtime::Handle) -> Vec<Value> {
+    let records = ctx.backend.store.connections_of(owner).unwrap_or_default();
+    let hub = Arc::clone(&ctx.backend.connectors);
+    let methods = methods_of(&hub, &records, runtime);
+    let wanted = Wanted { provider: ANY, actions: &[], writes: true, connection: None };
+    let tools = tools_of(&hub, records, &methods, &wanted);
+    tools
+        .iter()
+        .map(|tool| json!({ "value": served(tool), "label": tool.action, "group": tool.record.label }))
+        .collect()
+}
+
 pub fn local(
     ctx: &Ctx,
     wanted: &Wanted<'_>,
