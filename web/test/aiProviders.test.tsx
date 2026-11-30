@@ -132,6 +132,17 @@ describe('provedores de IA no modo mock', () => {
     expect(reached).toEqual([])
   })
 
+  test('sem pool e sem regra as duas seções dizem isso do mesmo jeito', async () => {
+    const api = await started()
+    const base = api.aiRouting
+    setApi({ ...api, aiRouting: async () => ({ ...(await base()), rules: [], pools: [] }) })
+    const view = shown(<AiProvidersView onConnect={() => undefined} />)
+    const rulesText = await view.findByText('Nenhuma regra.', {}, wait)
+    const poolsText = view.getByText('Nenhum pool.')
+    expect([rulesText.tagName, rulesText.className]).toEqual([poolsText.tagName, poolsText.className])
+    expect(rulesText.parentElement?.tagName).toBe(poolsText.parentElement?.tagName as string)
+  })
+
   test('a aba é só de administrador e o provedor de IA abre nela', () => {
     expect(tabShown('ai', false)).toBe(false)
     expect(tabShown('ai', true)).toBe(true)

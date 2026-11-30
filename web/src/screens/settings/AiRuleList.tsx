@@ -64,7 +64,7 @@ export function RuleList({ rules, routing, pools, open, onOpen, onChange }: { ru
   const t = useT()
   const [dragged, setDragged] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
-  if (rules.length === 0) return <Card className="px-4 py-6 text-center text-sm text-muted">{t('routing.rulesEmpty')}</Card>
+  if (rules.length === 0) return <p className="text-sm text-muted">{t('routing.rulesEmpty')}</p>
   const dragOf = (at: number) => ({
     onDragStart: (e: DragEvent) => {
       e.dataTransfer?.setData('text/plain', String(at))
