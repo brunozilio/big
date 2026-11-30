@@ -16,7 +16,7 @@ fn request() -> PromptRequest {
 
 type Reads = fn(&Policy) -> bool;
 
-const SWITCHES: [(brand::live::Setting, Reads); 16] = [
+const SWITCHES: [(brand::live::Setting, Reads); 15] = [
     (flags::WEB_LINKS, |policy| policy.web.links),
     (flags::WEB_SMALL_PAGES_DIRECT, |policy| policy.web.small_pages_direct),
     (flags::WEB_FORMATS, |policy| policy.web.formats),
@@ -24,7 +24,6 @@ const SWITCHES: [(brand::live::Setting, Reads); 16] = [
     (flags::REDACT_SECRETS, |policy| policy.redact.is_some()),
     (flags::ESCALATION, |policy| policy.escalation),
     (flags::FOLLOW_THROUGH, |policy| policy.follow_through),
-    (flags::AFFECTED_TESTS, |policy| policy.affected_tests),
     (flags::SESSION_CLAIMS, |policy| policy.session_claims),
     (flags::LOAD_ON_CALL, |policy| policy.load_on_call),
     (flags::CODE_MODE, |policy| policy.code_mode != Mode::Off),

@@ -37,7 +37,7 @@ fn spawn(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
         shell.envs(platform::git::environment(&workspace.cwd, inherited.as_deref(), platform::git::Run::Approved));
     }
     if flag(arguments, "plain") {
-        shell.envs(domain::output::PLAIN_ENV);
+        shell.envs(crate::tools::builtin::shell::rules::rules().plain_env());
     }
     shells::start(workspace, command, &mut shell).map(|id| json!({ "id": id })).map_err(|error| error.to_string())
 }

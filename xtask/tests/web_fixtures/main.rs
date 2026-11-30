@@ -157,14 +157,13 @@ fn the_committed_fixtures_are_what_the_domain_serializes_today() {
     }
 }
 
-fn every_span_kind() -> [SpanKind; 8] {
+fn every_span_kind() -> [SpanKind; 7] {
     let all = [
         SpanKind::Run,
         SpanKind::Llm,
         SpanKind::Tool,
         SpanKind::Agent,
         SpanKind::Task,
-        SpanKind::Eval,
         SpanKind::Wait,
         SpanKind::Event,
     ];
@@ -175,7 +174,6 @@ fn every_span_kind() -> [SpanKind; 8] {
             | SpanKind::Tool
             | SpanKind::Agent
             | SpanKind::Task
-            | SpanKind::Eval
             | SpanKind::Wait
             | SpanKind::Event => {}
         }
@@ -183,10 +181,9 @@ fn every_span_kind() -> [SpanKind; 8] {
     all
 }
 
-fn every_signal() -> [Signal; 8] {
+fn every_signal() -> [Signal; 7] {
     let all = [
         Signal::ToolError,
-        Signal::Review,
         Signal::Subagent,
         Signal::Waste,
         Signal::Repeated,
@@ -197,7 +194,6 @@ fn every_signal() -> [Signal; 8] {
     for signal in all {
         match signal {
             Signal::ToolError
-            | Signal::Review
             | Signal::Subagent
             | Signal::Waste
             | Signal::Repeated
@@ -224,7 +220,7 @@ fn the_fixtures_show_every_kind_of_span_signal_status_and_finding() {
     }
     let all: Vec<&Run> = traced.iter().collect();
     let found = insights(&all, NOW_MS).findings;
-    for check in [CheckKind::Review, CheckKind::Repeated, CheckKind::Refused] {
+    for check in [CheckKind::Repeated, CheckKind::Refused] {
         assert!(found.iter().any(|finding| finding.check == check), "no {check:?} finding");
     }
     let notice = spans.iter().find(|span| span.kind == SpanKind::Event && span.name == "notice").expect("a notice");

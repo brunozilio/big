@@ -12,30 +12,29 @@ fn assigns(word: &str) -> bool {
         .is_some_and(|(name, _)| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 }
 
-pub fn program(command: &str) -> String {
+pub(super) type Wrappers = Vec<Vec<String>>;
+
+pub(super) fn peeled_program(command: &str, wrappers: &Wrappers) -> String {
     let (parts, _) = split_command(command);
-    parts.first().and_then(|part| peeled(&normalized(part)).into_iter().next()).unwrap_or_else(|| "shell".to_owned())
+    let first = parts.first().and_then(|part| peeled(&normalized(part), wrappers).into_iter().next());
+    first.unwrap_or_else(|| "shell".to_owned())
 }
 
-pub(super) fn invocations(command: &str) -> Option<Vec<Vec<String>>> {
+pub(super) fn invocations(command: &str, wrappers: &Wrappers) -> Option<Vec<Vec<String>>> {
     if piped(command) {
         return None;
     }
     let (parts, _) = split_command(command);
-    Some(parts.into_iter().map(|part| peeled(&normalized(part))).filter(|words| !words.is_empty()).collect())
+    Some(parts.into_iter().map(|part| peeled(&normalized(part), wrappers)).filter(|words| !words.is_empty()).collect())
 }
 
-fn peeled(normalized: &str) -> Vec<String> {
-    let words: Vec<&str> = normalized.split(' ').filter(|word| !word.is_empty()).collect();
-    let rest = match words.as_slice() {
-        ["npx" | "bunx", rest @ ..]
-        | ["pnpm", "exec" | "dlx", rest @ ..]
-        | ["uv" | "poetry" | "pdm", "run", rest @ ..]
-        | ["bundle", "exec", rest @ ..]
-        | ["python" | "python3", "-m", rest @ ..] => rest,
-        _ => return words.into_iter().map(str::to_owned).collect(),
-    };
-    rest.iter().skip_while(|word| word.starts_with('-')).map(|word| (*word).to_owned()).collect()
+fn peeled(normalized: &str, wrappers: &Wrappers) -> Vec<String> {
+    let words: Vec<String> = normalized.split(' ').filter(|word| !word.is_empty()).map(str::to_owned).collect();
+    let wrapper = wrappers.iter().find(|wrapper| !wrapper.is_empty() && words.starts_with(wrapper));
+    match wrapper {
+        Some(wrapper) => words[wrapper.len()..].iter().skip_while(|word| word.starts_with('-')).cloned().collect(),
+        None => words,
+    }
 }
 
 fn piped(command: &str) -> bool {
@@ -64,33 +63,34 @@ fn piped(command: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn wrappers() -> Wrappers {
+        ["via", "run through"].iter().map(|text| text.split(' ').map(str::to_owned).collect()).collect()
+    }
+
     fn words(command: &str) -> Vec<Vec<String>> {
-        invocations(command).unwrap_or_default()
+        invocations(command, &wrappers()).unwrap_or_default()
     }
 
     #[test]
     fn each_part_of_a_command_names_its_program_without_wrappers() {
-        assert_eq!(
-            words("cd crates && RUST_LOG=1 cargo test -p x"),
-            [vec!["cd", "crates"], vec!["cargo", "test", "-p", "x"]]
-        );
-        assert_eq!(words("npx --yes jest src"), [vec!["jest", "src"]]);
-        assert_eq!(words("python3 -m pytest -q"), [vec!["pytest", "-q"]]);
-        assert_eq!(words("uv run pytest || echo 'a | b'"), [vec!["pytest"], vec!["echo", "'a", "|", "b'"]]);
+        assert_eq!(words("cd crates && LOG=1 maker all -p x"), [vec!["cd", "crates"], vec!["maker", "all", "-p", "x"]]);
+        assert_eq!(words("via --yes prover src"), [vec!["prover", "src"]]);
+        assert_eq!(words("run through prover || echo 'a | b'"), [vec!["prover"], vec!["echo", "'a", "|", "b'"]]);
+        assert_eq!(words("run prover"), [vec!["run", "prover"]], "the whole wrapper has to lead");
         assert_eq!(words("/usr/bin/git status"), [vec!["git", "status"]]);
     }
 
     #[test]
     fn a_piped_command_already_chose_its_output() {
-        assert!(invocations("go test -v ./... | grep -- '--- PASS'").is_none());
-        assert!(invocations("cargo test |& tail").is_none());
-        assert!(invocations("echo 'a|b' >| out.txt").is_some());
+        assert!(invocations("maker -v ./... | grep -- '--- ok'", &wrappers()).is_none());
+        assert!(invocations("maker |& tail", &wrappers()).is_none());
+        assert!(invocations("echo 'a|b' >| out.txt", &wrappers()).is_some());
     }
 
     #[test]
     fn the_program_names_the_command_for_the_savings() {
-        assert_eq!(program("FOO=1 cargo test | tail -5"), "cargo");
-        assert_eq!(program("npx vitest run"), "vitest");
-        assert_eq!(program("   "), "shell");
+        assert_eq!(peeled_program("FOO=1 maker all | tail -5", &wrappers()), "maker");
+        assert_eq!(peeled_program("via prover run", &wrappers()), "prover");
+        assert_eq!(peeled_program("   ", &wrappers()), "shell");
     }
 }

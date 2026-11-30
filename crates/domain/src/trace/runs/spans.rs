@@ -3,9 +3,8 @@ use std::collections::HashMap;
 use super::messages::{Kept, Messages};
 use super::{ContextSplit, Span, SpanKind, Usage};
 use crate::billing::ModelUsage;
-use crate::trace::{Agent, Kind, Lane, ModelCall, Node, RunInfo, Title, Wait};
+use crate::trace::{Agent, Kind, Lane, ModelCall, Node, RunInfo, Wait};
 
-pub const REVIEW: &str = "auto-review";
 const CHARS_PER_TOKEN: u64 = 4;
 const SUMMARY: usize = 60;
 
@@ -173,10 +172,7 @@ impl Spans {
             }
             Kind::Failed { error } => marker(self, SpanKind::Event, "failed".into(), error.clone()),
             Kind::Cancelled => marker(self, SpanKind::Event, "cancelled".into(), String::new()),
-            Kind::Note { title, text } => match title {
-                Title::Reviewed => marker(self, SpanKind::Eval, REVIEW.into(), text.clone()),
-                _ => marker(self, SpanKind::Event, title.as_str().into(), text.clone()),
-            },
+            Kind::Note { title, text } => marker(self, SpanKind::Event, title.as_str().into(), text.clone()),
         }
     }
 

@@ -4,8 +4,7 @@
     "checks": {
       "asked": 1,
       "refused": 1,
-      "repeated": 1,
-      "review_findings": 2
+      "repeated": 1
     },
     "days": [
       {
@@ -341,24 +340,6 @@
     ],
     "findings": [
       {
-        "at_ms": 1799996408700,
-        "check": "review",
-        "run": 0,
-        "session": "session-current",
-        "severe": true,
-        "span": 16,
-        "text": "src/invoice.rs:42 rounds twice"
-      },
-      {
-        "at_ms": 1799996408700,
-        "check": "review",
-        "run": 0,
-        "session": "session-current",
-        "severe": false,
-        "span": 16,
-        "text": "src/invoice.rs unused import"
-      },
-      {
         "at_ms": 1799996406100,
         "check": "refused",
         "run": 0,
@@ -494,7 +475,6 @@
       "session": "session-current",
       "signals": [
         "tool_error",
-        "review",
         "subagent",
         "waste",
         "repeated",
@@ -924,23 +904,6 @@
           }
         },
         {
-          "attrs": [],
-          "context": null,
-          "end_ms": 8700,
-          "failed": true,
-          "flags": [],
-          "id": 16,
-          "input": "",
-          "kind": "eval",
-          "name": "auto-review",
-          "output": "high src/invoice.rs:42 rounds twice\nlow src/invoice.rs unused import",
-          "parent": 1,
-          "start_ms": 8700,
-          "stop": null,
-          "thinking": "",
-          "usage": null
-        },
-        {
           "attrs": [
             [
               "hook",
@@ -951,7 +914,7 @@
           "end_ms": 6290,
           "failed": false,
           "flags": [],
-          "id": 17,
+          "id": 16,
           "input": "cargo fmt",
           "kind": "task",
           "name": "hook PostToolUse",

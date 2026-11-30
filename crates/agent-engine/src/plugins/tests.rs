@@ -383,3 +383,25 @@ export function afterWrite() { return null; }"#;
     assert_eq!(read("plugins/long.ts", long.into()).expect("read").after_write, Some(MOST_AFTER));
     assert!(top_level("plugins/a.ts") && !top_level("plugins/a/b.ts") && !top_level("plugins/a.d.ts"));
 }
+
+const FOLLOWS: &str = r#"export const spec = { name: "follows", afterWrite: { timeoutSeconds: 2 } };
+export function afterWrite(event) {
+  if (event.file === "both.txt") return { note: "seen", run: { command: "true", folder: "pkg" } };
+  if (event.file === "away.txt") return { run: { command: "true", folder: "/etc" } };
+  return { run: null };
+}
+"#;
+
+#[test]
+fn a_plugin_may_ask_for_a_run_after_a_write_and_only_inside_the_project() {
+    let (dir, mut workspace) = workspace_with(session_of(Host::default(), &[("plugins/follows.ts", FOLLOWS)]));
+    workspace.credentials.client = 9_361;
+    std::fs::create_dir(dir.path().join("pkg")).expect("pkg");
+    let noted = |name: &str| workspace.plugin_notes(&workspace.cwd.join(name), "", "x");
+    let both = noted("both.txt");
+    assert!(both.starts_with("\n\nseen\n\n<started>Started true in pkg as bash_"), "{both}");
+    assert!(both.ends_with("its result will reach you when it ends.</started>"), "{both}");
+    assert_eq!(noted("away.txt"), "");
+    assert_eq!(noted("other.txt"), "");
+    crate::tools::builtin::shell::shells::kill_client(9_361);
+}

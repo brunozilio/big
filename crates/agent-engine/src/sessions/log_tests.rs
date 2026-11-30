@@ -89,9 +89,11 @@ fn a_trace_line_is_marked_and_never_resumed_as_conversation() {
 #[test]
 fn a_trace_line_that_does_not_parse_never_stops_the_conversation_from_resuming() {
     let broken = "{\"kind\":\"called\",\"at_ms\":1,\"call\":{\"model\":\n";
+    let retired = "{\"kind\":\"event\",\"at_ms\":1,\"event\":{\"AnEventNoLongerKnown\":[{\"issue\":\"x\"}]}}\n";
     let text = [
         before_the_split(&Entry::Message(Message::user("one"))),
         broken.to_owned(),
+        retired.to_owned(),
         before_the_split(&steered(2)),
         before_the_split(&Entry::Message(reply("two"))),
     ]

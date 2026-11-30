@@ -145,7 +145,7 @@ pub fn keeping(proposal: &Proposal) -> Keeping {
         Lesson::Memory => Keeping::Remember(proposal.text.clone()),
         Lesson::Instruction => Keeping::Instruction(proposal.text.clone()),
         Lesson::Skill => Keeping::Ask(format!(
-            "Create or update the skill `{}` for this: {}\n\nLoad the skill-creator skill and follow it.",
+            "Create or update the skill `{}` for this: {}\n\nIf a skill says how skills are written, load it and follow it.",
             proposal.name, proposal.text
         )),
         Lesson::Script => match script_name(&proposal.name) {

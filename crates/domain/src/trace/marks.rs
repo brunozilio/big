@@ -55,7 +55,6 @@ pub enum Title {
     Partial,
     Diagnosed,
     Mode,
-    Reviewed,
     Notified,
     Notice,
     Repeated,
@@ -70,7 +69,6 @@ impl Title {
             Self::Partial => "partial",
             Self::Diagnosed => "diagnosed",
             Self::Mode => "mode",
-            Self::Reviewed => "reviewed",
             Self::Notified => "notified",
             Self::Notice => "notice",
             Self::Repeated => "repeated",
@@ -101,6 +99,6 @@ mod tests {
         }
         assert_eq!(Mark::of("something else"), None);
         assert_eq!(Mark::Refused("x".into()).title(), Title::Refused);
-        assert_eq!(serde_json::to_value(Title::Reviewed).expect("written"), serde_json::json!("reviewed"));
+        assert_eq!(serde_json::to_value(Title::Notified).expect("written"), serde_json::json!("notified"));
     }
 }

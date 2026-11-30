@@ -47,7 +47,7 @@ fn a_short_output_is_shown_as_it_is() {
 
 fn late_line(id: &str, line: &'static str) {
     let mut shells = lock();
-    let shell = shells.get_mut(id).expect("shell");
+    let Some(shell) = shells.get_mut(id) else { panic!("no shell {id}") };
     let (id, output) = (id.to_owned(), Arc::clone(&shell.output));
     shell.readers.push(std::thread::spawn(move || {
         let seen = || lock().get(&id).is_none_or(|shell| shell.exit.is_some());

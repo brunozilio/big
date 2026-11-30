@@ -118,7 +118,6 @@ pub enum EngineEvent {
         tool: String,
     },
     Edited(crate::changes::Edited),
-    Reviewed(Vec<crate::review::Finding>),
     Branched {
         from: SessionId,
         checkpoint: u32,

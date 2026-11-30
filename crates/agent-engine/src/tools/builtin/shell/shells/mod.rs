@@ -247,4 +247,9 @@ pub(crate) fn settled(client: u64) -> bool {
 }
 
 #[cfg(all(test, unix))]
+pub(crate) fn told_of_end(id: &str) -> bool {
+    lock().get(id).is_none_or(|shell| shell.told)
+}
+
+#[cfg(all(test, unix))]
 mod tests;

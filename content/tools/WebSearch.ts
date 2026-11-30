@@ -1,5 +1,9 @@
 const SHOWN = 10;
 
+const SEARCH = "https://html.duckduckgo.com/html/";
+
+const MOST_READ = 2 << 20;
+
 export const spec = {
   name: "WebSearch",
   clearable: true,
@@ -36,13 +40,45 @@ export function execute(input: Input, ctx) {
   if (typeof input?.query !== "string") {
     return { content: "Missing required parameter `query`.", isError: true };
   }
-  let found: { hits?: Hit[]; page?: string };
+  let found: { hits: Hit[]; failed?: string };
   try {
     found = ctx.http.search({ query: input.query });
   } catch (error) {
-    return { content: String(error.message ?? error), isError: true };
+    return { content: said(error), isError: true };
   }
-  return listing(input.query, found.hits ?? results(found.page ?? ""));
+  if (found.hits.length > 0) {
+    return listing(input.query, found.hits);
+  }
+  try {
+    return listing(input.query, results(page(input.query, ctx)));
+  } catch (error) {
+    const why = said(error);
+    return { content: found.failed === undefined ? why : `The web search failed: ${found.failed}; then over HTTP: ${why}`, isError: true };
+  }
+}
+
+function said(error) {
+  return String(error.message ?? error);
+}
+
+function page(query: string, ctx): string {
+  const fetched = ctx.http.fetch({ url: `${SEARCH}?q=${formEncoded(query)}` });
+  if (fetched.status < 200 || fetched.status >= 300) {
+    throw new Error(`The web search answered ${fetched.status}`);
+  }
+  return fetched.body.slice(0, MOST_READ);
+}
+
+function formEncoded(text: string) {
+  return utf8(text)
+    .map((byte) => {
+      const char = String.fromCharCode(byte);
+      if (byte === 32) {
+        return "+";
+      }
+      return /[A-Za-z0-9*\-._]/.test(char) ? char : `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+    })
+    .join("");
 }
 
 function listing(query: string, hits: Hit[]) {

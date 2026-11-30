@@ -328,8 +328,8 @@ pub fn coordination(name: &str, team: &str, config_path: &str) -> String {
          Address teammates by name; the team's members are listed in {config_path}. Messages from the lead and \
          your teammates reach you on their own between your turns; you never need to check for them. When you are \
          done with a task, say so to the lead and stop: you then wait, idle, for the next message.\n\nExample: \
-         SendMessage({{\"to\": \"{LEAD}\", \"summary\": \"tests fixed\", \"message\": \"The three failing tests pass; \
-         the cause was a stale fixture.\"}})"
+         SendMessage({{\"to\": \"{LEAD}\", \"summary\": \"draft ready\", \"message\": \"The three sections are written; \
+         the second one still needs your figures.\"}})"
     )
 }
 

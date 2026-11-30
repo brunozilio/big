@@ -1,11 +1,3 @@
-pub const PLAIN_ENV: [(&str, &str); 5] = [
-    ("NO_COLOR", "1"),
-    ("CLICOLOR", "0"),
-    ("CARGO_TERM_COLOR", "never"),
-    ("CARGO_TERM_PROGRESS_WHEN", "never"),
-    ("PY_COLORS", "0"),
-];
-
 const REPEATS_SHOWN_ONCE: usize = 3;
 
 pub fn clean(output: &str) -> String {

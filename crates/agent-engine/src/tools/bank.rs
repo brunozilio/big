@@ -200,7 +200,7 @@ pub fn adapt(
 ) -> Result<Value, String> {
     let goal = input["goal"].as_str().map(str::trim).filter(|goal| !goal.is_empty());
     let goal =
-        goal.ok_or("adaptScript needs the goal, e.g. adaptScript(\"branch-changes\", \"also list untracked files\")")?;
+        goal.ok_or("adaptScript needs the goal, e.g. adaptScript(\"<name>\", \"<what it should do differently>\")")?;
     let source = match input["source"].as_str() {
         Some(source) => source.to_owned(),
         None => named(input["name"].as_str().unwrap_or_default())?.source()?,

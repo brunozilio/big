@@ -76,6 +76,12 @@ impl<'a> Fence<'a> {
         covered.then_some(()).ok_or_else(|| format!("this call did not declare that it starts {kind:?}"))
     }
 
+    pub fn reaches_any(&self) -> Result<(), String> {
+        let covered = self.anything()
+            || self.effects.iter().any(|effect| matches!(effect, Effect::Net { host: None } | Effect::Fetch { host: None }));
+        covered.then_some(()).ok_or_else(|| "this call did not declare that it reaches the web".to_owned())
+    }
+
     pub fn reaches(&self, host: &str) -> Result<(), String> {
         let covered = self.anything()
             || self.effects.iter().any(|effect| match effect {
@@ -124,5 +130,7 @@ mod tests {
         assert!(Fence::of(&effects).reaches("evil.dev").is_err());
         assert!(Fence::of(&[Effect::Net { host: None }]).reaches("anywhere.dev").is_ok());
         assert!(Fence::of(&[]).reaches("docs.rs").is_err());
+        assert!(Fence::of(&effects).reaches_any().is_err() && Fence::of(&[]).reaches_any().is_err());
+        assert!(Fence::of(&[Effect::Net { host: None }]).reaches_any().is_ok());
     }
 }

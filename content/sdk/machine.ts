@@ -96,6 +96,10 @@ export type PluginSpec = {
   afterWrite?: { timeoutSeconds?: number };
 };
 
+export type FollowingRun = { command: string; folder?: string; env?: Record<string, string> };
+
+export type AfterWrite = string | null | { note?: string | null; run?: FollowingRun | null };
+
 type Names<T> = Record<keyof T, true>;
 type Every<T> = T extends unknown ? keyof T : never;
 

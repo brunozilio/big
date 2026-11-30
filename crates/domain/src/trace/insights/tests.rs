@@ -112,17 +112,3 @@ fn tools_count_failures_and_the_permission_waits_under_them() {
     let time: Vec<_> = found.time.iter().map(|share| (share.kind, share.ms)).collect();
     assert_eq!(time, [(SpanKind::Tool, 810), (SpanKind::Wait, 500)]);
 }
-
-#[test]
-fn review_lines_become_findings() {
-    let mut review = span(3, 1, SpanKind::Eval, REVIEW, 900, 900);
-    review.output = "high src/a.rs:4 divides by zero\nlow docs/x.md stale".into();
-    let ran = run(100, 3, vec![review]);
-    let found = insights(&[&ran], NOW);
-    let findings: Vec<_> = found.findings.iter().map(|f| (f.check, f.text.as_str(), f.severe, f.span)).collect();
-    assert_eq!(
-        findings,
-        [(CheckKind::Review, "src/a.rs:4 divides by zero", true, 3), (CheckKind::Review, "docs/x.md stale", false, 3),]
-    );
-    assert_eq!(found.checks.review_findings, 2);
-}

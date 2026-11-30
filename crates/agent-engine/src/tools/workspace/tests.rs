@@ -15,7 +15,6 @@ fn a_forked_policy_keeps_its_settings_and_scripts() {
         redactor: Arc::default(),
         escalation: true,
         follow_through: true,
-        affected_tests: true,
         session_claims: true,
         load_on_call: true,
         code_mode: domain::code_mode::Mode::Only,

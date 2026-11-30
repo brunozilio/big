@@ -226,7 +226,6 @@ redact_secrets = true
 budget = true
 escalation = true
 follow_through = true
-affected_tests = true
 session_claims = true
 load_on_call = true
 output_cleanup = true

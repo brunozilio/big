@@ -1,6 +1,5 @@
-use super::{Builder, node};
-use crate::review::{Finding, Severity};
-use crate::trace::{Kind, Mark, Node, Title};
+use super::Builder;
+use crate::trace::{Kind, Mark, Node};
 use crate::{AskId, Decision};
 
 pub fn decided(decision: &Decision) -> String {
@@ -36,18 +35,5 @@ impl Builder<'_> {
             wait.answered_ms = Some(at);
             wait.decision = Some(decided(decision));
         }
-    }
-
-    pub(super) fn reviewed(&mut self, at: u64, findings: &[Finding]) {
-        let lines: Vec<String> = findings
-            .iter()
-            .map(|finding| {
-                let severity = if finding.severity == Severity::High { "high" } else { "low" };
-                let place = finding.line.map_or(finding.file.clone(), |line| format!("{}:{line}", finding.file));
-                format!("{severity} {place} {}", finding.issue)
-            })
-            .collect();
-        let severe = findings.iter().any(|finding| finding.severity == Severity::High);
-        self.single(node(at, severe, Kind::Note { title: Title::Reviewed, text: lines.join("\n") }));
     }
 }

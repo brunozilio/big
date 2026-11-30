@@ -127,7 +127,8 @@ function shaped(command: string, output: string, policy: Policy, ctx) {
     const filtered = ctx.proc.filter({ command, text });
     const whole = filtered === null ? null : ctx.proc.keep({ text });
     if (filtered !== null && whole !== null) {
-      const footer = `[${filtered.hidden} lines of ${filtered.by.join(", ")} noise hidden (passing tests, progress, build steps, repeated warnings); the whole output is in ${whole}]`;
+      const kinds = filtered.hides.length === 0 ? "" : ` (${filtered.hides.join(", ")})`;
+      const footer = `[${filtered.hidden} lines of ${filtered.by.join(", ")} noise hidden${kinds}; the whole output is in ${whole}]`;
       text = `${filtered.text}\n${footer}`;
     }
   }

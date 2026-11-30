@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use domain::output::{Saving, clean, filter, program};
+use domain::output::{Saving, clean};
 use serde_json::{Value, json};
 
 use super::super::{Reach, text};
 use crate::tools::Workspace;
-use crate::tools::builtin::shell::savings;
+use crate::tools::builtin::shell::{rules::rules, savings};
 
 pub(super) fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
@@ -31,8 +31,9 @@ fn policy(workspace: &Workspace) -> Value {
 }
 
 fn filtered(arguments: &Value) -> Result<Value, String> {
-    let found = filter(text(arguments, "command")?, text(arguments, "text")?);
-    Ok(found.map_or(Value::Null, |found| json!({ "text": found.text, "hidden": found.hidden, "by": found.by })))
+    let found = rules().filter(text(arguments, "command")?, text(arguments, "text")?);
+    let shown = |found: domain::output::Filtered| json!({ "text": found.text, "hidden": found.hidden, "by": found.by, "hides": found.hides });
+    Ok(found.map_or(Value::Null, shown))
 }
 
 fn saving(workspace: &Workspace, arguments: &Value) -> Result<Value, String> {
@@ -43,8 +44,8 @@ fn saving(workspace: &Workspace, arguments: &Value) -> Result<Value, String> {
             .and_then(|count| usize::try_from(count).ok())
             .ok_or_else(|| format!("{key} must be a count of characters"))
     };
-    let saving =
-        Saving { program: program(text(arguments, "command")?), before: count("before")?, after: count("after")? };
+    let program = rules().program(text(arguments, "command")?);
+    let saving = Saving { program, before: count("before")?, after: count("after")? };
     savings::record(workspace.credentials.client, saving);
     Ok(Value::Null)
 }

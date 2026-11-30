@@ -83,7 +83,7 @@ fn pdf(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let bounds =
         Bounds { timeout: Duration::from_secs(60), max_output: 8 << 20, stop: &reach.workspace.stop, input: None };
     let output = platform::bounded::run(&mut command, bounds).map_err(|_| {
-        "Reading a PDF needs `pdftotext` (poppler: `brew install poppler`, `apt install poppler-utils`).".to_owned()
+        "Reading a PDF needs `pdftotext` (from poppler).".to_owned()
     })?;
     match output.ended {
         Ended::Exited(status) if status.success() => Ok(Value::String(output.stdout)),

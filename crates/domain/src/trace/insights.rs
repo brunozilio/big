@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 pub use self::report::{
     CheckKind, Checks, Day, DayModel, Finding, Insights, ModelStat, Report, SessionRuns, TimeShare, ToolStat, Totals,
 };
-use super::runs::{REVIEW, Run, Span, SpanKind, dollars, marked};
+use super::runs::{Run, Span, SpanKind, dollars, marked};
 use super::{Mark, Title};
 
 pub const DAY_MS: u64 = 86_400_000;
@@ -149,10 +149,6 @@ fn checks(runs: &[&Run]) -> Checks {
     let spans = || runs.iter().flat_map(|run| &run.spans);
     let flagged = |title: Title| spans().flat_map(|span| &span.flags).filter(|flag| marked(flag, title)).count();
     Checks {
-        review_findings: spans()
-            .filter(|span| span.name == REVIEW)
-            .map(|span| span.output.lines().count())
-            .sum::<usize>() as u64,
         repeated: flagged(Title::Repeated) as u64,
         refused: flagged(Title::Refused) as u64,
         asked: spans().filter(|span| span.kind == SpanKind::Wait).count() as u64,
@@ -172,12 +168,6 @@ fn findings(runs: &[&Run]) -> Vec<Finding> {
                 at_ms: run.started_at_ms + span.start_ms,
                 severe,
             };
-            if span.name == REVIEW {
-                for line in span.output.lines() {
-                    let (severity, issue) = line.split_once(' ').unwrap_or(("low", line));
-                    found.push(finding(CheckKind::Review, issue, severity == "high"));
-                }
-            }
             for mark in span.flags.iter().filter_map(|flag| Mark::of(flag)) {
                 match mark {
                     Mark::Repeated => found.push(finding(

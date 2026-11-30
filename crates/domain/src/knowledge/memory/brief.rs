@@ -115,7 +115,7 @@ impl MemoryBrief {
         let application = self.application.as_ref().map(|name| {
             format!(
                 " \"application\": true for every repository of the application {name}, such as its business \
-                 rules, environments or release process."
+                 rules or environments."
             )
         });
         format!(

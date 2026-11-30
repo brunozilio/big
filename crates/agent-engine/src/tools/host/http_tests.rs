@@ -189,11 +189,10 @@ impl crate::model::Searcher for Account {
     }
 }
 
-fn searching(account: Option<Result<Vec<Hit>, ModelError>>, page: Option<&str>) -> (Workspace, Arc<ScriptedHttp>) {
-    let http = Arc::new(ScriptedHttp::new(page.map(|page| (200, page.to_owned()))));
-    let mut workspace = networked(http.clone());
+fn searching(account: Option<Result<Vec<Hit>, ModelError>>) -> Workspace {
+    let mut workspace = Workspace::new("/tmp");
     workspace.services.search = account.map(|found| WebSearcher(Arc::new(Account(found))));
-    (workspace, http)
+    workspace
 }
 
 fn searched(workspace: &Workspace, query: &str) -> Result<Value, String> {
@@ -201,23 +200,15 @@ fn searched(workspace: &Workspace, query: &str) -> Result<Value, String> {
 }
 
 #[test]
-fn the_account_s_own_search_answers_first_and_duckduckgo_is_the_fallback() {
+fn the_account_s_search_answers_and_without_one_nothing_is_searched_for_it() {
     let hit = Hit { title: "Rust".into(), url: "https://rust-lang.org/".into(), snippet: String::new() };
-    let (workspace, http) = searching(Some(Ok(vec![hit])), None);
+    let workspace = searching(Some(Ok(vec![hit])));
     assert_eq!(searched(&workspace, "rust").expect("hits")["hits"][0]["url"], "https://rust-lang.org/");
-    assert!(http.sent().is_empty());
-
-    let (workspace, http) = searching(Some(Ok(Vec::new())), Some("<html>results</html>"));
-    assert_eq!(searched(&workspace, "rust 1.90").expect("page"), json!({ "page": "<html>results</html>" }));
-    assert_eq!(asked(&http), ["https://html.duckduckgo.com/html/?q=rust+1.90"]);
-
-    let (workspace, _) = searching(Some(Err(ModelError::Unauthorized("HTTP 403".into()))), None);
-    let both = searched(&workspace, "rust");
-    assert!(refused(both.clone(), "The web search failed: ") && refused(both, "HTTP 403"));
-
-    let (mut workspace, _) = searching(None, None);
-    workspace.services.network = None;
-    assert!(refused(searched(&workspace, "rust"), "not available to this run"));
+    assert_eq!(searched(&searching(None), "rust"), Ok(json!({ "hits": [] })));
+    let failed = searched(&searching(Some(Err(ModelError::Unauthorized("HTTP 403".into())))), "rust").expect("told");
+    assert!(failed["failed"].as_str().is_some_and(|why| why.contains("HTTP 403")), "{failed}");
+    let undeclared = on(&searching(None), &[Effect::Net { host: Some("a.dev".into()) }], "search", &json!({ "query": "x" }));
+    assert!(refused(undeclared, "did not declare"));
 }
 
 fn streamed(workspace: &Workspace, effects: &[Effect], name: &str, arguments: &Value) -> Result<Value, String> {

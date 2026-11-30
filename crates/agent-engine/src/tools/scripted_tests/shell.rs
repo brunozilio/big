@@ -142,17 +142,17 @@ fn a_command_started_in_the_background_says_so_beside_its_text() {
     assert_eq!(bash(json!({"command": "true"}), &workspace).background, None);
 }
 
-fn fake_cargo(dir: &Path) {
-    let passing: String = (0..40).map(|i| format!("echo 'test case_{i} ... ok'\n")).collect();
+fn fake_git(dir: &Path) {
+    let moving: String = (0..40).map(|i| format!("echo 'Counting objects: {i}'\n")).collect();
     let script = format!(
-        "#!/bin/sh\nprintf '\\033[32m   Compiling\\033[0m x v0.1.0\\n'\n{passing}echo 'test broken ... FAILED'\nprintf 'test result: FAILED'\n"
+        "#!/bin/sh\nprintf '\\033[32mWriting objects:\\033[0m all\\n'\n{moving}echo 'rejected'\nprintf 'push: FAILED'\n"
     );
-    std::fs::write(dir.join("cargo"), script).expect("cargo");
-    std::fs::set_permissions(dir.join("cargo"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
+    std::fs::write(dir.join("git"), script).expect("git");
+    std::fs::set_permissions(dir.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
 }
 
 fn shaped_workspace(dir: &Path, output: Shaping, client: u64) -> Workspace {
-    fake_cargo(dir);
+    fake_git(dir);
     let mut workspace = Workspace::new(dir);
     workspace.session_id = format!("shaped-{client}");
     workspace.credentials.client = client;
@@ -164,9 +164,9 @@ fn shaped_workspace(dir: &Path, output: Shaping, client: u64) -> Workspace {
 fn with_every_flag_off_the_output_is_left_as_it_came() {
     let dir = tempfile::tempdir().expect("dir");
     let workspace = shaped_workspace(dir.path(), Shaping::default(), 93_001);
-    let shown = bash(json!({ "command": "./cargo test" }), &workspace).content;
-    assert!(shown.starts_with("\u{1b}[32m   Compiling\u{1b}[0m x v0.1.0\ntest case_0 ... ok"), "{shown}");
-    assert!(shown.ends_with("test broken ... FAILED\ntest result: FAILED"), "{shown}");
+    let shown = bash(json!({ "command": "./git push" }), &workspace).content;
+    assert!(shown.starts_with("\u{1b}[32mWriting objects:\u{1b}[0m all\nCounting objects: 0"), "{shown}");
+    assert!(shown.ends_with("rejected\npush: FAILED"), "{shown}");
     assert!(savings::list(93_001).is_empty());
 }
 
@@ -174,8 +174,8 @@ fn with_every_flag_off_the_output_is_left_as_it_came() {
 fn cleanup_alone_drops_escape_codes_but_keeps_every_line() {
     let dir = tempfile::tempdir().expect("dir");
     let workspace = shaped_workspace(dir.path(), Shaping { cleanup: true, ..Shaping::default() }, 93_002);
-    let shown = bash(json!({ "command": "./cargo test" }), &workspace).content;
-    assert!(shown.starts_with("   Compiling x v0.1.0\ntest case_0 ... ok"), "{shown}");
+    let shown = bash(json!({ "command": "./git push" }), &workspace).content;
+    assert!(shown.starts_with("Writing objects: all\nCounting objects: 0"), "{shown}");
     assert!(savings::list(93_002).is_empty());
 }
 
@@ -183,18 +183,18 @@ fn cleanup_alone_drops_escape_codes_but_keeps_every_line() {
 fn filters_hide_the_noise_keep_the_whole_output_and_count_the_saving() {
     let dir = tempfile::tempdir().expect("dir");
     let workspace = shaped_workspace(dir.path(), Shaping { cleanup: true, filters: true, savings: true }, 93_003);
-    let shown = bash(json!({ "command": "./cargo test" }), &workspace).content;
+    let shown = bash(json!({ "command": "./git push" }), &workspace).content;
     let (kept, footer) = shown.split_once("\n[").expect("footer");
-    assert_eq!(kept, "test broken ... FAILED\ntest result: FAILED");
-    assert!(footer.starts_with("41 lines of cargo noise hidden (passing tests, progress, build steps"), "{footer}");
+    assert_eq!(kept, "rejected\npush: FAILED");
+    assert!(footer.starts_with("41 lines of git noise hidden (hints, progress); the whole"), "{footer}");
     let whole = footer.rsplit_once("the whole output is in ").and_then(|(_, path)| path.strip_suffix(']'));
     let saved = std::fs::read_to_string(whole.expect("path")).expect("saved");
     let _ = std::fs::remove_dir_all(crate::tools::persisted::results_dir(&workspace.session_id));
-    assert!(saved.contains("test case_39 ... ok") && !saved.contains('\u{1b}'), "{saved}");
+    assert!(saved.contains("Counting objects: 39") && !saved.contains('\u{1b}'), "{saved}");
 
     let recorded = savings::list(93_003);
     assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].program, "cargo");
+    assert_eq!(recorded[0].program, "git");
     assert!(recorded[0].after < recorded[0].before / 2, "{recorded:?}");
     savings::forget(93_003);
 }

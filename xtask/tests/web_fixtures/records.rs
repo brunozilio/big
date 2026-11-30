@@ -1,6 +1,5 @@
 use domain::billing::ModelUsage;
 use domain::inbox::Notice;
-use domain::review::{Finding, Severity};
 use domain::trace::{ModelCall, Record, RunInfo};
 use domain::usage::Compaction;
 use domain::{AgentAsk, AgentStatus, AskId, AskKind, Decision, EngineEvent, ToolCall};
@@ -136,15 +135,6 @@ fn delegating(start: u64) -> Vec<Record> {
 
 fn closing(start: u64) -> Vec<Record> {
     let compaction = Compaction { before: 9_000, after: 400, summary: "They fixed a rounding bug.".into() };
-    let findings = vec![
-        Finding {
-            severity: Severity::High,
-            file: "src/invoice.rs".into(),
-            line: Some(42),
-            issue: "rounds twice".into(),
-        },
-        Finding { severity: Severity::Low, file: "src/invoice.rs".into(), line: None, issue: "unused import".into() },
-    ];
     vec![
         at(start + 7_300, EngineEvent::Compacted(compaction)),
         at(start + 7_400, EngineEvent::FellBack("haiku".into())),
@@ -154,7 +144,6 @@ fn closing(start: u64) -> Vec<Record> {
         Record::Called { at_ms: start + 7_800, agent: None, call: second_call() },
         at(start + 7_900, EngineEvent::TextDelta("The totals now round half up.".into())),
         at(start + 8_500, spent("sonnet", 200, 600, 40, 0.02)),
-        at(start + 8_700, EngineEvent::Reviewed(findings)),
         at(start + 9_000, EngineEvent::Completed { duration_ms: 9_000, cost_usd: Some(0.04) }),
     ]
 }

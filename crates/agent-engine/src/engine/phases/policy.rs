@@ -56,7 +56,6 @@ pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc
         redactor: Arc::clone(redactor),
         escalation: on(flags::ESCALATION.get()),
         follow_through: on(flags::FOLLOW_THROUGH.get()),
-        affected_tests: on(flags::AFFECTED_TESTS.get()),
         session_claims: on(flags::SESSION_CLAIMS.get()),
         load_on_call: on(flags::LOAD_ON_CALL.get()),
         code_mode: domain::code_mode::Mode::configured(),

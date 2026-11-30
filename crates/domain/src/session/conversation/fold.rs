@@ -67,7 +67,6 @@ impl Transcript {
                 self.written += usage.output;
                 self.usage.add(usage);
             }
-            EngineEvent::Reviewed(findings) => self.notice(crate::review::summary(findings)),
             EngineEvent::Compacted(compaction) => self.push(Entry::Compacted { freed: compaction.freed() }),
             EngineEvent::Diagnosed(problem) => self.error(problem.message()),
             EngineEvent::ToolInputDelta { name, piece } => {

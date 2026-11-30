@@ -41,7 +41,6 @@ fn kind_name(kind: SpanKind) -> &'static str {
         SpanKind::Tool => "tool",
         SpanKind::Agent => "agent",
         SpanKind::Task => "task",
-        SpanKind::Eval => "eval",
         SpanKind::Wait => "wait",
         SpanKind::Event => "event",
     }

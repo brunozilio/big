@@ -23,8 +23,8 @@ pub use identity::{account_pool, credentials, ids, legacy, provider, provider_bo
 pub use knowledge::{learning, memory};
 pub use models::{billing, data_policy, fallback, model, model_roles, origin, routing, routing_rules, small_model, spend};
 pub use run::{
-    affected, approval, budget, ceilings, changes, claims, engines, evals, events, factory_reset, failure, follow_through,
-    image, interception, observer, overrun, quota, request, review, session_run, stuck, task_board, team,
+    approval, budget, ceilings, changes, claims, engines, evals, events, factory_reset, failure, follow_through,
+    image, interception, observer, overrun, quota, request, session_run, stuck, task_board, team,
 };
 pub use safety::{label, operation, permission, redact, shell};
 pub use session::{catalog, chat, conversation, repeats, usage};

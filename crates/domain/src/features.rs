@@ -8,12 +8,11 @@ mod tests {
 
     use super::*;
 
-    const ALL: [brand::live::Setting; 22] = [
+    const ALL: [brand::live::Setting; 21] = [
         flags::REDACT_SECRETS,
         flags::BUDGET,
         flags::ESCALATION,
         flags::FOLLOW_THROUGH,
-        flags::AFFECTED_TESTS,
         flags::SESSION_CLAIMS,
         flags::LOAD_ON_CALL,
         flags::OUTPUT_CLEANUP,

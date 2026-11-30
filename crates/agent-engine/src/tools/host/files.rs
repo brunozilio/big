@@ -95,10 +95,9 @@ fn wrote(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let after = text(arguments, "after")?;
     let workspace = reach.workspace;
     workspace.mark_read(&path);
-    let tests = crate::tools::builtin::shell::affected::start(workspace, &path);
     let others = workspace.claim(&path);
     let remembered = workspace.anchored(&path);
-    let notes = [workspace.plugin_notes(&path, before, after), tests, others, remembered];
+    let notes = [workspace.plugin_notes(&path, before, after), others, remembered];
     Ok(Value::String(notes.concat()))
 }
 

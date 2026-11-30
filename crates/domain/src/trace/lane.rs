@@ -112,7 +112,6 @@ impl Builder<'_> {
             }
             EngineEvent::Diagnosed(problem) => self.note(at, Title::Diagnosed, format!("{problem:?}")),
             EngineEvent::ModeChanged(mode) => self.note(at, Title::Mode, format!("{mode:?}")),
-            EngineEvent::Reviewed(findings) => self.reviewed(at, &findings),
             EngineEvent::Answered { ask, decision } => self.answered(at, &ask, &decision),
             EngineEvent::Repeated { tool } => self.mark(at, &tool, Mark::Repeated),
             EngineEvent::Refused { tool, reason } => self.mark(at, &tool, Mark::Refused(reason)),
