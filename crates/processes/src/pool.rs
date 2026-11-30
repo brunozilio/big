@@ -144,6 +144,18 @@ impl Pool {
         }
     }
 
+    pub fn stop_all(&self) {
+        let removed: Vec<Arc<Slot>> =
+            self.inner.slots.lock().map(|mut slots| slots.drain().map(|(_, slot)| slot).collect()).unwrap_or_default();
+        for slot in removed {
+            if let Ok(mut state) = slot.state.lock()
+                && !matches!(state.as_ref(), Some(State::Starting))
+            {
+                state.take();
+            }
+        }
+    }
+
     pub fn sweep(&self, now: Instant) {
         self.inner.sweep(now);
     }

@@ -89,32 +89,10 @@ fn limit(function: &str, arguments: &Value) -> Option<Value> {
     })
 }
 
-pub const CAPABILITIES: &[&str] = &[
-    #[cfg(feature = "local-models")]
-    "local",
-];
-
-#[cfg(not(feature = "local-models"))]
-fn local(_function: &str, _arguments: &Value) -> Option<Result<Value, String>> {
-    None
-}
-
-#[cfg(feature = "local-models")]
-fn local(function: &str, arguments: &Value) -> Option<Result<Value, String>> {
-    let shown = |error: local_models::LocalError| error.to_string();
-    Some(match function {
-        "local.endpoint" => local_models::endpoint().map(Value::String).map_err(shown),
-        "local.models" => Ok(local_models::models()),
-        "local.remove" => {
-            local_models::remove(arguments.as_str().unwrap_or_default()).map(|()| Value::Null).map_err(shown)
-        }
-        _ => return None,
-    })
-}
-
 #[derive(Debug, Clone)]
 pub struct Local {
     pub provider: &'static str,
+    pub signing_in: bool,
 }
 
 impl Local {
@@ -122,7 +100,7 @@ impl Local {
         if let Some(answer) = limit(function, arguments) {
             return Some(Ok(answer));
         }
-        if let Some(answer) = local(function, arguments) {
+        if let Some(answer) = super::machine::answer(self, function, arguments) {
             return Some(answer);
         }
         Some(match function {

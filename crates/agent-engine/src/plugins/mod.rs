@@ -1,5 +1,4 @@
 mod after;
-mod fetch;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -14,7 +13,7 @@ use serde_json::{Value, json};
 use crate::tools::Workspace;
 use crate::tools::script_modules::{Call, Loaded};
 
-pub use fetch::NetFetch;
+pub use crate::model::fetch::NetFetch;
 pub use start::equip;
 
 const FOLDER: &str = "plugins/";

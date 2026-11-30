@@ -9,8 +9,7 @@ use super::host::Local;
 use crate::sign_in::{Answer, Listener};
 use crate::{Host, ProviderError};
 
-const OFFERED: [&str; 13] = [
-    "local.download",
+const OFFERED: [&str; 12] = [
     "http.post",
     "http.get",
     "browser.open",
@@ -79,7 +78,6 @@ impl Desk {
                 reached(host.post(&text(arguments, "url"), &headers(arguments), &text(arguments, "body"))?)
             }
             "http.get" => reached(host.get(&text(arguments, "url"), &headers(arguments))?),
-            "local.download" => host.download(arguments)?,
             "browser.open" => {
                 host.open(text(arguments, "url"), arguments["code"].as_str().map(str::to_owned));
                 Value::Null

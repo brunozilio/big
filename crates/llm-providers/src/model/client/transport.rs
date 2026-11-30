@@ -91,6 +91,9 @@ impl Transport {
         catalog::collect(self.provider, &config, |after| {
             let _turn = self.turns.take();
             let call = self.provider.catalog(&config, after);
+            if let Some(answered) = call.answered {
+                return Ok(answered);
+            }
             match &call.body {
                 Some(body) => self.http.post(&call.url, &call.headers, body),
                 None => self.http.get(&call.url, &call.headers),
@@ -168,6 +171,15 @@ impl Transport {
 
 const SEARCH_LIMIT: usize = 2 << 20;
 
+fn waiting<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
 impl Transport {
     fn encode(&self, turn: &Value, config: &Config) -> Result<Encoded, ModelError> {
         let input = json!({ "turn": turn, "model": self.model, "config": config, "base": config.base(self.provider) });
@@ -180,7 +192,7 @@ impl Transport {
         config: &Config,
         cancel: &CancellationToken,
     ) -> Result<(Response, Framing, Value), ModelError> {
-        let encoded = self.encode(turn, config)?;
+        let encoded = waiting(|| self.encode(turn, config))?;
         let response = self.http.post_streaming(&encoded.url, &encoded.headers, &encoded.body, cancel).await?;
         Ok((response, encoded.framing, encoded.state))
     }

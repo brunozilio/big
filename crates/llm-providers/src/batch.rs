@@ -71,7 +71,7 @@ struct Shape {
 
 fn call(provider: &dyn Provider, step: &str, input: Value) -> Result<Call, ProviderError> {
     let shape: Shape = read(provider, step, input)?;
-    Ok(Call { url: shape.url, headers: shape.headers, body: shape.body })
+    Ok(Call { url: shape.url, headers: shape.headers, body: shape.body, answered: None })
 }
 
 fn read<T: serde::de::DeserializeOwned>(provider: &dyn Provider, step: &str, input: Value) -> Result<T, ProviderError> {

@@ -10,6 +10,7 @@ pub struct Call {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
+    pub answered: Option<Value>,
 }
 
 impl std::fmt::Debug for Call {
@@ -20,7 +21,7 @@ impl std::fmt::Debug for Call {
 
 impl Call {
     pub fn get(provider: &dyn Provider, config: &Config, path: &str) -> Self {
-        Self { url: format!("{}{path}", config.base(provider)), headers: config.headers(provider), body: None }
+        Self { url: format!("{}{path}", config.base(provider)), headers: config.headers(provider), body: None, answered: None }
     }
 }
 

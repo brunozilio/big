@@ -71,6 +71,6 @@ pub fn provider_ways(provider: ModelProvider, language: domain::Language) -> ser
     llm_providers::providers::find(provider).map_or(serde_json::Value::Null, |found| found.ways(language))
 }
 
-pub fn release_local_models() {
-    llm_providers::release_local_models();
+pub fn stop_provider_processes() {
+    llm_providers::scripted::stop_processes();
 }

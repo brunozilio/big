@@ -37,7 +37,7 @@ pub fn workflow(name: &str, item: Value, cwd: Option<PathBuf>, model: Option<&st
     let runtime =
         tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())?;
     let ended = runtime.block_on(watched(name, item, data, repo, model));
-    app::release_local_models();
+    app::stop_provider_processes();
     drop(held);
     ended
 }

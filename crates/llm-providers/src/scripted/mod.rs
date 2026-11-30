@@ -1,5 +1,6 @@
 mod bridge;
 mod host;
+mod machine;
 mod sign_in;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use serde_json::{Map, Value, json};
 pub use bridge::Script;
 use bridge::{WRAPPER, Worker, invoked, wrapper};
 use host::Local;
+pub use machine::{keep_data, stop_processes};
 
 use crate::prices::Prices;
 use crate::web_search::Hit;
@@ -69,8 +71,6 @@ struct Declared {
     #[serde(default)]
     serves_all: bool,
     #[serde(default)]
-    needs: Vec<String>,
-    #[serde(default)]
     later_discount: Option<f64>,
     #[serde(default)]
     prices: Prices,
@@ -115,7 +115,6 @@ pub struct ScriptedProvider {
     way_name: Value,
     billing: std::sync::OnceLock<Vec<(String, crate::ways::WayBilling)>>,
     serves_all: bool,
-    needs: Vec<String>,
     later_discount: Option<f64>,
     prices: Prices,
     price_date: &'static str,
@@ -151,7 +150,7 @@ fn script_of(modules: Vec<(String, String)>, named: &str, given: Given) -> Resul
     let section = section_of(named);
     let given = content::config::namespaced(given, SECTION, named);
     let mut script = Script { modules: Arc::new(modules), data: data_of(&given) };
-    let local: Arc<dyn script::Host> = Arc::new(Local { provider: "" });
+    let local: Arc<dyn script::Host> = Arc::new(Local { provider: "", signing_in: false });
     let schema = script.invoke(content::config::EXPORT, json!({}), local).map_err(|error| error.to_string())?;
     if !schema.is_null() {
         script.data["config"] = Value::Object(content::config::applied(&section, &schema, &given)?);
@@ -174,10 +173,13 @@ fn slot_of(text: &str) -> u128 {
 }
 
 fn call_of(value: &Value) -> Option<Call> {
+    if let Some(answered) = value.get("answered").filter(|answered| !answered.is_null()) {
+        return Some(Call { url: String::new(), headers: Vec::new(), body: None, answered: Some(answered.clone()) });
+    }
     let url = value["url"].as_str().filter(|url| !url.is_empty())?.to_owned();
     let headers = serde_json::from_value(value["headers"].clone()).unwrap_or_default();
     let body = value["body"].as_str().map(str::to_owned);
-    Some(Call { url, headers, body })
+    Some(Call { url, headers, body, answered: None })
 }
 
 impl ScriptedProvider {
@@ -195,7 +197,7 @@ impl ScriptedProvider {
         let folder = entry.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
         let named = folder.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
         let script = script_of(modules, &named, given)?;
-        let local: Arc<dyn script::Host> = Arc::new(Local { provider: "" });
+        let local: Arc<dyn script::Host> = Arc::new(Local { provider: "", signing_in: false });
         let declared = script.invoke("provider", json!({}), Arc::clone(&local)).map_err(|error| error.to_string())?;
         let declared: Declared = serde_json::from_value(declared).map_err(|error| format!("{entry}: {error}"))?;
         let functions = script.exported(local);
@@ -226,7 +228,6 @@ impl ScriptedProvider {
             billing: std::sync::OnceLock::new(),
             way_name: declared.way_name,
             serves_all: declared.serves_all,
-            needs: declared.needs,
             later_discount: declared.later_discount.filter(|discount| (0.0..=1.0).contains(discount)),
             prices: declared.prices,
             price_date: intern(declared.price_date.trim()),
@@ -245,16 +246,12 @@ impl ScriptedProvider {
         &self.script.data["config"]
     }
 
-    pub fn runs_here(&self) -> bool {
-        self.needs.iter().all(|need| host::CAPABILITIES.contains(&need.as_str()))
-    }
-
     fn offers(&self, function: &str) -> bool {
         self.functions.iter().any(|known| known == function)
     }
 
     fn local(&self) -> Arc<dyn script::Host> {
-        Arc::new(Local { provider: self.id })
+        Arc::new(Local { provider: self.id, signing_in: false })
     }
 
     fn invoke(&self, function: &str, input: Value) -> Result<Value, ProviderError> {
@@ -331,7 +328,6 @@ pub fn discover_with(root: Option<&std::path::Path>, given: Given) -> Vec<Script
     let mut found: Vec<ScriptedProvider> = Vec::new();
     for (entry, loaded) in entries.into_iter().zip(loaded) {
         match loaded {
-            Ok(provider) if !provider.runs_here() => tracing::debug!(entry, "a provider needs what this build lacks"),
             Ok(provider) if found.iter().all(|known| known.id != provider.id) => found.push(provider),
             Ok(provider) => tracing::error!(entry, id = provider.id, "a provider repeats another's id"),
             Err(error) => tracing::error!(%error, entry, "a provider could not be loaded"),
@@ -376,6 +372,7 @@ impl Provider for ScriptedProvider {
             url: String::new(),
             headers: Vec::new(),
             body: None,
+            answered: None,
         })
     }
     fn page(&self, config: &Config, value: &Value) -> Result<Page, ProviderError> {
@@ -580,7 +577,7 @@ impl Provider for ScriptedProvider {
         if !self.offers("signIn") {
             return Err(ProviderError::Invalid(format!("{} connects with an API key", self.name)));
         }
-        let config: Config = serde_json::from_value(sign_in::run(&self.script, Local { provider: self.id }, host)?)
+        let config: Config = serde_json::from_value(sign_in::run(&self.script, Local { provider: self.id, signing_in: true }, host)?)
             .map_err(|error| ProviderError::Invalid(format!("{} sign-in: {error}", self.id)))?;
         config.validate(self)?;
         Ok(config)

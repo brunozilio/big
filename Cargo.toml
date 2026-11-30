@@ -22,7 +22,6 @@ platform = { path = "crates/platform" }
 agent-engine = { path = "crates/agent-engine", default-features = false }
 processes = { path = "crates/processes" }
 llm-providers = { path = "crates/llm-providers", default-features = false }
-local-models = { path = "crates/local-models" }
 server = { path = "crates/server" }
 page = { path = "crates/page" }
 store = { path = "crates/store" }
@@ -78,5 +77,3 @@ lto = false
 codegen-units = 16
 incremental = true
 
-[profile.dev.package.llama-cpp-sys-2]
-opt-level = 3

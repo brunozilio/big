@@ -1,4 +1,5 @@
 mod configured;
+mod machine;
 mod ownership;
 mod prices;
 

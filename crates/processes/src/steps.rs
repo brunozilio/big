@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use platform::{Bounds, Ended};
@@ -14,28 +14,57 @@ const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const OUTPUT: usize = 64 * 1024;
 const QUIET: Duration = Duration::from_secs(60);
 
-pub(crate) fn install(fetch: &dyn Fetch, steps: &[Step], home: &Path, program: &Path, stop: &AtomicBool) -> Result<(), String> {
+pub(crate) struct Watched<'a> {
+    pub stop: &'a AtomicBool,
+    pub received: &'a AtomicU64,
+}
+
+pub(crate) fn install(fetch: &dyn Fetch, steps: &[Step], home: &Path, program: &Path, watched: &Watched<'_>) -> Result<(), String> {
     let inside = program.strip_prefix(home).map_err(|_| "the program is outside its install".to_owned())?.to_path_buf();
     settle(home, &inside, |staging| {
         for step in steps {
-            run_step(fetch, step, staging, &staging.join(&inside), stop)?;
+            run_step(fetch, step, staging, &staging.join(&inside), watched)?;
         }
         executable(&staging.join(&inside))
     })
 }
 
-fn run_step(fetch: &dyn Fetch, step: &Step, staging: &Path, program: &Path, stop: &AtomicBool) -> Result<(), String> {
+pub(crate) fn files_in(root: &Path, folder: &Path, found: &mut Vec<(String, u64)>) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let path = entry.path();
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+        if metadata.is_dir() {
+            files_in(root, &path, found);
+        } else if let Ok(inside) = path.strip_prefix(root) {
+            let shown = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            found.push((shown, metadata.len()));
+        }
+    }
+}
+
+fn target(staging: &Path, program: &Path, to: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let Some(to) = to else { return Ok(program.to_path_buf()) };
+    let inside = super::install::relative(to).ok_or_else(|| format!("{to:?} is not a path inside the install"))?;
+    Ok(staging.join(inside))
+}
+
+fn run_step(fetch: &dyn Fetch, step: &Step, staging: &Path, program: &Path, watched: &Watched<'_>) -> Result<(), String> {
     match step {
-        Step::Download { url, sha256, archive } => {
-            if let Some(parent) = program.parent() {
+        Step::Download { url, sha256, archive, to, headers, .. } => {
+            let saved = target(staging, program, to.as_deref())?;
+            if let Some(parent) = saved.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
             }
-            let (status, body) = fetch.get(url)?;
+            let (status, body) = fetch.get(url, headers)?;
             if status != 200 {
                 return Err(format!("{url} answered {status}"));
             }
-            let body = Patient { inner: Stoppable { inner: body, stop }, quiet: QUIET };
-            unpack(body, *archive, sha256, staging, program).map_err(|error| format!("{url}: {error}"))
+            let counted = Counted { inner: Stoppable { inner: body, stop: watched.stop }, received: watched.received };
+            let body = Patient { inner: counted, quiet: QUIET };
+            unpack(body, *archive, sha256, staging, &saved).map_err(|error| format!("{url}: {error}"))
         }
         Step::Run { command, args, env } => {
             let found = super::process::which(command).ok_or_else(|| format!("it needs `{command}` on PATH"))?;
@@ -43,7 +72,7 @@ fn run_step(fetch: &dyn Fetch, step: &Step, staging: &Path, program: &Path, stop
             let put = |text: &String| text.replace("{dir}", &dir);
             let mut ran = platform::command(found);
             ran.args(args.iter().map(put)).envs(env.iter().map(|(key, value)| (key, put(value)))).current_dir(staging);
-            run(&mut ran, stop)
+            run(&mut ran, watched.stop)
         }
     }
 }
@@ -178,6 +207,19 @@ impl<R: io::Read> io::Read for Stoppable<'_, R> {
             return Err(io::Error::other("it was stopped"));
         }
         self.inner.read(buf)
+    }
+}
+
+struct Counted<'a, R> {
+    inner: R,
+    received: &'a AtomicU64,
+}
+
+impl<R: io::Read> io::Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.received.fetch_add(u64::try_from(read).unwrap_or(u64::MAX), Ordering::Relaxed);
+        Ok(read)
     }
 }
 

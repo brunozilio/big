@@ -238,7 +238,3 @@ pub fn id(provider: &dyn Provider) -> domain::ModelProvider {
     domain::ModelProvider::new(provider.id())
 }
 
-pub fn release_local_models() {
-    #[cfg(feature = "local-models")]
-    local_models::unload();
-}

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use processes::{InstallState, InstallStatus, Step, Wanted};
+use processes::{InstallStatus, Step, Wanted};
 use serde_json::{Value, json};
 
 use super::{Reach, text};
@@ -28,11 +28,9 @@ pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, S
 }
 
 fn shown(status: &InstallStatus) -> Value {
-    let program = status.program.display().to_string();
-    match &status.state {
-        InstallState::Installed => json!({ "state": "installed", "program": program }),
-        InstallState::Installing => json!({ "state": "installing", "program": program }),
-        InstallState::Failed(reason) => json!({ "state": "failed", "program": program, "reason": reason }),
-        InstallState::Absent => json!({ "state": "absent", "program": program }),
-    }
+    let mut shown = processes::stated(&status.state);
+    shown["program"] = json!(status.program.display().to_string());
+    shown["received"] = json!(status.received);
+    shown["total"] = json!(status.total);
+    shown
 }

@@ -3,6 +3,7 @@ mod cancellable_http;
 pub mod client;
 pub(crate) mod conversation_key;
 pub mod binary;
+pub mod fetch;
 pub mod framing;
 pub mod http;
 pub mod intent;

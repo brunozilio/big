@@ -140,7 +140,7 @@ fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
     let launch = server::Launch { repo, data, listener };
     let stop = stopped();
     let served = runtime.block_on(server::run(launch, stop));
-    app::release_local_models();
+    app::stop_provider_processes();
     served?;
     drop(held);
     Ok(ExitCode::SUCCESS)

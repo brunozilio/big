@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ use super::steps;
 const CHECK: Duration = Duration::from_millis(100);
 
 pub trait Fetch: Send + Sync {
-    fn get(&self, url: &str) -> Result<(u16, Box<dyn std::io::Read + Send>), String>;
+    fn get(&self, url: &str, headers: &[(String, String)]) -> Result<(u16, Box<dyn std::io::Read + Send>), String>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -30,6 +30,12 @@ pub enum Step {
         url: String,
         sha256: String,
         archive: Archive,
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        headers: Vec<(String, String)>,
+        #[serde(default)]
+        bytes: Option<u64>,
     },
     Run {
         command: String,
@@ -52,6 +58,17 @@ pub enum State {
 pub struct Status {
     pub state: State,
     pub program: PathBuf,
+    pub received: u64,
+    pub total: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    pub state: State,
+    pub received: u64,
+    pub total: Option<u64>,
+    pub files: Vec<(String, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +88,8 @@ struct Installation {
     done: Condvar,
     stop: AtomicBool,
     waiting: AtomicUsize,
+    received: AtomicU64,
+    total: Option<u64>,
 }
 
 type Known = Arc<Mutex<HashMap<String, Arc<Installation>>>>;
@@ -85,6 +104,15 @@ pub struct Installs {
 impl std::fmt::Debug for Installs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Installs").field("root", &self.root).finish_non_exhaustive()
+    }
+}
+
+pub fn stated(state: &State) -> serde_json::Value {
+    match state {
+        State::Installed => serde_json::json!({ "state": "installed" }),
+        State::Installing => serde_json::json!({ "state": "installing" }),
+        State::Failed(reason) => serde_json::json!({ "state": "failed", "reason": reason }),
+        State::Absent => serde_json::json!({ "state": "absent" }),
     }
 }
 
@@ -146,19 +174,70 @@ impl Installs {
 
     pub fn status(&self, wanted: &Wanted<'_>) -> Result<Status, String> {
         let (_, program) = self.home(wanted)?;
-        let state = match self.known(wanted) {
+        let known = self.known_as(wanted.plugin, wanted.name);
+        let state = self.state_of(known.as_deref(), program.is_file());
+        let (received, total) = known.map_or((0, None), |installation| installation.amounts());
+        Ok(Status { state, program, received, total })
+    }
+
+    fn state_of(&self, known: Option<&Installation>, there: bool) -> State {
+        match known {
             Some(installation) if installation.running() => State::Installing,
             Some(installation) if installation.failed_within(self.retry) => {
                 State::Failed(installation.reason().unwrap_or_default())
             }
-            _ if program.is_file() => State::Installed,
+            _ if there => State::Installed,
             _ => State::Absent,
-        };
-        Ok(Status { state, program })
+        }
     }
 
-    fn known(&self, wanted: &Wanted<'_>) -> Option<Arc<Installation>> {
-        self.known.lock().ok()?.get(&format!("{}/{}", wanted.plugin, wanted.name)).cloned()
+    fn known_as(&self, plugin: &str, name: &str) -> Option<Arc<Installation>> {
+        self.known.lock().ok()?.get(&format!("{plugin}/{name}")).cloned()
+    }
+
+    pub fn list(&self, plugin: &str) -> Result<Vec<Listed>, String> {
+        let folder = self.folder(plugin)?;
+        let prefix = format!("{plugin}/");
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .map_err(|error| format!("cannot read {}: {error}", folder.display()))?
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        let known = self.known.lock().map_err(|_| "the installs are unavailable")?;
+        names.extend(known.keys().filter_map(|key| key.strip_prefix(&prefix)).map(str::to_owned));
+        drop(known);
+        names.sort();
+        names.dedup();
+        Ok(names.into_iter().map(|name| self.listed(&folder, plugin, name)).collect())
+    }
+
+    fn listed(&self, folder: &Path, plugin: &str, name: String) -> Listed {
+        let home = folder.join(&name);
+        let mut files = Vec::new();
+        steps::files_in(&home, &home, &mut files);
+        let known = self.known_as(plugin, &name);
+        let state = self.state_of(known.as_deref(), home.is_dir());
+        let (received, total) = known.map_or((0, None), |installation| installation.amounts());
+        Listed { name, state, received, total, files }
+    }
+
+    pub fn remove(&self, plugin: &str, name: &str) -> Result<(), String> {
+        if !plain(plugin) || !plain(name) {
+            return Err(format!("{plugin}/{name} is not an install's name"));
+        }
+        let removed = self.known.lock().map_err(|_| "the installs are unavailable")?.remove(&format!("{plugin}/{name}"));
+        if let Some(installation) = removed {
+            installation.stop.store(true, Ordering::Relaxed);
+        }
+        let home = self.root.join(plugin).join(name);
+        match std::fs::remove_dir_all(&home) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("cannot remove {}: {error}", home.display()))
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn run(
@@ -175,12 +254,14 @@ impl Installs {
             let key = format!("{}/{}", wanted.plugin, wanted.name);
             match known.get(&key).filter(|installation| !installation.may_be_retried(self.retry)) {
                 Some(installation) => Arc::clone(installation),
-                None if program.is_file() => return Ok(Status { state: State::Installed, program }),
+                None if program.is_file() => {
+                    return Ok(Status { state: State::Installed, program, received: 0, total: None });
+                }
                 None if !allowed => {
                     return Err(format!("installing {} was not approved for this call", wanted.name));
                 }
                 None => {
-                    let installation = Arc::new(Installation::new());
+                    let installation = Arc::new(Installation::new(declared_bytes(&steps)));
                     known.insert(key.clone(), Arc::clone(&installation));
                     let begun = Begun { key: key.clone(), steps, home, program: program.clone() };
                     self.start(wanted.name, begun, Arc::clone(&installation));
@@ -189,7 +270,8 @@ impl Installs {
             }
         };
         let state = installation.outcome(wanted.name, wait, stop);
-        Ok(Status { state, program })
+        let (received, total) = installation.amounts();
+        Ok(Status { state, program, received, total })
     }
 
     fn start(&self, name: &str, begun: Begun, installation: Arc<Installation>) {
@@ -199,7 +281,10 @@ impl Installs {
         let server = name.to_owned();
         let work = move || {
             let Begun { key, steps, home, program } = begun;
-            let installing = || steps::install(&*fetch, &steps, &home, &program, &installation.stop);
+            let installing = || {
+                let watched = steps::Watched { stop: &installation.stop, received: &installation.received };
+                steps::install(&*fetch, &steps, &home, &program, &watched)
+            };
             let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(installing)) {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(reason)) => Err(format!("Could not install {server}: {reason}")),
@@ -240,14 +325,31 @@ fn forget(known: &Known, key: &str, installation: &Arc<Installation>) {
     }
 }
 
+fn declared_bytes(steps: &[Step]) -> Option<u64> {
+    let declared: Vec<u64> = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Download { bytes, .. } => *bytes,
+            Step::Run { .. } => None,
+        })
+        .collect();
+    (!declared.is_empty()).then(|| declared.iter().sum())
+}
+
 impl Installation {
-    fn new() -> Self {
+    fn new(total: Option<u64>) -> Self {
         Self {
             progress: Mutex::new(Progress::Running),
             done: Condvar::new(),
             stop: AtomicBool::new(false),
             waiting: AtomicUsize::new(0),
+            received: AtomicU64::new(0),
+            total,
         }
+    }
+
+    fn amounts(&self) -> (u64, Option<u64>) {
+        (self.received.load(Ordering::Relaxed), self.total)
     }
 
     fn finish(&self, outcome: Result<(), String>) {

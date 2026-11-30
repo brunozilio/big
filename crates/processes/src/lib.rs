@@ -8,7 +8,9 @@ mod ready;
 mod steps;
 
 pub use framing::Framing;
-pub use install::{Archive, Fetch, Installs, State as InstallState, Status as InstallStatus, Step, Wanted, plain, relative};
+pub use install::{
+    Archive, Fetch, Installs, Listed, State as InstallState, Status as InstallStatus, Step, Wanted, plain, relative, stated,
+};
 pub use kept::at;
 pub use launch::{IDLE, Launch, RETRY};
 pub use pool::{Opened, Pool, Status};

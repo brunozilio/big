@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const ALLOWED: [(&str, &[&str]); 19] = [
+const ALLOWED: [(&str, &[&str]); 18] = [
     (
         "orchestrator",
         &["domain", "store", "connectors", "script", "content", "agent-engine", "platform", "brand", "sync"],
@@ -11,8 +11,7 @@ const ALLOWED: [(&str, &[&str]); 19] = [
     ("cli", &["platform", "brand", "app", "server", "domain", "content"]),
     ("app", &["platform", "brand", "domain", "llm-providers", "agent-engine", "database"]),
     ("agent-engine", &["script", "content", "brand", "domain", "platform", "processes", "llm-providers"]),
-    ("llm-providers", &["brand", "domain", "platform", "content", "script", "local-models"]),
-    ("local-models", &["brand", "platform"]),
+    ("llm-providers", &["brand", "domain", "platform", "content", "script", "processes"]),
     ("domain", &["brand"]),
     ("store", &["domain", "database"]),
     ("processes", &["brand", "domain", "platform"]),

@@ -32,6 +32,7 @@ struct Served {
     asked: Arc<Mutex<usize>>,
     stalls: bool,
     crashes: bool,
+    headers: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 struct Stalling(VecDeque<io::Result<Vec<u8>>>);
@@ -59,8 +60,9 @@ impl Read for Forever {
 }
 
 impl Fetch for Served {
-    fn get(&self, _: &str) -> Result<(u16, Box<dyn io::Read + Send>), String> {
+    fn get(&self, _: &str, headers: &[(String, String)]) -> Result<(u16, Box<dyn io::Read + Send>), String> {
         *self.asked.lock().expect("asked") += 1;
+        self.headers.lock().expect("headers").extend(headers.iter().cloned());
         assert!(!self.crashes, "the fetch crashed");
         if self.stalls {
             return Ok((200, Box::new(Forever)));
@@ -175,7 +177,18 @@ fn served(bytes: &[u8]) -> Served {
 }
 
 fn download(bytes: &[u8]) -> Vec<Step> {
-    vec![Step::Download { url: "https://example.test/tool".into(), sha256: sum(bytes), archive: Archive::None }]
+    vec![fetched(bytes, None, None)]
+}
+
+fn fetched(bytes: &[u8], to: Option<&str>, size: Option<u64>) -> Step {
+    Step::Download {
+        url: "https://example.test/tool".into(),
+        sha256: sum(bytes),
+        archive: Archive::None,
+        to: to.map(str::to_owned),
+        headers: vec![("authorization".into(), "Bearer t".into())],
+        bytes: size,
+    }
 }
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -276,4 +289,40 @@ fn a_command_step_runs_in_the_staging_folder_it_is_told_about() {
     let other = Wanted { name: "other", ..wanted() };
     let failed = installs.run(&other, missing, true, WAIT, &never).expect("ran").state;
     assert!(matches!(&failed, State::Failed(why) if why.contains("`no-such-tool-anywhere` on PATH")), "{failed:?}");
+}
+
+#[test]
+fn downloads_land_where_they_are_told_with_their_headers_and_count_what_arrived() {
+    let data = tempfile::tempdir().expect("data");
+    let fetch = served(b"weights");
+    let installs = Installs::new(data.path().into(), Arc::new(fetch.clone()));
+    let never = AtomicBool::new(false);
+    let wanted = Wanted { plugin: "models", name: "big-one", program: "part-1.bin" };
+    let steps = vec![fetched(b"weights", Some("part-1.bin"), Some(7)), fetched(b"weights", Some("more/part-2.bin"), Some(7))];
+    let done = installs.run(&wanted, steps, true, WAIT, &never).expect("installed");
+    assert_eq!((done.state, done.received, done.total), (State::Installed, 14, Some(14)));
+    assert_eq!(std::fs::read(data.path().join("models/big-one/more/part-2.bin")).expect("second"), b"weights");
+    assert_eq!(fetch.headers.lock().expect("headers")[0], ("authorization".to_owned(), "Bearer t".to_owned()));
+    let escaping = vec![fetched(b"weights", Some("../out.bin"), None)];
+    let other = Wanted { plugin: "models", name: "other", program: "x.bin" };
+    let refused = installs.run(&other, escaping, true, WAIT, &never).expect("ran");
+    assert!(matches!(refused.state, State::Failed(ref why) if why.contains("not a path inside")), "{refused:?}");
+}
+
+#[test]
+fn a_plugin_lists_its_installs_with_their_files_and_removes_one() {
+    let data = tempfile::tempdir().expect("data");
+    let installs = Installs::new(data.path().into(), Arc::new(served(b"weights")));
+    let never = AtomicBool::new(false);
+    let wanted = Wanted { plugin: "models", name: "small", program: "model.bin" };
+    installs.run(&wanted, vec![fetched(b"weights", None, None)], true, WAIT, &never).expect("installed");
+    std::fs::create_dir_all(data.path().join("models/.small.partial-1")).expect("staging");
+    let listed = installs.list("models").expect("list");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!((listed[0].name.as_str(), &listed[0].state), ("small", &State::Installed));
+    assert_eq!(listed[0].files, vec![("model.bin".to_owned(), 7)]);
+    installs.remove("models", "small").expect("removed");
+    assert!(installs.list("models").expect("list").is_empty());
+    assert!(installs.remove("models", "../x").is_err());
+    assert!(installs.remove("models", "gone").is_ok());
 }

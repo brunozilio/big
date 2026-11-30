@@ -8,12 +8,11 @@ license.workspace = true
 
 [features]
 test-support = []
-local-models = ["dep:local-models"]
 
 [dependencies]
 brand.workspace = true
 content.workspace = true
-local-models = { workspace = true, optional = true }
+processes.workspace = true
 domain.workspace = true
 script.workspace = true
 platform.workspace = true
@@ -34,6 +33,7 @@ tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
 crossbeam-channel.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

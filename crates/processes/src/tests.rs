@@ -286,4 +286,7 @@ fn a_raw_process_gets_a_free_port_and_takes_no_messages() {
     assert_eq!(asked(&process, "echo", json!({})), Err(RequestError::Failed("raw takes no messages".into())));
     assert!(which("sh").is_some() && which("/bin/sh") == Some(Path::new("/bin/sh").to_path_buf()));
     assert_eq!(which("no-such-program-here"), None);
+    drop(process);
+    pool.stop_all();
+    assert_eq!(pool.status("raw"), Status::Absent);
 }
