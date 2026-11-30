@@ -70,10 +70,10 @@ function initialDevices(): DeviceStatus {
   const now = Math.floor(Date.now() / 1000)
   return {
     server: globalThis.location?.origin ?? 'http://localhost:7999',
-    kinds: [{ kind: 'browser' }],
+    kinds: [{ kind: 'probe' }],
     devices: [
-      { device: 'd-1', kind: 'browser', name: 'Chrome no Mac', platform: 'mac', created: now - 10 * DAY, connected: true },
-      { device: 'd-2', kind: 'browser', name: 'Chrome do notebook', platform: 'win', created: now - 3 * DAY, connected: false },
+      { device: 'd-1', kind: 'probe', name: 'Sonda da mesa', platform: 'mac', created: now - 10 * DAY, connected: true },
+      { device: 'd-2', kind: 'probe', name: 'Sonda do notebook', platform: 'win', created: now - 3 * DAY, connected: false },
     ],
   }
 }

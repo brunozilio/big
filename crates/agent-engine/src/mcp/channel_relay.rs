@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use domain::Decision;
-use domain::channel_relay::{PERMISSION_CAPABILITY, Relayed, asks_for_its_own_tool, permission_request, request_id};
+use domain::channel_relay::{Relayed, asks_for_its_own_tool, permission_request, request_id};
+use domain::inbox::ChannelNames;
 use platform::sync::Locked;
 use serde_json::Value;
 
@@ -11,7 +12,7 @@ use crate::control::Answerer;
 
 #[derive(Default)]
 struct Relays {
-    channels: HashMap<u64, Vec<Weak<McpServer>>>,
+    channels: HashMap<u64, Vec<(Weak<McpServer>, ChannelNames)>>,
     pending: HashMap<String, Pending>,
 }
 
@@ -26,16 +27,16 @@ fn relays() -> MutexGuard<'static, Relays> {
     RELAYS.get_or_init(Mutex::default).locked()
 }
 
-pub fn takes_permission_prompts(server: &McpServer) -> bool {
-    server.capabilities()["experimental"][PERMISSION_CAPABILITY].is_object()
+pub fn takes_permission_prompts(server: &McpServer, names: &ChannelNames) -> bool {
+    names.takes_permission(&server.capabilities())
 }
 
-pub(super) fn register(client: u64, server: &Arc<McpServer>) {
-    if takes_permission_prompts(server) {
+pub(super) fn register(client: u64, server: &Arc<McpServer>, names: ChannelNames) {
+    if takes_permission_prompts(server, &names) {
         let mut relays = relays();
         let channels = relays.channels.entry(client).or_default();
-        channels.retain(|open| open.upgrade().is_some_and(|open| open.name() != server.name()));
-        channels.push(Arc::downgrade(server));
+        channels.retain(|(open, _)| open.upgrade().is_some_and(|open| open.name() != server.name()));
+        channels.push((Arc::downgrade(server), names));
     }
 }
 
@@ -52,11 +53,12 @@ impl Drop for Relay {
 
 pub fn ask(client: u64, call: &str, tool: &str, description: &str, input: &Value, answerer: Answerer) -> Option<Relay> {
     let request_id = request_id(call);
-    let channels: Vec<Arc<McpServer>> = {
+    let channels: Vec<(Arc<McpServer>, ChannelNames)> = {
         let mut relays = relays();
         let open = relays.channels.get_mut(&client)?;
-        open.retain(|server| server.upgrade().is_some_and(|server| server.alive()));
-        let channels: Vec<Arc<McpServer>> = open.iter().filter_map(Weak::upgrade).collect();
+        open.retain(|(server, _)| server.upgrade().is_some_and(|server| server.alive()));
+        let channels: Vec<(Arc<McpServer>, ChannelNames)> =
+            open.iter().filter_map(|(server, names)| Some((server.upgrade()?, names.clone()))).collect();
         if channels.is_empty() {
             return None;
         }
@@ -67,8 +69,8 @@ pub fn ask(client: u64, call: &str, tool: &str, description: &str, input: &Value
         relays.pending.insert(request_id.clone(), Pending { client, tool: tool.to_owned(), answerer });
         channels
     };
-    let message = permission_request(&request_id, tool, description, input);
-    for channel in channels {
+    for (channel, names) in channels {
+        let message = permission_request(&names, &request_id, tool, description, input);
         if let Err(error) = channel.notify(&message) {
             tracing::warn!(%error, channel = channel.name(), "the permission prompt could not be sent to the channel");
         }

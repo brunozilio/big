@@ -5,7 +5,7 @@ import { setApi } from '../src/api'
 import { mockApi } from '../src/api/mock'
 import { boot, stop } from '../src/api/store'
 import { Composer } from '../src/chat/Composer'
-import { fittedEffort, groupByProvider } from '../src/chat/ModelPicker'
+import { fittedEffort, groupByProvider, shortName } from '../src/chat/ModelPicker'
 import { TooltipProvider } from '../src/ui/overlay'
 
 afterEach(() => {
@@ -35,6 +35,13 @@ describe('seletor de modelo', () => {
     expect(fittedEffort(['low', 'medium', 'high', 'xhigh'], 'max')).toBe('xhigh')
     expect(fittedEffort(['high'], 'low')).toBe('high')
     expect(fittedEffort([], 'max')).toBe('max')
+  })
+
+  test('o nome curto tira só o nome do provedor do modelo', () => {
+    expect(shortName('Probe Large', 'Probe')).toBe('Large')
+    expect(shortName('Probe Large', 'Other')).toBe('Probe Large')
+    expect(shortName('Probe', 'Probe')).toBe('Probe')
+    expect(shortName('Probe Large', undefined)).toBe('Probe Large')
   })
 
   test('mostra o primeiro modelo disponível com o esforço padrão', async () => {

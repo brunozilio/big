@@ -348,7 +348,7 @@ async fn next_event(body: &mut Body) -> Value {
 async fn relayed(world: &World, token: &str, flow: &str, origin: &str, method: &str, body: &str) -> Value {
     let url = format!("http://localhost:{}/api/token", support::handoff_port());
     let sent = json!({ "flow": flow, "origin": origin, "request": { "method": method, "url": url, "body": body } });
-    let answered = as_device(world, token, Method::POST, "/api/relay/loopback", &sent.to_string()).await;
+    let answered = as_device(world, token, Method::POST, "/api/relay/sign-in", &sent.to_string()).await;
     assert_eq!(answered.status(), StatusCode::OK);
     let bytes = answered.into_body().collect().await.expect("body").to_bytes();
     serde_json::from_slice(&bytes).unwrap_or(Value::Null)
@@ -374,7 +374,7 @@ async fn on_a_shared_server_the_paired_device_opens_the_page_and_relays_what_it_
     while watched["type"] == "ping" {
         watched = next_event(&mut events).await;
     }
-    assert_eq!((watched["type"].clone(), watched["flow"].clone()), (json!("watch"), json!(flow)), "{watched}");
+    assert_eq!((watched["type"].clone(), watched["flow"].clone()), (json!("sign-in"), json!(flow)), "{watched}");
     assert_eq!((watched["url"].clone(), watched["listen"].clone()), (started["url"].clone(), json!(support::handoff_port())));
     let origin = support::HANDOFF_ORIGIN;
     let stranger = relayed(&world, &token, &flow, "https://evil.test", "GET", "").await;

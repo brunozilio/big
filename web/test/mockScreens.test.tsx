@@ -68,7 +68,7 @@ describe('telas no modo mock', () => {
 
   test('os dispositivos carregam do mock', async () => {
     const view = shown(<DevicesView />)
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome no Mac/), wait)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Sonda da mesa/), wait)
     expect(reached).toEqual([])
   })
 

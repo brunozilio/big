@@ -26,7 +26,7 @@ pub const PAIRING: &str = "/api/relay/pairing";
 pub const CLAIM: &str = "/api/relay/claim";
 pub const STREAM: &str = "/api/relay/stream";
 pub const REPLY: &str = "/api/relay/reply";
-pub const LOOPBACK: &str = "/api/relay/loopback";
+pub const SIGN_IN: &str = "/api/relay/sign-in";
 pub const DEVICE: &str = "/api/relay/devices/{device}";
 
 const CODE_LASTS: Duration = Duration::from_secs(300);
@@ -43,7 +43,7 @@ pub fn of_owner(owner: &str) -> String {
 }
 
 pub fn open_path(path: &str) -> bool {
-    path == CLAIM || path == STREAM || path == REPLY || path == LOOPBACK
+    path == CLAIM || path == STREAM || path == REPLY || path == SIGN_IN
 }
 
 fn issue(owner: &str) -> ApiResult<String> {
@@ -151,7 +151,7 @@ pub async fn answer(State(ctx): State<Ctx>, headers: HeaderMap, body: String) ->
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub async fn loopback(State(ctx): State<Ctx>, headers: HeaderMap, body: String) -> ApiResult<Response> {
+pub async fn sign_in(State(ctx): State<Ctx>, headers: HeaderMap, body: String) -> ApiResult<Response> {
     let device = paired(&ctx, &headers)?;
     let sent: Value = serde_json::from_str(&body).unwrap_or_default();
     let flow = sent["flow"].as_str().unwrap_or_default();
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn only_the_device_routes_that_carry_their_own_proof_are_open() {
-        assert!(open_path(CLAIM) && open_path(STREAM) && open_path(REPLY) && open_path(LOOPBACK));
+        assert!(open_path(CLAIM) && open_path(STREAM) && open_path(REPLY) && open_path(SIGN_IN));
         assert!(!open_path(PAIRING) && !open_path(STATUS) && !open_path("/api/relay/devices/d-1"));
     }
 }

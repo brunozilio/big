@@ -1,4 +1,5 @@
 pub mod channel;
+pub mod channel_names;
 pub mod channel_relay;
 #[cfg(all(test, unix))]
 mod channel_relay_tests;

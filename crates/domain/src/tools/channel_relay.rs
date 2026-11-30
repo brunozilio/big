@@ -1,10 +1,8 @@
 use serde_json::{Value, json};
 
+use crate::inbox::ChannelNames;
 use crate::tool_name::MCP_PREFIX;
 
-pub const PERMISSION_CAPABILITY: &str = brand::mcp_channel::PERMISSION_CAPABILITY;
-pub const PERMISSION_REQUEST: &str = brand::mcp_channel::PERMISSION_REQUEST;
-pub const PERMISSION_ANSWER: &str = brand::mcp_channel::PERMISSION_ANSWER;
 pub const PREVIEW: usize = 200;
 
 const LETTERS: &[u8] = b"abcdefghijkmnopqrstuvwxyz";
@@ -31,7 +29,7 @@ pub fn request_id(call: &str) -> String {
         .collect()
 }
 
-pub fn permission_request(request_id: &str, tool: &str, description: &str, input: &Value) -> Value {
+pub fn permission_request(names: &ChannelNames, request_id: &str, tool: &str, description: &str, input: &Value) -> Value {
     let input = input.to_string();
     let input_preview = match input.char_indices().nth(PREVIEW) {
         Some((at, _)) => format!("{}…", &input[..at]),
@@ -39,7 +37,7 @@ pub fn permission_request(request_id: &str, tool: &str, description: &str, input
     };
     json!({
         "jsonrpc": "2.0",
-        "method": PERMISSION_REQUEST,
+        "method": names.permission_request,
         "params": {
             "request_id": request_id,
             "tool_name": tool,
@@ -49,8 +47,8 @@ pub fn permission_request(request_id: &str, tool: &str, description: &str, input
     })
 }
 
-pub fn permission_answer(method: &str, params: &Value) -> Option<Relayed> {
-    if method != PERMISSION_ANSWER {
+pub fn permission_answer(names: &ChannelNames, method: &str, params: &Value) -> Option<Relayed> {
+    if names.permission_answer.is_empty() || method != names.permission_answer {
         return None;
     }
     let request_id = params["request_id"].as_str()?.trim().to_ascii_lowercase();
@@ -87,9 +85,10 @@ mod tests {
     #[test]
     fn a_permission_request_names_the_tool_what_it_will_do_and_a_preview_of_its_input() {
         let input = json!({ "command": "x".repeat(400) });
-        let sent = permission_request("abcde", "Bash", "Run a long command", &input);
+        let names = ChannelNames::neutral();
+        let sent = permission_request(&names, "abcde", "Bash", "Run a long command", &input);
         assert_eq!(sent["jsonrpc"], "2.0");
-        assert_eq!(sent["method"], PERMISSION_REQUEST);
+        assert_eq!(sent["method"], names.permission_request.as_str());
         let params = &sent["params"];
         assert_eq!(params["request_id"], "abcde");
         assert_eq!(params["tool_name"], "Bash");
@@ -100,19 +99,21 @@ mod tests {
 
     #[test]
     fn an_answer_is_read_only_from_the_permission_method_with_allow_or_deny() {
+        let names = ChannelNames::neutral();
+        let answer = names.permission_answer.as_str();
         let allow = json!({ "request_id": " ABCDE ", "behavior": "allow" });
         assert_eq!(
-            permission_answer(PERMISSION_ANSWER, &allow),
+            permission_answer(&names, answer, &allow),
             Some(Relayed { request_id: "abcde".into(), allow: true })
         );
         let deny = json!({ "request_id": "abcde", "behavior": "deny" });
         assert_eq!(
-            permission_answer(PERMISSION_ANSWER, &deny),
+            permission_answer(&names, answer, &deny),
             Some(Relayed { request_id: "abcde".into(), allow: false })
         );
-        assert_eq!(permission_answer(PERMISSION_ANSWER, &json!({ "request_id": "abcde", "behavior": "maybe" })), None);
-        assert_eq!(permission_answer(PERMISSION_ANSWER, &json!({ "behavior": "allow" })), None);
-        assert_eq!(permission_answer(crate::inbox::CHANNEL_METHOD, &allow), None);
+        assert_eq!(permission_answer(&names, answer, &json!({ "request_id": "abcde", "behavior": "maybe" })), None);
+        assert_eq!(permission_answer(&names, answer, &json!({ "behavior": "allow" })), None);
+        assert_eq!(permission_answer(&names, &names.method, &allow), None);
     }
 
     #[test]

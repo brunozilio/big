@@ -107,3 +107,55 @@ fn a_channel_s_instructions_reach_the_runs_it_serves() {
     .expect("answer");
     assert_eq!(hello["result"]["instructions"], "Reply with the reply tool.");
 }
+
+fn acme() -> domain::inbox::ChannelNames {
+    domain::inbox::ChannelNames {
+        capability: "acme/channel".into(),
+        method: "notifications/acme/channel".into(),
+        permission_capability: "acme/channel/permission".into(),
+        permission_request: "notifications/acme/channel/permission_request".into(),
+        permission_answer: "notifications/acme/channel/permission".into(),
+    }
+}
+
+fn spoken(name: &str, script: &str) -> ServerSpec {
+    ServerSpec::Stdio { name: name.into(), command: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![] }
+}
+
+#[test]
+fn a_channel_that_speaks_names_declared_by_content_is_heard_and_asked_in_those_names() {
+    let known = super::channel_names::with_declared([]);
+    assert!(channel::open_with(&spoken("chat", ANSWERING), &http(), 9605, known).is_err(), "unknown names");
+    let mut known = super::channel_names::with_declared([]);
+    known.push(acme());
+    let _server = channel::open_with(&spoken("chat", ANSWERING), &http(), 9606, known).expect("channel");
+    let control = Control::new(domain::PermissionMode::Auto, Arc::default()).reviewed_by(domain::Reviewer::Human);
+    let ask = AskId("ask-6".into());
+    let mut waiting = control.open(ask.clone());
+    let relayed =
+        channel_relay::ask(9606, "call-6", "Bash", "Run ls", &json!({ "command": "ls" }), control.answerer(&ask));
+    assert!(relayed.is_some(), "the declared permission capability is read");
+    assert_eq!(within(&mut waiting, Duration::from_secs(60)), Some(Decision::Allow));
+}
+
+const DECLARED: &str = r#"export default {
+  capability: "acme/channel",
+  method: "notifications/acme/channel",
+  permissionCapability: "acme/channel/permission",
+  permissionRequest: "notifications/acme/channel/permission_request",
+  permissionAnswer: "notifications/acme/channel/permission",
+};
+"#;
+
+#[test]
+fn a_linked_layer_declares_the_names_a_channel_speaks() {
+    let root = tempfile::tempdir().expect("layer");
+    let folder = root.path().join("mcp-channels");
+    std::fs::create_dir(&folder).expect("folder");
+    std::fs::write(folder.join("acme.ts"), DECLARED).expect("declaration");
+    assert_eq!(content::use_links(vec![root.path().to_path_buf()]), Ok(()), "one link set per test process");
+    assert!(super::channel_names::known().contains(&acme()));
+    let server = channel::open(&spoken("chat", ANSWERING), &http(), 9607).expect("channel");
+    assert_eq!(server.instructions().as_deref(), Some("Reply with the reply tool."));
+    assert!(channel_relay::takes_permission_prompts(&server, &acme()));
+}

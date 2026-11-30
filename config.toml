@@ -104,11 +104,12 @@ upload_limit_mb = "10"
 files_folder = "device-files"
 
 [mcp_channel]
-capability = "claude/channel"
-method = "notifications/claude/channel"
-permission_capability = "claude/channel/permission"
-permission_request = "notifications/claude/channel/permission_request"
-permission_answer = "notifications/claude/channel/permission"
+capability = "channel"
+method = "notifications/channel"
+permission_capability = "channel/permission"
+permission_request = "notifications/channel/permission_request"
+permission_answer = "notifications/channel/permission"
+declarations = "mcp-channels/"
 
 [mcp_server]
 route = "/mcp"

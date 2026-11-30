@@ -122,9 +122,9 @@ fn pairing_picks_the_device_that_accepts_renames_it_and_only_asked_devices_count
 #[test]
 fn pushes_reach_only_linked_devices_and_kept_state_is_per_kind() {
     let hub = Hub::new();
-    assert!(!hub.push("a", &json!({ "type": "watch" })));
+    assert!(!hub.push("a", &json!({ "type": "sign-in" })));
     hub.link(info("a", "probe"), None, outbox());
-    assert!(hub.push("a", &json!({ "type": "watch" })));
+    assert!(hub.push("a", &json!({ "type": "sign-in" })));
     hub.remember("probe", "tabs", json!({ "7": "x.test" }));
     assert_eq!(hub.recall("probe", "tabs"), json!({ "7": "x.test" }));
     assert_eq!(hub.recall("other", "tabs"), Value::Null);

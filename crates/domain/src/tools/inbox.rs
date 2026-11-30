@@ -89,13 +89,52 @@ fn attribute(value: &str) -> String {
     value.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub const CHANNEL_METHOD: &str = brand::mcp_channel::METHOD;
-pub const CHANNEL_CAPABILITY: &str = brand::mcp_channel::CAPABILITY;
-
 pub const SPOKEN_CAPABILITY: &str = "acme/channel";
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelNames {
+    pub capability: String,
+    pub method: String,
+    #[serde(default)]
+    pub permission_capability: String,
+    #[serde(default)]
+    pub permission_request: String,
+    #[serde(default)]
+    pub permission_answer: String,
+}
+
+impl ChannelNames {
+    pub fn neutral() -> Self {
+        Self {
+            capability: brand::mcp_channel::CAPABILITY.trim().to_owned(),
+            method: brand::mcp_channel::METHOD.trim().to_owned(),
+            permission_capability: brand::mcp_channel::PERMISSION_CAPABILITY.trim().to_owned(),
+            permission_request: brand::mcp_channel::PERMISSION_REQUEST.trim().to_owned(),
+            permission_answer: brand::mcp_channel::PERMISSION_ANSWER.trim().to_owned(),
+        }
+    }
+
+    pub fn usable(&self) -> bool {
+        !self.capability.trim().is_empty() && !self.method.trim().is_empty()
+    }
+
+    pub fn spoken_in(&self, capabilities: &serde_json::Value) -> bool {
+        capabilities["experimental"][self.capability.as_str()].is_object()
+    }
+
+    pub fn takes_permission(&self, capabilities: &serde_json::Value) -> bool {
+        let named = !self.permission_capability.is_empty() && !self.permission_request.is_empty();
+        named && capabilities["experimental"][self.permission_capability.as_str()].is_object()
+    }
+}
+
+pub fn spoken_by<'a>(known: &'a [ChannelNames], capabilities: &serde_json::Value) -> Option<&'a ChannelNames> {
+    known.iter().find(|names| names.spoken_in(capabilities))
+}
+
 pub fn as_configured(script: &str) -> String {
-    script.replace(SPOKEN_CAPABILITY, CHANNEL_CAPABILITY)
+    script.replace(SPOKEN_CAPABILITY, &ChannelNames::neutral().capability)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,8 +143,8 @@ pub struct Channeled {
     pub dropped: Vec<String>,
 }
 
-pub fn channel_notice(server: &str, method: &str, params: &serde_json::Value) -> Option<Channeled> {
-    if method != CHANNEL_METHOD {
+pub fn channel_notice(server: &str, names: &ChannelNames, method: &str, params: &serde_json::Value) -> Option<Channeled> {
+    if method != names.method {
         return None;
     }
     let content = params["content"].as_str().filter(|content| !content.trim().is_empty())?;
@@ -184,19 +223,21 @@ mod channel_tests {
             "content": "deploy please",
             "meta": { "chat_id": "42", "user": "ana", "bad key": "x", "9lives": "y", "_ok": "z" }
         });
-        let Channeled { notice, dropped } = channel_notice("telegram", CHANNEL_METHOD, &params).expect("notice");
+        let names = ChannelNames::neutral();
+        let Channeled { notice, dropped } = channel_notice("telegram", &names, &names.method, &params).expect("notice");
         assert_eq!(notice.source, "channel telegram");
         assert_eq!(notice.text, "deploy please");
         assert_eq!(notice.meta, [pair("_ok", "z"), pair("chat_id", "42"), pair("user", "ana")]);
         assert_eq!(dropped, ["9lives", "bad key"], "keys that are not identifiers are named, not kept");
-        assert_eq!(channel_notice("telegram", "notifications/progress", &params), None);
-        assert_eq!(channel_notice("telegram", CHANNEL_METHOD, &json!({ "content": " " })), None);
+        assert_eq!(channel_notice("telegram", &names, "notifications/progress", &params), None);
+        assert_eq!(channel_notice("telegram", &names, &names.method, &json!({ "content": " " })), None);
     }
 
     #[test]
     fn a_channel_message_reaches_the_agent_as_its_own_channel_tag() {
         let params = json!({ "content": "deploy <b>now</b>", "meta": { "user": "ana \"the\" <boss> & co" } });
-        let notice = channel_notice("tg", CHANNEL_METHOD, &params).expect("notice").notice;
+        let names = ChannelNames::neutral();
+        let notice = channel_notice("tg", &names, &names.method, &params).expect("notice").notice;
         let message = as_message(std::slice::from_ref(&notice));
         assert_eq!(
             message,
@@ -228,6 +269,29 @@ mod channel_tests {
 
     fn pair(key: &str, value: &str) -> (String, String) {
         (key.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn a_channel_speaks_the_first_known_names_its_capabilities_declare() {
+        let neutral = ChannelNames::neutral();
+        assert!(neutral.usable());
+        let other = ChannelNames {
+            capability: "acme/channel".into(),
+            method: "notifications/acme/channel".into(),
+            permission_capability: "acme/channel/permission".into(),
+            permission_request: "notifications/acme/channel/permission_request".into(),
+            permission_answer: "notifications/acme/channel/permission".into(),
+        };
+        let known = [neutral.clone(), other.clone()];
+        let theirs = json!({ "experimental": { "acme/channel": {}, "acme/channel/permission": {} } });
+        assert_eq!(spoken_by(&known, &theirs), Some(&other));
+        assert!(other.takes_permission(&theirs) && !neutral.takes_permission(&theirs));
+        let ours = json!({ "experimental": { (neutral.capability.as_str()): {} } });
+        assert_eq!(spoken_by(&known, &ours), Some(&neutral));
+        assert_eq!(spoken_by(&known, &json!({ "tools": {} })), None);
+        let params = json!({ "content": "hi" });
+        assert!(channel_notice("x", &other, &other.method, &params).is_some());
+        assert!(channel_notice("x", &neutral, &other.method, &params).is_none());
     }
 }
 

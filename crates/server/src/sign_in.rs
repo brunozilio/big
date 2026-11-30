@@ -229,7 +229,7 @@ pub async fn start(
             let returns = !sign_in.0.listens();
             let flow = opened(Waiting::Redirect { sign_in, authorization })?;
             let watched = watcher
-                .is_some_and(|(device, port)| shared.backend.devices.push(&device, &json!({ "type": "watch", "flow": flow, "url": url, "listen": port })));
+                .is_some_and(|(device, port)| shared.backend.devices.push(&device, &json!({ "type": "sign-in", "flow": flow, "url": url, "listen": port })));
             let mut answer = json!({
                 "flow": flow, "kind": "redirect", "url": url, "paste": relay.is_some(), "returns": returns, "opened": watched,
             });
@@ -363,7 +363,7 @@ fn watched(shared: &Shared, owner: &str, flow: &str, url: &str, capture: &[Strin
         return false;
     }
     let hub = &shared.backend.devices;
-    let mut message = json!({ "type": "watch", "flow": flow, "url": url, "capture": capture });
+    let mut message = json!({ "type": "sign-in", "flow": flow, "url": url, "capture": capture });
     if !rename.is_empty() {
         message["rename"] = json!(rename);
     }

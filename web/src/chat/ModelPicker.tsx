@@ -24,8 +24,9 @@ export const AI_PROVIDERS = '/settings/ai'
 
 type View = 'effort' | 'model'
 
-function shortName(name: string) {
-  return name.replace(/^Claude /, '')
+export function shortName(name: string, provider: string | undefined) {
+  const prefix = provider ? `${provider} ` : ''
+  return prefix && name.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : name
 }
 
 export function fittedEffort(levels: readonly Effort[], effort: Effort): Effort {
@@ -132,7 +133,7 @@ export function ModelPicker({
             ) : (
               <motion.span key="value" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={swap} className="flex items-center gap-1.5">
                 <ModelGlyph model={current} />
-                <span className="text-fg2">{shortName(current.name)}</span>
+                <span className="text-fg2">{shortName(current.name, names.get(current.provider))}</span>
                 {dialed && <span className="text-muted">{effortLabel(t, effort)}</span>}
               </motion.span>
             )}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import type { Connection, FormField, SignInPoll, SignInStart } from '@/api/contract'
+import type { AgentTexts } from '@/api/devices'
 import { errorText } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -147,18 +148,18 @@ export function DeviceCode({ site, start }: { site: string; start: DeviceStart }
   )
 }
 
-export function BrowserWait({ site, start, relaying, pasted, onPasted }: { site: string; start: RedirectStart; relaying?: boolean; pasted: string; onPasted: (value: string) => void }) {
+export function BrowserWait({ site, start, relaying, texts, pasted, onPasted }: { site: string; start: RedirectStart; relaying?: boolean; texts?: AgentTexts; pasted: string; onPasted: (value: string) => void }) {
   const t = useT()
   const inputId = useId()
   return (
     <Panel>
       <p className="text-sm text-fg2">{t('settings.signIn_authorize', { site })}</p>
       <OpenLink url={start.url} />
-      {(start.relay || !start.paste) && <Waiting text={relaying ? t('settings.signIn_relayConfirm') : t('settings.signIn_awaiting')} />}
+      {(start.relay || !start.paste) && <Waiting text={relaying ? (texts?.signInConfirm ?? t('settings.signIn_relayConfirm')) : t('settings.signIn_awaiting')} />}
       {start.paste && (
         <div className="space-y-1.5">
           <label htmlFor={inputId} className="block text-sm font-medium text-fg2">{t('settings.signIn_paste')}</label>
-          {start.relay && <p className="text-sm text-muted">{t('settings.signIn_relayHint')}</p>}
+          {start.relay && <p className="text-sm text-muted">{texts?.signInHint ?? t('settings.signIn_relayHint')}</p>}
           <Input id={inputId} data-paste value={pasted} onChange={(e) => onPasted(e.target.value)} placeholder="http://localhost:…/callback?code=…" className="bg-surface font-mono" />
         </div>
       )}

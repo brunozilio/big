@@ -189,7 +189,7 @@ impl Agent<'_> {
 
     fn search_tools(&self, input: &Value) -> Result<Value, String> {
         let query = input["query"].as_str().map(str::trim).filter(|query| !query.is_empty());
-        let query = query.ok_or("searchTools needs the words to look for, e.g. searchTools('slack message')")?;
+        let query = query.ok_or("searchTools needs the words to look for, e.g. searchTools('send message')")?;
         let found: Vec<Value> = self
             .found(query)?
             .into_iter()

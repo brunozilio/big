@@ -50,18 +50,18 @@ function shown() {
 describe('dispositivos', () => {
   test('lista os pareados com o estado e esquece um deles', async () => {
     const view = shown()
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome no Mac/), wait)
-    expect(view.container.textContent).toMatch(/Chrome do notebook/)
-    expect(view.container.textContent).toMatch(/browser · mac/)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Sonda da mesa/), wait)
+    expect(view.container.textContent).toMatch(/Sonda do notebook/)
+    expect(view.container.textContent).toMatch(/probe · mac/)
     const forget = view.getAllByRole('button', { name: /Esquecer|Forget|Olvidar/ })
     fireEvent.click(forget[1])
-    await waitFor(() => expect(view.container.textContent).not.toMatch(/Chrome do notebook/), wait)
+    await waitFor(() => expect(view.container.textContent).not.toMatch(/Sonda do notebook/), wait)
     expect(reached).toEqual([])
   })
 
   test('sem um agente na página o código e o endereço aparecem para digitar no dispositivo', async () => {
     const view = shown()
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome no Mac/), wait)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Sonda da mesa/), wait)
     fireEvent.click(view.getByRole('button', { name: /Parear dispositivo|Pair a device|Vincular dispositivo/ }))
     await waitFor(() => expect(view.container.textContent).toMatch(/DEMO-4821/), wait)
     expect(reached).toEqual([])
@@ -70,7 +70,7 @@ describe('dispositivos', () => {
   test('com um agente na página o pareamento vai direto e a recusa é dita', async () => {
     const stop = agent((offer) => (offer.code === 'DEMO-4821' ? { ok: true } : { ok: false }))
     const view = shown()
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome no Mac/), wait)
+    await waitFor(() => expect(view.container.textContent).toMatch(/Sonda da mesa/), wait)
     fireEvent.click(view.getByRole('button', { name: /Parear dispositivo|Pair a device|Vincular dispositivo/ }))
     await waitFor(() => expect(view.container.textContent).toMatch(/Dispositivo pareado|Device paired|Dispositivo vinculado/), wait)
     stop()

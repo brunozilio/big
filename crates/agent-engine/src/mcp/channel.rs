@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use domain::channel_relay::permission_answer;
-use domain::inbox::{CHANNEL_CAPABILITY, Channeled, channel_notice};
+use domain::inbox::{ChannelNames, Channeled, channel_notice, spoken_by};
 use domain::mcp::{LocalMcp, McpEndpoint};
 use serde_json::{Value, json};
 
@@ -14,17 +14,35 @@ use crate::tools::inbox;
 const OPEN_WAIT: Duration = Duration::from_secs(30);
 
 pub fn open(spec: &ServerSpec, http: &Arc<dyn Http>, client: u64) -> Result<Arc<McpServer>, String> {
-    let name = spec.name().to_owned();
-    let listener: Listener = Arc::new(move |method, params| {
-        if let Some(Channeled { notice, dropped }) = channel_notice(&name, method, params) {
+    open_with(spec, http, client, super::channel_names::known())
+}
+
+fn heard(name: &str, known: &[ChannelNames], client: u64, method: &str, params: &Value) {
+    for names in known {
+        if let Some(Channeled { notice, dropped }) = channel_notice(name, names, method, params) {
             if !dropped.is_empty() {
                 tracing::warn!(channel = %name, ?dropped, "[channel] meta keys must be identifiers; these were left out");
             }
             inbox::push(client, notice);
-        } else if let Some(relayed) = permission_answer(method, params) {
-            super::channel_relay::answered(client, &name, relayed);
+            return;
         }
-    });
+        if let Some(relayed) = permission_answer(names, method, params) {
+            super::channel_relay::answered(client, name, relayed);
+            return;
+        }
+    }
+}
+
+pub fn open_with(
+    spec: &ServerSpec,
+    http: &Arc<dyn Http>,
+    client: u64,
+    known: Vec<ChannelNames>,
+) -> Result<Arc<McpServer>, String> {
+    let name = spec.name().to_owned();
+    let known = Arc::new(known);
+    let listening = Arc::clone(&known);
+    let listener: Listener = Arc::new(move |method, params| heard(&name, &listening, client, method, params));
     let given_up = platform::Stop::new();
     let (opened, waiting) = crossbeam_channel::bounded::<()>(1);
     let server = std::thread::scope(|scope| {
@@ -46,12 +64,12 @@ pub fn open(spec: &ServerSpec, http: &Arc<dyn Http>, client: u64) -> Result<Arc<
             error.to_string()
         }
     })?;
-    let declared = server.capabilities()["experimental"][CHANNEL_CAPABILITY].is_object();
-    if !declared {
-        return Err(format!("{} is not a channel (it does not declare {CHANNEL_CAPABILITY})", spec.name()));
-    }
+    let Some(names) = spoken_by(&known, &server.capabilities()).cloned() else {
+        let named: Vec<&str> = known.iter().map(|names| names.capability.as_str()).collect();
+        return Err(format!("{} is not a channel (it declares none of {})", spec.name(), named.join(", ")));
+    };
     let server = Arc::new(server);
-    super::channel_relay::register(client, &server);
+    super::channel_relay::register(client, &server, names);
     Ok(server)
 }
 
@@ -138,7 +156,8 @@ done
 
         let bridge = Bridge(Arc::clone(&server));
         let hello = bridge.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
-        assert!(hello.expect("answer")["result"]["capabilities"]["experimental"][domain::inbox::CHANNEL_CAPABILITY].is_object());
+        let neutral = ChannelNames::neutral();
+        assert!(hello.expect("answer")["result"]["capabilities"]["experimental"][neutral.capability.as_str()].is_object());
         let call = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "reply" } });
         let replied = bridge.handle(&call).expect("answer");
         assert_eq!(replied["id"], 9, "the run's own id comes back");

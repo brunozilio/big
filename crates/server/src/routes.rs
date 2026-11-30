@@ -119,7 +119,7 @@ fn api() -> Router<Ctx> {
         .route(crate::devices::CLAIM, post(crate::devices::claim))
         .route(crate::devices::STREAM, get(crate::devices::stream))
         .route(crate::devices::REPLY, post(crate::devices::answer))
-        .route(crate::devices::LOOPBACK, post(crate::devices::loopback))
+        .route(crate::devices::SIGN_IN, post(crate::devices::sign_in))
         .route(crate::devices::DEVICE, delete(crate::devices::forget))
         .route(crate::mcp::route(), post(crate::mcp::post).get(crate::mcp::other).delete(crate::mcp::ended))
         .route("/api/admin/audit", get(crate::audit::list))

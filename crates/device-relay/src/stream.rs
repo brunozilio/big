@@ -75,7 +75,7 @@ pub fn reply(hub: &Hub, device: &str, text: &str) {
         }
         "paired" => hub.paired(id, device, message["name"].as_str().unwrap_or_default()),
         "rename" => hub.rename(device, message["name"].as_str().unwrap_or_default()),
-        "captured" => {
+        "sign-in-result" => {
             if let Some(flow) = message["flow"].as_str() {
                 hub.captured(
                     flow,
@@ -113,9 +113,9 @@ mod tests {
     async fn a_stream_carries_pushes_and_a_second_stream_of_the_same_device_ends_the_first() {
         let hub = Hub::new();
         let mut first = Box::pin(open(&hub, info(), Some("ana".into())));
-        assert!(hub.push("d1", &json!({ "type": "watch" })));
+        assert!(hub.push("d1", &json!({ "type": "sign-in" })));
         let pushed: Value = serde_json::from_str(&first.next().await.unwrap_or_default()).unwrap_or_default();
-        assert_eq!(pushed["type"], "watch");
+        assert_eq!(pushed["type"], "sign-in");
         assert_eq!(hub.owned_by("ana").len(), 1);
         let second = Box::pin(open(&hub, info(), Some("ana".into())));
         while let Some(left) = first.next().await {
@@ -140,7 +140,7 @@ mod tests {
         let answer = hub.call("d1", json!({ "type": "call" }), Duration::from_secs(5));
         worker.join().unwrap_or_default();
         assert_eq!(answer, Err("boom".to_owned()));
-        reply(&hub, "d1", &json!({ "type": "captured", "flow": "f", "status": 200 }).to_string());
+        reply(&hub, "d1", &json!({ "type": "sign-in-result", "flow": "f", "status": 200 }).to_string());
         assert_eq!(hub.take_captured("f").map(|found| found["status"].clone()), Some(json!(200)));
         reply(&hub, "d1", r#"{"type":"rename","name":"Desk"}"#);
         assert_eq!(hub.devices()[0].name, "Desk");
