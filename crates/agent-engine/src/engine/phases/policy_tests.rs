@@ -16,7 +16,7 @@ fn request() -> PromptRequest {
 
 type Reads = fn(&Policy) -> bool;
 
-const SWITCHES: [(&str, Reads); 16] = [
+const SWITCHES: [(brand::live::Setting, Reads); 16] = [
     (flags::WEB_LINKS, |policy| policy.web.links),
     (flags::WEB_SMALL_PAGES_DIRECT, |policy| policy.web.small_pages_direct),
     (flags::WEB_FORMATS, |policy| policy.web.formats),
@@ -39,7 +39,7 @@ const SWITCHES: [(&str, Reads); 16] = [
 fn every_switch_follows_its_flag_in_the_config() {
     let policy = policy();
     for (flag, reads) in SWITCHES {
-        assert_eq!(reads(&policy), on(flag));
+        assert_eq!(reads(&policy), on(flag.get()));
     }
     assert_eq!(policy.web, domain::web_reading::WebReading::configured());
 }
@@ -57,7 +57,7 @@ fn secrets_are_read_from_the_folder_s_env_files_while_redaction_is_on() {
     std::fs::write(dir.path().join(".env"), "TOKEN=s3cr3t-value-123456\n").expect("env");
     let said = "the token is s3cr3t-value-123456";
     let redacting = flagged(&Settings::default(), dir.path(), &Arc::default());
-    assert_eq!(redacting.redacted(said).contains("s3cr3t-value-123456"), !on(flags::REDACT_SECRETS));
+    assert_eq!(redacting.redacted(said).contains("s3cr3t-value-123456"), !on(flags::REDACT_SECRETS.get()));
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_budget_is_kept_only_while_its_flag_is_on() {
         domain::billing::Cost::priced(Some(0.5), domain::billing::Basis::Api),
     )];
     let kept = budgets(&request);
-    assert_eq!(kept, if on(flags::BUDGET) { request.policy.budgets.clone() } else { Vec::new() });
+    assert_eq!(kept, if on(flags::BUDGET.get()) { request.policy.budgets.clone() } else { Vec::new() });
 }
 
 fn anchor() -> Memory {
@@ -113,7 +113,7 @@ fn anchored_memories_need_the_brief_to_ask_and_the_flag_to_be_on() {
     let mut request = request();
     let brief = |anchors| MemoryBrief { anchors, anchored: vec![anchor()], ..MemoryBrief::default() };
     request.host.memory = Some(brief(true));
-    let expected = if on(flags::MEMORY_ANCHORS) { vec![anchor()] } else { Vec::new() };
+    let expected = if on(flags::MEMORY_ANCHORS.get()) { vec![anchor()] } else { Vec::new() };
     assert_eq!(anchored(&request), expected);
     request.host.memory = Some(brief(false));
     assert_eq!(anchored(&request), []);

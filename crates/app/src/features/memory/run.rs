@@ -14,7 +14,7 @@ pub fn prepare(context: &Context<'_>, run: RunId, request: PromptRequest) -> (Pr
         return (request, None);
     }
     let memories = super::of(context.services);
-    let wanted = domain::features::on(brand::features::MEMORY_SEARCH);
+    let wanted = domain::features::on(brand::features::MEMORY_SEARCH.get());
     let mut request = memories.brief(run, &request, wanted);
     let surface = super::gate::surface_of(&request);
     let host = &mut request.host;

@@ -199,7 +199,7 @@ fn prepare(shared: &Shared, item: &ItemId, command: &Command) -> crate::error::R
 
 async fn once(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Value, Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
-    let key = format!("{}:{}", brand::connectors::MARKER, launch.key);
+    let key = format!("{}:{}", brand::connectors::MARKER.get(), launch.key);
     let owner = crate::owners::of(&shared.store, &state);
     let charged = Attribution::of_step(launch.key.item.clone(), launch.key.step.clone(), Origin::Step);
     let language = crate::agent::language_of(shared, &state.input);

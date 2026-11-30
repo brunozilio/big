@@ -37,11 +37,11 @@ async fn shared_world() -> World {
 }
 
 fn member() -> String {
-    brand::access::DEFAULT_ROLE.to_owned()
+    brand::access::DEFAULT_ROLE.get().to_owned()
 }
 
 fn author() -> String {
-    brand::roles::PAIRS
+    brand::section("roles")
         .iter()
         .find(|(_, grants)| grants.contains("author") && !grants.contains("admin"))
         .map(|(name, _)| (*name).to_owned())

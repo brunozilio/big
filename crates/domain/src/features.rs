@@ -8,7 +8,7 @@ mod tests {
 
     use super::*;
 
-    const ALL: [&str; 22] = [
+    const ALL: [brand::live::Setting; 22] = [
         flags::REDACT_SECRETS,
         flags::BUDGET,
         flags::ESCALATION,

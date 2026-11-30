@@ -88,8 +88,9 @@ impl Connectors {
         *self.entries.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn reload(&self, providers: Vec<Arc<dyn Provider>>) -> usize {
-        let fresh = Connectors::entries_of(providers);
+    pub fn reload(&self) -> usize {
+        let former: Vec<Arc<dyn Provider>> = self.listed().iter().map(|entry| Arc::clone(&entry.provider)).collect();
+        let fresh = Connectors::entries_of(crate::scripted::discover_again(&former));
         *self.entries.write().unwrap_or_else(PoisonError::into_inner) = fresh;
         fresh.len()
     }

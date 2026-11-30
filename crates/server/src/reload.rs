@@ -9,18 +9,27 @@ use crate::state::Ctx;
 pub const LINKS_FOLDER: &str = "links";
 const SKIPPED: [&str; 2] = ["node_modules", "target"];
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Reloaded {
     pub links: usize,
     pub providers: usize,
     pub connectors: usize,
     pub models: usize,
+    pub changed: Vec<String>,
+    pub restart: Vec<String>,
 }
 
 pub fn reload(backend: &Backend) -> Reloaded {
+    let settings = orchestrator::linked::configure().unwrap_or_else(|error| {
+        tracing::warn!(%error, "the configuration stays as it was");
+        brand::live::Changed::default()
+    });
     let links = orchestrator::linked::relink(&backend.data.join(LINKS_FOLDER));
     let providers = app::reload_providers();
-    let connectors = backend.connectors.reload(connectors::providers::all());
+    let connectors = backend.connectors.reload();
+    if let Err(error) = backend.orchestrator.refresh() {
+        tracing::warn!(%error, "the workflows stay as they were");
+    }
     let models = match backend.client.models() {
         Ok(models) => {
             let count = models.len();
@@ -34,7 +43,8 @@ pub fn reload(backend: &Backend) -> Reloaded {
             0
         }
     };
-    let reloaded = Reloaded { links, providers, connectors, models };
+    let (changed, restart) = (settings.applied, settings.restart);
+    let reloaded = Reloaded { links, providers, connectors, models, changed, restart };
     tracing::info!(?reloaded, "the content was loaded again");
     reloaded
 }
@@ -82,8 +92,12 @@ pub fn fingerprint(roots: &[PathBuf], files: &[PathBuf]) -> Fingerprint {
     print
 }
 
-fn watched(data: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    orchestrator::linked::watched(&data.join(LINKS_FOLDER))
+fn watched(data: &Path, repo: Option<&Path>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut roots, files) = orchestrator::linked::watched(&data.join(LINKS_FOLDER));
+    for folder in ["workflows", "agents"] {
+        roots.extend(repo.map(|repo| repo.join(brand::DIR).join(folder)));
+    }
+    (roots, files)
 }
 
 fn every() -> Option<Duration> {
@@ -94,24 +108,15 @@ fn every() -> Option<Duration> {
 pub async fn watch_loop(ctx: Ctx) {
     let Some(every) = every() else { return };
     let data = ctx.backend.data.clone();
-    let printed = move |data: PathBuf| {
-        let (roots, files) = watched(&data);
+    let repo = ctx.backend.orchestrator.directory();
+    let printed = move || {
+        let (roots, files) = watched(&data, repo.as_deref());
         fingerprint(&roots, &files)
     };
-    let mut last = tokio::task::spawn_blocking({
-        let data = data.clone();
-        move || printed(data)
-    })
-    .await
-    .unwrap_or_default();
+    let mut last = tokio::task::spawn_blocking(printed.clone()).await.unwrap_or_default();
     loop {
         tokio::time::sleep(every).await;
-        let now = tokio::task::spawn_blocking({
-            let data = data.clone();
-            move || printed(data)
-        })
-        .await
-        .unwrap_or(last);
+        let now = tokio::task::spawn_blocking(printed.clone()).await.unwrap_or(last);
         if now == last {
             continue;
         }

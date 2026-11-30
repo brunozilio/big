@@ -27,8 +27,8 @@ impl Schedules {
         let seconds = |text: &str, fallback: u64| text.trim().parse().unwrap_or(fallback);
         Schedules {
             enabled: true,
-            tick: Duration::from_secs(seconds(brand::workflow::SCHEDULE_TICK_SECONDS, 30).max(1)),
-            window: Duration::from_secs(seconds(brand::workflow::SCHEDULE_CATCH_UP_MINUTES, 360) * 60),
+            tick: Duration::from_secs(seconds(brand::workflow::SCHEDULE_TICK_SECONDS.get(), 30).max(1)),
+            window: Duration::from_secs(seconds(brand::workflow::SCHEDULE_CATCH_UP_MINUTES.get(), 360) * 60),
         }
     }
 }

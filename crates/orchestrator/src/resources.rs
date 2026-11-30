@@ -29,7 +29,7 @@ pub struct Resources {
     chain: Vec<String>,
     user: Option<PathBuf>,
     builtin: Builtin,
-    listed: Vec<String>,
+    listed: Option<Vec<String>>,
 }
 
 pub const FACTORIES: &str = "factories";
@@ -48,14 +48,13 @@ impl Resources {
     pub fn standard(repo: Option<&Path>) -> Resources {
         content::install_once();
         let builtin: Builtin = Arc::new(content::builtin_text);
-        let listed = content::builtin_files("").into_iter().map(|(path, _)| path.to_owned()).collect();
-        Resources::new(repo.map(|repo| repo.join(brand::DIR)), content::home(), builtin).listing(listed)
+        Resources { listed: None, ..Resources::new(repo.map(|repo| repo.join(brand::DIR)), content::home(), builtin) }
     }
 
     pub fn new(repo_dir: Option<PathBuf>, user_dir: Option<PathBuf>, builtin: Builtin) -> Resources {
         let repos: Vec<PathBuf> = repo_dir.into_iter().collect();
         let (layers, chain) = layered(&repos, user_dir.as_deref());
-        Resources { layers, chain, user: user_dir, builtin, listed: Vec::new() }
+        Resources { layers, chain, user: user_dir, builtin, listed: Some(Vec::new()) }
     }
 
     #[must_use]
@@ -96,8 +95,15 @@ impl Resources {
 
     #[must_use]
     pub fn listing(mut self, builtin_paths: Vec<String>) -> Resources {
-        self.listed = builtin_paths;
+        self.listed = Some(builtin_paths);
         self
+    }
+
+    fn shipped(&self) -> Vec<String> {
+        match &self.listed {
+            Some(listed) => listed.clone(),
+            None => content::paths().into_iter().map(str::to_owned).collect(),
+        }
     }
 
     pub fn workflows(&self) -> Vec<String> {
@@ -114,7 +120,7 @@ impl Resources {
                 add(&entry.file_name().to_string_lossy());
             }
         }
-        self.listed.iter().filter_map(|path| path.strip_prefix("workflows/")).for_each(&mut add);
+        self.shipped().iter().filter_map(|path| path.strip_prefix("workflows/")).for_each(&mut add);
         names
     }
 
@@ -131,7 +137,7 @@ impl Resources {
                 add(&entry.file_name().to_string_lossy());
             }
         }
-        for path in self.listed.iter().filter_map(|path| path.strip_prefix("skills/")) {
+        for path in self.shipped().iter().filter_map(|path| path.strip_prefix("skills/")) {
             if let Some((name, _)) = path.split_once('/') {
                 add(name);
             }

@@ -45,7 +45,7 @@ enum Internal {
     #[command(name = server::GIT_CREDENTIAL_COMMAND, hide = true, about = "Answer git with an agent's repository credentials")]
     GitCredential(git_credential::Args),
     #[command(
-        name = brand::mcp_server::COMMAND,
+        name = brand::mcp_server::COMMAND.get(),
         about = "Serve the MCP resources the content declares (memory, connectors, devices…) on stdin/stdout, for another agent to use"
     )]
     Mcp(mcp::Args),
@@ -63,10 +63,13 @@ enum Internal {
 
 fn main() -> ExitCode {
     let root = std::env::current_dir().unwrap_or_default();
+    if let Err(error) = content::config::texts().map(|texts| brand::live::load(&texts)) {
+        eprintln!("{brand_command}: {error}", brand_command = brand::COMMAND);
+    }
     if let Ok(data) = data_dir() {
         link::load(&data);
     }
-    let found = discovered::discover(&discovered::roots(brand::commands::DIRS, &root));
+    let found = discovered::discover(&discovered::roots(brand::commands::DIRS.get(), &root));
     let matches = discovered::injected(Cli::command(), &found).get_matches();
     if let Some((command, given)) = discovered::chosen(&found, &matches) {
         let args = given.get_many::<OsString>(discovered::ARGS).map(|args| args.cloned().collect()).unwrap_or_default();
@@ -133,6 +136,7 @@ fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
     let listener = server::bind(port).map_err(|error| format!("could not listen on 127.0.0.1: {error}"))?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
     let url = format!("http://{address}/");
+    server::cli_token(&data).map_err(|error| format!("{}: {error}", data.display()))?;
     if let Some(held) = &held {
         held.announce(&url).map_err(|error| error.to_string())?;
     }
@@ -227,9 +231,9 @@ mod tests {
 
     #[test]
     fn the_mcp_command_takes_the_resources_to_serve() {
-        let cli = Cli::parse_from([brand::COMMAND, brand::mcp_server::COMMAND, "memory", "connectors", "--project", "/repo"]);
+        let cli = Cli::parse_from([brand::COMMAND, brand::mcp_server::COMMAND.get(), "memory", "connectors", "--project", "/repo"]);
         assert!(matches!(cli.command, Some(Internal::Mcp(_))));
-        assert!(Cli::try_parse_from([brand::COMMAND, brand::mcp_server::COMMAND]).is_err());
+        assert!(Cli::try_parse_from([brand::COMMAND, brand::mcp_server::COMMAND.get()]).is_err());
     }
 
     #[test]

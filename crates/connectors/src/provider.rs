@@ -103,6 +103,10 @@ pub trait SecretSource: Send + Sync + std::fmt::Debug {
 pub trait Provider: Send + Sync + std::fmt::Debug {
     fn descriptor(&self) -> ProviderDescriptor;
 
+    fn entry(&self) -> &str {
+        ""
+    }
+
     async fn call(
         &self,
         http: &dyn Http,

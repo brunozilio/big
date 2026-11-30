@@ -98,6 +98,7 @@ struct Declared {
 
 #[derive(Debug)]
 pub struct ScriptedProvider {
+    entry: String,
     script: Script,
     functions: Vec<String>,
     id: &'static str,
@@ -205,6 +206,7 @@ impl ScriptedProvider {
         let functions = script.exported(local);
         let label = if declared.label.is_empty() { declared.name.clone() } else { declared.label.clone() };
         Ok(ScriptedProvider {
+            entry: entry.to_owned(),
             script,
             functions,
             id: intern(&declared.id),
@@ -315,6 +317,10 @@ impl ScriptedProvider {
 }
 
 impl ScriptedProvider {
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
     pub fn retire(&self) {
         self.workers.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
@@ -329,6 +335,10 @@ pub fn discover_in(root: Option<&std::path::Path>) -> Vec<ScriptedProvider> {
 }
 
 pub fn discover_with(root: Option<&std::path::Path>, given: Given) -> Vec<ScriptedProvider> {
+    attempted(root, given).0
+}
+
+pub fn attempted(root: Option<&std::path::Path>, given: Given) -> (Vec<ScriptedProvider>, Vec<String>) {
     let entries = content::listed_in(root, FOLDER);
     let entries = entries.iter().filter(|path| {
         path.strip_prefix(FOLDER)
@@ -338,14 +348,18 @@ pub fn discover_with(root: Option<&std::path::Path>, given: Given) -> Vec<Script
     let entries: Vec<&String> = entries.collect();
     let loaded = platform::parallel::ordered(&entries, |entry| ScriptedProvider::load_with(root, entry, given));
     let mut found: Vec<ScriptedProvider> = Vec::new();
+    let mut failed = Vec::new();
     for (entry, loaded) in entries.into_iter().zip(loaded) {
         match loaded {
             Ok(provider) if found.iter().all(|known| known.id != provider.id) => found.push(provider),
             Ok(provider) => tracing::error!(entry, id = provider.id, "a provider repeats another's id"),
-            Err(error) => tracing::error!(%error, entry, "a provider could not be loaded"),
+            Err(error) => {
+                tracing::error!(%error, entry, "a provider could not be loaded");
+                failed.push(entry.clone());
+            }
         }
     }
-    found
+    (found, failed)
 }
 
 impl Provider for ScriptedProvider {

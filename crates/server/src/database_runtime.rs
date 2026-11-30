@@ -15,7 +15,7 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 pub fn configured_database() -> bool {
-    configured(brand::database::URL).is_some() || configured(brand::database::URL_FILE).is_some()
+    configured(brand::database::URL.get()).is_some() || configured(brand::database::URL_FILE.get()).is_some()
 }
 
 pub type Reach = Arc<dyn Fn() -> Result<Arc<dyn Http>, String> + Send + Sync>;
@@ -82,14 +82,14 @@ pub fn read_with(provider: Arc<dyn Provider>, reference: String, field: String, 
 }
 
 fn reached() -> Result<Arc<dyn Http>, String> {
-    let http = ReqwestHttp::blocking(brand::database::PASSWORD_BLOCKED).map_err(|error| error.message)?;
+    let http = ReqwestHttp::blocking(brand::database::PASSWORD_BLOCKED.get()).map_err(|error| error.message)?;
     Ok(Arc::new(http))
 }
 
 fn password(providers: &[Arc<dyn Provider>]) -> Result<Option<database::Password>, String> {
-    let Some(file) = configured(brand::database::PASSWORD_SECRET_FILE) else { return Ok(None) };
+    let Some(file) = configured(brand::database::PASSWORD_SECRET_FILE.get()) else { return Ok(None) };
     let reference = read(&file)?;
-    let provider = chosen(configured(brand::database::PASSWORD_CONNECTOR), &reference, providers)
+    let provider = chosen(configured(brand::database::PASSWORD_CONNECTOR.get()), &reference, providers)
         .map_err(|error| format!("{file}: {error}"))?;
     let field = brand::database::PASSWORD_FIELD.trim().to_owned();
     Ok(Some(read_with(provider, reference, field, Arc::new(reached))))
@@ -111,8 +111,8 @@ fn url_in(direct: &str, file: &str) -> Result<String, String> {
 }
 
 pub fn connect(providers: &[Arc<dyn Provider>]) -> Result<Database, String> {
-    let url = url_in(brand::database::URL, brand::database::URL_FILE)?;
-    let target = Target { url, ca_file: configured(brand::database::CA_FILE).unwrap_or_default() };
+    let url = url_in(brand::database::URL.get(), brand::database::URL_FILE.get())?;
+    let target = Target { url, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
     opened(&target, password(providers)?)
 }
 
@@ -188,7 +188,7 @@ mod tests {
         crate::coordination::keep_turn(Arc::clone(&store), old, move || {
             seen.store(true, std::sync::atomic::Ordering::SeqCst)
         });
-        let new = database::Lease::new(brand::coordination::NAME, "new", 15);
+        let new = database::Lease::new(brand::coordination::NAME.get(), "new", 15);
         let waited =
             tokio::time::timeout(std::time::Duration::from_secs(20), crate::coordination::take_turn(&store, &new))
                 .await;

@@ -41,7 +41,7 @@ pub fn system_secrets() -> Arc<dyn SecretStore> {
     static STORE: std::sync::OnceLock<Arc<dyn SecretStore>> = std::sync::OnceLock::new();
     Arc::clone(STORE.get_or_init(|| {
         let keychain = platform::keychain::SystemKeychain::new(brand::NAME);
-        let keeper = system_keeper(Some(brand::secrets::BACKEND), &keychain);
+        let keeper = system_keeper(Some(brand::secrets::BACKEND.get()), &keychain);
         let dir = crate::DataRoot::system().secrets();
         match brand::secrets::KEY_FILE.trim() {
             "" => kept_in(dir.as_deref(), keeper),

@@ -57,7 +57,7 @@ impl Keys {
     pub fn configured() -> Keys {
         static KEYS: OnceLock<Keys> = OnceLock::new();
         *KEYS.get_or_init(|| {
-            Keys::read(brand::traces::CAPTURE_USAGE, brand::traces::CAPTURE_CONTENT, brand::traces::CAPTURE_PROMPTS)
+            Keys::read(brand::traces::CAPTURE_USAGE.get(), brand::traces::CAPTURE_CONTENT.get(), brand::traces::CAPTURE_PROMPTS.get())
         })
     }
 

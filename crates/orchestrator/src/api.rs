@@ -107,6 +107,10 @@ impl Orchestrator {
         }
     }
 
+    pub fn refresh(&self) -> Result<()> {
+        self.shared.refresh_scripts()
+    }
+
     pub fn watch(&self, watch: crate::config::Watch) {
         let _ = self.shared.config.watch.set(watch);
     }
@@ -301,6 +305,7 @@ impl Orchestrator {
 
     pub async fn rerun(&self, id: &ItemId) -> Result<()> {
         let item = self.shared.item(id)?;
+        self.shared.unpin(id);
         self.shared.forget_script(&item.workflow);
         if item.is_ended() {
             let first = item.steps.first().map(|run| run.id.clone()).ok_or_else(|| Error::Ended(id.to_string()))?;
@@ -482,7 +487,7 @@ impl Orchestrator {
     }
 
     pub fn default_workflow(&self, within: &Value) -> Option<String> {
-        defaults::pick(&self.declaring(within, |shape| shape["default"] == true), brand::workflow::DEFAULT)
+        defaults::pick(&self.declaring(within, |shape| shape["default"] == true), brand::workflow::DEFAULT.get())
     }
 
     pub fn grouping_workflow(&self, within: &Value) -> Option<String> {

@@ -18,10 +18,10 @@ impl Settings {
     pub fn configured(data: &std::path::Path) -> Self {
         let number = |text: &str, default: u64| text.trim().parse().unwrap_or(default);
         Self {
-            call: std::time::Duration::from_secs(number(brand::relay::CALL_SECONDS, 150)),
-            pairing: std::time::Duration::from_secs(number(brand::relay::PAIRING_SECONDS, 120)),
-            upload_limit: number(brand::relay::UPLOAD_LIMIT_MB, 10) * 1024 * 1024,
-            files: data.join(brand::relay::FILES_FOLDER),
+            call: std::time::Duration::from_secs(number(brand::relay::CALL_SECONDS.get(), 150)),
+            pairing: std::time::Duration::from_secs(number(brand::relay::PAIRING_SECONDS.get(), 120)),
+            upload_limit: number(brand::relay::UPLOAD_LIMIT_MB.get(), 10) * 1024 * 1024,
+            files: data.join(brand::relay::FILES_FOLDER.get()),
         }
     }
 }

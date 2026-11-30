@@ -75,6 +75,6 @@ fn a_project_s_settings_cannot_turn_anchors_off() {
     let off = json!({ "features": { "experimental-memory-anchors": false } });
     std::fs::write(dir.path().join(concat!(brand::dir!(), "/settings.json")), off.to_string()).expect("settings");
 
-    let configured = domain::features::on(brand::features::MEMORY_ANCHORS);
+    let configured = domain::features::on(brand::features::MEMORY_ANCHORS.get());
     assert_eq!(run_in(dir, true).contains("Keep defaultRetryMax"), configured);
 }

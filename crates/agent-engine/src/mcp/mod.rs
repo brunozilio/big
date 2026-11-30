@@ -185,7 +185,7 @@ impl McpServer {
 
     pub fn initialize_stopped(&self, stop: &platform::Stop) -> Result<(), McpError> {
         let client =
-            json!({ "name": brand::connectors::MCP_CLIENT_NAME, "version": brand::connectors::MCP_CLIENT_VERSION });
+            json!({ "name": brand::connectors::MCP_CLIENT_NAME.get(), "version": brand::connectors::MCP_CLIENT_VERSION.get() });
         let started = std::time::Instant::now();
         let answer = self.rpc_stopped(
             "initialize",

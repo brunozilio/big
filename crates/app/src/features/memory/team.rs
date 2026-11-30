@@ -15,7 +15,7 @@ pub fn load(gate: &Scope, redactor: &Redactor) -> Vec<Memory> {
 }
 
 pub fn load_in(project: &Path, redactor: &Redactor) -> Vec<Memory> {
-    if !on(flags::TEAM_MEMORY) {
+    if !on(flags::TEAM_MEMORY.get()) {
         return Vec::new();
     }
     let mut files: Vec<PathBuf> = std::fs::read_dir(folder(project))

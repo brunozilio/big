@@ -158,7 +158,7 @@ async fn live(
 }
 
 fn chosen_folder() -> Option<PathBuf> {
-    Some(PathBuf::from(brand::server::ASSETS_DIR)).filter(|folder| folder.join("index.html").is_file())
+    Some(PathBuf::from(brand::server::ASSETS_DIR.get())).filter(|folder| folder.join("index.html").is_file())
 }
 
 fn from_folder(api: Router<Ctx>, dist: &Path) -> Router<Ctx> {

@@ -6,10 +6,13 @@ type Found = &'static [&'static crate::scripted::ScriptedProvider];
 
 static FOUND: std::sync::RwLock<Option<Found>> = std::sync::RwLock::new(None);
 
-fn discovered() -> Found {
-    let found: Vec<&'static crate::scripted::ScriptedProvider> =
-        crate::scripted::discover().into_iter().map(|provider| &*Box::leak(Box::new(provider))).collect();
-    Box::leak(found.into_boxed_slice())
+fn discovered(former: Found) -> Found {
+    let (found, failed) = crate::scripted::attempted(content::folder().as_deref(), &content::config::read);
+    let mut kept: Vec<&'static crate::scripted::ScriptedProvider> =
+        found.into_iter().map(|provider| &*Box::leak(Box::new(provider))).collect();
+    let still = former.iter().filter(|known| failed.iter().any(|entry| entry == known.entry()));
+    kept.extend(still.copied());
+    Box::leak(kept.into_boxed_slice())
 }
 
 fn loaded() -> Found {
@@ -17,7 +20,7 @@ fn loaded() -> Found {
         return found;
     }
     let mut held = FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    held.get_or_insert_with(discovered)
+    held.get_or_insert_with(|| discovered(&[]))
 }
 
 pub fn builtin() -> Vec<&'static dyn Provider> {
@@ -25,9 +28,11 @@ pub fn builtin() -> Vec<&'static dyn Provider> {
 }
 
 pub fn reload() -> usize {
-    let fresh = discovered();
-    let former = FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner).replace(fresh);
-    for provider in former.into_iter().flatten() {
+    let former = FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner).unwrap_or(&[]);
+    let fresh = discovered(former);
+    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fresh);
+    let gone = former.iter().filter(|known| !fresh.iter().any(|kept| std::ptr::eq(*kept, **known)));
+    for provider in gone {
         provider.retire();
     }
     fresh.len()
@@ -161,6 +166,25 @@ export function provider() { return { id: "second-sub", name: "Second", rank: 20
         let _ = std::fs::remove_dir_all(&base);
         assert_eq!(ids, ["first-sub", "second-sub"]);
         assert_eq!(priced, Some(false), "a linked provider imports the SDK and its own folder's files");
+    }
+
+    #[test]
+    fn a_provider_that_stops_loading_keeps_its_last_version_until_it_loads_again_or_leaves() {
+        let base = std::env::temp_dir().join(format!("reloaded-providers-{}", uuid::Uuid::new_v4()));
+        let named = |name: &str| format!(r#"export function provider() {{ return {{ id: "kept-sub", name: "{name}", rank: 10, slot: "0x1" }}; }}"#);
+        let path = "only/providers/kept/index.ts";
+        write(&base, path, &named("One"));
+        assert_eq!(content::use_links(vec![base.join("only")]), Ok(()));
+        let shown = || name(ModelProvider::new("kept-sub"));
+        assert_eq!(shown(), "One");
+        write(&base, path, "export function provider( {");
+        assert_eq!((reload(), shown()), (1, "One".to_owned()));
+        write(&base, path, &named("Two"));
+        assert_eq!((reload(), shown()), (1, "Two".to_owned()));
+        let _ = std::fs::remove_dir_all(base.join("only/providers"));
+        assert_eq!(content::relink(vec![base.join("only")]), 1);
+        assert_eq!(reload(), 0);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

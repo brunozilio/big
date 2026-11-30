@@ -177,7 +177,7 @@ impl ConnectorTools {
         let Ok(key) = crate::attachments::random_id() else {
             return text_result("No idempotency key could be made.", true);
         };
-        let key = format!("{}:{key}", brand::connectors::MARKER);
+        let key = format!("{}:{key}", brand::connectors::MARKER.get());
         let record = &tool.record;
         let connection = connection(record);
         let charged = domain::origin::Attribution::default();

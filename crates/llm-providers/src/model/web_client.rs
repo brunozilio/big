@@ -4,7 +4,7 @@ use std::sync::Arc;
 use domain::site::is_private_address;
 
 pub fn network() -> &'static platform::network::Settings {
-    platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::network::PAIRS))
+    platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::section("network")))
 }
 
 pub fn proxied() -> bool {

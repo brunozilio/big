@@ -74,7 +74,7 @@ fn number(text: &str) -> u64 {
 }
 
 fn configured(data: &Path) -> Rules {
-    let section = &brand::isolation::PAIRS;
+    let section = brand::section("isolation");
     let value = |key: &str| section.iter().find(|(name, _)| *name == key).map_or("", |(_, value)| *value);
     let homes = Path::new(value("homes").trim());
     let mebibytes = |key: &str| number(value(key)).saturating_mul(1 << 20);

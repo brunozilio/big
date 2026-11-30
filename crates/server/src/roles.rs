@@ -99,12 +99,12 @@ fn role_of(name: &str, grants: &str) -> Role {
 impl Roles {
     pub fn configured() -> Self {
         let access = Access {
-            default_role: brand::access::DEFAULT_ROLE,
-            admin_role: brand::access::ADMIN_ROLE,
-            sso_claim: brand::access::SSO_CLAIM,
-            sso_groups: brand::access::SSO_GROUPS,
+            default_role: brand::access::DEFAULT_ROLE.get(),
+            admin_role: brand::access::ADMIN_ROLE.get(),
+            sso_claim: brand::access::SSO_CLAIM.get(),
+            sso_groups: brand::access::SSO_GROUPS.get(),
         };
-        Self::of(brand::roles::PAIRS, &access)
+        Self::of(brand::section("roles"), &access)
     }
 
     pub fn of(pairs: &[(&str, &str)], access: &Access) -> Self {

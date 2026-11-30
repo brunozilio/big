@@ -120,7 +120,7 @@ impl DataRoot {
         if !matches!(self.0, Kept::System { .. }) {
             return Vec::new();
         }
-        former_names(brand::history::FORMER)
+        former_names(brand::history::FORMER.get())
             .into_iter()
             .filter_map(|(name, command)| {
                 let data = platform::data_dir(&name, &command)?;

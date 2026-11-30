@@ -201,15 +201,15 @@ pub struct ReqwestHttp {
 
 impl ReqwestHttp {
     pub fn new() -> Result<ReqwestHttp, ActionError> {
-        ReqwestHttp::blocking(brand::network::BLOCKED)
+        ReqwestHttp::blocking(brand::network::BLOCKED.get())
     }
 
     pub fn blocking(blocked: &str) -> Result<ReqwestHttp, ActionError> {
         let network =
-            platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::network::PAIRS));
+            platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::section("network")));
         let ranges = platform::guard::ranges_of(blocked);
         let client = platform::guard::guarded(network.applied(reqwest::Client::builder()), ranges.clone())
-            .user_agent(brand::connectors::USER_AGENT)
+            .user_agent(brand::connectors::USER_AGENT.get())
             .timeout(TIMEOUT)
             .build()
             .map_err(|error| ActionError::permanent(error.to_string()))?;

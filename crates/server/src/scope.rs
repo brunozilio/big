@@ -20,7 +20,7 @@ pub fn sign_in_policy() -> SignInPolicy {
 
 pub fn ai_sign_in_policy() -> SignInPolicy {
     if shared_mode() {
-        SignInPolicy::parse(brand::llm::SHARED_SIGN_IN, brand::llm::SHARED_SIGN_IN_ANY)
+        SignInPolicy::parse(brand::llm::SHARED_SIGN_IN.get(), brand::llm::SHARED_SIGN_IN_ANY.get())
     } else {
         SignInPolicy::open()
     }
@@ -59,7 +59,7 @@ pub fn claim_admin(store: &store::Store, login: &str) -> ApiResult<()> {
 }
 
 pub fn configured_admins() -> Vec<String> {
-    settings::domains_of(brand::auth::ADMINS)
+    settings::domains_of(brand::auth::ADMINS.get())
 }
 
 pub fn admins() -> Vec<String> {

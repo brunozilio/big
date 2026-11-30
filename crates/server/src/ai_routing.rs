@@ -35,9 +35,9 @@ impl UsageTiming {
 
     pub fn from_brand() -> Self {
         Self::from_values(
-            brand::llm::ROUTING_USAGE_CHECK_SECONDS,
-            brand::llm::ROUTING_USAGE_REFRESH_SECONDS,
-            brand::llm::ROUTING_USAGE_NEAR_POINTS,
+            brand::llm::ROUTING_USAGE_CHECK_SECONDS.get(),
+            brand::llm::ROUTING_USAGE_REFRESH_SECONDS.get(),
+            brand::llm::ROUTING_USAGE_NEAR_POINTS.get(),
         )
     }
 }
@@ -325,9 +325,9 @@ mod tests {
     fn the_usage_timing_follows_the_config_and_falls_back_on_broken_values() {
         let shipped = UsageTiming::from_brand();
         let wanted = UsageTiming::from_values(
-            brand::llm::ROUTING_USAGE_CHECK_SECONDS,
-            brand::llm::ROUTING_USAGE_REFRESH_SECONDS,
-            brand::llm::ROUTING_USAGE_NEAR_POINTS,
+            brand::llm::ROUTING_USAGE_CHECK_SECONDS.get(),
+            brand::llm::ROUTING_USAGE_REFRESH_SECONDS.get(),
+            brand::llm::ROUTING_USAGE_NEAR_POINTS.get(),
         );
         assert_eq!(shipped, wanted);
         let set = UsageTiming::from_values("30", "120", "5");

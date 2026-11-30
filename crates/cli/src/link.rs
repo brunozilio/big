@@ -23,7 +23,7 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
         (Some(folder), None) => {
             let name = add(&links, &folder)?;
             let layer = content::Layer::of(&folder)?;
-            println!("linked {name} -> {}; restart to load it", layer.root.display());
+            println!("linked {name} -> {}", layer.root.display());
         }
         (None, None) => {
             for layer in content::linked_roots(&links) {

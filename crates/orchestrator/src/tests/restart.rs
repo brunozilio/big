@@ -381,3 +381,21 @@ async fn a_focused_kernel_leaves_earlier_items_alone_and_runs_only_the_ones_it_c
     let left = focused.item(&earlier).expect("read").expect("earlier");
     assert!(!left.is_ended(), "the earlier item waits for the kernel that owns it");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edited_workflow_serves_the_items_created_after_a_refresh_and_leaves_the_running_one_as_it_began() {
+    let world = World::new();
+    let gate = world.dir.path().join("gate");
+    let command = format!("while [ ! -f {} ]; do sleep 0.05; done; printf go", gate.display());
+    let body = |version: u32| format!("await ctx.exec({}); return ctx.pass({{ version: {version} }});", json!(command));
+    world.workflow("edited", &single("edited", &body(1)));
+    let kernel = world.start().await;
+    let running = kernel.create_item("edited", json!({ "title": "t" })).expect("item");
+    until(&kernel, &running, |item| !item.effects.is_empty()).await;
+    world.workflow("edited", &single("edited", &body(2)));
+    kernel.refresh().expect("refresh");
+    let fresh = kernel.create_item("edited", json!({ "title": "novo" })).expect("item");
+    std::fs::write(&gate, "").expect("gate");
+    assert_eq!(output(&ended(&kernel, &running).await)["data"], json!({ "version": 1 }));
+    assert_eq!(output(&ended(&kernel, &fresh).await)["data"], json!({ "version": 2 }));
+}

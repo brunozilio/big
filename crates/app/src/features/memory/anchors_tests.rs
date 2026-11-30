@@ -63,7 +63,7 @@ fn the_context_features_follow_the_config_whatever_the_project_s_settings_say() 
 
     let brief = memories.brief(RunId::new(), &request, false).host.memory.expect("brief");
 
-    assert_eq!((brief.anchors, brief.structured), (on(flags::MEMORY_ANCHORS), on(flags::STRUCTURED_LEARNINGS)));
+    assert_eq!((brief.anchors, brief.structured), (on(flags::MEMORY_ANCHORS.get()), on(flags::STRUCTURED_LEARNINGS.get())));
     let told = brief.edits_format().expect("format");
-    assert_eq!(told.contains("\"touches\""), on(flags::MEMORY_ANCHORS), "{told}");
+    assert_eq!(told.contains("\"touches\""), on(flags::MEMORY_ANCHORS.get()), "{told}");
 }

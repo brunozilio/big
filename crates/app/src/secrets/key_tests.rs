@@ -234,7 +234,7 @@ fn only_asking_for_the_keychain_uses_it_and_the_file_is_the_default() {
     for choice in [None, Some(""), Some("file"), Some("keychains")] {
         assert!(matches!(Keeper::chosen(choice, &keychain), Keeper::FileInsteadOf(_)), "{choice:?}");
     }
-    let configured = matches!(Keeper::chosen(Some(brand::secrets::BACKEND), &keychain), Keeper::Keychain(_));
+    let configured = matches!(Keeper::chosen(Some(brand::secrets::BACKEND.get()), &keychain), Keeper::Keychain(_));
     assert_eq!(configured, brand::secrets::BACKEND.trim().eq_ignore_ascii_case(IN_KEYCHAIN));
 }
 

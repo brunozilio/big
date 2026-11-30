@@ -25,7 +25,7 @@ fn millis(name: &str, text: &str) -> Result<Duration, String> {
 impl Pace {
     pub fn configured() -> Result<Pace, String> {
         use brand::audit::{FIRST_WAIT_MS, IDLE_MS, MOST_WAIT_MS, OFFER};
-        Pace::read(OFFER, IDLE_MS, FIRST_WAIT_MS, MOST_WAIT_MS)
+        Pace::read(OFFER.get(), IDLE_MS.get(), FIRST_WAIT_MS.get(), MOST_WAIT_MS.get())
     }
 
     pub fn read(offer: &str, idle: &str, first_wait: &str, most_wait: &str) -> Result<Pace, String> {

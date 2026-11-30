@@ -11,9 +11,9 @@ pub fn enabled() -> Result<bool, String> {
     let enabled = brand::coordination::ENABLED.trim().eq_ignore_ascii_case("true");
     if enabled {
         timing(
-            brand::coordination::LEASE_SECONDS,
-            brand::coordination::RENEW_SECONDS,
-            brand::coordination::POLL_SECONDS,
+            brand::coordination::LEASE_SECONDS.get(),
+            brand::coordination::RENEW_SECONDS.get(),
+            brand::coordination::POLL_SECONDS.get(),
         )?;
     }
     Ok(enabled)
@@ -43,7 +43,7 @@ fn now() -> i64 {
 
 pub fn lease() -> Lease {
     let holder = format!("{}-{}", std::process::id(), jiff::Timestamp::now().as_nanosecond());
-    Lease::new(brand::coordination::NAME, holder, seconds(brand::coordination::LEASE_SECONDS, 15) as i64)
+    Lease::new(brand::coordination::NAME.get(), holder, seconds(brand::coordination::LEASE_SECONDS.get(), 15) as i64)
 }
 
 pub async fn take_turn(store: &Arc<Store>, lease: &Lease) {
@@ -60,14 +60,14 @@ pub async fn take_turn(store: &Arc<Store>, lease: &Lease) {
             tracing::info!("waiting for the running server to hand over its turn");
             told = true;
         }
-        tokio::time::sleep(Duration::from_secs(seconds(brand::coordination::POLL_SECONDS, 1))).await;
+        tokio::time::sleep(Duration::from_secs(seconds(brand::coordination::POLL_SECONDS.get(), 1))).await;
     }
 }
 
 pub fn keep_turn(store: Arc<Store>, lease: Lease, step_down: impl FnOnce() + Send + 'static) {
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(seconds(brand::coordination::RENEW_SECONDS, 3))).await;
+            tokio::time::sleep(Duration::from_secs(seconds(brand::coordination::RENEW_SECONDS.get(), 3))).await;
             let (held, mine) = (Arc::clone(&store), lease.clone());
             let turn = tokio::task::spawn_blocking(move || mine.take(held.database(), now())).await;
             let leave = match turn {

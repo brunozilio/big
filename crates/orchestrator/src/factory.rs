@@ -55,7 +55,7 @@ impl Factory {
                 .map(str::to_owned)
                 .collect(),
             failure_threshold: brand::factory::FAILURE_THRESHOLD.trim().parse().unwrap_or(3),
-            autonomy: Autonomy::parse(brand::factory::AUTONOMY),
+            autonomy: Autonomy::parse(brand::factory::AUTONOMY.get()),
         }
     }
 

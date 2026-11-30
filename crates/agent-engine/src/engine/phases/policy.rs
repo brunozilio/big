@@ -52,13 +52,13 @@ impl Job {
 pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc<Redactor>) -> Policy {
     Policy {
         scripts: settings.scripts,
-        redact: on(flags::REDACT_SECRETS).then(|| Arc::new(tools::env_secrets(cwd))),
+        redact: on(flags::REDACT_SECRETS.get()).then(|| Arc::new(tools::env_secrets(cwd))),
         redactor: Arc::clone(redactor),
-        escalation: on(flags::ESCALATION),
-        follow_through: on(flags::FOLLOW_THROUGH),
-        affected_tests: on(flags::AFFECTED_TESTS),
-        session_claims: on(flags::SESSION_CLAIMS),
-        load_on_call: on(flags::LOAD_ON_CALL),
+        escalation: on(flags::ESCALATION.get()),
+        follow_through: on(flags::FOLLOW_THROUGH.get()),
+        affected_tests: on(flags::AFFECTED_TESTS.get()),
+        session_claims: on(flags::SESSION_CLAIMS.get()),
+        load_on_call: on(flags::LOAD_ON_CALL.get()),
         code_mode: domain::code_mode::Mode::configured(),
         web: domain::web_reading::WebReading::configured(),
         output: domain::output::Shaping::configured(),
@@ -68,7 +68,7 @@ pub(in crate::engine) fn flagged(settings: &Settings, cwd: &Path, redactor: &Arc
 }
 
 pub(in crate::engine) fn budgets(request: &PromptRequest) -> Vec<domain::budget::Budget> {
-    if on(flags::BUDGET) { request.policy.budgets.clone() } else { Vec::new() }
+    if on(flags::BUDGET.get()) { request.policy.budgets.clone() } else { Vec::new() }
 }
 
 pub(in crate::engine) fn anchored(request: &PromptRequest) -> Vec<domain::Memory> {
@@ -76,7 +76,7 @@ pub(in crate::engine) fn anchored(request: &PromptRequest) -> Vec<domain::Memory
         .host
         .memory
         .as_ref()
-        .filter(|brief| brief.anchors && on(flags::MEMORY_ANCHORS))
+        .filter(|brief| brief.anchors && on(flags::MEMORY_ANCHORS.get()))
         .map(|brief| brief.anchored.clone())
         .unwrap_or_default()
 }

@@ -47,6 +47,7 @@ pub struct Shared {
     runners: Mutex<HashMap<ItemId, (u64, mpsc::UnboundedSender<Wake>)>>,
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
+    pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
     shadowed: Mutex<HashSet<(String, PathBuf)>>,
     appending: Mutex<()>,
     pub observed: Mutex<Vec<ItemId>>,
@@ -96,6 +97,7 @@ impl Shared {
             runners: Mutex::default(),
             generation: AtomicU64::new(0),
             scripts: Mutex::default(),
+            pinned: Mutex::default(),
             shadowed: Mutex::default(),
             appending: Mutex::default(),
             observed: Mutex::default(),
@@ -280,7 +282,24 @@ impl Shared {
     }
 
     pub fn script_for(&self, item: &WorkItem) -> Result<Arc<Script>> {
-        self.script_within(&item.input, &item.workflow)
+        let pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner).get(&item.id).cloned();
+        pinned.map_or_else(|| self.script_within(&item.input, &item.workflow), Ok)
+    }
+
+    pub fn refresh_scripts(&self) -> Result<()> {
+        let mut pinned = HashMap::new();
+        for item in self.store.active_items()? {
+            if let Ok(script) = self.script_for(&item) {
+                pinned.insert(item.id, script);
+            }
+        }
+        *self.pinned.lock().unwrap_or_else(PoisonError::into_inner) = pinned;
+        self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        Ok(())
+    }
+
+    pub fn unpin(&self, id: &ItemId) {
+        self.pinned.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 
     pub fn script_within(&self, input: &Value, workflow: &str) -> Result<Arc<Script>> {

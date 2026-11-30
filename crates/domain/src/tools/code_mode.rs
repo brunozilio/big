@@ -85,7 +85,7 @@ pub enum Mode {
 
 impl Mode {
     pub fn configured() -> Self {
-        if crate::features::on(brand::features::CODE_MODE) { Self::Only } else { Self::Off }
+        if crate::features::on(brand::features::CODE_MODE.get()) { Self::Only } else { Self::Off }
     }
 }
 
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn code_mode_follows_the_config() {
-        let on = crate::features::on(brand::features::CODE_MODE);
+        let on = crate::features::on(brand::features::CODE_MODE.get());
         assert_eq!(Mode::configured(), if on { Mode::Only } else { Mode::Off });
     }
 

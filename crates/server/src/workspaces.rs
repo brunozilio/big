@@ -123,7 +123,7 @@ pub async fn credentials(
         return Err(missing());
     }
     let url = query.get("url").cloned().unwrap_or_default();
-    let key = format!("{}:{}", brand::connectors::MARKER, random_id()?);
+    let key = format!("{}:{}", brand::connectors::MARKER.get(), random_id()?);
     let hub = &ctx.backend.connectors;
     let asked = json!({ "url": url });
     let host = record.capabilities.iter().find(|capability| contracts::is_git_host(capability)).ok_or_else(missing)?;

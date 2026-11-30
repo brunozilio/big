@@ -42,7 +42,7 @@ pub fn idle_from(value: Option<&str>) -> Duration {
 }
 
 pub fn stream_idle() -> Duration {
-    idle_from(Some(brand::agent::STREAM_IDLE_SECONDS))
+    idle_from(Some(brand::agent::STREAM_IDLE_SECONDS.get()))
 }
 
 #[derive(Debug, Clone, Copy)]

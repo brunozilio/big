@@ -81,7 +81,7 @@ impl Outbound {
 
     pub fn configured(shape: Shape, sink: Box<dyn Write + Send>) -> Arc<Self> {
         let redactor = connectors::redaction::redactor(std::iter::empty());
-        let sharing = Sharing::read(brand::log::SHARING);
+        let sharing = Sharing::read(brand::log::SHARING.get());
         let outbound = Arc::new(Self::new(shape, sharing, Keys::configured(), redactor, sink));
         live().locked().push(Arc::downgrade(&outbound));
         outbound

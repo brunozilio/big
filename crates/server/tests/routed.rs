@@ -68,7 +68,7 @@ async fn bought(world: &World, cookie: &str, title: &str) -> String {
 }
 
 fn give(world: &World, user: &str, role: &str) {
-    let roles = [role.to_owned(), brand::access::DEFAULT_ROLE.to_owned()];
+    let roles = [role.to_owned(), brand::access::DEFAULT_ROLE.get().to_owned()];
     world.store.set_roles(&UserId(user.into()), "assigned", &roles).expect("role");
 }
 
@@ -80,7 +80,7 @@ async fn an_approval_for_a_role_reaches_only_its_members_is_claimed_once_and_thr
         (signed(&world, "ana"), signed(&world, "bia"), signed(&world, "caio"), signed(&world, "root"));
     give(&world, "bia", "controller");
     give(&world, "caio", "controller");
-    give(&world, "root", brand::access::ADMIN_ROLE);
+    give(&world, "root", brand::access::ADMIN_ROLE.get());
     let mut items = Vec::new();
     for title in ["Notebook", "Monitor", "Cadeira", "Mesa"] {
         items.push(bought(&world, &ana, title).await);
@@ -129,7 +129,7 @@ async fn without_an_assignee_the_wait_stays_with_the_owner_and_a_release_frees_t
     server::force_auth_mode(server::AuthMode::Shared);
     let world = World::new().await;
     let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
-    give(&world, "bia", brand::access::ADMIN_ROLE);
+    give(&world, "bia", brand::access::ADMIN_ROLE.get());
     world.store.set_owner(store::ownership::CONNECTION, "c1", "ana").expect("owner");
     let made = json!({ "text": "Corrigir o login", "issue": null, "model": "auto", "attachments": [] });
     let (status, item) = send(&world, &ana, Method::POST, "/api/items", Some(made)).await;
@@ -175,7 +175,7 @@ async fn an_admin_frees_a_claim_a_lost_role_frees_it_too_and_an_ended_item_leave
         (signed(&world, "ana"), signed(&world, "bia"), signed(&world, "caio"), signed(&world, "root"));
     give(&world, "bia", "controller");
     give(&world, "caio", "controller");
-    give(&world, "root", brand::access::ADMIN_ROLE);
+    give(&world, "root", brand::access::ADMIN_ROLE.get());
     let first = bought(&world, &ana, "Notebook").await;
     let second = bought(&world, &ana, "Monitor").await;
     inbox_until(&world, &bia, 2, "approve").await;
@@ -185,7 +185,7 @@ async fn an_admin_frees_a_claim_a_lost_role_frees_it_too_and_an_ended_item_leave
     assert_eq!(claimed(&world, &caio, &one).await, StatusCode::CONFLICT, "caio cannot free the claim of bia");
     assert_eq!(released(&world, &root, &one).await, StatusCode::NO_CONTENT);
     assert_eq!(claimed(&world, &caio, &one).await, StatusCode::OK, "the admin freed it");
-    let member = [brand::access::DEFAULT_ROLE.to_owned()];
+    let member = [brand::access::DEFAULT_ROLE.get().to_owned()];
     world.store.set_roles(&UserId("caio".into()), "assigned", &member).expect("lost");
     assert!(inbox(&world, &bia).await.iter().all(|entry| entry["claim"].is_null()), "a lost role holds nothing");
     assert_eq!(claimed(&world, &bia, &one).await, StatusCode::OK);

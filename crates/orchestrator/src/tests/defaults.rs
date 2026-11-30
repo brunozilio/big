@@ -47,9 +47,9 @@ async fn without_a_declaration_the_name_in_the_configuration_is_the_default() {
     assert_eq!(bare.start().await.default_workflow(&Value::Null), None);
     let named = World::new();
     named.workflow("plain", PLAIN);
-    let configured = PLAIN.replace("name: \"plain\"", &format!("name: {:?}", brand::workflow::DEFAULT));
-    named.workflow(brand::workflow::DEFAULT, &configured);
-    assert_eq!(named.start().await.default_workflow(&Value::Null).as_deref(), Some(brand::workflow::DEFAULT));
+    let configured = PLAIN.replace("name: \"plain\"", &format!("name: {:?}", brand::workflow::DEFAULT.get()));
+    named.workflow(brand::workflow::DEFAULT.get(), &configured);
+    assert_eq!(named.start().await.default_workflow(&Value::Null).as_deref(), Some(brand::workflow::DEFAULT.get()));
 }
 
 const PROVIDED: &str = r#"

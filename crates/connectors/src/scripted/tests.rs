@@ -108,6 +108,23 @@ fn connectors_load_together_in_the_listed_order() {
 }
 
 #[test]
+fn a_connector_that_stops_loading_keeps_its_last_version() {
+    let base = tempfile::tempdir().expect("folder");
+    let folder = base.path().join("connectors/kept");
+    std::fs::create_dir_all(&folder).expect("dir");
+    let source = r#"export const provider = () => ({ schema_version: 2, key: "kept", name: "Kept", capabilities: [], auth: { kind: "token", fields: [], form: "bearer" }, actions: [] });"#;
+    std::fs::write(folder.join("index.ts"), source).expect("write");
+    assert!(content::use_links(vec![base.path().to_path_buf()]).is_ok());
+    let kept = |found: &[Arc<dyn Provider>]| found.iter().any(|known| known.descriptor().key.as_str() == "kept");
+    let first = discover();
+    let loads = ScriptedProvider::load("connectors/kept/index.ts").map(|_| ());
+    assert!(kept(&first), "{loads:?}");
+    std::fs::write(folder.join("index.ts"), "export const provider = ( {").expect("break");
+    assert!(!kept(&discover()));
+    assert!(kept(&discover_again(&first)));
+}
+
+#[test]
 fn every_shipped_action_says_what_it_does_and_credentials_are_kept_secret() {
     for provider in discover() {
         let descriptor = provider.descriptor();

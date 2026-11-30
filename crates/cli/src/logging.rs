@@ -9,7 +9,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::time::ChronoLocal;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::{Layer, fmt};
+use tracing_subscriber::{Layer, fmt, reload};
 
 const DEFAULT_FILTER: &str = "warn";
 const TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f%:z";
@@ -46,6 +46,14 @@ pub fn open(file: &Path) -> std::io::Result<File> {
     OpenOptions::new().create(true).append(true).open(file)
 }
 
+fn followed<S: 'static>(chosen: fn() -> EnvFilter) -> reload::Layer<EnvFilter, S> {
+    let (layer, handle) = reload::Layer::new(chosen());
+    brand::live::on_change(move || {
+        let _ = handle.reload(chosen());
+    });
+    layer
+}
+
 pub fn install(terminal: bool, kept: bool) -> Option<PathBuf> {
     let path = platform::local_data_dir(brand::NAME, brand::COMMAND).map(|data| file_in(&data));
     let file = path.as_deref().and_then(|path| open(path).ok());
@@ -56,10 +64,10 @@ pub fn install(terminal: bool, kept: bool) -> Option<PathBuf> {
             .with_current_span(false)
             .with_span_list(false)
             .with_writer(Redacted(Outbound::configured(Shape::Json, Box::new(file))))
-            .with_filter(filter(Some(brand::log::FILTER)))
+            .with_filter(followed(|| filter(Some(&brand::log::FILTER))))
     });
     warn_ignored_sharing();
-    let shown = terminal.then(|| shown(Format::chosen(brand::log::FORMAT)));
+    let shown = terminal.then(|| shown(Format::chosen(brand::log::FORMAT.get())));
     let trail = kept.then(server::trail::layer);
     tracing_subscriber::registry().with(saved).with(shown).with(trail).try_init().ok()?;
     log_panics();
@@ -81,7 +89,7 @@ pub fn ignored_sharing(sinks: &[(&str, &str)]) -> Vec<String> {
 fn warn_ignored_sharing() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        for warning in ignored_sharing(&[("log", brand::log::SHARING), ("traces", brand::traces::SHARING)]) {
+        for warning in ignored_sharing(&[("log", brand::log::SHARING.get()), ("traces", brand::traces::SHARING.get())]) {
             eprintln!("{warning}");
         }
     });
@@ -103,7 +111,7 @@ fn shown<S>(format: Format) -> Box<dyn Layer<S> + Send + Sync>
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
-    let filter = filter(Some(brand::log::TERMINAL));
+    let filter = followed(|| filter(Some(&brand::log::TERMINAL)));
     match format {
         Format::Json => fmt::layer()
             .json()
@@ -179,7 +187,7 @@ mod tests {
         let warnings = ignored_sharing(&[("log", "full"), ("traces", "everything")]);
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].starts_with("[traces] sharing = \"everything\""), "{warnings:?}");
-        assert!(ignored_sharing(&[("log", brand::log::SHARING), ("traces", brand::traces::SHARING)]).is_empty());
+        assert!(ignored_sharing(&[("log", brand::log::SHARING.get()), ("traces", brand::traces::SHARING.get())]).is_empty());
     }
 
     #[test]

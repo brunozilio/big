@@ -6,11 +6,11 @@ pub fn count_or(value: &str, default: usize) -> usize {
 }
 
 pub fn agents_at_once() -> usize {
-    count_or(brand::agent::PARALLEL_AGENTS, AGENTS_AT_ONCE)
+    count_or(brand::agent::PARALLEL_AGENTS.get(), AGENTS_AT_ONCE)
 }
 
 pub fn mcp_defer_over() -> usize {
-    count_or(brand::agent::MCP_DEFER_OVER, MCP_DEFER_OVER)
+    count_or(brand::agent::MCP_DEFER_OVER.get(), MCP_DEFER_OVER)
 }
 
 #[cfg(test)]

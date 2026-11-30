@@ -35,8 +35,8 @@ impl Memories {
         let base = MemoryBrief {
             output: edits_file(run),
             origin: brief.origin.clone(),
-            anchors: domain::features::on(brand::features::MEMORY_ANCHORS),
-            structured: domain::features::on(brand::features::STRUCTURED_LEARNINGS),
+            anchors: domain::features::on(brand::features::MEMORY_ANCHORS.get()),
+            structured: domain::features::on(brand::features::STRUCTURED_LEARNINGS.get()),
             application: shelves.application.as_ref().map(|application| application.name.clone()),
             ..MemoryBrief::default()
         };
@@ -45,7 +45,7 @@ impl Memories {
         if gate.refused(domain::permission::MemoryAccess::Read).is_some() {
             return with_memory(request, base);
         }
-        if domain::features::on(brand::features::MEMORY_SCORECARD) && self.holds_out(project) {
+        if domain::features::on(brand::features::MEMORY_SCORECARD.get()) && self.holds_out(project) {
             return with_memory(request, MemoryBrief { held_out: true, ..base });
         }
         let budget = if tool { RecallBudget::WITH_TOOL } else { RecallBudget::default() };

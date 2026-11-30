@@ -41,7 +41,7 @@ fn ports_of(declared: &Value) -> Option<(u16, u16)> {
 }
 
 pub fn redirect() -> String {
-    brand::connectors::OAUTH_REDIRECT.to_owned()
+    brand::connectors::OAUTH_REDIRECT.get().to_owned()
 }
 
 impl ScriptedSignIn {

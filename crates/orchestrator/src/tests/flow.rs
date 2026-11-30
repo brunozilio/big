@@ -43,7 +43,7 @@ async fn a_typescript_workflow_runs_each_effect_once_and_replays_without_repeati
     assert!(request.session.cwd.ends_with(git::folder_for(&branch)));
     let keys = world.provider.keys("tracker.issue");
     assert_eq!(keys.len(), 1);
-    assert!(keys[0].starts_with(&format!("{}:{id}/", brand::connectors::MARKER)));
+    assert!(keys[0].starts_with(&format!("{}:{id}/", brand::connectors::MARKER.get())));
     crash(kernel).await;
     let again = world.start().await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;

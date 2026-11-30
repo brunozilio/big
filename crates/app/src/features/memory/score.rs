@@ -16,7 +16,7 @@ impl Memories {
     }
 
     pub(super) fn keep_score(&self, request: &PromptRequest, held: bool, outcome: &RunOutcome) {
-        if !domain::features::on(brand::features::MEMORY_SCORECARD) {
+        if !domain::features::on(brand::features::MEMORY_SCORECARD.get()) {
             return;
         }
         let shelf = MemoryShelf::Repository(request.session.cwd.clone());

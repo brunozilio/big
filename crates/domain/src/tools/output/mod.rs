@@ -24,9 +24,9 @@ pub struct Shaping {
 impl Shaping {
     pub fn configured() -> Self {
         Self {
-            cleanup: on(flags::OUTPUT_CLEANUP),
-            filters: on(flags::OUTPUT_FILTERS),
-            savings: on(flags::OUTPUT_SAVINGS),
+            cleanup: on(flags::OUTPUT_CLEANUP.get()),
+            filters: on(flags::OUTPUT_FILTERS.get()),
+            savings: on(flags::OUTPUT_SAVINGS.get()),
         }
     }
 }
@@ -39,8 +39,8 @@ mod tests {
     fn each_step_follows_its_own_flag_in_the_config() {
         assert_eq!(Shaping::default(), Shaping { cleanup: false, filters: false, savings: false });
         let configured = Shaping::configured();
-        assert_eq!(configured.cleanup, on(flags::OUTPUT_CLEANUP));
-        assert_eq!(configured.filters, on(flags::OUTPUT_FILTERS));
-        assert_eq!(configured.savings, on(flags::OUTPUT_SAVINGS));
+        assert_eq!(configured.cleanup, on(flags::OUTPUT_CLEANUP.get()));
+        assert_eq!(configured.filters, on(flags::OUTPUT_FILTERS.get()));
+        assert_eq!(configured.savings, on(flags::OUTPUT_SAVINGS.get()));
     }
 }

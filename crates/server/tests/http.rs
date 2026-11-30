@@ -769,10 +769,10 @@ async fn a_new_item_without_a_workflow_goes_to_the_one_that_declares_itself_the_
     let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
     assert_eq!(item["workflow"], "declared");
-    let named = json!({ "text": "Exportar", "workflow": brand::workflow::DEFAULT, "attachments": [] });
+    let named = json!({ "text": "Exportar", "workflow": brand::workflow::DEFAULT.get(), "attachments": [] });
     let (status, item) = world.send(Method::POST, "/api/items", Some(named)).await;
     assert_eq!(status, StatusCode::OK, "{item}");
-    assert_eq!(item["workflow"], brand::workflow::DEFAULT, "a workflow asked by name still wins");
+    assert_eq!(item["workflow"], brand::workflow::DEFAULT.get(), "a workflow asked by name still wins");
 }
 
 const GATHERS: &str = r#"

@@ -43,6 +43,18 @@ pub fn with_file(given: Map<String, Value>, section: &str, file: &Path) -> Map<S
     }
 }
 
+pub fn texts() -> Result<Vec<String>, String> {
+    let mut texts = Vec::new();
+    for file in files() {
+        match std::fs::read_to_string(&file) {
+            Ok(text) => texts.push(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{}: {error}", file.display())),
+        }
+    }
+    Ok(texts)
+}
+
 pub fn subtable(space: &str, name: &str) -> String {
     format!("{space}.{name}")
 }

@@ -73,6 +73,7 @@ struct Alternate {
 
 #[derive(Debug)]
 pub struct ScriptedProvider {
+    entry: String,
     key: String,
     script: Script,
     descriptor: ProviderDescriptor,
@@ -204,6 +205,7 @@ impl ScriptedProvider {
             .then(|| ScriptedSecrets { script: script.clone(), sessions: Arc::clone(&sessions) });
         let holder = holder_of(&declared.auth);
         let mut provider = ScriptedProvider {
+            entry: entry.to_owned(),
             holder,
             shared: shared_of(&declared.auth),
             key,
@@ -313,6 +315,10 @@ fn entries() -> Vec<String> {
 }
 
 pub fn discover() -> Vec<Arc<dyn Provider>> {
+    discover_again(&[])
+}
+
+pub fn discover_again(former: &[Arc<dyn Provider>]) -> Vec<Arc<dyn Provider>> {
     let entries = entries();
     let root = content::folder();
     let configuration = Configuration::read();
@@ -323,7 +329,10 @@ pub fn discover() -> Vec<Arc<dyn Provider>> {
     for (entry, loaded) in entries.iter().zip(loaded) {
         match loaded {
             Ok(provider) => found.push(Arc::new(provider)),
-            Err(error) => tracing::error!(%error, entry, "a connector could not be loaded"),
+            Err(error) => {
+                tracing::error!(%error, entry, "a connector could not be loaded");
+                found.extend(former.iter().find(|known| known.entry() == entry).cloned());
+            }
         }
     }
     found
@@ -333,6 +342,10 @@ pub fn discover() -> Vec<Arc<dyn Provider>> {
 impl Provider for ScriptedProvider {
     fn descriptor(&self) -> ProviderDescriptor {
         self.descriptor.clone()
+    }
+
+    fn entry(&self) -> &str {
+        &self.entry
     }
 
     async fn call(

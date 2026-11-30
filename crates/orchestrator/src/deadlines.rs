@@ -34,7 +34,7 @@ impl Deadlines {
         Deadlines {
             enabled: true,
             tick: Duration::from_secs(seconds),
-            zone: zone(brand::workflow::SLA_ZONE).unwrap_or(TimeZone::UTC),
+            zone: zone(brand::workflow::SLA_ZONE.get()).unwrap_or(TimeZone::UTC),
         }
     }
 

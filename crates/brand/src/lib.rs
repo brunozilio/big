@@ -1,3 +1,4 @@
+pub mod live;
 pub mod pairs;
 
 include!(concat!(env!("OUT_DIR"), "/brand.rs"));
@@ -19,7 +20,9 @@ pub fn env(key: &str) -> String {
 }
 
 pub fn section(name: &str) -> &'static [(&'static str, &'static str)] {
-    SECTIONS.iter().find(|(section, _)| *section == name).map_or(&[], |(_, pairs)| pairs)
+    live::section(name)
+        .or_else(|| SECTIONS.iter().find(|(section, _)| *section == name).map(|(_, pairs)| *pairs))
+        .unwrap_or(&[])
 }
 
 pub fn text(template: &str) -> String {

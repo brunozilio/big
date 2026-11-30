@@ -22,14 +22,14 @@ fn number(text: &str, fallback: u64) -> u64 {
 impl SyncConfig {
     pub fn from_brand() -> SyncConfig {
         SyncConfig {
-            ended_retention: ended_retention(brand::store::ENDED_RETENTION_DAYS),
-            concurrency: concurrency(brand::sync::CONCURRENCY),
+            ended_retention: ended_retention(brand::store::ENDED_RETENTION_DAYS.get()),
+            concurrency: concurrency(brand::sync::CONCURRENCY.get()),
             ..SyncConfig::from_values(
-                brand::sync::FAST_POLL_SECONDS,
-                brand::sync::SLOW_POLL_SECONDS,
-                brand::sync::RECONCILE_MINUTES,
-                brand::sync::ERROR_BACKOFF_SECONDS,
-                brand::sync::SEEN_RETENTION_DAYS,
+                brand::sync::FAST_POLL_SECONDS.get(),
+                brand::sync::SLOW_POLL_SECONDS.get(),
+                brand::sync::RECONCILE_MINUTES.get(),
+                brand::sync::ERROR_BACKOFF_SECONDS.get(),
+                brand::sync::SEEN_RETENTION_DAYS.get(),
             )
         }
     }
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn ended_items_are_kept_forever_unless_a_number_of_days_is_set() {
-        assert_eq!(SyncConfig::from_brand().ended_retention, ended_retention(brand::store::ENDED_RETENTION_DAYS));
+        assert_eq!(SyncConfig::from_brand().ended_retention, ended_retention(brand::store::ENDED_RETENTION_DAYS.get()));
         assert_eq!(ended_retention("0"), None);
         assert_eq!(ended_retention(""), None);
         assert_eq!(ended_retention("x"), None);
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn connections_are_polled_a_few_at_a_time() {
-        assert_eq!(SyncConfig::from_brand().concurrency, concurrency(brand::sync::CONCURRENCY));
+        assert_eq!(SyncConfig::from_brand().concurrency, concurrency(brand::sync::CONCURRENCY.get()));
         assert_eq!(concurrency("8"), 8);
         assert_eq!(concurrency("0"), DEFAULT_CONCURRENCY);
         assert_eq!(concurrency("x"), DEFAULT_CONCURRENCY);

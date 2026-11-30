@@ -51,20 +51,20 @@ impl Limits {
     pub fn from_config() -> Limits {
         let fallback = RetryPolicy::default();
         Limits {
-            max_parallel_items: parsed(brand::server::MAX_PARALLEL_ITEMS, 4).max(1),
+            max_parallel_items: parsed(brand::server::MAX_PARALLEL_ITEMS.get(), 4).max(1),
             retry: RetryPolicy {
-                max: parsed(brand::retry::MAX, fallback.max),
-                initial: millis(brand::retry::INITIAL_MS, fallback.initial),
-                max_interval: millis(brand::retry::MAX_INTERVAL_MS, fallback.max_interval),
-                multiplier: parsed(brand::retry::MULTIPLIER, fallback.multiplier),
-                jitter: parsed(brand::retry::JITTER, fallback.jitter),
+                max: parsed(brand::retry::MAX.get(), fallback.max),
+                initial: millis(brand::retry::INITIAL_MS.get(), fallback.initial),
+                max_interval: millis(brand::retry::MAX_INTERVAL_MS.get(), fallback.max_interval),
+                multiplier: parsed(brand::retry::MULTIPLIER.get(), fallback.multiplier),
+                jitter: parsed(brand::retry::JITTER.get(), fallback.jitter),
             },
             timeouts: Timeouts {
-                agent: millis(brand::timeouts::AGENT_MS, Duration::from_secs(7200)),
-                exec: millis(brand::timeouts::EXEC_MS, Duration::from_secs(1800)),
-                call: millis(brand::timeouts::CALL_MS, Duration::from_secs(120)),
+                agent: millis(brand::timeouts::AGENT_MS.get(), Duration::from_secs(7200)),
+                exec: millis(brand::timeouts::EXEC_MS.get(), Duration::from_secs(1800)),
+                call: millis(brand::timeouts::CALL_MS.get(), Duration::from_secs(120)),
             },
-            ask_timeout: millis(brand::workflow::ASK_TIMEOUT_MS, Duration::from_secs(1800)),
+            ask_timeout: millis(brand::workflow::ASK_TIMEOUT_MS.get(), Duration::from_secs(1800)),
         }
     }
 }

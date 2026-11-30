@@ -32,7 +32,7 @@ fn section_code(file: &std::path::Path, sections: &[(String, Pairs)]) -> String 
                 "a key of [{section}] in {} is lowercase letters, digits and `_`: {key}",
                 file.display()
             );
-            code.push_str(&format!("    pub const {}: &str = {value:?};\n", key.to_ascii_uppercase()));
+            code.push_str(&format!("    pub const {}: crate::live::Setting = crate::live::Setting::new({section:?}, {key:?}, {value:?});\n", key.to_ascii_uppercase()));
         }
         code.push_str(&format!("    pub const PAIRS: &[(&str, &str)] = &[{entries}];\n}}\n"));
     }

@@ -17,7 +17,7 @@ pub fn address_of(configured: &str) -> IpAddr {
 }
 
 pub fn bind(port: u16) -> std::io::Result<TcpListener> {
-    let address = address_of(brand::server::BIND);
+    let address = address_of(brand::server::BIND.get());
     let listener = match TcpListener::bind((address, port)) {
         Ok(listener) => listener,
         Err(error) if port != 0 => {

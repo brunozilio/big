@@ -42,7 +42,7 @@ pub fn force(mode: Mode) {
 }
 
 pub fn mode() -> Mode {
-    FORCED.get().copied().unwrap_or_else(|| mode_of(brand::auth::MODE))
+    FORCED.get().copied().unwrap_or_else(|| mode_of(brand::auth::MODE.get()))
 }
 
 pub fn mode_of(text: &str) -> Mode {
@@ -50,7 +50,7 @@ pub fn mode_of(text: &str) -> Mode {
 }
 
 pub fn methods() -> Vec<Method> {
-    methods_of(brand::auth::METHODS)
+    methods_of(brand::auth::METHODS.get())
 }
 
 pub fn methods_of(text: &str) -> Vec<Method> {
@@ -68,7 +68,7 @@ pub fn sso_ready() -> bool {
 }
 
 pub fn allowed_domains() -> Vec<String> {
-    domains_of(brand::auth::ALLOWED_DOMAINS)
+    domains_of(brand::auth::ALLOWED_DOMAINS.get())
 }
 
 pub fn domains_of(text: &str) -> Vec<String> {
@@ -80,19 +80,19 @@ fn number(text: &str, fallback: i64) -> i64 {
 }
 
 pub fn session_seconds() -> i64 {
-    number(brand::auth::SESSION_HOURS, 336) * 3600
+    number(brand::auth::SESSION_HOURS.get(), 336) * 3600
 }
 
 pub fn code_seconds() -> i64 {
-    number(brand::auth::CODE_MINUTES, 10) * 60
+    number(brand::auth::CODE_MINUTES.get(), 10) * 60
 }
 
 pub fn login_attempts() -> i64 {
-    number(brand::auth::LOGIN_ATTEMPTS, 5)
+    number(brand::auth::LOGIN_ATTEMPTS.get(), 5)
 }
 
 pub fn lock_seconds() -> i64 {
-    number(brand::auth::LOCK_MINUTES, 15) * 60
+    number(brand::auth::LOCK_MINUTES.get(), 15) * 60
 }
 
 static SETUP_FILE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -106,7 +106,7 @@ pub fn setup_file() -> &'static str {
 }
 
 pub fn code_attempts() -> i64 {
-    number(brand::auth::CODE_ATTEMPTS, 5)
+    number(brand::auth::CODE_ATTEMPTS.get(), 5)
 }
 
 pub fn now() -> i64 {
@@ -114,15 +114,15 @@ pub fn now() -> i64 {
 }
 
 pub fn public_origin(port: u16) -> String {
-    origin_of(brand::server::PUBLIC_URL, port)
+    origin_of(brand::server::PUBLIC_URL.get(), port)
 }
 
 pub fn public_base(port: u16) -> String {
-    base_of(brand::server::PUBLIC_URL, port)
+    base_of(brand::server::PUBLIC_URL.get(), port)
 }
 
 pub fn base_path() -> String {
-    path_of(brand::server::PUBLIC_URL)
+    path_of(brand::server::PUBLIC_URL.get())
 }
 
 pub fn base_of(configured: &str, port: u16) -> String {

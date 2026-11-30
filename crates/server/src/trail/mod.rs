@@ -42,10 +42,10 @@ fn words(text: &str) -> Vec<String> {
 impl Settings {
     pub fn configured() -> Self {
         let read =
-            Self::read(brand::audit::LEVEL, brand::audit::SKIP, brand::audit::QUEUE, brand::audit::RETENTION_DAYS);
+            Self::read(brand::audit::LEVEL.get(), brand::audit::SKIP.get(), brand::audit::QUEUE.get(), brand::audit::RETENTION_DAYS.get());
         let section = connectors::config::Configuration::read().section("audit");
-        let sinks = section.get("sinks").and_then(serde_json::Value::as_str).unwrap_or(brand::audit::SINKS);
-        read.with_sinks(sinks).with_max_lag(brand::audit::MAX_LAG_DAYS)
+        let sinks = section.get("sinks").and_then(serde_json::Value::as_str).unwrap_or(brand::audit::SINKS.get());
+        read.with_sinks(sinks).with_max_lag(brand::audit::MAX_LAG_DAYS.get())
     }
 
     pub fn with_max_lag(mut self, days: &str) -> Self {

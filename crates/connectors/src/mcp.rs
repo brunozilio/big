@@ -127,7 +127,7 @@ impl McpClient {
         let params = json!({
             "protocolVersion": PROTOCOL,
             "capabilities": {},
-            "clientInfo": { "name": brand::connectors::MCP_CLIENT_NAME, "version": brand::connectors::MCP_CLIENT_VERSION },
+            "clientInfo": { "name": brand::connectors::MCP_CLIENT_NAME.get(), "version": brand::connectors::MCP_CLIENT_VERSION.get() },
         });
         let started = std::time::Instant::now();
         let (response, _) = client.exchange(http, "initialize", params).await?;

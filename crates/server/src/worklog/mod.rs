@@ -38,7 +38,7 @@ impl StoredWorklog {
     }
 
     pub fn configured(store: Arc<Store>, redactor: Arc<Redactor>) -> Self {
-        Self::new(store, crate::scope::shared_mode(), most_days(brand::worklog::MAX_DAYS), redactor)
+        Self::new(store, crate::scope::shared_mode(), most_days(brand::worklog::MAX_DAYS.get()), redactor)
     }
 
     pub fn with_roles(self, roles: Roles) -> Self {

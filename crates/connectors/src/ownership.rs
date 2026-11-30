@@ -21,11 +21,11 @@ impl PersonalAccounts {
     }
 
     pub fn configured() -> Self {
-        Self::parse(brand::connectors::PERSONAL_ACCOUNTS)
+        Self::parse(brand::connectors::PERSONAL_ACCOUNTS.get())
     }
 
     pub fn configured_for(shared: bool) -> Self {
-        if shared { Self::parse(brand::connectors::SHARED_PERSONAL_ACCOUNTS) } else { Self::configured() }
+        if shared { Self::parse(brand::connectors::SHARED_PERSONAL_ACCOUNTS.get()) } else { Self::configured() }
     }
 }
 
@@ -91,7 +91,7 @@ impl SignInPolicy {
     }
 
     pub fn shared() -> Self {
-        Self::parse(brand::connectors::SHARED_SIGN_IN, brand::connectors::SHARED_SIGN_IN_ANY)
+        Self::parse(brand::connectors::SHARED_SIGN_IN.get(), brand::connectors::SHARED_SIGN_IN_ANY.get())
     }
 
     pub fn configured_for(shared: bool) -> Self {

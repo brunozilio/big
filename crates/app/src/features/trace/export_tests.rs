@@ -117,7 +117,7 @@ fn the_endpoint_and_headers_come_from_the_config_and_nothing_is_exported_without
         ]
     );
     let full = Otlp::from("https://otel.example/v1/traces", "").expect("full");
-    let shipped = Otlp::from(brand::traces::OTLP_ENDPOINT, brand::traces::OTLP_HEADERS);
+    let shipped = Otlp::from(brand::traces::OTLP_ENDPOINT.get(), brand::traces::OTLP_HEADERS.get());
     assert_eq!(shipped.is_some(), !brand::traces::OTLP_ENDPOINT.trim().is_empty());
     assert_eq!(full.url, "https://otel.example/v1/traces");
 }
@@ -207,9 +207,9 @@ fn project_secrets() -> Secrets {
 
 #[test]
 fn capture_starts_off_and_a_limit_that_is_not_a_positive_number_keeps_it_off() {
-    assert_eq!(brand::traces::CAPTURE_CONTENT, "false", "capture starts off");
+    assert_eq!(brand::traces::CAPTURE_CONTENT.get(), "false", "capture starts off");
     let redactor = || Arc::new(domain::redact::Redactor::default());
-    let limit = brand::traces::CAPTURE_LIMIT;
+    let limit = brand::traces::CAPTURE_LIMIT.get();
     let on = Keys { content: true, ..Keys::default() };
     assert!(Content::from(Keys::configured(), limit, redactor, project_secrets()).is_none());
     assert!(Content::from(on, limit, redactor, project_secrets()).is_some(), "the shipped limit is valid");

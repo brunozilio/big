@@ -25,7 +25,7 @@ impl Drop for Stopping {
 pub fn fingerprinted(data: &Path, name: &str, input: &Value) -> Result<PathBuf, Failure> {
     let source = bank::named(name).and_then(|script| script.source()).map_err(Failure::permanent)?;
     let print = domain::effect::fingerprint(&source, input);
-    Ok(data.join(brand::workflow::FINGERPRINT_FOLDER).join(format!("{print}.json")))
+    Ok(data.join(brand::workflow::FINGERPRINT_FOLDER.get()).join(format!("{print}.json")))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,8 +38,8 @@ impl Keeping {
     pub fn from_config() -> Keeping {
         let number = |text: &str, fallback: u64| text.trim().parse::<u64>().unwrap_or(fallback);
         Keeping {
-            age: Duration::from_secs(number(brand::workflow::FINGERPRINT_DAYS, 30).saturating_mul(86_400)),
-            bytes: number(brand::workflow::FINGERPRINT_MAX_MB, 64).saturating_mul(1 << 20),
+            age: Duration::from_secs(number(brand::workflow::FINGERPRINT_DAYS.get(), 30).saturating_mul(86_400)),
+            bytes: number(brand::workflow::FINGERPRINT_MAX_MB.get(), 64).saturating_mul(1 << 20),
         }
     }
 
@@ -151,7 +151,7 @@ mod tests {
         let data = tempfile::tempdir().expect("data");
         let now = SystemTime::now();
         let first = fingerprinted(data.path(), "count-matches", &json!({ "pattern": "TODO" })).expect("print");
-        assert_eq!(first.parent(), Some(data.path().join(brand::workflow::FINGERPRINT_FOLDER).as_path()));
+        assert_eq!(first.parent(), Some(data.path().join(brand::workflow::FINGERPRINT_FOLDER.get()).as_path()));
         assert_eq!(reused(&first, KEEPING, now), None);
         remember(&first, &json!({ "total": 3 }), KEEPING);
         let again = fingerprinted(data.path(), "count-matches", &json!({ "pattern": "TODO" })).expect("print");
