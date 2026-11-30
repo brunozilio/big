@@ -4,18 +4,25 @@ import { say } from './say'
 const DAY_MS = 86_400_000
 const ZONE = /^(UTC|[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+)$/
 const WEEKDAYS = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']
+const NAMED: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5 }
 const SHOWN = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
 function plain(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/-feira/g, '').replace(/dias? uteis?/g, 'diasuteis')
 }
 
+function weekday(word: string | undefined): number {
+  const day = WEEKDAYS.indexOf((word ?? '').replace(/s$/, ''))
+  return day >= 0 ? day : NAMED[word ?? ''] ?? NAMED[(word ?? '').replace(/s$/, '')] ?? -1
+}
+
 function timeOf(words: string[]): [number, number] | null {
   for (const [at, word] of words.entries()) {
-    const caught = /^(\d{1,2})(?:h(\d{2})?|:(\d{2}))$/.exec(word)
+    const caught = /^(\d{1,2})(?:h(\d{2})?|:(\d{2})|(am|pm))$/.exec(word)
     const bare = at > 0 && (words[at - 1] === 'as' || words[at - 1] === 'a') && /^\d{1,2}$/.test(word)
     if (!caught && !bare) continue
-    const hour = Number(caught ? caught[1] : word)
+    const told = Number(caught ? caught[1] : word)
+    const hour = caught?.[4] ? (told % 12) + (caught[4] === 'pm' ? 12 : 0) : told
     const minute = Number(caught?.[2] ?? caught?.[3] ?? 0)
     return hour <= 23 && minute <= 59 ? [hour, minute] : null
   }
@@ -29,13 +36,13 @@ export function interpretMock(text: string): Interpreted | null {
   const time = timeOf(words)
   if (!time) return null
   const business = words.includes('diasuteis')
-  const range = words.findIndex((word, at) => WEEKDAYS.includes(word) && words[at + 1] === 'a' && WEEKDAYS.includes(words[at + 2] ?? ''))
-  let days = business ? [1, 2, 3, 4, 5] : words.map((word) => WEEKDAYS.indexOf(word.replace(/s$/, ''))).filter((day) => day >= 0)
+  const range = words.findIndex((word, at) => weekday(word) >= 0 && ['a', 'to'].includes(words[at + 1] ?? '') && weekday(words[at + 2]) >= weekday(word))
+  let days = business ? [1, 2, 3, 4, 5] : words.map(weekday).filter((day) => day >= 0)
   if (range >= 0) {
-    const [from, to] = [WEEKDAYS.indexOf(words[range]), WEEKDAYS.indexOf(words[range + 2])]
+    const [from, to] = [weekday(words[range]), weekday(words[range + 2])]
     days = Array.from({ length: to - from + 1 }, (_, at) => from + at)
   }
-  const daily = words.includes('diariamente') || words.includes('dias') || words.join(' ').includes('todo dia')
+  const daily = words.includes('diariamente') || words.includes('dias') || words.includes('daily') || /todo dia|every day|cada dia/.test(words.join(' '))
   if (days.length === 0 && !daily) return null
   const contiguous = days.length > 2 && days.every((day, at) => at === 0 || day === days[at - 1] + 1)
   const field = days.length === 0 ? '*' : contiguous ? `${days[0]}-${days[days.length - 1]}` : days.join(',')

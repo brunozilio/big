@@ -17,6 +17,8 @@ describe('rotinas', () => {
     expect(interpretMock('toda segunda 9h America/Sao_Paulo')).toEqual({ cron: '0 9 * * 1', zone: 'America/Sao_Paulo', businessDays: false, summary: 'Toda segunda às 09:00 (America/Sao_Paulo)' })
     expect(interpretMock('dias úteis às 10h')?.cron).toBe('0 10 * * 1-5')
     expect(interpretMock('de segunda a sexta às 18h')?.cron).toBe('0 18 * * 1-5')
+    expect(interpretMock('every Monday 9am America/New_York')?.cron).toBe('0 9 * * 1')
+    expect(interpretMock('cada lunes 9h America/Bogota')?.cron).toBe('0 9 * * 1')
     expect(interpretMock('toda segunda')).toBeNull()
   })
 

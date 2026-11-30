@@ -49,10 +49,10 @@ fn checked(found: Value) -> Option<Interpreted> {
     let mut read: Interpreted = serde_json::from_value(found).ok()?;
     read.cron = read.cron.split_whitespace().collect::<Vec<_>>().join(" ");
     Cron::parse(&read.cron).ok()?;
-    read.zone = read
-        .zone
-        .map(|zone| zone.trim().to_owned())
-        .filter(|zone| !zone.is_empty() && jiff::tz::TimeZone::get(zone).is_ok());
+    read.zone = read.zone.map(|zone| zone.trim().to_owned()).filter(|zone| !zone.is_empty());
+    if let Some(zone) = &read.zone {
+        jiff::tz::TimeZone::get(zone).ok()?;
+    }
     Some(read)
 }
 
@@ -75,8 +75,9 @@ pub(crate) mod tests {
 
     pub(crate) const RULE: &str = r#"export function interpret({ phrase, language }) {
         if (phrase === "bad") return { cron: "0 9 * *", summary: "x" };
+        if (phrase === "elsewhere") return { cron: "0 9 * * 1", zone: "Mars/Base", summary: "x" };
         if (phrase !== "weekly") return null;
-        return { cron: "  0  7 * * 2 ", zone: "Mars/Base", businessDays: true, summary: `tuesday ${language}` };
+        return { cron: "  0  7 * * 2 ", zone: " ", businessDays: true, summary: `tuesday ${language}` };
     }"#;
 
     pub(crate) fn ruled() -> tempfile::TempDir {
@@ -94,6 +95,7 @@ pub(crate) mod tests {
         assert_eq!((found.cron.as_str(), found.zone, found.business_days), ("0 7 * * 2", None, true));
         assert_eq!(found.summary, "tuesday pt-BR");
         assert_eq!(read("bad"), Understood::Unclear, "a cron that is not one is not offered");
+        assert_eq!(read("elsewhere"), Understood::Unclear, "a zone that is not one is not dropped in silence");
         assert_eq!(read("whenever"), Understood::Unclear);
         assert!(interprets_in(Some(folder.path())));
     }
