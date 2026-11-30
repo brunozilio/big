@@ -90,6 +90,7 @@ pub async fn exchange(
     body: &str,
     cancel: &CancellationToken,
 ) -> Result<Response, ModelError> {
+    let lease = processes::lease_url(url);
     let messages = frames(body)?;
     let request = request(url, headers)?;
     let connected = tokio::select! {
@@ -114,7 +115,7 @@ pub async fn exchange(
     }
     let (chunks, body) = mpsc::channel::<Chunk>(QUEUE);
     tokio::spawn(pump(sink, source, chunks, cancel.clone()));
-    Ok(Response { status: 200, headers, body: Body::chunks(body).idle(stream_idle()) })
+    Ok(Response { status: 200, headers, body: Body::chunks(body).idle(stream_idle()).holding(lease) })
 }
 
 async fn pump(mut sink: Sink, mut source: Source, chunks: mpsc::Sender<Chunk>, cancel: CancellationToken) {

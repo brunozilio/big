@@ -24,6 +24,7 @@ pub struct Body {
     at: usize,
     idle: Option<Duration>,
     remaining: Option<usize>,
+    held: Option<Box<dyn std::any::Any + Send>>,
 }
 
 impl std::fmt::Debug for Body {
@@ -58,7 +59,7 @@ enum Next {
 
 impl Body {
     fn of(source: Source, buffer: Vec<u8>) -> Self {
-        Self { source, buffer, at: 0, idle: None, remaining: None }
+        Self { source, buffer, at: 0, idle: None, remaining: None, held: None }
     }
 
     pub fn reader(reader: impl BufRead + Send + 'static) -> Self {
@@ -76,6 +77,14 @@ impl Body {
     #[must_use]
     pub fn idle(mut self, deadline: Duration) -> Self {
         self.idle = Some(deadline);
+        self
+    }
+
+    #[must_use]
+    pub fn holding(mut self, held: Option<impl std::any::Any + Send>) -> Self {
+        if let Some(held) = held {
+            self.held = Some(Box::new(held));
+        }
         self
     }
 

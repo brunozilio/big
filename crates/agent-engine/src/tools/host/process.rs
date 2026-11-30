@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use processes::{Launch, Matching, Opened, Process, Reply, RequestError};
+use processes::{Launch, Lease, Matching, Opened, Reply, RequestError};
 use serde_json::{Value, json};
 
 use super::{Reach, text};
@@ -13,7 +13,7 @@ const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
-        "which" => Ok(processes::which(text(arguments, "command")?).map_or(Value::Null, |found| json!(found))),
+        "which" => Ok(processes::which_asked(arguments)),
         "start" => start(reach, arguments),
         "status" => Ok(json!(status(reach, arguments)?.name())),
         "stop" => stop(reach, arguments),
@@ -40,13 +40,13 @@ fn key_of(reach: &Reach<'_>, arguments: &Value) -> Result<String, String> {
     Ok(if shared { key.to_owned() } else { own_key(reach, key) })
 }
 
-fn found(reach: &Reach<'_>, arguments: &Value) -> Result<Option<Arc<Process>>, String> {
+fn found(reach: &Reach<'_>, arguments: &Value) -> Result<Option<Lease>, String> {
     let key = text(arguments, "key")?;
     let pool = pool(reach)?;
-    Ok(pool.get(&own_key(reach, key)).or_else(|| pool.get(key)))
+    Ok(pool.lease(&own_key(reach, key)).or_else(|| pool.lease(key)))
 }
 
-fn running(reach: &Reach<'_>, arguments: &Value) -> Result<Arc<Process>, String> {
+fn running(reach: &Reach<'_>, arguments: &Value) -> Result<Lease, String> {
     let key = text(arguments, "key")?;
     found(reach, arguments)?.ok_or_else(|| format!("{key} is not running"))
 }

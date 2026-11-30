@@ -3227,6 +3227,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "url",
  "zip",
 ]
 

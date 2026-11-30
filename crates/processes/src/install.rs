@@ -196,10 +196,19 @@ impl Installs {
     }
 
     pub fn list(&self, plugin: &str) -> Result<Vec<Listed>, String> {
-        let folder = self.folder(plugin)?;
+        if !plain(plugin) {
+            return Err(format!("{plugin:?} is not a plugin's name"));
+        }
+        let folder = self.root.join(plugin);
         let prefix = format!("{plugin}/");
-        let mut names: Vec<String> = std::fs::read_dir(&folder)
-            .map_err(|error| format!("cannot read {}: {error}", folder.display()))?
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("cannot read {}: {error}", folder.display())),
+        };
+        let mut names: Vec<String> = entries
+            .into_iter()
+            .flatten()
             .flatten()
             .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())

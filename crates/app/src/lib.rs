@@ -12,6 +12,7 @@ mod handler;
 mod homes;
 mod keyed;
 mod mcp_auth;
+mod plugin_layers;
 mod prepare;
 mod providers;
 mod routing;

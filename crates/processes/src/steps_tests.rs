@@ -326,3 +326,37 @@ fn a_plugin_lists_its_installs_with_their_files_and_removes_one() {
     assert!(installs.remove("models", "../x").is_err());
     assert!(installs.remove("models", "gone").is_ok());
 }
+
+#[test]
+fn every_layer_installs_lists_and_removes_through_one_call_with_its_own_consent() {
+    let data = tempfile::tempdir().expect("data");
+    let installs = Installs::new(data.path().into(), Arc::new(served(b"weights")));
+    let never = AtomicBool::new(false);
+    let allowed = Mutex::new(None);
+    let consent = |change: crate::Change, name: &str| {
+        name == "small" && allowed.lock().is_ok_and(|allowed| *allowed == Some(change))
+    };
+    let asked = crate::Asked { plugin: "models", consent: &consent, wait: WAIT, stop: &never };
+    let download = serde_json::json!({ "download": {
+        "url": "https://example.test/w", "sha256": sum(b"weights"), "archive": "none", "bytes": 7
+    }});
+    let run = serde_json::json!({ "name": "small", "program": "model.bin", "steps": [download] });
+    let refused = crate::install_call(&installs, "run", &run, &asked).expect_err("not approved");
+    assert!(refused.contains("not approved"), "{refused}");
+    *allowed.lock().expect("allowed") = Some(crate::Change::Install);
+    let ran = crate::install_call(&installs, "run", &run, &asked).expect("ran");
+    assert_eq!((ran["state"].as_str(), ran["received"].as_u64(), ran["total"].as_u64()), (Some("installed"), Some(7), Some(7)));
+    let listed = crate::install_call(&installs, "list", &serde_json::Value::Null, &asked).expect("listed");
+    assert_eq!(listed[0]["name"], "small");
+    assert_eq!(listed[0]["files"][0], serde_json::json!({ "path": "model.bin", "bytes": 7 }));
+    let folder = crate::install_call(&installs, "folder", &serde_json::Value::Null, &asked).expect("folder");
+    assert_eq!(folder.as_str().map(std::path::PathBuf::from), Some(data.path().join("models")));
+    let remove = serde_json::json!({ "name": "small" });
+    let kept = crate::install_call(&installs, "remove", &remove, &asked).expect_err("removing is asked apart");
+    assert!(kept.contains("not approved") && data.path().join("models/small").exists(), "{kept}");
+    *allowed.lock().expect("allowed") = Some(crate::Change::Remove);
+    crate::install_call(&installs, "remove", &remove, &asked).expect("removed");
+    assert!(!data.path().join("models/small").exists());
+    assert_eq!(crate::which_asked(&serde_json::json!({ "command": "sh" })), crate::which_asked(&serde_json::json!("sh")));
+    assert!(crate::which_asked(&serde_json::json!({ "command": "sh" })).is_string());
+}

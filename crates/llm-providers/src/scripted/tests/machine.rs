@@ -9,7 +9,7 @@ export function base(_, ctx) {
   const started = ctx.process.start({ key: "server", command: "/bin/sh", args: ["-c", "echo {port} > port; sleep 30"], port: true });
   return `http://127.0.0.1:${started.port}`;
 }
-export const retriesAfterRefresh = (_, ctx) => ctx.process.status({ key: "server" }) === "running";
+export const retriesAfterRefresh = (_, ctx) => ctx.process.status({ key: "server" }) === "running" && typeof ctx.process.which({ command: "sh" }) === "string";
 export function catalog(_, ctx) { return { answered: { listed: ctx.install.list() } }; }
 export function page({ value }, ctx) {
   const models = value.listed.map((item) => ctx.catalog.option({ id: item.name, label: `${item.state} ${item.files.map((file) => file.path).join(",")}` }));
@@ -24,6 +24,37 @@ export function signIn(_, ctx) {
   return { auth: { access_token: ran.state, refresh_token: "", account_id: "", expires_at: null } };
 }
 "#;
+
+#[cfg(unix)]
+fn a_slow_answer_keeps_the_server(hosted: &crate::scripted::ScriptedProvider, config: &Config, port: &str) {
+    use std::io::{Read, Write};
+    let later = || std::time::Instant::now() + std::time::Duration::from_secs(3600);
+    let listener = std::net::TcpListener::bind(format!("127.0.0.1:{port}")).expect("the fake server's port");
+    let (finish, finished) = std::sync::mpsc::channel::<()>();
+    let serving = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().expect("asked");
+        let _ = socket.read(&mut [0; 4096]);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab").expect("half");
+        finished.recv().expect("told to finish");
+        socket.write_all(b"cd").expect("rest");
+    });
+    let cancel = crate::model::CancellationToken::new();
+    let url = format!("{}/v1", hosted.base(config));
+    let running = || hosted.retries_after_refresh(0);
+    let text = platform::runtime::block_on(async {
+        let http: &dyn crate::model::http::Http = &crate::model::http::NetHttp;
+        let response = http.post_streaming(&url, &[], "{}", &cancel).await.expect("opened");
+        crate::scripted::sweep_processes(later());
+        assert!(running(), "an answer still arriving keeps the server past its idle time");
+        finish.send(()).expect("finishing");
+        response.text(&cancel).await.expect("read")
+    });
+    assert_eq!(text.expect("runtime"), "abcd");
+    serving.join().expect("served");
+    assert!(running());
+    crate::scripted::sweep_processes(later());
+    assert!(!running(), "once the answer ends the idle time counts again");
+}
 
 #[cfg(unix)]
 #[test]
@@ -42,6 +73,8 @@ fn a_provider_starts_its_own_server_in_its_data_folder_lists_what_it_installed_a
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(hosted.base(&config), base, "a running server is reused");
+    a_slow_answer_keeps_the_server(&hosted, &config, &port);
+    assert!(!hosted.base(&config).is_empty(), "it starts again once it was stopped for idleness");
     assert!(hosted.retries_after_refresh(0));
     crate::scripted::stop_processes();
     assert!(!hosted.retries_after_refresh(0), "stopping the providers' processes stops it");

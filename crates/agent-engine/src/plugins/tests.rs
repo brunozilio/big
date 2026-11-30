@@ -98,6 +98,7 @@ const ECHO: &str = r#"while IFS= read -r line; do
   case "$line" in *'"id":'*) ;; *) continue ;; esac
   id=${line#*\"id\":}; id=${id%%,*}
   params=${line#*\"params\":}; params=${params%\}}
+  case "$line" in *'"slow"'*) sleep 3 ;; esac
   printf '{"jsonrpc":"2.0","method":"said","params":{"uri":"u","version":%s}}\n' "$id"
   printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$params"
 done
@@ -145,6 +146,31 @@ fn a_tool_drives_a_long_lived_process_whose_key_is_its_session_s_unless_shared()
     assert!(reach(&workspace, "process.start", json!({ "key": "x", "command": "sh", "cwd": "." })).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_request_a_tool_is_still_waiting_for_keeps_its_process_past_the_idle_time() {
+    let (dir, workspace) = workspace_with(Session::default());
+    std::fs::write(dir.path().join("echo.sh"), ECHO).expect("echo");
+    let reach = |call: &str, arguments: Value| {
+        let reach = Reach { workspace: &workspace, fence: Fence::of(&[]), streams: None, deadline: None };
+        crate::tools::host::call(&reach, call, &arguments)
+    };
+    let status = || reach("process.status", json!({ "key": "echo" }));
+    let pool = workspace.services.plugins.as_ref().map(|session| Arc::clone(&session.host.pool)).expect("pool");
+    let sweep = || pool.sweep(Instant::now() + Duration::from_secs(3600));
+    let options = json!({ "key": "echo", "command": "/bin/sh", "args": ["echo.sh"], "cwd": ".", "framing": "lines" });
+    reach("process.start", options).expect("started");
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| reach("process.request", json!({ "key": "echo", "method": "slow", "params": 1 })));
+        std::thread::sleep(Duration::from_millis(500));
+        sweep();
+        assert_eq!(status(), Ok(json!("running")), "still answering");
+        assert_eq!(asked.join().expect("asked"), Ok(json!({ "result": 1 })));
+    });
+    sweep();
+    assert_eq!(status(), Ok(json!("absent")), "nothing uses it any more");
+}
+
 #[test]
 fn a_process_wait_never_outlasts_the_deadline_of_the_call() {
     let (_dir, workspace) = workspace_with(Session::default());
@@ -168,6 +194,28 @@ fn an_install_runs_only_under_the_install_effect_the_call_was_allowed() {
     assert_eq!(ran["state"], "failed", "no steps make no program: {ran}");
     let status = json!({ "plugin": "echoes", "name": "alpha", "program": "bin/alpha" });
     assert_eq!(crate::tools::host::call(&bare, "install.status", &status).expect("status")["state"], "failed");
+
+    let made = json!({ "plugin": "echoes", "name": "beta", "program": "bin/beta", "steps": [
+        { "run": { "command": "/bin/sh", "args": ["-c", "mkdir -p bin && echo hi > bin/beta"] } }
+    ] });
+    let both = [
+        Effect::Install { plugin: "echoes".into(), name: "beta".into(), what: "install beta".into() },
+        effects[0].clone(),
+    ];
+    let allowed = Reach { fence: Fence::of(&both), ..bare };
+    let ran = crate::tools::host::call(&allowed, "install.run", &made).expect("ran");
+    assert_eq!((ran["state"].as_str(), ran["received"].as_u64()), (Some("installed"), Some(0)), "{ran}");
+    let own = json!({ "plugin": "echoes" });
+    let listed = crate::tools::host::call(&bare, "install.list", &own).expect("listed");
+    let beta = listed.as_array().and_then(|all| all.iter().find(|item| item["name"] == "beta")).expect("beta");
+    assert_eq!(beta["files"], json!([{ "path": "bin/beta", "bytes": 3 }]), "{listed}");
+    let folder = crate::tools::host::call(&bare, "install.folder", &own).expect("folder");
+    assert_eq!(folder, json!(data.path().join("echoes")));
+    let removed = json!({ "plugin": "echoes", "name": "beta" });
+    let kept = crate::tools::host::call(&bare, "install.remove", &removed).expect_err("asked like an install");
+    assert!(kept.contains("not approved"), "{kept}");
+    crate::tools::host::call(&allowed, "install.remove", &removed).expect("removed");
+    assert!(!data.path().join("echoes/beta").exists());
 }
 
 #[test]

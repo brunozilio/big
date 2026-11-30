@@ -18,6 +18,8 @@ pub use bridge::Script;
 use bridge::{WRAPPER, Worker, invoked, wrapper};
 use host::Local;
 pub use machine::{keep_data, stop_processes};
+#[cfg(test)]
+pub use machine::sweep_processes;
 
 use crate::prices::Prices;
 use crate::web_search::Hit;

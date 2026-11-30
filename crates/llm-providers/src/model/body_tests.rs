@@ -144,3 +144,21 @@ fn a_line_just_under_the_cap_still_reads() {
     assert_eq!(run(body.read_line_within(&mut line, &CancellationToken::new(), 1024)), Ok(1024));
     assert_eq!(line, text);
 }
+
+#[test]
+fn what_a_body_holds_lives_until_the_body_is_read_to_its_end_and_dropped() {
+    let held = std::sync::Arc::new(());
+    let (body, send) = fed(&[b"line\n"]);
+    let mut body = body.holding(Some(std::sync::Arc::clone(&held))).bounded(64);
+    drop(send);
+    let cancel = CancellationToken::new();
+    let mut line = String::new();
+    run(body.read_line(&mut line, &cancel)).expect("line");
+    assert_eq!(std::sync::Arc::strong_count(&held), 2, "held while it is read");
+    assert_eq!(run(body.read_line(&mut line, &cancel)).expect("end"), 0);
+    assert_eq!(std::sync::Arc::strong_count(&held), 2, "held to the end");
+    drop(body);
+    assert_eq!(std::sync::Arc::strong_count(&held), 1);
+    let nothing: Option<()> = None;
+    assert!(Body::from("x").holding(nothing).held.is_none());
+}

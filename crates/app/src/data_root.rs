@@ -13,6 +13,8 @@ use crate::settings::{FileSettingsStore, InMemorySettingsStore, SettingsStore};
 
 const SESSIONS: &str = "native-sessions";
 const PLUGINS: &str = "plugins";
+pub(crate) const AGENT_PLUGINS: &str = "agents";
+pub(crate) const PROVIDER_PLUGINS: &str = "providers";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kept {
@@ -130,6 +132,14 @@ impl DataRoot {
 
     pub fn plugins(&self) -> PathBuf {
         self.local().join(PLUGINS)
+    }
+
+    pub fn agent_plugins(&self) -> PathBuf {
+        self.plugins().join(AGENT_PLUGINS)
+    }
+
+    pub fn provider_plugins(&self) -> PathBuf {
+        self.plugins().join(PROVIDER_PLUGINS)
     }
 
     pub fn folders(&self) -> Vec<PathBuf> {
@@ -259,6 +269,8 @@ mod tests {
         assert_eq!(root.secrets(), Some(given.to_path_buf()));
         assert_eq!(root.sessions(), given.join("native-sessions"));
         assert_eq!(root.plugins(), given.join("plugins"));
+        assert_eq!(root.agent_plugins(), given.join("plugins").join("agents"));
+        assert_eq!(root.provider_plugins(), given.join("plugins").join("providers"));
     }
 
     #[test]

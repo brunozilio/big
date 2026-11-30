@@ -23,6 +23,7 @@ while IFS= read -r line; do
          IFS= read -r answer
          printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$answer" ;;
     die) echo "it broke down" >&2; exit 3 ;;
+    slow) sleep 3; printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$params" ;;
     hello) printf '{"jsonrpc":"2.0","id":%s,"result":{"hi":%s}}\n' "$id" "$params" ;;
     bye) echo bye >> "$SAID"; printf '{"jsonrpc":"2.0","id":%s,"result":null}\n' "$id" ;;
     exit) echo exit >> "$SAID"; exit 0 ;;
@@ -215,6 +216,68 @@ fn an_idle_process_is_stopped_by_the_sweep_but_not_while_someone_holds_it() {
 }
 
 #[test]
+fn a_process_in_use_is_not_stopped_for_idleness_and_its_idle_time_counts_from_the_last_use() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({ "idleSeconds": 1 }));
+    drop(ready(&pool, "slow", &launch));
+    let lease = pool.lease("slow").expect("leased");
+    let streaming = std::thread::spawn(move || {
+        lease.touch();
+        lease.request("slow", json!({ "long": true }), &AtomicBool::new(false), WAIT)
+    });
+    std::thread::sleep(Duration::from_millis(1200));
+    pool.sweep(Instant::now());
+    assert_eq!(pool.status("slow"), Status::Running, "a request still in flight keeps it");
+    pool.sweep(Instant::now() + Duration::from_secs(3600));
+    assert_eq!(pool.status("slow"), Status::Running, "however long it lasts");
+    let answered = streaming.join().expect("stream");
+    assert_eq!(answered, Ok(Reply::Result(json!({ "long": true }))));
+    pool.sweep(Instant::now());
+    assert_eq!(pool.status("slow"), Status::Running, "the idle time starts when the last use ends");
+    pool.sweep(Instant::now() + Duration::from_secs(2));
+    assert_eq!(pool.status("slow"), Status::Absent);
+}
+
+#[test]
+fn a_process_is_leased_by_the_port_it_listens_on() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = Launch::read(&json!({
+        "command": "/bin/sh", "args": ["-c", "sleep 30"], "cwd": fake.dir.path(), "port": true, "idleSeconds": 0
+    }))
+    .expect("launch");
+    let (process, _, _) = ready(&pool, "served", &launch);
+    let port = process.port().expect("a port");
+    drop(process);
+    let lease = pool.lease_port(port).expect("found by its port");
+    assert_eq!(lease.key(), "served");
+    assert!(pool.lease_port(port.wrapping_add(1)).is_none());
+    pool.sweep(Instant::now() + Duration::from_secs(60));
+    assert_eq!(pool.status("served"), Status::Running, "a stream to its port keeps it");
+    drop(lease);
+    let lease = lease_url(&format!("http://127.0.0.1:{port}/v1")).expect("found by its address in any pool");
+    assert!(lease_url(&format!("http://example.test:{port}/v1")).is_none(), "only this machine");
+    drop(lease);
+    pool.sweep(Instant::now() + Duration::from_secs(60));
+    assert_eq!(pool.status("served"), Status::Absent);
+}
+
+#[test]
+fn a_process_in_use_still_ends_when_it_is_stopped_outright() {
+    let fake = Fake::new();
+    let pool = Pool::default();
+    let launch = fake.launch(json!({}));
+    for stop in [Pool::stop_all as fn(&Pool), |pool| pool.stop("used")] {
+        drop(ready(&pool, "used", &launch));
+        let lease = pool.lease("used").expect("leased");
+        stop(&pool);
+        assert!(!lease.is_alive(), "nothing outlives an explicit stop");
+        assert_eq!(pool.status("used"), Status::Absent);
+    }
+}
+
+#[test]
 fn a_start_that_fails_is_not_tried_again_right_away() {
     let fake = Fake::new();
     let pool = Pool::default();
@@ -242,8 +305,8 @@ fn a_caller_that_cannot_wait_leaves_the_start_going_on() {
     until("it started", || pool.status("warm") == Status::Running);
     let (process, started, opened) = ready(&pool, "warm", &launch);
     assert!(!started && opened == [json!({ "hi": null })]);
-    assert!(pool.get("warm").is_some_and(|got| Arc::ptr_eq(&got, &process)));
-    assert!(pool.get("cold").is_none());
+    assert!(pool.lease("warm").is_some_and(|got| Arc::ptr_eq(got.process(), &process)));
+    assert!(pool.lease("cold").is_none());
 }
 
 #[test]

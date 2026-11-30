@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -10,6 +10,8 @@ use super::process::{Process, Started, which};
 
 const TICK: Duration = Duration::from_millis(25);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
+
+static POOLS: Mutex<Vec<Weak<Inner>>> = Mutex::new(Vec::new());
 
 enum State {
     Empty,
@@ -22,6 +24,59 @@ enum State {
 struct Slot {
     state: Mutex<Option<State>>,
     changed: Condvar,
+    busy: AtomicUsize,
+}
+
+impl Slot {
+    fn touch(&self, process: &Arc<Process>) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(State::Running { process: running, used, .. }) = state.as_mut()
+            && Arc::ptr_eq(running, process)
+        {
+            *used = Instant::now();
+        }
+    }
+}
+
+pub struct Lease {
+    slot: Arc<Slot>,
+    process: Arc<Process>,
+}
+
+impl std::fmt::Debug for Lease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lease").field("process", &self.process.key()).finish_non_exhaustive()
+    }
+}
+
+impl Lease {
+    fn of(slot: Arc<Slot>, process: Arc<Process>) -> Self {
+        slot.busy.fetch_add(1, Ordering::SeqCst);
+        Self { slot, process }
+    }
+
+    pub const fn process(&self) -> &Arc<Process> {
+        &self.process
+    }
+
+    pub fn touch(&self) {
+        self.slot.touch(&self.process);
+    }
+}
+
+impl std::ops::Deref for Lease {
+    type Target = Process;
+
+    fn deref(&self) -> &Process {
+        &self.process
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.slot.touch(&self.process);
+        self.slot.busy.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[derive(Default)]
@@ -109,16 +164,14 @@ impl Pool {
         Ok(Arc::clone(slots.entry(key.to_owned()).or_default()))
     }
 
-    pub fn get(&self, key: &str) -> Option<Arc<Process>> {
+    pub fn lease(&self, key: &str) -> Option<Lease> {
         let slot = Arc::clone(self.inner.slots.lock().ok()?.get(key)?);
-        let mut state = slot.state.lock().ok()?;
-        match state.as_mut()? {
-            State::Running { process, used, .. } if process.is_alive() => {
-                *used = Instant::now();
-                Some(Arc::clone(process))
-            }
-            _ => None,
-        }
+        let process = running(&slot)?;
+        Some(Lease::of(slot, process))
+    }
+
+    pub fn lease_port(&self, port: u16) -> Option<Lease> {
+        self.inner.lease_port(port)
     }
 
     pub fn status(&self, key: &str) -> Status {
@@ -140,7 +193,7 @@ impl Pool {
             && let Ok(mut state) = slot.state.lock()
             && !matches!(state.as_ref(), Some(State::Starting))
         {
-            state.take();
+            ended(state.take());
         }
     }
 
@@ -151,7 +204,7 @@ impl Pool {
             if let Ok(mut state) = slot.state.lock()
                 && !matches!(state.as_ref(), Some(State::Starting))
             {
-                state.take();
+                ended(state.take());
             }
         }
     }
@@ -165,6 +218,10 @@ impl Pool {
             return;
         }
         let inner = Arc::downgrade(&self.inner);
+        if let Ok(mut pools) = POOLS.lock() {
+            pools.retain(|pool| pool.strong_count() > 0);
+            pools.push(Weak::clone(&inner));
+        }
         let spawned = std::thread::Builder::new().name(format!("{}-process-sweep", brand::COMMAND)).spawn(move || {
             loop {
                 std::thread::sleep(SWEEP_EVERY);
@@ -178,7 +235,35 @@ impl Pool {
     }
 }
 
+fn ended(state: Option<State>) {
+    if let Some(State::Running { process, .. }) = state
+        && Arc::strong_count(&process) > 1
+    {
+        process.kill();
+    }
+}
+
+pub fn lease_url(url: &str) -> Option<Lease> {
+    let address = url::Url::parse(url).ok()?;
+    let here = match address.host()? {
+        url::Host::Domain(name) => name.eq_ignore_ascii_case("localhost"),
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    let port = address.port_or_known_default().filter(|_| here)?;
+    let pools: Vec<Arc<Inner>> = POOLS.lock().ok()?.iter().filter_map(Weak::upgrade).collect();
+    pools.iter().find_map(|pool| pool.lease_port(port))
+}
+
 impl Inner {
+    fn lease_port(&self, port: u16) -> Option<Lease> {
+        let slots: Vec<Arc<Slot>> = self.slots.lock().ok()?.values().cloned().collect();
+        slots.into_iter().find_map(|slot| {
+            let process = listening(&slot, port)?;
+            Some(Lease::of(slot, process))
+        })
+    }
+
     fn sweep(&self, now: Instant) {
         let Ok(mut slots) = self.slots.lock() else { return };
         let mut ended = Vec::new();
@@ -188,8 +273,8 @@ impl Inner {
                 None | Some(State::Empty) => true,
                 Some(State::Starting) => false,
                 Some(State::Running { process, used, idle, .. }) => {
-                    !process.is_alive()
-                        || (Arc::strong_count(process) == 1 && now.saturating_duration_since(*used) >= *idle)
+                    let free = slot.busy.load(Ordering::SeqCst) == 0 && Arc::strong_count(process) == 1;
+                    !process.is_alive() || (free && now.saturating_duration_since(*used) >= *idle)
                 }
                 Some(State::Failed { at, retry, .. }) => now.saturating_duration_since(*at) >= *retry,
             };
@@ -200,6 +285,28 @@ impl Inner {
         });
         drop(slots);
         drop(ended);
+    }
+}
+
+fn listening(slot: &Slot, port: u16) -> Option<Arc<Process>> {
+    let mut state = slot.state.lock().ok()?;
+    match state.as_mut()? {
+        State::Running { process, used, .. } if process.port() == Some(port) && process.is_alive() => {
+            *used = Instant::now();
+            Some(Arc::clone(process))
+        }
+        _ => None,
+    }
+}
+
+fn running(slot: &Slot) -> Option<Arc<Process>> {
+    let mut state = slot.state.lock().ok()?;
+    match state.as_mut()? {
+        State::Running { process, used, .. } if process.is_alive() => {
+            *used = Instant::now();
+            Some(Arc::clone(process))
+        }
+        _ => None,
     }
 }
 

@@ -117,6 +117,7 @@ pub(crate) async fn fetch(ask: Ask<'_>, cancel: &CancellationToken) -> Result<Re
     if cancel.is_cancelled() {
         return Err(ModelError::Cancelled);
     }
+    let lease = processes::lease_url(ask.url);
     let roots = roots_for(ask.url, super::web_client::proxied());
     let started = std::time::Instant::now();
     let first = sent(ask, roots, cancel).await;
@@ -136,7 +137,7 @@ pub(crate) async fn fetch(ask: Ask<'_>, cancel: &CancellationToken) -> Result<Re
         Some(idle) => Body::remote(response).idle(idle),
         None => Body::remote(response),
     };
-    Ok(Response { status, headers, body })
+    Ok(Response { status, headers, body: body.holding(lease) })
 }
 
 fn audited(ask: &Ask<'_>, started: std::time::Instant, sent: &Result<reqwest::Response, ModelError>) {

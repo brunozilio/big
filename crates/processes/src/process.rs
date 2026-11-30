@@ -121,6 +121,10 @@ impl Process {
         Ok(opened)
     }
 
+    pub(crate) fn kill(&self) {
+        self.child.kill();
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }
