@@ -1,74 +1,72 @@
-import type { Provider } from '@/api/contract'
-import type { AiAccount } from '@/api/settingsContract'
+import type { Connection, Provider } from '@/api/contract'
+import type { AiAccount, LocalModel } from '@/api/settingsContract'
 import { useStore } from '@/api/store'
+import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { GridSkeleton } from '@/ui/display'
-import { Input, Select } from '@/ui/form'
+import { LogoTile } from '@/ui/domain'
+import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-import { accountName, BUSIEST, parsedCap, type Setting, usageOf } from './aiRules'
-import { accountsOf, ConnectionCard } from './ConnectionCard'
-import { LocalCards, useLocalModels } from './LocalModels'
+import { usageOf } from './aiRules'
+import { accountsOf } from './ConnectionCard'
+import { type LocalActions, LocalRows, useLocalModels } from './LocalModels'
 
-function WindowPick({ account, setting, onSetting }: { account: AiAccount; setting: Setting; onSetting: (setting: Setting) => void }) {
-  const t = useT()
-  if (account.windows.length === 0) return null
-  const options = [{ value: BUSIEST, label: t('routing.busiest') }, ...account.windows.map((w) => ({ value: w.id, label: w.label }))]
-  const value = setting.window !== null && account.windows.some((w) => w.id === setting.window) ? setting.window : BUSIEST
-  return <Select size="sm" label={t('routing.windowOf', { name: accountName(account) })} value={value} options={options} className="w-40 shrink-0" onValueChange={(v) => onSetting({ ...setting, window: v === BUSIEST ? null : v })} />
-}
+const ROW = 'flex w-full items-center gap-2.5 rounded-control-sm px-2 py-1.5 text-left transition-colors hover:bg-hover'
 
-function AccountRow({ account, setting, onSetting }: { account: AiAccount; setting: Setting; onSetting: (setting: Setting) => void }) {
+function AccountRow({ account, onOpen }: { account: AiAccount; onOpen: () => void }) {
   const t = useT()
-  const name = accountName(account)
-  const cap = setting.usageCap
-  const usage = usageOf(account, setting.window)
-  const over = usage !== null && cap !== null && usage >= cap
+  const usage = usageOf(account, null)
   const trouble = account.status === 'ok' ? null : (account.reason ?? (account.status === 'blocked' ? t('settings.notUsedHere') : t('routing.accountFailing')))
   return (
-    <li data-account={account.id} className="flex flex-wrap items-center gap-2.5 py-1.5 pl-3 pr-1.5">
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-fg">{account.label}</span>
-        {trouble && <span title={trouble} className={cn('block truncate text-xs', account.status === 'blocked' ? 'text-warning-fg' : 'text-danger-fg')}>{trouble}</span>}
-      </span>
-      {usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', over ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: Math.round(usage) })}</span>}
-      <WindowPick account={account} setting={setting} onSetting={onSetting} />
-      <Input
-        aria-label={t('routing.limitOf', { name })}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={100}
-        placeholder={t('routing.noLimit')}
-        className="h-8 w-40 shrink-0 px-2.5"
-        leading={<span className="text-xs text-muted">{t('routing.limit')}</span>}
-        value={cap ?? ''}
-        trailing={cap !== null && <span className="text-sm text-muted">%</span>}
-        onChange={(e) => onSetting({ ...setting, usageCap: parsedCap(e.target.value) })}
-      />
+    <li data-account={account.id}>
+      <button type="button" onClick={onOpen} className={ROW}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-fg">{account.label}</span>
+          {trouble && <span title={trouble} className={cn('block truncate text-xs', account.status === 'blocked' ? 'text-warning-fg' : 'text-danger-fg')}>{trouble}</span>}
+        </span>
+        {usage !== null && <span className={cn('shrink-0 text-sm tabular-nums', usage >= 100 ? 'text-warning-fg' : 'text-muted')}>{t('routing.used', { n: Math.round(usage) })}</span>}
+      </button>
     </li>
   )
 }
 
-function ProviderAccounts({ provider, accounts, settingOf, onSetting }: { provider: Provider; accounts: AiAccount[]; settingOf: (account: AiAccount) => Setting; onSetting: (id: string, setting: Setting) => void }) {
+function HeaderAction({ connections, name, onOpen }: { connections: Connection[]; name: string; onOpen: () => void }) {
   const t = useT()
-  if (accounts.length === 0) return null
+  if (connections.length === 0) return <Button size="sm" variant="secondary" onClick={onOpen}>{t('settings.connect')}</Button>
+  if (connections.some((c) => c.status === 'error')) return <Button size="sm" variant="secondary" icon={<Icon name="alert" size={14} className="text-danger-fg" />} onClick={onOpen}>{t('settings.reconnect')}</Button>
+  return <Button size="sm" variant="ghost" aria-label={t('routing.addTo', { name })} icon={<Icon name="plus" size={14} />} onClick={onOpen} />
+}
+
+interface CardProps {
+  provider: Provider
+  connections: Connection[]
+  accounts: AiAccount[]
+  locals: LocalModel[]
+  actions: LocalActions
+  onConnect: (provider: string) => void
+}
+
+function ProviderCard({ provider: p, connections, accounts, locals, actions, onConnect }: CardProps) {
+  const t = useT()
+  const open = () => onConnect(p.key)
   return (
-    <div className="mt-1.5 rounded-control bg-surface shadow-card">
-      <ul aria-label={t('routing.accountsOf', { name: provider.name })} className="divide-y">
-        {accounts.map((a) => <AccountRow key={a.id} account={a} setting={settingOf(a)} onSetting={(setting) => onSetting(a.id, setting)} />)}
-      </ul>
+    <div data-ai-provider={p.key} data-provider={p.key} className="rounded-card bg-surface p-2 shadow-card">
+      <div className="flex h-10 items-center gap-3 pl-1 pr-1">
+        <LogoTile logo={p.logo} name={p.name} size={32} />
+        <p className="min-w-0 flex-1 truncate text-base font-medium text-fg">{p.name}</p>
+        <HeaderAction connections={connections} name={p.name} onOpen={open} />
+      </div>
+      {accounts.length > 0 && (
+        <ul aria-label={t('routing.accountsOf', { name: p.name })} className="mt-1">
+          {accounts.map((a) => <AccountRow key={a.id} account={a} onOpen={open} />)}
+        </ul>
+      )}
+      <LocalRows provider={p} locals={locals} actions={actions} />
     </div>
   )
 }
 
-interface Props {
-  accounts: AiAccount[] | null
-  settingOf: (account: AiAccount) => Setting
-  onSetting: (id: string, setting: Setting) => void
-  onConnect: (provider: string) => void
-}
-
-export function AccountsSection({ accounts, settingOf, onSetting, onConnect }: Props) {
+export function AccountsSection({ accounts, onConnect }: { accounts: AiAccount[] | null; onConnect: (provider: string) => void }) {
   const t = useT()
   const data = useStore((s) => s.connections)
   const { locals, actions } = useLocalModels()
@@ -80,13 +78,17 @@ export function AccountsSection({ accounts, settingOf, onSetting, onConnect }: P
       {providers.length === 0 ? (
         <p className="text-sm text-muted">{t('routing.noProviders')}</p>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid items-start gap-3 lg:grid-cols-2">
           {providers.map((p) => (
-            <div key={p.key} data-ai-provider={p.key}>
-              <ConnectionCard provider={p} accounts={accountsOf(p, data.connections)} onConnect={onConnect} />
-              <ProviderAccounts provider={p} accounts={(accounts ?? []).filter((a) => a.provider === p.key)} settingOf={settingOf} onSetting={onSetting} />
-              <LocalCards provider={p} locals={locals} actions={actions} />
-            </div>
+            <ProviderCard
+              key={p.key}
+              provider={p}
+              connections={accountsOf(p, data.connections)}
+              accounts={(accounts ?? []).filter((a) => a.provider === p.key)}
+              locals={locals.filter((m) => m.provider === p.key)}
+              actions={actions}
+              onConnect={onConnect}
+            />
           ))}
         </div>
       )}

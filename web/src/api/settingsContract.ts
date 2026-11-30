@@ -313,7 +313,12 @@ export interface AiCondition {
   values: string[]
 }
 
-export type AiUse = { account: string } | { pool: string }
+export interface AiLimit {
+  cap?: number | null
+  window?: string | null
+}
+
+export type AiUse = ({ account: string } | { pool: string }) & AiLimit
 
 export interface AiRule {
   id: string
@@ -349,8 +354,6 @@ export interface AiAccount {
   way: string
   status: 'ok' | 'error' | 'blocked'
   reason?: string
-  usageCap: number | null
-  window: string | null
   usage: number | null
   windows: AiWindow[]
   models: AiChoice[]
@@ -376,16 +379,9 @@ export interface AiRouting {
   spreads: AiSpread[]
 }
 
-export interface AiAccountSetting {
-  id: string
-  usageCap: number | null
-  window: string | null
-}
-
 export interface AiRoutingChange {
   rules: AiRule[]
   pools: AiPool[]
-  accounts: AiAccountSetting[]
 }
 
 export interface LocalModel {
@@ -398,6 +394,7 @@ export interface LocalModel {
   received: number
   total: number | null
   bytes: number | null
+  run: 'answering' | 'running' | 'starting' | null
 }
 
 export interface LocalModels {

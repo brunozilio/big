@@ -101,7 +101,7 @@ export function RuleEditor({ rule, routing, pools, onChange }: { rule: AiRule; r
   return (
     <div className="space-y-4 border-t bg-inset/40 px-4 py-4">
       <Labeled label={t('routing.use')}>
-        <RefList label={t('routing.useOf', { name: rule.name.trim() || whenText(rule, routing, t) })} refs={rule.use} options={[...look.poolOptions, ...look.accountOptions]} addLabel={t('routing.addUse')} look={look} onChange={(use) => onChange({ ...rule, use })} />
+        <RefList label={t('routing.useOf', { name: rule.name.trim() || whenText(rule, routing, t) })} refs={rule.use} options={[...look.poolOptions, ...look.accountOptions]} addLabel={t('routing.addUse')} limited look={look} onChange={(use) => onChange({ ...rule, use })} />
       </Labeled>
       <Labeled label={t('routing.when')}>
         <Conditions rule={rule} routing={routing} onChange={(when) => onChange({ ...rule, when })} />

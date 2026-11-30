@@ -4,39 +4,23 @@ import type { T } from '@/i18n'
 export const DEFAULT_MODEL = '*'
 export const BUSIEST = '*'
 
-export interface Setting {
-  usageCap: number | null
-  window: string | null
-}
-
 export interface Draft {
   rules: AiRule[]
   pools: AiPool[]
-  settings: Record<string, Setting>
 }
 
 export function draftOf(routing: AiRouting): Draft {
-  return { rules: routing.rules, pools: routing.pools, settings: Object.fromEntries(routing.accounts.map((a) => [a.id, { usageCap: a.usageCap, window: a.window }])) }
-}
-
-export function settingOf(draft: Draft, account: AiAccount): Setting {
-  return draft.settings[account.id] ?? { usageCap: account.usageCap, window: account.window }
+  return { rules: routing.rules, pools: routing.pools }
 }
 
 export function isDirty(draft: Draft, routing: AiRouting): boolean {
-  if (JSON.stringify(draft.rules) !== JSON.stringify(routing.rules)) return true
-  if (JSON.stringify(draft.pools) !== JSON.stringify(routing.pools)) return true
-  return routing.accounts.some((a) => {
-    const setting = settingOf(draft, a)
-    return setting.usageCap !== a.usageCap || setting.window !== a.window
-  })
+  return JSON.stringify(draft.rules) !== JSON.stringify(routing.rules) || JSON.stringify(draft.pools) !== JSON.stringify(routing.pools)
 }
 
-export function changeOf(draft: Draft, routing: AiRouting): AiRoutingChange {
+export function changeOf(draft: Draft): AiRoutingChange {
   return {
     rules: draft.rules.map((rule) => ({ ...rule, when: rule.when.filter((c) => c.values.length > 0) })),
     pools: draft.pools,
-    accounts: routing.accounts.map((a) => ({ id: a.id, ...settingOf(draft, a) })),
   }
 }
 
@@ -77,7 +61,7 @@ export function usageOf(account: AiAccount, window: string | null): number | nul
 }
 
 export function useKey(use: AiUse): string {
-  return JSON.stringify(use)
+  return JSON.stringify('pool' in use ? { pool: use.pool } : { account: use.account })
 }
 
 export function useOf(key: string): AiUse {
@@ -86,6 +70,14 @@ export function useOf(key: string): AiUse {
 
 export function accountUse(id: string): AiUse {
   return { account: id }
+}
+
+export function windowsFor(use: AiUse, pools: AiPool[], accounts: AiAccount[]): AiChoice[] {
+  const seen = new Map<string, AiChoice>()
+  for (const id of accountsUsed([use], pools)) {
+    for (const w of accounts.find((a) => a.id === id)?.windows ?? []) if (!seen.has(w.id)) seen.set(w.id, { id: w.id, label: w.label })
+  }
+  return [...seen.values()]
 }
 
 export function accountName(account: AiAccount): string {

@@ -84,7 +84,7 @@ const OLD_HINTS = [
 ]
 
 describe('provedores de IA no modo mock', () => {
-  test('as contas de IA ficam na aba nova, cada uma com uso e limite, sem parágrafos de explicação', async () => {
+  test('as contas de IA ficam na aba nova, cada uma com o uso, sem parágrafos de explicação', async () => {
     await started()
     const ai = shown(<SettingsView tab="ai" onTab={() => undefined} onConnect={() => undefined} />)
     await waitFor(() => expect(ai.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
@@ -92,8 +92,7 @@ describe('provedores de IA no modo mock', () => {
     const claude = ai.getByRole('list', { name: 'Contas de Claude' })
     expect(within(claude).getAllByRole('listitem')).toHaveLength(3)
     expect(within(claude).getByText('62% usado')).toBeTruthy()
-    expect((ai.getByLabelText('Limite de Claude · Claude Team') as HTMLInputElement).value).toBe('80')
-    expect((ai.getByLabelText('Limite de Claude · Claude Max · dev') as HTMLInputElement).value).toBe('')
+    expect(within(claude).queryByRole('spinbutton')).toBeNull()
     expect(ai.getByText(/as execuções não usam esta assinatura pessoal/)).toBeTruthy()
     expect(ai.getByText('Sempre')).toBeTruthy()
     expect(ai.getByLabelText('Nome do pool')).toBeTruthy()
@@ -185,7 +184,7 @@ describe('provedores de IA no modo mock', () => {
     expect(routing.rules[0]).toMatchObject({
       id: 'r-store-plans',
       when: [{ field: 'group', values: ['g-loja'] }, { field: 'role', values: ['plan'] }, { field: 'person', values: ['u-ana'] }],
-      use: [{ account: 'acct-claude' }, { pool: pool?.id }],
+      use: [{ account: 'acct-claude', cap: 80, window: null }, { pool: pool?.id }],
       spread: 'headroom',
     })
   })
@@ -208,16 +207,19 @@ describe('provedores de IA no modo mock', () => {
     expect(person?.values[50]?.label).toBe('Yara Teixeira')
   })
 
-  test('o limite fica na conta e sai com o mesmo salvar', async () => {
+  test('o limite fica na regra, por conta usada, e sai com o mesmo salvar', async () => {
     const { api, view } = await opened()
-    fireEvent.change(view.getByLabelText('Limite de Claude · Claude Max · dev'), { target: { value: '70' } })
-    fireEvent.change(view.getByLabelText('Limite de Claude · Claude Team'), { target: { value: '' } })
-    expect(view.getByText('Alterações não salvas')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: /^Loja planeja com Opus/ }))
+    const editor = rule(view, 'r-store-plans')
+    const chip = within(editor).getByRole('button', { name: 'Limite de Claude · Claude Team' })
+    expect(chip.textContent).toBe('até 80%')
+    fireEvent.click(chip)
+    fireEvent.change(await view.findByLabelText('Valor do limite de Claude · Claude Team', {}, wait), { target: { value: '70' } })
+    await pick(view, document.body, 'Janela de Claude · Claude Team', 'Semana')
+    fireEvent.keyDown(view.getByLabelText('Valor do limite de Claude · Claude Team'), { key: 'Escape' })
+    expect(within(editor).getByRole('button', { name: 'Limite de Claude · Claude Team', hidden: true }).textContent).toBe('até 70% · Semana')
     await saved(view)
-    const caps = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.id, a.usageCap]))
-    expect(caps['acct-claude-dev']).toBe(70)
-    expect(caps['acct-claude']).toBeNull()
-    expect(caps['acct-claude-ops']).toBe(90)
+    expect((await api.aiRouting()).rules[0]?.use).toEqual([{ account: 'acct-claude', cap: 70, window: 'week' }])
   })
 
   test('reordena regras e contas do pool, e descarta', async () => {
@@ -244,22 +246,20 @@ describe('provedores de IA no modo mock', () => {
     expect(view.getByText('Alterações não salvas')).toBeTruthy()
   })
 
-  test('a conta mostra só as janelas que o servidor declara, e a janela escolhida sai no salvar', async () => {
-    const { api, view } = await opened()
+  test('cada provedor é um card só, com nome e uso de cada conta, e clicar abre a conexão', async () => {
+    await started()
+    const asked: string[] = []
+    const view = shown(<AiProvidersView onConnect={(provider) => asked.push(provider)} />)
+    await waitFor(() => expect(view.getByText('Loja planeja com Opus')).toBeTruthy(), wait)
+    expect(view.container.querySelectorAll('[data-ai-provider="claude"]')).toHaveLength(1)
+    const claude = view.container.querySelector('[data-ai-provider="claude"]') as HTMLElement
+    expect(claude.querySelectorAll('[data-account]')).toHaveLength(3)
+    expect(within(claude).getByText('91% usado')).toBeTruthy()
+    expect(within(claude).queryByRole('spinbutton')).toBeNull()
+    fireEvent.click(within(claude).getByRole('button', { name: /Claude Max · ops/ }))
+    expect(asked).toEqual(['claude'])
     const grok = view.container.querySelector('[data-account="acct-grok-api"]') as HTMLElement
-    expect(within(grok).queryByText('Chave de API')).toBeNull()
-    expect(within(grok).queryByRole('combobox')).toBeNull()
-    const ops = view.container.querySelector('[data-account="acct-claude-ops"]') as HTMLElement
-    expect(within(ops).getByText('48% usado')).toBeTruthy()
-    await pick(view, ops, 'Janela de Claude · Claude Max · ops', 'Mais usada')
-    expect(within(ops).getByText('91% usado')).toBeTruthy()
-    const team = view.container.querySelector('[data-account="acct-claude"]') as HTMLElement
-    await pick(view, team, 'Janela de Claude · Claude Team', 'Semana')
-    await saved(view)
-    const windows = Object.fromEntries((await api.aiRouting()).accounts.map((a) => [a.id, a.window]))
-    expect(windows['acct-claude']).toBe('week')
-    expect(windows['acct-claude-ops']).toBeNull()
-    expect(reached).toEqual([])
+    expect(within(grok).queryByText(/usado/)).toBeNull()
   })
 
   test('os modelos de uma regra são os que as contas dela declaram', async () => {

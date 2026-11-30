@@ -6,12 +6,12 @@ import { errorText, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { ProgressBar } from '@/ui/display'
-import { LogoTile } from '@/ui/domain'
 import { Icon } from '@/ui/icon'
-import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from '@/ui/overlay'
+import { Dialog, Menu, MenuContent, MenuItem, MenuTrigger } from '@/ui/overlay'
 import { type T, useLanguage, useT } from '@/i18n'
 
 const REFRESH_MS = 1500
+const RUNNING_MS = 5000
 
 export interface LocalActions {
   resume: (model: LocalModel) => Promise<void>
@@ -25,12 +25,13 @@ export function useLocalModels(): { locals: LocalModel[]; actions: LocalActions 
   useEffect(() => {
     load().catch(() => setLocals([]))
   }, [connections, load])
-  const busy = locals.some((m) => m.state === 'installing')
+  const any = locals.length > 0
+  const installing = locals.some((m) => m.state === 'installing')
   useEffect(() => {
-    if (!busy) return
-    const timer = setInterval(() => void load().catch(() => undefined), REFRESH_MS)
+    if (!any) return
+    const timer = setInterval(() => void load().catch(() => undefined), installing ? REFRESH_MS : RUNNING_MS)
     return () => clearInterval(timer)
-  }, [busy, load])
+  }, [any, installing, load])
   const resume = (m: LocalModel) => api().resumeLocalModel(m.provider, m.key).then((found) => setLocals(found.locals))
   const remove = (m: LocalModel) => api().removeLocalModel(m.provider, m.key).then(load)
   return { locals, actions: { resume, remove } }
@@ -53,16 +54,21 @@ function hintOf(m: LocalModel, t: T, language: string): string {
   return [m.detail, got].filter(Boolean).join(' · ')
 }
 
+function Running({ run }: { run: LocalModel['run'] }) {
+  const t = useT()
+  const dot = run === null ? 'bg-line-strong' : run === 'starting' ? 'bg-warning' : 'bg-success'
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted">
+      <span aria-hidden className={cn('size-1.5 rounded-full', dot)} />
+      {t(run === null ? 'routing.local_off' : `routing.local_${run}`)}
+    </span>
+  )
+}
+
 function State({ model: m, busy, onResume }: { model: LocalModel; busy: boolean; onResume: () => void }) {
   const t = useT()
-  if (m.state === 'installed') {
-    return (
-      <Tooltip content={t('routing.local_ready')}>
-        <span aria-label={t('routing.local_ready')} className="flex size-6 items-center justify-center rounded-full bg-success-soft text-success-fg"><Icon name="check" size={13} strokeWidth={2.2} /></span>
-      </Tooltip>
-    )
-  }
-  if (m.state === 'installing') return <span className="text-sm tabular-nums text-muted">{t('routing.local_percent', { n: percentOf(m) })}</span>
+  if (m.state === 'installed') return <Running run={m.run} />
+  if (m.state === 'installing') return <span className="shrink-0 text-sm tabular-nums text-muted">{t('routing.local_percent', { n: percentOf(m) })}</span>
   const again = m.state === 'failed' || m.reason !== null
   return (
     <Button size="sm" variant="secondary" loading={busy} aria-label={t(again ? 'routing.local_retryNamed' : 'routing.local_resumeNamed', { name: m.name })} onClick={onResume}>
@@ -87,7 +93,7 @@ function RemoveDialog({ model: m, open, onOpen, onRemove }: { model: LocalModel;
   )
 }
 
-function LocalCard({ provider, model: m, actions }: { provider: Provider; model: LocalModel; actions: LocalActions }) {
+function LocalRow({ model: m, actions }: { model: LocalModel; actions: LocalActions }) {
   const t = useT()
   const language = useLanguage()
   const [busy, setBusy] = useState(false)
@@ -102,12 +108,11 @@ function LocalCard({ provider, model: m, actions }: { provider: Provider; model:
   const installing = m.state === 'installing'
   const unfinished = m.state !== 'installed'
   return (
-    <li data-local={m.key} className="rounded-card bg-surface px-3 py-2.5 shadow-card">
-      <div className="flex items-center gap-3">
-        <LogoTile logo={provider.logo} name={m.name} size={32} />
+    <li data-local={m.key} className="px-2 py-1.5">
+      <div className="flex items-center gap-2.5">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-medium text-fg">{m.name}</p>
-          <p className="truncate text-sm text-muted">{hintOf(m, t, language)}</p>
+          <p className="truncate text-sm text-fg">{m.name}</p>
+          <p className="truncate text-xs text-muted">{hintOf(m, t, language)}</p>
         </div>
         <State model={m} busy={busy} onResume={() => run(actions.resume(m))} />
         <Menu>
@@ -131,13 +136,12 @@ function LocalCard({ provider, model: m, actions }: { provider: Provider; model:
   )
 }
 
-export function LocalCards({ provider, locals, actions }: { provider: Provider; locals: LocalModel[]; actions: LocalActions }) {
+export function LocalRows({ provider, locals, actions }: { provider: Provider; locals: LocalModel[]; actions: LocalActions }) {
   const t = useT()
-  const own = locals.filter((m) => m.provider === provider.key)
-  if (own.length === 0) return null
+  if (locals.length === 0) return null
   return (
-    <ul aria-label={t('routing.local_locals', { name: provider.name })} className="mt-1.5 space-y-1.5">
-      {own.map((m) => <LocalCard key={m.key} provider={provider} model={m} actions={actions} />)}
+    <ul aria-label={t('routing.local_locals', { name: provider.name })} className="mt-1 border-t pt-1">
+      {locals.map((m) => <LocalRow key={m.key} model={m} actions={actions} />)}
     </ul>
   )
 }

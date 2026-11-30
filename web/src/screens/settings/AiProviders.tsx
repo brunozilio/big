@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/api'
 import { ApiError } from '@/api/http'
-import type { AiAccount, AiPool, AiRouting } from '@/api/settingsContract'
+import type { AiPool, AiRouting } from '@/api/settingsContract'
 import { useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -11,7 +11,7 @@ import { useT } from '@/i18n'
 import { AccountsSection } from './AiAccounts'
 import { PoolsSection } from './AiPools'
 import { RuleList } from './AiRuleList'
-import { blankRule, changeOf, type Draft, draftOf, isDirty, type Setting, settingOf } from './aiRules'
+import { blankRule, changeOf, type Draft, draftOf, isDirty } from './aiRules'
 
 type Loaded = { state: 'loading' } | { state: 'denied' } | { state: 'failed' } | { state: 'ready'; routing: AiRouting }
 
@@ -83,7 +83,7 @@ function Routing({ routing, onSaved, onConnect }: { routing: AiRouting; onSaved:
     setBusy(true)
     setError(null)
     api()
-      .saveAiRouting(changeOf(draft, routing))
+      .saveAiRouting(changeOf(draft))
       .then((next) => {
         onSaved(next)
         setDraft(draftOf(next))
@@ -93,7 +93,7 @@ function Routing({ routing, onSaved, onConnect }: { routing: AiRouting; onSaved:
   }
   return (
     <>
-      <AccountsSection accounts={routing.accounts} settingOf={(a: AiAccount) => settingOf(draft, a)} onSetting={(id: string, setting: Setting) => change({ ...draft, settings: { ...draft.settings, [id]: setting } })} onConnect={onConnect} />
+      <AccountsSection accounts={routing.accounts} onConnect={onConnect} />
       <PoolsSection pools={draft.pools} routing={routing} onChange={pools} />
       <RulesSection draft={draft} routing={routing} onChange={change} />
       <SaveBar dirty={dirty} busy={busy} error={error} onDiscard={() => change(draftOf(routing))} onSave={save} />
@@ -113,7 +113,7 @@ export function AiProvidersView({ onConnect }: { onConnect: (provider: string) =
   }
   return (
     <div className="space-y-10">
-      <AccountsSection accounts={null} settingOf={() => ({ usageCap: null, window: null })} onSetting={() => undefined} onConnect={onConnect} />
+      <AccountsSection accounts={null} onConnect={onConnect} />
       {loaded.state === 'loading' && <ListSkeleton rows={3} />}
       {loaded.state === 'denied' && <p role="alert" className="text-sm text-muted">{t('routing.denied')}</p>}
       {loaded.state === 'failed' && <p role="alert" className="text-sm text-danger-fg">{t('routing.loadFailed')}</p>}

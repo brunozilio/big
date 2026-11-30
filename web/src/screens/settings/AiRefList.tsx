@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
-import type { AiPool, AiRouting, AiUse } from '@/api/settingsContract'
+import type { AiChoice, AiPool, AiRouting, AiUse } from '@/api/settingsContract'
 import { useStore } from '@/api/store'
 import { IconButton } from '@/ui/button'
 import { ProviderLogo } from '@/ui/domain'
 import { Select, type SelectOption } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
-import { accountName, accountUse, moved, refName, useKey, useOf } from './aiRules'
+import { AiLimitPick } from './AiLimitPick'
+import { accountName, accountUse, moved, refName, useKey, useOf, windowsFor } from './aiRules'
 
 export function useRefLook(routing: AiRouting, pools: AiPool[]) {
   const t = useT()
@@ -21,7 +22,8 @@ export function useRefLook(routing: AiRouting, pools: AiPool[]) {
   const option = (use: AiUse, label: string): SelectOption => ({ value: useKey(use), label, icon: icon(use) })
   const poolOptions = pools.map((p) => option({ pool: p.id }, name({ pool: p.id })))
   const accountOptions = routing.accounts.map((a) => option(accountUse(a.id), accountName(a)))
-  return { icon, name, poolOptions, accountOptions }
+  const windows = (use: AiUse) => windowsFor(use, pools, routing.accounts)
+  return { icon, name, windows, poolOptions, accountOptions }
 }
 
 interface Props {
@@ -29,11 +31,12 @@ interface Props {
   refs: AiUse[]
   options: SelectOption[]
   addLabel: string
-  look: { icon: (use: AiUse) => ReactNode; name: (use: AiUse) => string }
+  limited?: boolean
+  look: { icon: (use: AiUse) => ReactNode; name: (use: AiUse) => string; windows: (use: AiUse) => AiChoice[] }
   onChange: (refs: AiUse[]) => void
 }
 
-export function RefList({ label, refs, options, addLabel, look, onChange }: Props) {
+export function RefList({ label, refs, options, addLabel, limited, look, onChange }: Props) {
   const t = useT()
   const keys = refs.map(useKey)
   const left = options.filter((o) => !keys.includes(o.value))
@@ -48,6 +51,7 @@ export function RefList({ label, refs, options, addLabel, look, onChange }: Prop
                 <span className="w-4 shrink-0 text-center text-xs tabular-nums text-faint">{at + 1}</span>
                 {look.icon(ref)}
                 <span className="min-w-0 flex-1 truncate text-sm text-fg">{name}</span>
+                {limited && <AiLimitPick name={name} use={ref} windows={look.windows(ref)} onChange={(next) => onChange(refs.map((r, i) => (i === at ? next : r)))} />}
                 <IconButton size="sm" tooltip={t('routing.moveUp')} aria-label={t('routing.moveUpNamed', { name })} disabled={at === 0} onClick={() => onChange(moved(refs, at, at - 1))}>
                   <Icon name="up" size={13} />
                 </IconButton>

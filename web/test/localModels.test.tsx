@@ -33,12 +33,13 @@ async function opened() {
 }
 
 describe('local models', () => {
-  test('each one is a card under its provider with its progress, size or reason', async () => {
+  test('each one is a row inside the provider card with its progress, whether it runs, or its reason', async () => {
     const { card } = await opened()
     const downloading = within(card('acme--Inkling-Mini--16GB'))
     expect(Number(downloading.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThan(0)
     expect(downloading.queryByRole('button', { name: /Continuar|Tentar/ })).toBeNull()
-    expect(within(card('acme--Qwen3-8B')).getByLabelText('Pronto')).toBeTruthy()
+    expect(within(card('acme--Qwen3-8B')).getByText('Rodando')).toBeTruthy()
+    expect(within(card('acme--Llama-3B')).getByText('Desligado')).toBeTruthy()
     expect(within(card('acme--Qwen3-8B')).queryByRole('progressbar')).toBeNull()
     const cut = within(card('acme--Gemma-12B'))
     expect(cut.getByText(/conexão caiu/)).toBeTruthy()
