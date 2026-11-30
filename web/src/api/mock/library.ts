@@ -44,13 +44,14 @@ function code(section: string, path: string, title: string, description: string,
   return { section, path, title, description, avatar: null, origin: 'shipped', files: [], values: {}, body: null, source }
 }
 
-const WORKFLOW = `import { workflow, on } from "sdk";
+const WORKFLOW = `import { workflow } from "sdk";
 import { outline, write, check, present, approve, deliver } from "sdk/steps";
+import urgentRecord from "./triggers/urgent-record.ts";
 
 export default workflow({
   name: "entrega",
   accepts: ["record", "text"],
-  triggers: [on("desk.record.created")],
+  triggers: [urgentRecord],
   steps: [
     outline({ agent: "editor", status: { category: "todo" } }),
     write({ agent: "writer", status: { category: "doing" } }),
@@ -128,9 +129,12 @@ export function stepsOf(source: string): LibraryStep[] {
   return found
 }
 
-export function triggersOf(source: string): string[] {
+const toldIn = (source: string): string[] => [...source.matchAll(/\bon\(\s*["']([^"']+)["']/g)].map((match) => match[1])
+
+export function triggersOf(source: string, imported: (file: string) => string | null = () => null): string[] {
   const list = /\btriggers:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
-  return [...new Set([...list.matchAll(/\bon\(\s*["']([^"']+)["']/g)].map((match) => match[1]))]
+  const files = [...source.matchAll(/\bimport\s+(\w+)\s+from\s+["']\.\/([^"']+)["']/g)].filter((match) => new RegExp(`\\b${match[1]}\\b`).test(list))
+  return [...new Set([...toldIn(list), ...files.flatMap((match) => toldIn(imported(`workflows/${match[2]}`) ?? ''))])]
 }
 
 const event = (name: string, alias: string, info: string): LibraryHintValue[] => {
@@ -209,13 +213,15 @@ export function mockLibrary() {
   const owner = (path: string) => kept.find((item) => item.path === path || item.files.includes(path))
   const missing = () => new Error('Esse item não existe.')
 
+  const triggers = (source: string): string[] => triggersOf(source, (file) => kept.find((item) => item.path === file)?.source ?? null)
+
   const shown = (path: string): LibraryItem => {
     const item = owner(path)
     if (!item) throw missing()
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
     if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggersOf(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({
@@ -289,5 +295,5 @@ export function mockLibrary() {
 
   const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))).map(exampled) : [])
 
-  return { tools: () => REMOTE, hints, list, shown, save, create, restore, assist, createFile, act }
+  return { tools: () => REMOTE, triggers, hints, list, shown, save, create, restore, assist, createFile, act }
 }

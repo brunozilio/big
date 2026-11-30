@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::activation::Script;
 use crate::matching::event_matches;
-use crate::platform_events::{EVENTS, Table, names};
+use crate::platform_events::{EVENTS, Table, names, untold};
 
 pub const SOURCES: (&str, &str) = (content::declarations::EVENT_SOURCES, "SOURCES");
 
@@ -27,8 +27,16 @@ pub fn checked(connectors: &Connectors, platform: Table, described: &Value, work
     for shape in described["workflows"].as_array().into_iter().flatten() {
         for trigger in shape["triggers"].as_array().into_iter().flatten() {
             let kind = trigger["kind"].as_str().unwrap_or_default();
-            known(connectors, platform, kind, workflow).map_err(|why| format!("workflows/{workflow}: {why}"))?;
+            let checked = decidable(platform, kind, trigger).and_then(|()| known(connectors, platform, kind, workflow));
+            checked.map_err(|why| format!("workflows/{workflow}: {why}"))?;
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn decidable(platform: Table, kind: &str, trigger: &Value) -> Result<(), String> {
+    if trigger["when"] == true && untold(platform, kind) {
+        return Err(format!("on('{kind}') takes no when: it fires without an event to decide on"));
     }
     Ok(())
 }

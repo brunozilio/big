@@ -5,7 +5,7 @@ import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, C
 import { trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, discoveredRepository, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
-import { mockLibrary, stepsOf, triggersOf } from './library'
+import { mockLibrary, stepsOf } from './library'
 import { pickRows } from './picks'
 import { mockEvents } from './events'
 import { mockRoutines } from './routines'
@@ -387,7 +387,7 @@ export function mockApi(options: MockOptions = {}): Api {
     createLibraryItem: (section, name) => wait(() => library.create(section, name)),
     restoreLibraryItem: (path) => wait(() => library.restore(path)),
     createLibraryFile: (item, name) => wait(() => library.createFile(item, name)),
-    outlineLibrary: (_path, source) => wait(() => ({ steps: stepsOf(source), triggers: triggersOf(source) }), 30),
+    outlineLibrary: (_path, source) => wait(() => ({ steps: stepsOf(source), triggers: library.triggers(source) }), 30),
     events: () => wait(() => mockEvents(), 40),
     libraryTools: () => wait(() => library.tools(), 60),
     libraryHints: (path, source) => wait(() => library.hints(path, source), 30),

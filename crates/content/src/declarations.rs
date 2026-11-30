@@ -8,3 +8,6 @@ pub const PROJECT_EVIDENCE: &str = "declarations/project-evidence.ts";
 pub const REPOSITORY_DISCOVERY: &str = "prompts/repository-discovery.ts";
 pub const REPOSITORY_KINDS: &str = "declarations/repository-kinds.ts";
 pub const ROUTING_FIELDS: &str = "declarations/routing-fields.ts";
+pub const SHELL_OUTPUT: &str = "shell/output.ts";
+pub const STEPS: &str = "sdk/steps/";
+pub const STEPS_PLACE: &str = "workflows/steps/";

@@ -7,9 +7,6 @@ use serde_json::Value;
 use super::invoked::{Wrappers, invocations, peeled_program};
 use super::repeats::Repeats;
 
-pub const FILE: &str = "shell/output.ts";
-pub const EXPORT: &str = "output";
-
 const SCHEMA_VERSION: u64 = 1;
 const WORTH_FILTERING: usize = 400;
 
@@ -115,7 +112,7 @@ impl Rules {
             let layer = match declared.as_ref().map_err(String::clone).and_then(layer) {
                 Ok(layer) => layer,
                 Err(error) => {
-                    problems.push(format!("{FILE} does not load: {error}"));
+                    problems.push(format!("the rules do not load: {error}"));
                     continue;
                 }
             };
@@ -129,7 +126,7 @@ impl Rules {
                 }
                 match compiled(declared) {
                     Ok(filter) => rules.filters.push(filter),
-                    Err(error) => problems.push(format!("{FILE}: {error}")),
+                    Err(error) => problems.push(error),
                 }
             }
         }

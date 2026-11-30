@@ -147,7 +147,13 @@ fn a_schedule_with_a_function_and_a_trigger_of_a_newer_version_are_refused() {
             None,
             std::sync::Arc::new(content::builtin_text),
         );
-        crate::activation::Script::load(&resources, "timed").err().unwrap_or_default()
+        let script = match crate::activation::Script::load(&resources, "timed") {
+            Ok(script) => script,
+            Err(error) => return error,
+        };
+        let trigger = &script.described["workflows"][0]["triggers"][0];
+        let kind = trigger["kind"].as_str().unwrap_or_default();
+        crate::triggers::decidable(crate::platform_events::EVENTS, kind, trigger).err().unwrap_or_default()
     };
     let timed = refused("on(\"schedule\", { cron: \"0 9 * * 1\" }, { when: () => true })");
     assert!(timed.contains("schedule") && timed.contains("when"), "{timed}");

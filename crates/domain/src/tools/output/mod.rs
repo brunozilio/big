@@ -7,7 +7,7 @@ mod savings;
 
 pub use cleanup::clean;
 pub use limit::{CUT_NOTE, DEFAULT_LIMIT, LARGEST_LIMIT, OutputLimit, SMALLEST_LIMIT};
-pub use rules::{EXPORT, FILE, Filtered, Rules};
+pub use rules::{Filtered, Rules};
 pub use savings::{Saving, report};
 
 use brand::features as flags;

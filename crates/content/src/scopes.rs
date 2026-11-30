@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
+use super::declarations::{STEPS, STEPS_PLACE};
 use super::modules::Source;
 
 pub type Graph = (String, Vec<(String, String)>);
@@ -11,8 +12,6 @@ const SPLIT: char = ',';
 const NEAR: char = '@';
 const SDK: &str = "sdk";
 const OVERRIDABLE: [&str; 2] = ["steps/", "views/"];
-const STEPS: &str = "sdk/steps/";
-const STEPS_PLACE: &str = "workflows/steps/";
 const SCRIPT_EXTENSIONS: [&str; 2] = ["ts", "js"];
 
 pub fn layer_aliases(path: &str) -> Vec<&str> {

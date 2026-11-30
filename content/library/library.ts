@@ -49,6 +49,8 @@ type Assisting = Saved & { draft: string | null; messages: Turn[]; context?: Con
 
 type Context = { kind: "file" | "source" | "item"; label: string; text?: string; runs?: { agent: string; step: string; text: string }[] };
 
+type Drafted = { path: string; source: string; modules?: [string, string][] };
+
 type Kind = {
   key: string;
   folder?: string;
@@ -70,7 +72,7 @@ type Kind = {
   create: (name: string, slug: string, host: Host & { template?: string | null }) => { path: string; source: string };
   templates?: (language: Language) => { key: string; label: string }[];
   outline?: (source: string) => Step[];
-  triggers?: (source: string) => string[];
+  triggers?: (drafted: Drafted) => string[];
   roots?: Root[];
   hints?: (asked: Facts & { source: string; language: Language }) => Call[];
 };
@@ -384,18 +386,46 @@ function outlined(source: string): Step[] {
   return found;
 }
 
-function declaredTriggers(source: string): string[] {
+const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bon\(\s*(["'`])([^"'`]+)\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|([A-Za-z_$][\w$]*)|[([{]|[)\]}]|,/g;
+
+const toldIn = (source: string): string[] => [...source.matchAll(TOKEN)].flatMap((token) => token[2] ?? []);
+
+function reached(path: string, spec: string): string {
+  const folder = path.split("/").slice(0, -1);
+  for (const part of spec.split("/")) {
+    if (part === "..") folder.pop();
+    else if (part !== ".") folder.push(part);
+  }
+  return folder.join("/");
+}
+
+function importedTriggers({ path, source, modules }: Drafted): Map<string, string[]> {
+  const texts = new Map(modules ?? []);
+  const found = new Map<string, string[]>();
+  for (const [, names, spec] of source.matchAll(/\bimport\s+(?!type\b)([^"';]+?)\s+from\s+["'](\.[^"']*)["']/g)) {
+    const place = reached(path, spec);
+    const text = [place, `${place}.ts`, `${place}.js`].map((name) => texts.get(name)).find((known) => known !== undefined);
+    if (text === undefined) continue;
+    for (const name of names.matchAll(/([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?/g)) found.set(name[2] ?? name[1], toldIn(text));
+  }
+  return found;
+}
+
+function declaredTriggers(drafted: Drafted): string[] {
+  const { source } = drafted;
+  const imported = importedTriggers(drafted);
   const at = /\btriggers\s*:/.exec(source);
   if (!at) return [];
   const found: string[] = [];
-  const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bon\(\s*(["'`])([^"'`]+)\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[([{]|[)\]}]|,/g;
+  const token = new RegExp(TOKEN);
   token.lastIndex = at.index + at[0].length;
   let depth = 0;
   for (let next = token.exec(source); next; next = token.exec(source)) {
     if (next[2]) {
       found.push(next[2]);
       depth += 1;
-    } else if ("([{".includes(next[0])) depth += 1;
+    } else if (next[3]) found.push(...(imported.get(next[3]) ?? []));
+    else if ("([{".includes(next[0])) depth += 1;
     else if (")]}".includes(next[0])) {
       depth -= 1;
       if (depth < 0) break;
@@ -657,7 +687,7 @@ export function card(asked: Asked) {
 
 export function open(asked: Asked) {
   const found = kind(asked.section);
-  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, triggers: found.triggers?.(asked.source) ?? [], actions: found.actions?.(asked) ?? [] };
+  return { ...found.open(asked), assist: { ideas: found.ideas(asked.language) }, outline: found.outline?.(asked.source) ?? null, triggers: found.triggers?.(asked) ?? [], actions: found.actions?.(asked) ?? [] };
 }
 
 export function act(acting: Asked & { action: string }) {
@@ -667,9 +697,10 @@ export function act(acting: Asked & { action: string }) {
   return found.act(acting);
 }
 
-export function outline({ section, source }: { section: string; source: string }) {
+export function outline({ section, ...drafted }: Drafted & { section: string }) {
   const found = kind(section);
-  return { steps: found.outline?.(source) ?? [], triggers: found.triggers?.(source) ?? [] };
+  const { source } = drafted;
+  return { steps: found.outline?.(source) ?? [], triggers: found.triggers?.(drafted) ?? [] };
 }
 
 export function roots({ section }: { section: string }) {

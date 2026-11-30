@@ -21,13 +21,18 @@ pub struct Logged {
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformEvent {
     pub name: &'static str,
+    pub told: bool,
     pub logged: Option<Logged>,
 }
 
 pub type Table = &'static [PlatformEvent];
 
 const fn launched(name: &'static str) -> PlatformEvent {
-    PlatformEvent { name, logged: None }
+    PlatformEvent { name, told: true, logged: None }
+}
+
+const fn timed(name: &'static str) -> PlatformEvent {
+    PlatformEvent { name, told: false, logged: None }
 }
 
 fn step_finished(event: &WorkflowEvent) -> Option<Told> {
@@ -38,15 +43,20 @@ fn step_finished(event: &WorkflowEvent) -> Option<Told> {
 pub const EVENTS: Table = &[
     PlatformEvent {
         name: STEP_FINISHED,
+        told: true,
         logged: Some(Logged { marker: "step_finished", tells: step_finished, after: &[GET, UNCLAIMED] }),
     },
     launched(crate::factory::ESCAPED),
     launched(crate::factory::RECURRING),
-    launched(crate::schedules::KIND),
+    timed(crate::schedules::KIND),
 ];
 
 pub fn logged(table: Table, kind: &str) -> Option<(&'static str, &'static Logged)> {
     table.iter().find(|event| event.name == kind).and_then(|event| Some((event.name, event.logged.as_ref()?)))
+}
+
+pub fn untold(table: Table, kind: &str) -> bool {
+    table.iter().any(|event| event.name == kind && !event.told)
 }
 
 pub fn names(table: Table) -> impl Iterator<Item = &'static str> {

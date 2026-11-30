@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use domain::output::{EXPORT, FILE, Rules};
+use domain::output::Rules;
 use serde_json::Value;
+
+const FILE: &str = content::declarations::SHELL_OUTPUT;
+const EXPORT: &str = "output";
 
 type Read = (Vec<Result<Value, String>>, Arc<Rules>);
 
@@ -17,7 +20,7 @@ pub fn rules() -> Arc<Rules> {
     }
     let (rules, problems) = Rules::read(&layers);
     for problem in problems {
-        tracing::warn!(%problem, "a part of the command output rules is left out");
+        tracing::warn!(file = FILE, %problem, "a part of the command output rules is left out");
     }
     let rules = Arc::new(rules);
     *read = Some((layers, Arc::clone(&rules)));

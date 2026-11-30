@@ -42,6 +42,12 @@ describe('gatilhos do workflow', () => {
     expect(await view.findByText('desk.record.created')).toBeTruthy()
   })
 
+  test("gatilho importado de arquivo vale pelo evento dele", () => {
+    const source = `import urgent from "./triggers/urgent.ts"\nworkflow({ triggers: [urgent], steps: [] })`
+    expect(triggersOf(source, (file) => (file === "workflows/triggers/urgent.ts" ? `export default on("desk.record.moved")` : null))).toEqual(["desk.record.moved"])
+    expect(triggersOf(source)).toEqual([])
+  })
+
   test('sem gatilho declarado não há seção', async () => {
     serve()
     const view = render(<LibraryEvents declared={[]} />)

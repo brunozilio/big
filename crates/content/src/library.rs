@@ -185,10 +185,22 @@ fn owner<'a>(library: &'a Library, path: &str) -> Result<&'a Item, Failure> {
         .ok_or(Failure::Missing)
 }
 
+fn beside(path: &str, source: &str) -> Vec<(String, String)> {
+    if !scripted(path) {
+        return Vec::new();
+    }
+    let Ok((entry, modules)) = super::modules_with(super::folder().as_deref(), path, source) else {
+        return Vec::new();
+    };
+    modules.into_iter().filter(|(name, _)| *name != entry && !name.starts_with("sdk/")).collect()
+}
+
 fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<Value, Failure> {
     let section = &library.sections[item.section];
     let source = super::editable(path).ok_or(Failure::Missing)?;
-    let shape = ask("open", &asked(section, path, &source, &library.paths, language))?;
+    let mut opening = asked(section, path, &source, &library.paths, language);
+    opening["modules"] = json!(beside(path, &source));
+    let shape = ask("open", &opening)?;
     let card = card(library, item, language);
     Ok(json!({
         "path": path, "item": item.path, "section": section.key, "title": card["title"], "avatar": card["avatar"],
@@ -325,7 +337,7 @@ pub fn assist(path: &str, talk: &Talk, language: &str) -> Result<String, Failure
 pub fn outline(path: &str, source: &str, language: &str) -> Result<Value, Failure> {
     let library = library(language)?;
     let section = &library.sections[owner(&library, path)?.section];
-    ask("outline", &json!({ "section": section.key, "source": source }))
+    ask("outline", &json!({ "section": section.key, "path": path, "source": source, "modules": beside(path, source) }))
 }
 
 pub fn hints(path: &str, source: &str, facts: &Value, language: &str) -> Result<Value, Failure> {
@@ -778,10 +790,25 @@ export default `You watch.`;
     const STYLE: &str = "---\nname: Brief\ndescription: Says less.\nkeep-coding-instructions: true\n---\n\nSay less.\n";
 
     #[test]
+    fn a_trigger_imported_from_a_file_is_one_of_the_workflow_s() {
+        let folder = tempfile::tempdir().expect("folder");
+        let triggers = folder.path().join("workflows/triggers");
+        std::fs::create_dir_all(&triggers).expect("triggers");
+        let urgent = "import { on } from \"sdk\";\n\nexport default on(\"desk.made\", {}, { name: \"Urgent\" });\n";
+        std::fs::write(triggers.join("urgent.ts"), urgent).expect("trigger");
+        let source = "import { workflow, on } from \"sdk\";\nimport urgent from \"./triggers/urgent.ts\";\nexport default workflow({ name: \"w\", triggers: [on(\"a.b\"), urgent], steps: [] });\n";
+        std::fs::write(folder.path().join("workflows/w.ts"), source).expect("workflow");
+        assert!(crate::use_folder(folder.path().to_path_buf()).is_ok());
+        let wanted = json!(["a.b", "desk.made"]);
+        assert_eq!(outline("workflows/w.ts", source, "en").expect("outline")["triggers"], wanted);
+        assert_eq!(open("workflows/w.ts", "en").expect("open")["triggers"], wanted);
+    }
+
+    #[test]
     fn a_workflow_gives_its_steps_with_the_agent() {
         let shipped = |path: &str| String::from_utf8_lossy(crate::builtin(path).expect("shipped")).into_owned();
         let source = WORKFLOW;
-        let steps = run("outline", json!({ "section": "workflows", "source": source }))["steps"].clone();
+        let steps = run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source }))["steps"].clone();
         assert_eq!((&steps[0]["name"], &steps[0]["agent"]), (&json!("draft"), &json!("drafter")));
         assert!(
             steps[0]["line"]
@@ -790,14 +817,20 @@ export default `You watch.`;
         );
         let checks = steps.as_array().expect("steps").iter().find(|step| step["name"] == "checks").expect("checks");
         assert_eq!((&checks["agent"], &checks["notes"]), (&json!("verifier"), &json!([])));
-        assert_eq!(run("outline", json!({ "section": "agents", "source": source }))["steps"], json!([]));
-        let triggers = |source: &str| run("outline", json!({ "section": "workflows", "source": source }))["triggers"].clone();
+        assert_eq!(run("outline", json!({ "section": "agents", "path": "agents/a.ts", "source": source }))["steps"], json!([]));
+        let triggers = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source }))["triggers"].clone();
         assert_eq!(triggers("workflow({ triggers: [], steps: [on(\"late\")] })"), json!([]));
         assert_eq!(triggers("workflow({ steps: [] })"), json!([]));
         let declared = "workflow({\n  triggers: [on(\"a.b\", { x: [1, 2] }), // on(\"no.one\")\n    on('c.d', { note: \"on('z')\" }), on(\"a.b\")],\n  steps: [on(\"late\")],\n})";
         assert_eq!(triggers(declared), json!(["a.b", "c.d"]));
         let computed = "workflow({ triggers: kinds.map((kind) => on(\"item.done\", kind, { title: f(1) })), accepts: [] })";
         assert_eq!(triggers(computed), json!(["item.done"]));
+        let modules = json!([["workflows/triggers/urgent.ts", "// on(\"no.one\")\nexport default on(\"desk.made\", {}, { name: \"on('z')\" });"]]);
+        let sourced = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": modules }))["triggers"].clone();
+        let importing = "import urgent from \"./triggers/urgent.ts\";\nexport default workflow({ triggers: [on(\"a.b\"), urgent], steps: [] });";
+        assert_eq!(sourced(importing), json!(["a.b", "desk.made"]));
+        assert_eq!(sourced("import urgent from \"./triggers/urgent\";\nworkflow({ triggers: [], steps: [urgent] })"), json!([]));
+        assert_eq!(sourced("import other from \"./triggers/gone.ts\";\nworkflow({ triggers: [other] })"), json!([]));
         let style = run("open", about("styles", "output-styles/brief.md", STYLE, &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
         let tool = run("card", about("tools", "tools/Read.ts", &shipped("tools/Read.ts"), &["spec"]));

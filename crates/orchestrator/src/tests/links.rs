@@ -252,6 +252,7 @@ fn renamed(event: &domain::workflow::WorkflowEvent) -> Option<crate::platform_ev
 
 const NAMING: crate::platform_events::Table = &[crate::platform_events::PlatformEvent {
     name: "item.named",
+    told: true,
     logged: Some(crate::platform_events::Logged { marker: "named", tells: renamed, after: &[crate::links::GET] }),
 }];
 

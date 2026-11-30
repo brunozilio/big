@@ -77,13 +77,11 @@ const assigneeOf = (value) => {
 };
 
 export const TRIGGER_SCHEMA = 2;
-const SCHEDULE = "schedule";
 
 export const on = (kind, filter, options) => {
   const { name, when } = options || {};
   if (name !== undefined && (typeof name !== "string" || !name.trim())) throw new TypeError(`on('${kind}'): name must be a text`);
   if (when !== undefined && typeof when !== "function") throw new TypeError(`on('${kind}'): when must be a function of the event`);
-  if (when && kind === SCHEDULE) throw new TypeError(`on('${SCHEDULE}') takes no when: a schedule has no event to decide on, its cron says when it fires`);
   return Object.freeze({ schema_version: TRIGGER_SCHEMA, ...(options || {}), type: "trigger", kind, filter: filter || {} });
 };
 
