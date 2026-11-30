@@ -14,7 +14,7 @@ use store::directory_pages::{GroupsIn, Page, PeopleIn, Search, limit_of};
 use store::groups::Group;
 use store::ownership::APPLICATION;
 
-pub const FILE: &str = "routing-fields.ts";
+pub const FILE: &str = content::declarations::ROUTING_FIELDS;
 const EXPORT: &str = "fields";
 
 pub const PERSON_ID: &str = "person.id";

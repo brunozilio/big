@@ -1,4 +1,4 @@
-import type { Facts, Hinted, Value } from "./library-hints.ts";
+import type { Facts, Hinted, Value } from "./hints.ts";
 
 const FIELDS: Record<string, string> = {
   id: `id: "draft"`,

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use domain::model_roles::Tiers;
 
-const FILE: &str = "model-tiers.ts";
+pub const FILE: &str = content::declarations::MODEL_TIERS;
 const EXPORT: &str = "tiers";
 
 pub fn current() -> Arc<Tiers> {
@@ -49,7 +49,9 @@ mod tests {
 
     fn mine(source: &str) -> std::sync::Arc<domain::model_roles::Tiers> {
         let folder = Box::leak(Box::new(tempfile::tempdir().expect("folder")));
-        std::fs::write(folder.path().join(super::FILE), source).expect("tiers");
+        let file = folder.path().join(super::FILE);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+        std::fs::write(file, source).expect("tiers");
         assert_eq!(super::read_from(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
         super::current()
     }

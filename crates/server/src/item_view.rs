@@ -476,7 +476,9 @@ mod tests {
     #[test]
     fn a_missing_base_branch_names_the_repository_and_offers_to_fix_it() {
         let declared = tempfile::tempdir().expect("declared");
-        std::fs::write(declared.path().join("repository-kinds.ts"), "export const named = \"code\";").expect("kinds");
+        let file = declared.path().join(content::declarations::REPOSITORY_KINDS);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+        std::fs::write(file, "export const named = \"code\";").expect("kinds");
         let _ = content::use_folder(declared.path().to_path_buf());
         let item = WorkItem {
             input: json!({ "application": { "id": "a", "repositories": [

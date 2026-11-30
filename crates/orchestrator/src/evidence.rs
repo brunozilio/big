@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
-const SOURCES: (&str, &str) = ("project-evidence.ts", "SOURCES");
+const SOURCES: (&str, &str) = (content::declarations::PROJECT_EVIDENCE, "SOURCES");
 const FILE_LIMIT: usize = 3000;
 const READ_LIMIT: u64 = 1_000_000;
 

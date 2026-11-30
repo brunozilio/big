@@ -118,8 +118,11 @@ pub fn app_folder(dir: &Path, name: &str) -> String {
 
 pub fn declare_places() {
     let declared = tempfile::tempdir().map(tempfile::TempDir::keep).expect("declared");
-    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places/repository-kinds.ts");
-    std::fs::copy(example, declared.join("repository-kinds.ts")).expect("declared");
+    let kinds = content::declarations::REPOSITORY_KINDS;
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../orchestrator/fixtures/places").join(kinds);
+    let file = declared.join(kinds);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+    std::fs::copy(example, file).expect("declared");
     let _ = content::use_folder(declared);
 }
 

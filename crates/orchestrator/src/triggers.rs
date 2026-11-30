@@ -6,7 +6,7 @@ use crate::activation::Script;
 use crate::matching::event_matches;
 use crate::platform_events::{EVENTS, Table, names};
 
-pub const SOURCES: (&str, &str) = ("event-sources.ts", "SOURCES");
+pub const SOURCES: (&str, &str) = (content::declarations::EVENT_SOURCES, "SOURCES");
 
 pub fn source_of(connectors: &Connectors, event: &ExternalEvent) -> String {
     let declared = event.names().into_iter().find_map(|name| connectors.event(name)).map(|spec| spec.source.clone());

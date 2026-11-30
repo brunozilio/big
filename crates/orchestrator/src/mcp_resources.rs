@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-const FILE: &str = "mcp-resources.ts";
+const FILE: &str = content::declarations::MCP_RESOURCES;
 const EXPORT: &str = "resources";
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

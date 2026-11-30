@@ -92,7 +92,6 @@ export type UninstallEffect = { uninstall: { name: string; what?: Texts } };
 export type PluginSpec = {
   name: string;
   tools?: string[];
-  settings?: { key: string; description: string; schema: Record<string, unknown> }[];
   afterWrite?: { timeoutSeconds?: number };
 };
 

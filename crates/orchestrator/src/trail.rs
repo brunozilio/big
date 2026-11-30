@@ -2,7 +2,7 @@ use domain::workflow::WorkItem;
 use serde::Deserialize;
 use serde_json::Value;
 
-const FILE: (&str, &str) = ("item-trail.ts", "TRAIL");
+const FILE: (&str, &str) = (content::declarations::ITEM_TRAIL, "TRAIL");
 
 #[derive(Debug, Deserialize)]
 struct Shown {

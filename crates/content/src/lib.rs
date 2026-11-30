@@ -9,6 +9,7 @@ mod bridge_tests;
 #[cfg(test)]
 mod bundle;
 pub mod config;
+pub mod declarations;
 mod edit;
 #[cfg(test)]
 mod graph_tests;

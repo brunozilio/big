@@ -90,7 +90,9 @@ fn the_shipped_content_declares_each_field_over_the_run_and_the_catalog() {
 
 fn extra() -> (tempfile::TempDir, Vec<FieldSpec>) {
     let folder = tempfile::tempdir().expect("folder");
-    std::fs::write(folder.path().join(FILE), EXTRA).expect("declaration");
+    let file = folder.path().join(FILE);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+    std::fs::write(file, EXTRA).expect("declaration");
     let fields = declared_in(Some(folder.path()));
     (folder, fields)
 }

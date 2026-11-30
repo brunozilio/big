@@ -1,4 +1,4 @@
-import { fields, kinds } from "../../repository-kinds.ts";
+import { fields, kinds } from "../../declarations/repository-kinds.ts";
 
 function declared() {
   const listed = fields({ language: "en" }).filter((field) => field.describe);

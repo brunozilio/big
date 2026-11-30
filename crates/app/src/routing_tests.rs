@@ -212,7 +212,9 @@ fn a_renamed_tier_and_an_added_one_are_routed_by_their_own_names() {
     let folder = tempfile::tempdir().expect("folder");
     let tiers = r#"export const tiers = [{ name: "work", aliases: ["main"], session: true },
       { name: "chores", aliases: ["small"], purposes: ["background"] }, { name: "extra", fallback: "chores" }];"#;
-    std::fs::write(folder.path().join("model-tiers.ts"), tiers).expect("tiers");
+    let file = folder.path().join(agent_engine::tiers::FILE);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+    std::fs::write(file, tiers).expect("tiers");
     assert_eq!(agent_engine::tiers::read_from(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
     let (providers, first, _, other) = rig();
     let team = rule(&format!(r#"{{"id":"team","use":[{{"account":"{first}"}},{{"account":"{other}"}}]}}"#));

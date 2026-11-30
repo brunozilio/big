@@ -48,7 +48,7 @@ pub fn run(content: &Path) -> Report {
 }
 
 fn tiers(content: &Path) -> Vec<String> {
-    const FILE: &str = "model-tiers.ts";
+    const FILE: &str = content::declarations::MODEL_TIERS;
     let listed = content::value_in(Some(content), FILE, "tiers").unwrap_or_default();
     let tiers = domain::model_roles::Tiers::read(&listed);
     let unknown = tiers.unknown_purposes().into_iter();

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::evidence;
 use crate::kinds::{self, PlaceField};
 
-const FILE: &str = "place-discovery.ts";
+const FILE: &str = "prompts/place-discovery.ts";
 const PROMPT: &str = "prompt";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

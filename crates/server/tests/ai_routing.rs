@@ -276,7 +276,9 @@ async fn people_and_groups_are_searched_in_pages_and_a_chosen_one_keeps_its_name
 async fn a_rule_stored_with_a_tier_s_old_name_follows_the_renamed_tier() {
     let folder = tempfile::tempdir().expect("folder");
     let tiers = r#"export const tiers = [{ name: "main", session: true }, { name: "chores", aliases: ["small"], purposes: ["background"] }];"#;
-    std::fs::write(folder.path().join("model-tiers.ts"), tiers).expect("tiers");
+    let file = folder.path().join(content::declarations::MODEL_TIERS);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+    std::fs::write(file, tiers).expect("tiers");
     assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
     let Rig { world, boss, key, .. } = rig().await;
     let stored = domain::routing_rules::AiRule {

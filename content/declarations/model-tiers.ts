@@ -1,4 +1,4 @@
-import type { ModelTier } from "./sdk/tiers.ts";
+import type { ModelTier } from "../sdk/tiers.ts";
 
 export const tiers: ModelTier[] = [
   {

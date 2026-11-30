@@ -4,7 +4,7 @@ use domain::Language;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const FILE: &str = "repository-kinds.ts";
+const FILE: &str = content::declarations::REPOSITORY_KINDS;
 const EXPORT: &str = "kinds";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +154,9 @@ pub fn listed(language: Language) -> Vec<RepositoryKind> {
 pub(crate) fn declared_for_tests() {
     let Ok(folder) = tempfile::tempdir().map(tempfile::TempDir::keep) else { return };
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/places").join(FILE);
-    if std::fs::copy(fixture, folder.join(FILE)).is_ok() {
+    let file = folder.join(FILE);
+    let made = file.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok());
+    if made && std::fs::copy(fixture, file).is_ok() {
         let _ = content::use_folder(folder);
     }
 }
@@ -162,6 +164,12 @@ pub(crate) fn declared_for_tests() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn placed(folder: &Path, source: &str) {
+        let file = folder.join(FILE);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+        std::fs::write(file, source).expect("file");
+    }
 
     fn keys(kinds: &[RepositoryKind]) -> Vec<&str> {
         kinds.iter().map(|kind| kind.key.as_str()).collect()
@@ -183,7 +191,7 @@ mod tests {
         let source = r#"export function kinds({ language }) {
             return [{ key: " mobile ", label: language === "en" ? "Mobile app" : "App móvel" }, { key: "docs" }, { key: "docs", label: "Again" }, { label: "No key" }, { key: "" }];
         }"#;
-        std::fs::write(folder.path().join(FILE), source).expect("file");
+        placed(folder.path(), source);
         let found = listed_in(Some(folder.path()), Language::English);
         let mobile = RepositoryKind { key: "mobile".into(), label: "Mobile app".into(), describe: String::new(), workspace: String::new() };
         let docs = RepositoryKind { key: "docs".into(), label: "docs".into(), describe: String::new(), workspace: String::new() };
@@ -233,7 +241,7 @@ mod tests {
     fn a_kind_can_declare_that_the_agent_works_in_the_folder_itself() {
         let folder = tempfile::tempdir().expect("folder");
         let source = r#"export function kinds() { return [{ key: "notes", label: "Notas", workspace: "folder" }, { key: "app" }]; }"#;
-        std::fs::write(folder.path().join(FILE), source).expect("file");
+        placed(folder.path(), source);
         let found = listed_in(Some(folder.path()), Language::English);
         assert_eq!(found[0].workspace, IN_PLACE);
         assert!(found[1].workspace.is_empty(), "with nothing declared the place keeps its own git worktree");

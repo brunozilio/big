@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 use crate::descriptor::Presentation;
 
-pub const DEFAULTS: (&str, &str) = ("picks.ts", "PICKS");
+pub const DEFAULTS: (&str, &str) = (content::declarations::PICKS, "PICKS");
 pub const QUERY: &str = "{query}";
 pub const BOUND: &str = "{bound}";
 pub const PROVIDER: &str = "{provider}";

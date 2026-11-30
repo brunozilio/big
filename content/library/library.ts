@@ -1,4 +1,4 @@
-import { workflowHints, type Call, type Facts, type Root } from "./library-hints.ts";
+import { workflowHints, type Call, type Facts, type Root } from "./hints.ts";
 
 type Language = "en" | "es" | "pt-BR";
 

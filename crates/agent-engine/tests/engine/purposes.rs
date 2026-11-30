@@ -67,7 +67,9 @@ fn chore(request: &PromptRequest, command: SessionCommand) -> String {
 
 fn declared(source: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("folder");
-    std::fs::write(folder.path().join("model-tiers.ts"), source).expect("tiers");
+    let file = folder.path().join(content::declarations::MODEL_TIERS);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+    std::fs::write(file, source).expect("tiers");
     assert_eq!(content::use_folder(folder.path().to_path_buf()), Ok(()), "one content folder per test process");
     folder
 }

@@ -1,4 +1,4 @@
-import { eventExample, eventMore, fieldExample, GROUP, reconcileExample, stepExample, USE, workflowExample } from "./library-examples.ts";
+import { eventExample, eventMore, fieldExample, GROUP, reconcileExample, stepExample, USE, workflowExample } from "./examples.ts";
 
 export type Value = { value: string; info?: string; example?: string; more?: Hinted };
 

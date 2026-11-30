@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 
-pub const ENTRY: &str = "library.ts";
+pub const ENTRY: &str = "library/library.ts";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
