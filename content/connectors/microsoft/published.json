@@ -1,0 +1,19 @@
+{
+  "ids": [
+    "action:microsoft/email.create_event",
+    "action:microsoft/email.list_events",
+    "action:microsoft/email.list_messages",
+    "action:microsoft/email.message",
+    "action:microsoft/email.reply",
+    "action:microsoft/email.send",
+    "action:microsoft/files.download",
+    "action:microsoft/files.list",
+    "action:microsoft/files.search",
+    "action:microsoft/files.sites",
+    "action:microsoft/messaging.list_chats",
+    "action:microsoft/messaging.list_messages",
+    "action:microsoft/messaging.send_message",
+    "connector:microsoft"
+  ],
+  "schema_version": 1
+}

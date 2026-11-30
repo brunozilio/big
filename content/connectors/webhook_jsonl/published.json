@@ -1,0 +1,7 @@
+{
+  "ids": [
+    "action:webhook_jsonl/audit.deliver",
+    "connector:webhook_jsonl"
+  ],
+  "schema_version": 1
+}

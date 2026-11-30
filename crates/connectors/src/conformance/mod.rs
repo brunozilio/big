@@ -3,7 +3,7 @@ mod events;
 mod fixture;
 mod mock;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use crate::scripted::{ENTRY, FOLDER, ScriptedProvider};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     pub findings: Vec<String>,
-    pub ids: BTreeSet<String>,
+    pub ids: BTreeMap<String, BTreeSet<String>>,
 }
 
 pub fn connectors(content: &Path) -> Vec<String> {
@@ -42,7 +42,7 @@ pub fn run(content: &Path) -> Report {
     for (name, (findings, ids)) in names.iter().zip(checked) {
         let shown = format!("conformance {FOLDER}{name}");
         report.findings.extend(findings.into_iter().map(|why| format!("{shown}: {why}")));
-        report.ids.extend(ids);
+        report.ids.insert(name.clone(), ids);
     }
     report
 }

@@ -1,0 +1,7 @@
+{
+  "ids": [
+    "action:mcp/mcp.tools",
+    "connector:mcp"
+  ],
+  "schema_version": 1
+}

@@ -10,8 +10,11 @@ fn main() -> ExitCode {
     for finding in &report.findings {
         println!("finding\t{}", finding.replace(['\n', '\t'], " "));
     }
-    for id in &report.ids {
-        println!("id\t{id}");
+    for (folder, ids) in &report.ids {
+        println!("plugin\t{folder}");
+        for id in ids {
+            println!("id\t{folder}\t{id}");
+        }
     }
     ExitCode::SUCCESS
 }

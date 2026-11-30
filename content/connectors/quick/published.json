@@ -1,0 +1,7 @@
+{
+  "ids": [
+    "action:quick/assistant.ask",
+    "connector:quick"
+  ],
+  "schema_version": 1
+}

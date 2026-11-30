@@ -83,7 +83,7 @@ fn a_connector_that_follows_its_fixtures_passes_and_publishes_its_ids() {
     let root = root("[\"write\"]", Some(passing()));
     let report = run(root.path());
     assert_eq!(report.findings, Vec::<String>::new());
-    let ids: Vec<&str> = report.ids.iter().map(String::as_str).collect();
+    let ids: Vec<&str> = report.ids.values().flatten().map(String::as_str).collect();
     assert_eq!(ids, ["action:things/things.add", "action:things/things.list", "connector:things"]);
 }
 

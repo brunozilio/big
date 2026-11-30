@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Ran {
     pub findings: Vec<String>,
-    pub ids: BTreeSet<String>,
+    pub ids: BTreeMap<String, BTreeSet<String>>,
 }
 
 pub fn parsed(text: &str) -> Ran {
@@ -12,8 +12,13 @@ pub fn parsed(text: &str) -> Ran {
     for line in text.lines() {
         match line.split_once('\t') {
             Some(("finding", finding)) => ran.findings.push(finding.to_owned()),
-            Some(("id", id)) => {
-                ran.ids.insert(id.to_owned());
+            Some(("plugin", folder)) => {
+                ran.ids.entry(folder.to_owned()).or_default();
+            }
+            Some(("id", rest)) => {
+                if let Some((folder, id)) = rest.split_once('\t') {
+                    ran.ids.entry(folder.to_owned()).or_default().insert(id.to_owned());
+                }
             }
             _ => {}
         }
@@ -41,8 +46,10 @@ mod tests {
     #[test]
     fn the_harness_output_reads_as_findings_and_ids() {
         let ran =
-            parsed("finding\tconformance connectors/x: a.b has no case\nid\tconnector:x\nid\taction:x/a.b\nnoise\n");
+            parsed("finding\tconformance connectors/x: a.b has no case\nplugin\tx\nid\tx\tconnector:x\nid\tx\taction:x/a.b\nplugin\ty\nnoise\n");
         assert_eq!(ran.findings, ["conformance connectors/x: a.b has no case"]);
-        assert_eq!(ran.ids.into_iter().collect::<Vec<_>>(), ["action:x/a.b", "connector:x"]);
+        let of = |folder: &str| ran.ids.get(folder).map(|ids| ids.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(of("x"), Some(vec!["action:x/a.b", "connector:x"]));
+        assert_eq!((of("y"), of("z")), (Some(Vec::new()), None));
     }
 }

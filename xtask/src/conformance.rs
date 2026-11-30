@@ -1,25 +1,27 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
-fn published(root: &Path, ids: BTreeSet<String>) -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
-    let mut current = ids;
-    current.extend(crate::routes::routes(root)?);
-    Ok(current)
+use crate::published::{Core, Plugins};
+
+fn published(root: &Path, plugins: Plugins) -> Result<(Core, Plugins), Box<dyn std::error::Error>> {
+    Ok((crate::routes::routes(root)?, plugins))
 }
 
 pub fn findings(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let ran = crate::harness::ran(root)?;
-    let current = published(root, ran.ids)?;
+    let (core, plugins) = published(root, ran.ids)?;
     let mut found = ran.findings;
-    found.extend(crate::published::findings(root, &current)?);
+    found.extend(crate::published::findings(root, &core, &plugins)?);
     Ok(found)
 }
 
 pub fn run(root: &Path, publish: bool) -> Result<(), Box<dyn std::error::Error>> {
     if publish {
-        let current = published(root, crate::harness::ran(root)?.ids)?;
-        let added = crate::published::publish(root, &current)?;
-        println!("conformance: {added} new published id(s) in {}", crate::published::LEDGER);
+        let (core, plugins) = published(root, crate::harness::ran(root)?.ids)?;
+        let added: BTreeMap<String, usize> = crate::published::publish(root, &core, &plugins)?;
+        for (ledger, added) in added {
+            println!("conformance: {added} new published id(s) in {ledger}");
+        }
     }
     let found = findings(root)?;
     for finding in &found {

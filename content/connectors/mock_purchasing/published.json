@@ -1,0 +1,10 @@
+{
+  "ids": [
+    "action:mock-purchasing/purchasing.invoice",
+    "action:mock-purchasing/purchasing.match",
+    "action:mock-purchasing/purchasing.order",
+    "action:mock-purchasing/purchasing.release",
+    "connector:mock-purchasing"
+  ],
+  "schema_version": 1
+}
