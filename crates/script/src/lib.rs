@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 pub mod bank;
 pub mod cell;
 mod clock;
+mod modules;
 pub mod session;
 pub mod typescript;
 pub mod worker;
@@ -29,6 +30,7 @@ pub(crate) fn runtime() -> rquickjs::Result<Runtime> {
     let runtime = Runtime::new()?;
     runtime.set_memory_limit(MOST_MEMORY);
     runtime.set_max_stack_size(MOST_STACK);
+    runtime.set_loader(modules::Listed, modules::Listed);
     Ok(runtime)
 }
 
@@ -308,14 +310,7 @@ pub(crate) fn evaluated_entry<'js>(
     modules: &[(String, String)],
     entry: &str,
 ) -> rquickjs::Result<Module<'js, rquickjs::module::Evaluated>> {
-    let mut main = None;
-    for (name, source) in modules {
-        let declared = Module::declare(ctx.clone(), name.as_str(), source.as_str())?;
-        if name == entry {
-            main = Some(declared);
-        }
-    }
-    let main = main.ok_or_else(|| rquickjs::Error::new_from_js("entry", "module"))?;
+    let main = modules::declared(ctx, modules, entry)?;
     let (module, done) = main.eval()?;
     done.finish::<()>()?;
     Ok(module)

@@ -93,13 +93,14 @@ pub async fn connector(content: &Path, name: &str) -> (Vec<String>, BTreeSet<Str
     let mut found = declared(&provider);
     let catalog = provider.catalog(domain::Language::default());
     let descriptor = provider.descriptor();
+    found.extend(descriptor.actions.iter().flat_map(|action| crate::condition::problems(action, &descriptor.actions)));
     let mut ids = descriptor.published();
     ids.extend(catalog.iter().map(crate::catalog::EventSpec::published));
     match fixture {
         Err(why) => found.push(why),
         Ok(fixture) => {
             found.extend(events::checked(&catalog, &fixture.events, provider.events().is_some()));
-            found.extend(events::anchored(&catalog, &descriptor.actions, &fixture.events));
+            found.extend(events::anchored(&catalog, &descriptor.actions, &fixture));
             found.extend(exercised(&loader, &provider, &fixture).await);
         }
     }

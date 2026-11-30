@@ -1,5 +1,5 @@
 use domain::board::{Group, group_of};
-use domain::effect::Effect;
+use domain::effect::{Effect, EffectRequest};
 use domain::workflow::{Ending, Impediment, ItemId, Reference, StepState, WorkItem, WorkflowEvent};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -245,6 +245,7 @@ pub struct Attempt {
 pub struct StepView {
     pub item: ItemId,
     pub step: String,
+    pub asked: Option<String>,
     pub kind: Option<String>,
     pub attempt: u32,
     pub attempts: Vec<Attempt>,
@@ -298,14 +299,21 @@ pub fn session_of(ledger: &Ledger, step: &str, attempt: Option<u32>) -> Option<S
         })
 }
 
+fn asking<'a>(ledger: &'a Ledger, step: &str) -> Option<&'a EffectRequest> {
+    let open: Vec<_> = ledger.open().filter(|request| request.key.step == step).collect();
+    open.into_iter().rev().find(|request| kind_of(&request.effect) == WAIT_HUMAN)
+}
+
+pub fn asked(ledger: &Ledger, step: &str) -> Option<String> {
+    asking(ledger, step).map(|request| request.key.to_string())
+}
+
 pub fn live_blocks(ledger: &Ledger, step: &str, labels: crate::calls::Labels<'_>) -> Option<Value> {
     let open: Vec<_> = ledger.open().filter(|request| request.key.step == step).collect();
     if open.is_empty() {
         return None;
     }
-    if let Some(Effect::WaitHuman { view, .. }) =
-        open.iter().rev().map(|request| &request.effect).find(|effect| kind_of(effect) == WAIT_HUMAN)
-    {
+    if let Some(Effect::WaitHuman { view, .. }) = asking(ledger, step).map(|request| &request.effect) {
         return Some(view.clone());
     }
     let Some(running) = open.iter().rev().find(|request| kind_of(&request.effect) == AGENT) else {

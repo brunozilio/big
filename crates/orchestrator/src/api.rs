@@ -1,9 +1,7 @@
 use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
-use connectors::ExternalEvent;
-use domain::effect::EffectOutcome;
 use domain::workflow::{ItemId, StepState, WorkItem, WorkflowEvent};
 use domain::{AskId, Decision};
 use serde_json::{Value, json};
@@ -18,9 +16,6 @@ use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
 use crate::ledger::Ledger;
 use crate::matching::event_matches;
-use crate::protocol::{WAIT_HUMAN, kind_of};
-use crate::provenance;
-use crate::resources::Origin;
 use crate::rewind;
 use crate::runner::ensure;
 use crate::shared::Shared;
@@ -268,35 +263,13 @@ impl Orchestrator {
         Ok(StepView {
             item: id.clone(),
             step: step.to_owned(),
+            asked: if chosen.is_none() { crate::views::asked(&ledger, step) } else { None },
             kind,
             attempt: chosen.map_or(latest, |chosen| chosen.n),
             attempts: tried.clone(),
             session: crate::views::session_of(&ledger, step, chosen.map(|chosen| chosen.n)),
             blocks,
         })
-    }
-
-    pub fn human_input(&self, id: &ItemId, step: &str, action: &str, payload: Value) -> Result<()> {
-        self.human_input_by(id, step, action, payload, "human")
-    }
-
-    pub fn human_input_by(&self, id: &ItemId, step: &str, action: &str, payload: Value, by: &str) -> Result<()> {
-        let ledger = Ledger::load(&self.shared.store, id)?;
-        let waits: Vec<_> = ledger.open().filter(|request| kind_of(&request.effect) == WAIT_HUMAN).collect();
-        let only = if let [only] = waits.as_slice() { Some(only) } else { None };
-        let found = waits.iter().find(|request| request.key.step == step).or(only);
-        let request = found.ok_or_else(|| Error::NotWaiting { item: id.to_string(), step: step.to_owned() })?;
-        let answer = WorkflowEvent::HumanInput {
-            step: request.key.step.clone(),
-            branch: request.key.branch.clone(),
-            action: action.to_owned(),
-            payload: payload.clone(),
-        };
-        crate::deadlines::receipt(&self.shared, id, &request.key, by)?;
-        self.shared.append(id, &[answer])?;
-        let value = json!({ "action": action, "values": payload, "by": by });
-        self.shared.resolve(id, &request.key, EffectOutcome::Ok { value })?;
-        crate::deadlines::answered(&self.shared, id, &request.key)
     }
 
     pub fn cancel(&self, id: &ItemId) -> Result<()> {
@@ -396,52 +369,6 @@ impl Orchestrator {
             .collect();
         found.sort_by(|left, right| left["at"].as_str().cmp(&right["at"].as_str()));
         Ok(found)
-    }
-
-    pub fn deliver_event(&self, event: &ExternalEvent) -> Result<usize> {
-        let value = serde_json::to_value(event).unwrap_or(Value::Null);
-        crate::anchored::keep(&self.shared, event, &value)?;
-        let matched = {
-            let mut waits = self.shared.waits.lock().unwrap_or_else(PoisonError::into_inner);
-            let (hit, kept): (Vec<_>, Vec<_>) = waits.drain(..).partition(|wait| wait.takes(event, &value));
-            *waits = kept;
-            hit
-        };
-        let mut woken: Vec<ItemId> = Vec::new();
-        for wait in matched {
-            if self.shared.resolve(&wait.item, &wait.key, EffectOutcome::Ok { value: value.clone() })?
-                && !woken.contains(&wait.item)
-            {
-                woken.push(wait.item);
-            }
-        }
-        Ok(woken.len())
-    }
-
-    pub fn trigger(&self, event: &ExternalEvent) -> Result<usize> {
-        let value = serde_json::to_value(event).unwrap_or(Value::Null);
-        let existing = self.shared.store.items()?;
-        if provenance::owned(&existing, &event.subject) {
-            return Ok(0);
-        }
-        let kind = crate::triggers::source_of(&self.shared.config.connectors, event);
-        let title = value["data"]["title"].as_str().unwrap_or(&event.subject).to_owned();
-        let source = json!({ "kind": kind, "connection": event.connection, "subject": event.subject });
-        let mut input = json!({ "title": title, "sources": [source], "event": value });
-        provenance::attach(&self.shared.store, &mut input, &value);
-        let fresh: Vec<String> = self
-            .triggered(&event.names(), &value, &input)
-            .into_iter()
-            .filter(|workflow| {
-                !existing.iter().any(|item| &item.workflow == workflow && domain::workflow::reference::mentions(&item.input, &event.subject))
-            })
-            .collect();
-        let resources = self.shared.resources_for(&input);
-        let custom =
-            |workflow: &&String| resources.workflow(workflow).is_some_and(|found| found.origin != Origin::Builtin);
-        let Some(workflow) = fresh.iter().find(custom).or(fresh.first()) else { return Ok(0) };
-        self.create_with(workflow, input, None)?;
-        Ok(1)
     }
 
     pub(crate) fn shape_within(&self, workflow: &str, within: &Value) -> Option<Value> {

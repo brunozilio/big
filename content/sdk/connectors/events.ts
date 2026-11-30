@@ -4,11 +4,17 @@ export type EventPath = `/data/${string}` | "/subject" | "/scope";
 
 export type ReadPath = `/args/${string}` | "/result" | `/result/${string}`;
 
+export type VersionPath = EventPath | "/at";
+
+export type Tie = { event: VersionPath; read: ReadPath; order?: unknown[] };
+
+export type Version = { event: VersionPath; read: ReadPath; ties?: Tie[] };
+
 export type Anchor = {
   action: string;
   same: Partial<Record<EventPath, ReadPath>>;
   each?: ReadPath;
-  version?: { event: EventPath; read: ReadPath };
+  version?: Version;
 };
 
 export type EventSpec = {

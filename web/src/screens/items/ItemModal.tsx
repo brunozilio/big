@@ -2,11 +2,13 @@ import { motion } from 'framer-motion'
 import { originOf, shownOrigin } from './refs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
+import { answeredLate } from '@/api/http'
 import { mins } from '@/api/clock'
 import type { Connections, Item, StepBlock, StepState, StepView } from '@/api/contract'
-import { useStepView, useStore } from '@/api/store'
+import { errorText, useStepView, useStore } from '@/api/store'
 import { BlockContext, type BlockHost } from '@/blocks/context'
 import { BlockView, chatOf, fillsPanel } from '@/blocks/registry'
+import { SendError } from '@/blocks/shared'
 import { fillsHeight } from '@/plugins/registry'
 import { ChatView } from '@/chat/ChatView'
 import { useT } from '@/i18n'
@@ -218,10 +220,12 @@ export function StepPanel(props: { it: Item; step: string }) {
   )
 }
 
-function StepContent({ it, step }: { it: Item; step: string }) {
+export function StepContent({ it, step }: { it: Item; step: string }) {
   const [attempt, setAttempt] = useState<number | null>(null)
   useEffect(() => setAttempt(null), [it.id, step])
   const [nonce, setNonce] = useState(0)
+  const [late, setLate] = useState<string | null>(null)
+  useEffect(() => setLate(null), [it.id, step, attempt])
   const { data: view, error } = useStepView(it, step, attempt, nonce)
   const empty = !view || view.step !== step || view.blocks.length === 0
   const running = it.steps.find((s) => s.id === step)?.state === 'running'
@@ -230,8 +234,19 @@ function StepContent({ it, step }: { it: Item; step: string }) {
     const timer = setInterval(() => setNonce((n) => n + 1), 1500)
     return () => clearInterval(timer)
   }, [empty, running])
-  const host = useMemo(() => ({ item: it.id, step, version: it.updatedAt, send: (action: string, payload: unknown) => api().input(it.id, step, { action, payload }).finally(() => setNonce((n) => n + 1)) }), [it.id, step, it.updatedAt])
   const current = view && view.step === step && view.item === it.id ? view : null
+  const asked = current?.asked ?? null
+  const host = useMemo(() => {
+    const send = (action: string, payload: unknown) => {
+      setLate(null)
+      const answered = api().input(it.id, step, { action, payload, asked }).catch((e: unknown) => {
+        if (!answeredLate(e)) throw e
+        setLate(errorText(e))
+      })
+      return answered.finally(() => setNonce((n) => n + 1))
+    }
+    return { item: it.id, step, version: it.updatedAt, send }
+  }, [it.id, step, it.updatedAt, asked])
   if (!current) {
     return (
       <Card className="flex h-full items-center justify-center p-4">
@@ -240,8 +255,9 @@ function StepContent({ it, step }: { it: Item; step: string }) {
     )
   }
   return (
-    <div className="h-full min-h-0">
-      <StepBody it={it} step={step} view={current} host={host} onPick={setAttempt} />
+    <div className="flex h-full min-h-0 flex-col">
+      {late && <div className="shrink-0 px-4 pb-2"><SendError error={late} /></div>}
+      <div className="min-h-0 flex-1"><StepBody it={it} step={step} view={current} host={host} onPick={setAttempt} /></div>
     </div>
   )
 }

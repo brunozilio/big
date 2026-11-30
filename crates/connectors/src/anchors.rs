@@ -12,6 +12,7 @@ const ARGS: &str = "/args/";
 const RESULT: &str = "/result";
 const DATA: &str = "/data/";
 const ENVELOPE: [&str; 2] = ["/subject", "/scope"];
+const AT: &str = "/at";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,12 +30,53 @@ pub struct Anchor {
 pub struct Version {
     pub event: String,
     pub read: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ties: Vec<Tie>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tie {
+    pub event: String,
+    pub read: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     same: Vec<(String, Value)>,
-    version: Option<(String, Value)>,
+    version: Option<Seen>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    version: Version,
+    value: Value,
+    ties: Vec<Value>,
+}
+
+impl Seen {
+    fn order(&self, event: &Value) -> Option<Ordering> {
+        let first = compared(event.pointer(&self.version.event)?, &self.value)?;
+        let ties = self.version.ties.iter().zip(&self.ties);
+        let broken = || ties.filter_map(|(tie, read)| tie.order(event, read)).find(|order| order.is_ne());
+        Some(if first.is_eq() { broken().unwrap_or(first) } else { first })
+    }
+}
+
+impl Tie {
+    fn order(&self, event: &Value, read: &Value) -> Option<Ordering> {
+        let event = event.pointer(&self.event)?;
+        if self.order.is_empty() {
+            return compared(event, read);
+        }
+        let rank = |value: &Value| {
+            let holds = |step: &Value| step == value || step.as_array().is_some_and(|all| all.contains(value));
+            self.order.iter().position(holds)
+        };
+        Some(rank(event)?.cmp(&rank(read)?))
+    }
 }
 
 fn filled(value: Option<&Value>) -> Option<Value> {
@@ -67,17 +109,31 @@ impl Anchor {
             .iter()
             .map(|(event, read)| Some((event.clone(), filled(place.pointer(read))?)))
             .collect::<Option<Vec<_>>>()?;
-        let read = |version: &Version| filled(place.pointer(&version.read)).unwrap_or(Value::Null);
-        let version = self.version.as_ref().map(|version| (version.event.clone(), read(version)));
-        Some(Shown { same, version })
+        let read = |path: &str| filled(place.pointer(path)).unwrap_or(Value::Null);
+        let seen = |version: &Version| Seen {
+            version: version.clone(),
+            value: read(&version.read),
+            ties: version.ties.iter().map(|tie| read(&tie.read)).collect(),
+        };
+        Some(Shown { same, version: self.version.as_ref().map(seen) })
+    }
+
+    fn ties(&self) -> impl Iterator<Item = &Tie> {
+        self.version.iter().flat_map(|version| &version.ties)
+    }
+
+    fn ordered(&self) -> impl Iterator<Item = &str> {
+        let versions = self.version.iter().map(|version| &version.event);
+        versions.chain(self.ties().map(|tie| &tie.event)).map(String::as_str)
     }
 
     fn event_paths(&self) -> impl Iterator<Item = &str> {
-        self.same.keys().chain(self.version.iter().map(|version| &version.event)).map(String::as_str)
+        self.same.keys().map(String::as_str).chain(self.ordered())
     }
 
     fn read_paths(&self) -> impl Iterator<Item = &str> {
-        self.same.values().chain(self.version.iter().map(|version| &version.read)).map(String::as_str)
+        let versions = self.version.iter().map(|version| &version.read);
+        self.same.values().chain(versions).chain(self.ties().map(|tie| &tie.read)).map(String::as_str)
     }
 
     pub(crate) fn checked(&self, fields: &[&str]) -> Result<(), String> {
@@ -87,7 +143,8 @@ impl Anchor {
         let known = |path: &&str| {
             ENVELOPE.contains(path) || path.strip_prefix(DATA).is_some_and(|rest| fields.contains(&head(rest)))
         };
-        if let Some(path) = self.event_paths().find(|path| !known(path)) {
+        let same = self.same.keys().map(String::as_str).find(|path| !known(path));
+        if let Some(path) = same.or_else(|| self.ordered().find(|path| *path != AT && !known(path))) {
             return Err(format!("after {} looks at {path}, which the event does not declare", self.action));
         }
         let reads = |path: &&str| path.starts_with(ARGS) || within_result(path);
@@ -115,8 +172,7 @@ impl Shown {
     }
 
     fn order(&self, event: &Value) -> Option<Ordering> {
-        let (path, read) = self.version.as_ref()?;
-        compared(event.pointer(path)?, read)
+        self.version.as_ref()?.order(event)
     }
 
     pub fn versioned(&self) -> bool {
@@ -124,7 +180,7 @@ impl Shown {
     }
 
     pub fn precedes(&self, event: &Value) -> bool {
-        self.version.is_none() || self.order(event) == Some(Ordering::Greater)
+        self.order(event) == Some(Ordering::Greater)
     }
 
     pub fn outdates(&self, event: &Value) -> bool {
@@ -162,13 +218,53 @@ fn unread(anchor: &Anchor, action: &ActionSpec) -> Vec<String> {
     found
 }
 
-pub fn problems(spec: &EventSpec, actions: &[ActionSpec], sample: Option<&Value>) -> Vec<String> {
+fn dated(value: &Value) -> Vec<&str> {
+    let fields = value.as_object().into_iter().flatten();
+    fields.filter(|(_, value)| instant(value).is_some()).map(|(name, _)| name.as_str()).collect()
+}
+
+fn versions(anchor: &Anchor, action: &ActionSpec, sample: Option<&Value>, answers: &[Value]) -> Vec<String> {
+    let items = |answer: &Value| match &anchor.each {
+        Some(each) => json!({ "result": answer }).pointer(each).and_then(Value::as_array).cloned().unwrap_or_default(),
+        None => vec![answer.clone()],
+    };
+    let shown: Vec<Value> = answers.iter().flat_map(items).collect();
+    let mut found: Vec<String> = shown.iter().flat_map(dated).map(str::to_owned).collect();
+    let listed = anchor.each.as_deref().map(|each| each.trim_start_matches(RESULT));
+    let declared = match listed {
+        Some(path) => schema_at(&action.output_schema, path).map(|schema| &schema["items"]["properties"]),
+        None => Some(&action.output_schema["properties"]),
+    };
+    let both = sample.map(dated).unwrap_or_default();
+    found.extend(both.into_iter().filter(|name| declared.is_some_and(|fields| fields[name].is_object())).map(str::to_owned));
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn unversioned(anchor: &Anchor, action: &ActionSpec, sample: Option<&Value>, answers: &[Value]) -> Option<String> {
+    if anchor.version.is_some() {
+        return None;
+    }
+    let carried = versions(anchor, action, sample, answers).join(", ");
+    (!carried.is_empty()).then(|| format!("has no version, and {} carries one ({carried})", action.name))
+}
+
+pub fn problems(
+    spec: &EventSpec,
+    actions: &[ActionSpec],
+    sample: Option<&Value>,
+    answers: &dyn Fn(&str) -> Vec<Value>,
+) -> Vec<String> {
     let mut found = Vec::new();
     for anchor in &spec.after {
         let shown = format!("the event {} comes after {}", spec.name, anchor.action);
         match actions.iter().find(|action| action.name == anchor.action) {
             None => found.push(format!("{shown}, which the connector does not offer")),
-            Some(action) => found.extend(unread(anchor, action).into_iter().map(|why| format!("{shown} but {why}"))),
+            Some(action) => {
+                let bare = unversioned(anchor, action, sample, &answers(&action.name));
+                found.extend(unread(anchor, action).into_iter().chain(bare).map(|why| format!("{shown} but {why}")));
+            }
         }
         let Some(sample) = sample else { continue };
         let whole = json!({ "data": sample });
@@ -222,8 +318,48 @@ mod tests {
         let shown = listed.shown(&json!({ "repo": "o/r" }), &json!({ "runs": [{ "id": 1 }, { "id": 2 }, {}] }));
         assert_eq!(shown.len(), 2);
         let about = json!({ "scope": "o/r", "data": { "run": 2 } });
-        assert!(!shown[0].is_about(&about) && shown[1].is_about(&about) && shown[1].precedes(&about));
+        assert!(!shown[0].is_about(&about) && shown[1].is_about(&about));
+        assert!(!shown[1].versioned() && !shown[1].precedes(&about), "without a version nothing is known to be newer");
         assert!(!shown[1].is_about(&json!({ "scope": "o/x", "data": { "run": 2 } })));
+    }
+
+    fn tied() -> Shown {
+        let line = anchor(json!({
+            "action": "line.run", "same": { "/subject": "/result/ref" },
+            "version": { "event": "/data/updated", "read": "/result/updated", "ties": [
+                { "event": "/data/attempt", "read": "/result/attempt" },
+                { "event": "/data/state", "read": "/result/state", "order": ["queued", ["running", "waiting"], ["passed", "failed"]] },
+            ] },
+        }));
+        let read = json!({ "ref": "r1", "updated": "2026-01-01T10:00:00Z", "attempt": 2, "state": "running" });
+        line.shown(&Value::Null, &read).remove(0)
+    }
+
+    #[test]
+    fn a_tie_is_broken_by_what_the_connector_orders_and_never_by_a_mere_difference() {
+        let at = |attempt: u32, state: &str, updated: &str| {
+            json!({ "subject": "r1", "data": { "updated": updated, "attempt": attempt, "state": state } })
+        };
+        const SAME: &str = "2026-01-01T10:00:00Z";
+        let shown = tied();
+        assert!(shown.precedes(&at(2, "passed", SAME)), "it finished in the second it was read in");
+        assert!(!shown.precedes(&at(2, "running", SAME)) && !shown.outdates(&at(2, "running", SAME)));
+        assert!(!shown.precedes(&at(2, "waiting", SAME)) && !shown.outdates(&at(2, "waiting", SAME)));
+        assert!(shown.outdates(&at(2, "queued", SAME)));
+        assert!(shown.outdates(&at(1, "passed", SAME)), "the attempt before it is older");
+        assert!(shown.precedes(&at(3, "queued", SAME)));
+        assert!(!shown.precedes(&at(2, "unknown", SAME)) && !shown.outdates(&at(2, "unknown", SAME)));
+        assert!(shown.outdates(&at(3, "passed", "2026-01-01T09:59:59Z")), "the tie never beats the version");
+    }
+
+    #[test]
+    fn the_time_of_an_event_is_a_version_but_not_what_two_things_have_in_common() {
+        let at = json!({ "action": "a.b", "same": { "/subject": "/result" }, "version": { "event": "/at", "read": "/result/updated" } });
+        assert!(anchor(at).checked(&[]).is_ok());
+        let same = json!({ "action": "a.b", "same": { "/at": "/result/at" } });
+        assert!(anchor(same).checked(&[]).is_err());
+        let tie = json!({ "action": "a.b", "same": { "/subject": "/result" }, "version": { "event": "/at", "read": "/result/u", "ties": [{ "event": "/data/x", "read": "/result/x" }] } });
+        assert!(anchor(tie).checked(&[]).is_err_and(|why| why.contains("/data/x")));
     }
 
     #[test]

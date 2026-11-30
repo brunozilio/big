@@ -561,14 +561,17 @@ pub async fn step(
             })
         })
         .collect();
+    let mut asked = view.asked;
     let mut blocks = blocks::normalized(&place, &view.blocks);
     let stuck = item.steps.iter().any(|run| run.id.is_empty() && run.state == StepState::WaitingHuman);
     if stuck && run.is_some_and(|run| run.state == StepState::Failed) {
         let decided = ctx.backend.orchestrator.step_view(&id, "", None).await?;
         let place = Place { connections: &connections, waiting: true, language };
         blocks.extend(blocks::normalized(&place, &decided.blocks));
+        asked = asked.or(decided.asked);
     }
     Ok(reply(json!({
         "item": id.as_str(), "step": step, "attempt": view.attempt, "attempts": attempts, "blocks": blocks,
+        "asked": asked,
     })))
 }

@@ -8,6 +8,8 @@ pub enum Error {
     Script(String),
     #[error("nothing in item {item} waits for a human at step {step}")]
     NotWaiting { item: String, step: String },
+    #[error("the question of step {step} in item {item} no longer waits for an answer")]
+    Late { item: String, step: String, kept: bool },
     #[error("there is no open question {0}")]
     UnknownAsk(String),
     #[error("the step {0} never started")]

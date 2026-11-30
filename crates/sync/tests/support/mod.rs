@@ -15,7 +15,13 @@ use domain::effect::{Call, Effect, EffectOutcome, EffectRequest, IdempotencyKey}
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 use store::{ConnectionRecord, Store};
-use sync::{EventSink, ReconcilePolicy, StoreView, SyncConfig, Synchronizer};
+use sync::{Announced, EventSink, ReconcilePolicy, StoreView, SyncConfig, Synchronizer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    BeforeTheWrite,
+    DuringTheWrite,
+}
 
 #[derive(Debug, Default)]
 pub struct World {
@@ -30,6 +36,8 @@ pub struct World {
     pub moving: Option<(Arc<Store>, ItemId, String)>,
     pub overtaking: Option<(Arc<Store>, ItemId, String)>,
     pub during: Option<(Arc<Store>, ItemId, Vec<WorkflowEvent>)>,
+    pub refuses: bool,
+    pub edited: Option<(When, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -78,12 +86,26 @@ fn answer(world: &mut World, action: &str, args: &Value) -> Result<Value, Action
             if let Some((store, item, to)) = world.overtaking.take() {
                 store.append(&item, &[WorkflowEvent::StatusSet(to)]).unwrap();
             }
+            let edited = world.edited.take();
             let entry = world.tickets.entry(text("id")).or_default();
+            if let Some((When::BeforeTheWrite, to)) = &edited {
+                entry.0.clone_from(to);
+            }
+            if args["expected"].as_str().is_some_and(|expected| expected != entry.0) {
+                return Err(ActionError::conflict("it is not what was expected"));
+            }
             let changed = entry.0 != text("status");
             entry.0 = text("status");
-            Ok(json!({ "ref": text("id"), "status": entry.0, "changed": changed }))
+            let mut answer = json!({ "ref": text("id"), "status": entry.0, "changed": changed });
+            if let Some((When::DuringTheWrite, to)) = edited {
+                answer["replaced"] = json!({ "to": to, "author": "Ana", "at": "2026-01-01T10:00:00Z" });
+            }
+            Ok(answer)
         }
         FLAG => {
+            if world.refuses {
+                return Err(ActionError::conflict("it conflicts"));
+            }
             let on = args["on"].as_bool().unwrap_or_default();
             world.tickets.entry(text("id")).or_default().1 = on;
             Ok(json!({ "on": on }))
@@ -109,6 +131,10 @@ fn actions() -> Vec<ActionSpec> {
     let mut all: Vec<ActionSpec> = reads.into_iter().chain(writes).collect();
     if let Some(open) = all.iter_mut().find(|spec| spec.name == OPEN) {
         open.reference = json!({ "kind": "ticket", "subject": "/result/ref" });
+    }
+    if let Some(moves) = all.iter_mut().find(|spec| spec.name == MOVE) {
+        let declared = json!({ "arg": "expected", "from": { TICKET: "/result/status" }, "replaced": "/result/replaced" });
+        moves.condition = serde_json::from_value(declared).ok();
     }
     all
 }
@@ -269,6 +295,24 @@ impl EventSink for FakeSink {
         }
         held(&self.triggered).push(event.clone());
         Ok(1)
+    }
+
+    async fn announce_at(
+        &self,
+        event: &ExternalEvent,
+        item: &ItemId,
+        version: u64,
+        told: &[WorkflowEvent],
+    ) -> Result<Announced, sync::Error> {
+        let waited = held(&self.waiting).contains(&event.subject);
+        if !waited && !held(&self.triggers).contains(&event.kind) {
+            return Ok(Announced::Unheard);
+        }
+        if !self.record_at(item, version, told).await? {
+            return Ok(Announced::Overtaken);
+        }
+        held(if waited { &self.delivered } else { &self.triggered }).push(event.clone());
+        Ok(Announced::Heard)
     }
 
     async fn record_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<bool, sync::Error> {

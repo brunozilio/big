@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::fixture::FILE;
+use super::fixture::{FILE, Fixture};
 use crate::catalog::EventSpec;
 use crate::descriptor::ActionSpec;
 
@@ -39,8 +39,15 @@ pub fn checked(catalog: &[EventSpec], samples: &BTreeMap<String, Value>, polls: 
     found
 }
 
-pub fn anchored(catalog: &[EventSpec], actions: &[ActionSpec], samples: &BTreeMap<String, Value>) -> Vec<String> {
-    catalog.iter().flat_map(|spec| crate::anchors::problems(spec, actions, samples.get(&spec.name))).collect()
+pub fn anchored(catalog: &[EventSpec], actions: &[ActionSpec], fixture: &Fixture) -> Vec<String> {
+    let answers = |action: &str| {
+        let cases = fixture.cases.iter().filter(|case| case.action == action);
+        cases.filter_map(|case| case.expect.ok.clone()).collect()
+    };
+    catalog
+        .iter()
+        .flat_map(|spec| crate::anchors::problems(spec, actions, fixture.events.get(&spec.name), &answers))
+        .collect()
 }
 
 #[cfg(test)]
@@ -67,12 +74,16 @@ mod tests {
         };
         let output = json!({ "type": "object", "properties": { "ref": {} } });
         let actions = [ActionSpec::read("desk.ticket", json!({ "properties": { "id": {} } }), output, looked)];
-        let anchored_on = |after: Value| {
+        let answered_on = |after: Value, answer: Value| {
             let mut spec = spec();
             spec.after = serde_json::from_value(json!([after])).expect("anchor");
-            let samples = BTreeMap::from([(spec.name.clone(), json!({ "title": "t" }))]);
-            anchored(&[spec], &actions, &samples)
+            let fixture = json!({
+                "schema_version": 1, "events": { spec.name.clone(): { "title": "t" } },
+                "cases": [{ "name": "n", "action": "desk.ticket", "expect": { "ok": answer } }],
+            });
+            anchored(&[spec], &actions, &super::super::fixture::parsed(&fixture.to_string()).expect("fixture"))
         };
+        let anchored_on = |after: Value| answered_on(after, json!({ "ref": "T-1" }));
         let on =
             |action: &str, event: &str, read: &str| anchored_on(json!({ "action": action, "same": { event: read } }));
         assert!(on("desk.ticket", "/subject", "/result/ref").is_empty());
@@ -83,6 +94,13 @@ mod tests {
         assert!(on("desk.ticket", "/data/kind", "/args/id")[0].contains("sample lacks"));
         let listed = json!({ "action": "desk.ticket", "each": "/result", "same": { "/subject": "/result/ref" } });
         assert!(anchored_on(listed)[0].contains("is not a list"));
+        let plain = json!({ "action": "desk.ticket", "same": { "/subject": "/result/ref" } });
+        let dated = json!({ "ref": "T-1", "updated": "2026-01-01T10:00:00Z" });
+        let found = answered_on(plain.clone(), dated.clone());
+        assert!(found[0].contains("has no version") && found[0].contains("updated"), "{found:?}");
+        let mut versioned = plain;
+        versioned["version"] = json!({ "event": "/at", "read": "/result/ref" });
+        assert!(answered_on(versioned, dated).is_empty());
     }
 
     #[test]

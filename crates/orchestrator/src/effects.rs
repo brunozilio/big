@@ -78,9 +78,6 @@ fn answered_before(
     key: &IdempotencyKey,
     unheard: &BTreeSet<u64>,
 ) -> crate::error::Result<Option<Value>> {
-    if unheard.is_empty() {
-        return Ok(None);
-    }
     let ledger = crate::ledger::Ledger::load(&shared.store, item)?;
     Ok(ledger.unheard_answer(key.seq, unheard).cloned())
 }

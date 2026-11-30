@@ -8,12 +8,12 @@ use domain::workflow::ItemId;
 use domain::{AskId, Decision};
 use futures_util::StreamExt;
 use serde_json::Value;
-use server::{Kernel, OrchestratorEvent, Told};
+use server::{Answer, Kernel, OrchestratorEvent, Told};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::instance::Instance;
 use crate::remote::Remote;
-use crate::seen::{Seen, ended_with, step_label};
+use crate::seen::{Asked, Seen, ended_with, step_label};
 use crate::trace::{Style, Trace};
 
 type Out = Trace<std::io::Stdout>;
@@ -38,10 +38,10 @@ impl Driver<'_> {
         }
     }
 
-    async fn human(&self, id: &ItemId, step: &str, action: &str, payload: Value) -> Result<(), String> {
+    async fn human(&self, id: &ItemId, answer: &Answer<'_>) -> Result<(), String> {
         match self {
-            Driver::Local(kernel) => kernel.human_input(id, step, action, payload).map_err(|error| error.to_string()),
-            Driver::Remote(remote) => remote.human(id, step, action, payload).await,
+            Driver::Local(kernel) => kernel.answer(id, answer).map_err(|error| error.to_string()),
+            Driver::Remote(remote) => remote.human(id, answer).await,
         }
     }
 
@@ -240,13 +240,19 @@ async fn handled(
 }
 
 async fn humans(driver: &Driver<'_>, id: &ItemId, seen: &mut Seen, out: &mut Out) -> Result<Option<ExitCode>, String> {
-    for (step, view) in std::mem::take(&mut seen.waiting) {
+    for Asked { step, asked, view } in std::mem::take(&mut seen.waiting) {
         out.close();
         let answered = tokio::task::spawn_blocking(move || crate::ask::human(&view, &mut crate::ask::read_line))
             .await
             .map_err(|error| error.to_string())?;
         match answered {
-            Some((action, payload)) => driver.human(id, &step, &action, payload).await?,
+            Some((action, payload)) => {
+                let answer =
+                    Answer { step: &step, asked: asked.as_deref(), action: &action, payload: &payload, by: "human" };
+                if let Err(error) = driver.human(id, &answer).await {
+                    out.line("", &format!("the answer was not taken: {error}"));
+                }
+            }
             None => {
                 out.line(&format!("[{}] ", step_label(&step)), "left waiting; answer it in the app");
                 return Ok(Some(ExitCode::SUCCESS));

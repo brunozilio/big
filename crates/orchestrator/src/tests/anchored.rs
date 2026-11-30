@@ -16,7 +16,7 @@ pub fn world(after: Value) -> World {
     let world = World::new();
     world.provider.declare(json!([{
         "name": "fake.run.finished", "capability": "line", "aliases": ["line.run.finished"],
-        "schema": { "type": "object", "properties": { "run": { "type": "string" }, "updated": { "type": "string" } } },
+        "schema": { "type": "object", "properties": { "run": { "type": "string" }, "updated": { "type": "string" }, "state": { "type": "string" } } },
         "after": after,
     }]));
     world.workflow("follow", FLOW);
@@ -98,9 +98,51 @@ async fn an_event_kept_before_the_read_is_not_in_its_window_even_without_a_versi
     drop(kernel);
     tokio::time::sleep(Duration::from_millis(20)).await;
     let (kernel, id) = read(&world, 60_000).await;
-    kernel.deliver_event(&finished("new", "r1", BEFORE)).expect("deliver");
+    let mut new = finished("new", "r1", BEFORE);
+    new.at = jiff::Timestamp::now();
+    kernel.deliver_event(&new).expect("deliver");
     go(&kernel, &id);
     assert_eq!(waited(&kernel, &id).await, json!("new"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_version_what_happened_before_the_read_is_not_returned_even_when_it_arrives_after() {
+    let world = world(json!([{ "action": "line.run", "same": { "/subject": "/result/ref" } }]));
+    let (kernel, id) = read(&world, 300).await;
+    let mut late = finished("late", "r1", BEFORE);
+    late.at = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(60);
+    kernel.deliver_event(&late).expect("deliver");
+    go(&kernel, &id);
+    assert_eq!(waited(&kernel, &id).await, json!("nothing"));
+}
+
+fn tied(id: &str, state: &str) -> connectors::ExternalEvent {
+    let mut found = finished(id, "r1", READ);
+    found.data["state"] = json!(state);
+    found
+}
+
+async fn read_in_the_second_it_changed(events: &[connectors::ExternalEvent]) -> Value {
+    let mut after = versioned();
+    after[0]["version"]["ties"] =
+        json!([{ "event": "/data/state", "read": "/result/state", "order": ["queued", "running", "passed"] }]);
+    let world = world(after);
+    world.provider.always("line.run", json!({ "ref": "r1", "updated": READ, "state": "running", "patience": 300 }));
+    let kernel = world.start().await;
+    let id = kernel.create_item("follow", json!({ "title": "t" })).expect("item");
+    until(&kernel, &id, WorkItem::waiting_human).await;
+    for event in events {
+        kernel.deliver_event(event).expect("deliver");
+    }
+    go(&kernel, &id);
+    waited(&kernel, &id).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finish_in_the_second_of_the_read_is_read_back_and_what_the_read_already_showed_is_not() {
+    let told = [tied("before", "queued"), tied("shown", "running"), tied("new", "passed")];
+    assert_eq!(read_in_the_second_it_changed(&told).await, json!("new"));
+    assert_eq!(read_in_the_second_it_changed(&told[..2]).await, json!("nothing"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -212,6 +212,7 @@ export interface StepView {
   attempt: number
   attempts: Attempt[]
   blocks: StepBlock[]
+  asked?: string | null
 }
 
 export type CommandState = 'todo' | 'running' | 'done' | 'failed'
@@ -277,6 +278,7 @@ export type StepBlock = Block | OpenStepBlock
 export interface HumanInput {
   action: string
   payload: unknown
+  asked?: string | null
 }
 
 export interface Comment {

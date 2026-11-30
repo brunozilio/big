@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use connectors::ExternalEvent;
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::Value;
-use sync::{Error, EventSink, Policies, ReconcilePolicy};
+use sync::{Announced, Error, EventSink, Policies, ReconcilePolicy};
 
 use crate::api::Orchestrator;
 use crate::shared::Shared;
@@ -38,6 +38,21 @@ impl EventSink for KernelSink {
         let orchestrator = self.orchestrator()?;
         let event = event.clone();
         tokio::task::spawn_blocking(move || orchestrator.trigger(&event))
+            .await
+            .map_err(|error| Error::Sink(error.to_string()))?
+            .map_err(failed)
+    }
+
+    async fn announce_at(
+        &self,
+        event: &ExternalEvent,
+        item: &ItemId,
+        version: u64,
+        told: &[WorkflowEvent],
+    ) -> Result<Announced, Error> {
+        let orchestrator = self.orchestrator()?;
+        let (event, item, told) = (event.clone(), item.clone(), told.to_vec());
+        tokio::task::spawn_blocking(move || orchestrator.announce_at(&event, &item, version, &told))
             .await
             .map_err(|error| Error::Sink(error.to_string()))?
             .map_err(failed)

@@ -10,6 +10,8 @@ export class ApiError extends Error {
   }
 }
 
+export const answeredLate = (error: unknown): error is ApiError => error instanceof ApiError && error.code === 'late'
+
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 
 export async function request<T>(method: string, path: string, body?: unknown, fetcher: Fetcher = fetch): Promise<T> {

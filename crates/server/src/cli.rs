@@ -13,7 +13,7 @@ use axum::routing::{get, post};
 use domain::workflow::{ItemId, WorkItem};
 use domain::{AskId, Decision, EngineEvent, RunId};
 use futures_util::stream::{self, Stream, StreamExt};
-use orchestrator::{Orchestrator, OrchestratorEvent};
+use orchestrator::{Answer, Orchestrator, OrchestratorEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -239,6 +239,8 @@ struct Acted {
     action: String,
     #[serde(default)]
     payload: Value,
+    #[serde(default)]
+    asked: Option<String>,
 }
 
 async fn human(
@@ -251,7 +253,9 @@ async fn human(
         return refused(&ctx.backend.data);
     }
     let payload = if acted.payload.is_null() { json!({}) } else { acted.payload };
-    match ctx.backend.orchestrator.human_input_by(&ItemId::from(id.as_str()), &step, &acted.action, payload, brand::COMMAND) {
+    let (action, asked) = (acted.action.as_str(), acted.asked.as_deref());
+    let answer = Answer { step: &step, asked, action, payload: &payload, by: brand::COMMAND };
+    match ctx.backend.orchestrator.answer(&ItemId::from(id.as_str()), &answer) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
     }

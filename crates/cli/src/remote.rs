@@ -4,7 +4,7 @@ use domain::workflow::ItemId;
 use domain::{AskId, Decision};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use server::Told;
+use server::{Answer, Told};
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Debug, Clone)]
@@ -85,8 +85,9 @@ impl Remote {
         self.post(&format!("asks/{}", ask.0), body).await.map(|_| ())
     }
 
-    pub async fn human(&self, id: &ItemId, step: &str, action: &str, payload: Value) -> Result<(), String> {
-        self.post(&format!("runs/{id}/steps/{step}"), json!({ "action": action, "payload": payload })).await.map(|_| ())
+    pub async fn human(&self, id: &ItemId, answer: &Answer<'_>) -> Result<(), String> {
+        let body = json!({ "action": answer.action, "payload": answer.payload, "asked": answer.asked });
+        self.post(&format!("runs/{id}/steps/{}", answer.step), body).await.map(|_| ())
     }
 
     pub async fn cancel(&self, id: &ItemId) -> Result<(), String> {

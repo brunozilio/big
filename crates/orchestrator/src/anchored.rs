@@ -10,7 +10,8 @@ pub struct Anchored {
     kind: String,
     connection: String,
     shown: Shown,
-    since: i64,
+    asked: i64,
+    answered: i64,
 }
 
 impl Anchored {
@@ -21,7 +22,12 @@ impl Anchored {
     }
 
     fn opens_to(&self, at: i64, event: &Value) -> bool {
-        self.since <= at && self.shown.precedes(event)
+        if self.shown.versioned() { self.asked <= at && self.shown.precedes(event) } else { self.follows(at, event) }
+    }
+
+    fn follows(&self, at: i64, event: &Value) -> bool {
+        let happened = event["at"].as_str().and_then(|at| at.parse::<jiff::Timestamp>().ok());
+        self.answered <= at && happened.is_some_and(|happened| happened.as_millisecond() >= self.asked)
     }
 }
 
@@ -36,7 +42,8 @@ fn shown_by(specs: &[&EventSpec], read: &Read<'_>, connection: &str) -> Vec<Anch
             found.extend(anchor.shown(&read.call.args, read.value).into_iter().map(|shown| Anchored {
                 kind: spec.name.clone(),
                 connection: connection.to_owned(),
-                since: if read.polled && !shown.versioned() { read.answered } else { read.asked },
+                asked: read.asked,
+                answered: read.answered,
                 shown,
             }));
         }
@@ -73,7 +80,7 @@ pub fn still_new(anchors: &[Anchored], (at, event): &(i64, Value)) -> bool {
 }
 
 pub fn kept_since(shared: &Shared, anchors: &[Anchored]) -> crate::error::Result<Vec<(i64, Value)>> {
-    let Some(since) = anchors.iter().map(|anchor| anchor.since).min() else { return Ok(Vec::new()) };
+    let Some(since) = anchors.iter().map(|anchor| anchor.asked).min() else { return Ok(Vec::new()) };
     let mut kinds: Vec<&str> = anchors.iter().map(|anchor| anchor.kind.as_str()).collect();
     kinds.sort_unstable();
     kinds.dedup();

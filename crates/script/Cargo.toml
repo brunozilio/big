@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 oxc = { version = "0.159", features = ["transformer", "codegen", "semantic"] }
-rquickjs = "0.14"
+rquickjs = { version = "0.14", features = ["loader"] }
 serde_json.workspace = true
 stacker = "0.1.25"
 tracing.workspace = true

@@ -6,7 +6,7 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use domain::principal::{Principal, UserId};
 use domain::workflow::{Assignee, ItemId, StepState};
-use orchestrator::PendingAsk;
+use orchestrator::{Answer, PendingAsk};
 use serde_json::{Value, json};
 use store::Claim;
 
@@ -101,9 +101,22 @@ fn free(shared: &Shared, reader: &Reader<'_>, id: &str, assign: Option<&Assignee
     }
 }
 
-pub fn guard_wait(shared: &Shared, person: &Principal, item: &ItemId, step: &str) -> ApiResult<()> {
+fn moved_to(shared: &Shared, reader: &Reader<'_>, id: &str) -> bool {
+    matches!(waiting(shared, id), Ok(Some(Target::Wait { assign: Some(assign), .. })) if reader.reaches(&assign))
+}
+
+pub fn guard_wait(
+    shared: &Shared,
+    person: &Principal,
+    (item, step): (&ItemId, &str),
+    asked: Option<&str>,
+) -> ApiResult<()> {
     let reader = Reader::of(shared, person);
     let id = super::wait_id(item, step);
+    let question = shared.backend.orchestrator.assigned(item, step, asked)?;
+    if question.is_some_and(|assign| !reader.reaches(&assign) && !moved_to(shared, &reader, &id)) {
+        return Err(crate::scope::not_allowed());
+    }
     let Some(Target::Wait { assign: Some(assign), .. }) = waiting(shared, &id)? else {
         return free(shared, &reader, &id, None);
     };
@@ -138,17 +151,38 @@ fn ask_now(shared: &Shared, pending: &PendingAsk, response: &Value, note: &str) 
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Given<'a> {
+    pub response: &'a Value,
+    pub note: &'a str,
+    pub asked: Option<&'a str>,
+}
+
+fn late(shared: &Shared, reader: &Reader<'_>, id: &str, given: &Given<'_>) -> ApiResult<()> {
+    let found = id.split_once(':').filter(|_| given.asked.is_some());
+    let (item, step) = found.map(|(item, step)| (ItemId::from(item), step)).ok_or_else(gone)?;
+    let owner = crate::scope::item_owner(shared, item.as_str())?.unwrap_or_default();
+    let visible = reader.everyone || crate::scope::may_see(shared, reader.person, &owner)?;
+    let assign = shared.backend.orchestrator.assigned(&item, step, given.asked).map_err(|_| gone())?;
+    if !reader.sees(visible, assign.as_ref()) {
+        return Err(gone());
+    }
+    wait_now(shared, reader, (&item, step), given)
+}
+
 fn wait_now(
     shared: &Shared,
     reader: &Reader<'_>,
     (item, step): (&ItemId, &str),
-    response: &Value,
-    note: &str,
+    given: &Given<'_>,
 ) -> ApiResult<()> {
+    let response = given.response;
     let action = response["action"].as_str().filter(|action| !action.is_empty());
     let action = action.ok_or_else(|| ApiError::bad(said("Say the action.", "Indica la acción.", "Diga a ação.")))?;
-    let given = if response["payload"].is_null() { response["values"].clone() } else { response["payload"].clone() };
-    shared.backend.orchestrator.human_input_by(item, step, action, noted(given, note), reader.display())?;
+    let payload = if response["payload"].is_null() { response["values"].clone() } else { response["payload"].clone() };
+    let payload = noted(payload, given.note);
+    let answer = Answer { step, asked: given.asked, action, payload: &payload, by: reader.display() };
+    shared.backend.orchestrator.answer(item, &answer)?;
     Ok(())
 }
 
@@ -163,10 +197,13 @@ pub fn answer(
     shared: &Shared,
     reader: &Reader<'_>,
     id: &str,
-    response: &Value,
-    note: &str,
+    given: &Given<'_>,
 ) -> ApiResult<Option<String>> {
-    let found = visible(shared, reader, id)?;
+    let (response, note) = (given.response, given.note);
+    let found = match target(shared, id) {
+        Ok(_) => visible(shared, reader, id)?,
+        Err(_) => return late(shared, reader, id, given).map(|()| None),
+    };
     free(shared, reader, id, found.assign())?;
     let followed = match &found {
         Target::Ask(pending) => match pending.session.clone() {
@@ -180,7 +217,7 @@ pub fn answer(
             }
         },
         Target::Wait { item, step, .. } => {
-            wait_now(shared, reader, (item, step), response, note)?;
+            wait_now(shared, reader, (item, step), given)?;
             None
         }
     };
@@ -200,7 +237,9 @@ pub async fn respond(
     let id = body["ask"].as_str().unwrap_or_default().to_owned();
     let shared = Arc::clone(&ctx);
     let followed = crate::sessions::blocking(move || {
-        answer(&shared, &Reader::of(&shared, &person), &id, &body["response"], &note_of(&body))
+        let note = note_of(&body);
+        let given = Given { response: &body["response"], note: &note, asked: body["asked"].as_str() };
+        answer(&shared, &Reader::of(&shared, &person), &id, &given)
     })
     .await?;
     if let Some(session) = followed {
@@ -226,10 +265,12 @@ pub async fn batch(
     let shared = Arc::clone(&ctx);
     let (results, followed) = crate::sessions::blocking(move || {
         let reader = Reader::of(&shared, &person);
+        let note = note_of(&body);
+        let given = Given { response: &body["response"], note: &note, asked: None };
         let mut results = Vec::new();
         let mut followed = Vec::new();
         for id in &ids {
-            match answer(&shared, &reader, id, &body["response"], &note_of(&body)) {
+            match answer(&shared, &reader, id, &given) {
                 Ok(session) => {
                     followed.extend(session);
                     results.push(json!({ "id": id, "ok": true }));

@@ -46,7 +46,6 @@ pub struct Read<'a> {
     pub value: &'a Value,
     pub asked: i64,
     pub answered: i64,
-    pub polled: bool,
 }
 
 pub fn call_of(effect: &Effect) -> Option<&Call> {
@@ -237,9 +236,8 @@ impl Ledger {
             .filter(|(earlier, _)| self.resolved_before(**earlier, seq))
             .filter_map(|(earlier, request)| {
                 let (resolved, asked) = (self.resolved.get(earlier)?, *self.requested_at.get(earlier)?);
-                let polled = matches!(request.effect, Effect::WaitPoll { .. });
                 let (call, value) = (call_of(&request.effect)?, self.value(*earlier)?);
-                Some((resolved.place, Read { call, value, asked, answered: resolved.at, polled }))
+                Some((resolved.place, Read { call, value, asked, answered: resolved.at }))
             })
             .collect();
         found.sort_by_key(|(place, _)| *place);
@@ -253,8 +251,16 @@ impl Ledger {
             |request: &EffectRequest| request.key.step == asked.key.step && request.key.attempt == asked.key.attempt;
         let (last, request) =
             self.requested.range(..seq).rev().find(|(_, request)| human(request) && beside(request))?;
-        let same = request.effect == asked.effect && unheard.contains(last);
-        same.then(|| self.value(*last)).flatten()
+        if request.effect != asked.effect {
+            return None;
+        }
+        match self.resolved.get(last).map(|resolution| &resolution.outcome) {
+            Some(EffectOutcome::Ok { value }) if unheard.contains(last) => Some(value),
+            Some(EffectOutcome::Cancelled) => {
+                self.progress.get(last).map(|kept| &kept[crate::answers::LATE]).filter(|value| !value.is_null())
+            }
+            _ => None,
+        }
     }
 
     pub fn open(&self) -> impl Iterator<Item = &EffectRequest> {

@@ -85,6 +85,31 @@ export default workflow({ name: "held", default: true, steps: [wait({ id: "hold"
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_answer_to_a_question_that_no_longer_waits_is_refused_and_says_so() {
+    let world = World::new().await;
+    let item = created(&world, "Corrigir o login").await;
+    let found = inbox_until(&world, "the review", |found| of(found, &item, "notice").is_some()).await;
+    let entry = of(&found, &item, "notice").expect("review");
+    let asked = entry["asked"].as_str().expect("the inbox says which question it is").to_owned();
+    let step = world.get(&format!("/api/items/{item}/steps/approve")).await;
+    assert_eq!(step["asked"], asked.as_str(), "the step says the same");
+    let path = format!("/api/items/{item}/steps/approve/input");
+    let other = json!({ "action": "approve", "payload": null, "asked": "another" });
+    let (status, body) = world.send(Method::POST, &path, Some(other)).await;
+    assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!("late")), "{body}");
+    let said = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(said.contains("não espera mais resposta"), "{said}");
+    let given = json!({ "action": "approve", "payload": null, "asked": asked });
+    let (status, body) = world.send(Method::POST, &path, Some(given.clone())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "the question still waited: {body}");
+    let (status, body) = world.send(Method::POST, &path, Some(given)).await;
+    assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!("late")), "{body}");
+    let late = json!({ "ask": entry["id"], "asked": asked, "response": { "action": "approve" } });
+    let (status, body) = world.send(Method::POST, "/api/inbox/respond", Some(late)).await;
+    assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!("late")), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_step_of_a_workflow_only_its_application_declares_keeps_its_label_in_the_inbox() {
     let world = World::new().await;
     let folder = world.dir.path().join("held");

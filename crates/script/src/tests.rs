@@ -286,3 +286,17 @@ fn every_run_tells_how_long_it_took_and_how_much_was_spent_waiting_on_the_app() 
     }
     assert!(told[0].contains("outcome=\"success\""));
 }
+
+#[test]
+fn modules_that_import_each_other_load_like_any_other() {
+    let modules = [
+        ("a.ts".to_owned(), "import { twice } from 'b.ts'; export const one = () => 1; export const answer = () => twice();".to_owned()),
+        ("b.ts".to_owned(), "import { one } from 'a.ts'; export const twice = () => one() + one();".to_owned()),
+    ];
+    for (entry, export) in [("a.ts", "answer"), ("b.ts", "twice")] {
+        let ran = run_modules(&modules, entry, export, &[], Arc::new(Recorder::default()), Arc::default(), Limit::Busy(MOST_BUSY));
+        assert_eq!(ran, Ok(serde_json::json!(2)), "{entry}");
+    }
+    let lost = [("a.ts".to_owned(), "import 'gone.ts'; export const answer = 1;".to_owned())];
+    assert!(exported_in(&lost, "a.ts", "answer").is_err_and(|why| why.contains("gone.ts")));
+}

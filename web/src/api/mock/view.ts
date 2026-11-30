@@ -250,9 +250,16 @@ function blocksFor(it: SimItem, s: Step, attempt: number): Block[] {
   return mergeBlocks(it, st)
 }
 
+const questionOf = (it: SimItem, step: StepId, attempt: number, blocks: Block[]): string | null => {
+  if (attempt !== pickAttempt(it, step, null)) return null
+  const asks = blocks.filter((block) => block.type === 'actions').flatMap((block) => block.buttons.map((b) => b.action))
+  return asks.length > 0 ? `${it.id}/${step}/${attempt}/${asks.join(',')}` : null
+}
+
 export function stepView(it: SimItem, step: StepId, attempt: number | null): StepView {
   const s = STEPS[IDX[step]]
   const n = pickAttempt(it, step, attempt)
-  return { item: String(it.id), step, attempt: n, attempts: attemptsOf(it, step), blocks: blocksFor(it, s, n) }
+  const blocks = blocksFor(it, s, n)
+  return { item: String(it.id), step, attempt: n, attempts: attemptsOf(it, step), blocks, asked: questionOf(it, step, n, blocks) }
 }
 

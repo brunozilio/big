@@ -56,6 +56,8 @@ pub struct ActionSpec {
     pub reference: Value,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<crate::condition::Condition>,
 }
 
 fn tag_of<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<OperationTag>, D::Error> {
@@ -108,6 +110,7 @@ impl ActionSpec {
             operation: None,
             reference: Value::Null,
             label: String::new(),
+            condition: None,
         }
     }
 
@@ -138,6 +141,7 @@ impl ActionSpec {
             operation: None,
             reference: Value::Null,
             label: String::new(),
+            condition: None,
         }
     }
 

@@ -43,9 +43,17 @@ export type Action = {
   secretFields?: string[];
   reference?: Reference;
   label?: string;
+  condition?: Condition;
 } & Profile;
 
 export type Reference = { kind: string; subject: string; state?: string; url?: string; done?: string | boolean };
+
+export type Condition = { arg: string; from: Record<string, `/result/${string}`> } & (
+  | { atomic: true }
+  | { atomic?: false; replaced: `/result/${string}` }
+);
+
+export type Replaced = { to: unknown; from?: unknown; field?: string; author?: string; at?: string };
 
 export const referencing = (action: Action, reference: Reference): Action => ({ ...action, reference });
 

@@ -1,5 +1,5 @@
-use connectors::ExternalEvent;
-use domain::effect::Effect;
+use connectors::{Condition, ExternalEvent, Replaced};
+use domain::effect::{Effect, ErrorClass};
 use domain::workflow::{Reference, WorkItem, WorkflowEvent};
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value, json};
@@ -9,6 +9,7 @@ use crate::desired::{Desired, desired_of};
 use crate::error::Error;
 use crate::policy::{Call, DeclaredField, FieldPolicy, Local};
 use crate::runner::{ReconcileReport, Synchronizer, observed, reconciled};
+use crate::sink::Announced;
 
 const TRIGGERED: domain::origin::Attribution =
     domain::origin::Attribution { item: None, step: None, origin: domain::origin::Origin::Trigger };
@@ -51,6 +52,7 @@ struct Apart<'a> {
     item: &'a Desired,
     reference: &'a Reference,
     field: &'a DeclaredField,
+    read: (&'a str, &'a Value),
     divergence: Divergence,
 }
 
@@ -168,6 +170,17 @@ pub(crate) fn divergence(
     Some(Divergence { field: name.to_owned(), policy: field.rule, local, remote, event, reapply, adopt })
 }
 
+fn overwritten(apart: &Apart<'_>, replaced: &Replaced) -> Option<ExternalEvent> {
+    let (divergence, subject) = (&apart.divergence, &apart.reference.subject);
+    let (field, local, to) = (&divergence.field, &divergence.local, &replaced.to);
+    let kind = apart.field.event_for(field, to)?;
+    let told = &replaced.told;
+    let data = json!({ "field": field, "from": local, "to": to, "overwritten": true, "author": told["author"], "at": told["at"] });
+    let when = told["at"].as_str().map_or_else(|| jiff::Timestamp::now().to_string(), str::to_owned);
+    let id = format!("reconcile:{}:{subject}:{field}:overwritten:{to}:{when}", apart.item.item);
+    Some(Synchronizer::synthetic(apart.entry, apart.read.0.split_once('.')?.0, &kind, subject, data, id))
+}
+
 impl Synchronizer {
     pub async fn reconcile_now(&self) -> Result<ReconcileReport, Error> {
         let book = crate::stored::stored(&self.store, Book::load).await?;
@@ -240,7 +253,8 @@ impl Synchronizer {
         let mut settled = Settled::default();
         for (name, field) in fields {
             if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
-                let apart = Apart { entry, item, reference, field, divergence };
+                let read = (read.action.as_str(), &found);
+                let apart = Apart { entry, item, reference, field, read, divergence };
                 settled.add(self.settle(apart).await?);
             }
         }
@@ -266,18 +280,30 @@ impl Synchronizer {
         match apart.divergence.policy {
             FieldPolicy::Remote => self.adopt(&apart, version, "adopted").await,
             FieldPolicy::Local => self.keep_local(&apart, version).await,
-            FieldPolicy::Event => match self.announce(apart.entry, &apart.divergence.event).await? {
-                None => Ok(Settled::default()),
-                Some(0) => match self.unchanged(&apart).await? {
-                    Some(version) => self.keep_local(&apart, version).await,
-                    None => Ok(Settled::overtaken()),
-                },
-                Some(_) => {
-                    self.sink.record(&apart.item.item, &[apart.told("event")]).await?;
-                    Ok(Settled::corrected())
-                }
-            },
+            FieldPolicy::Event => self.announce(&apart, version).await,
         }
+    }
+
+    async fn announce(&self, apart: &Apart<'_>, mut version: u64) -> Result<Settled, Error> {
+        let (connection, item) = (&apart.entry.connection, &apart.item.item);
+        let mut event = apart.divergence.event.clone();
+        if self.store.was_seen(connection.id.as_str(), &event.id)? {
+            return Ok(Settled::default());
+        }
+        self.connectors.canonical(&connection.provider, &mut event);
+        for _ in 0..TRIES {
+            let heard = self.sink.announce_at(&event, item, version, &[apart.told("event")]).await?;
+            if heard == Announced::Heard {
+                self.store.mark_seen(connection.id.as_str(), &event.id)?;
+                return Ok(Settled::corrected());
+            }
+            let Some(fresh) = self.unchanged(apart).await? else { break };
+            if heard == Announced::Unheard {
+                return self.keep_local(apart, fresh).await;
+            }
+            version = fresh;
+        }
+        Ok(Settled::overtaken())
     }
 
     async fn adopt(&self, apart: &Apart<'_>, mut version: u64, action: &str) -> Result<Settled, Error> {
@@ -293,29 +319,45 @@ impl Synchronizer {
         Ok(Settled::overtaken())
     }
 
+    async fn condition(&self, entry: &Entry, action: &str) -> Option<Condition> {
+        let offered = self.connectors.offered_to(&entry.connection).await.ok()?;
+        offered.action(action)?.condition.clone()
+    }
+
     async fn keep_local(&self, apart: &Apart<'_>, version: u64) -> Result<Settled, Error> {
         let Some((action, args)) = &apart.divergence.reapply else {
             return self.adopt(apart, version, "observed").await;
         };
         let key = format!("{}/reconcile/{}", apart.item.item, apart.divergence.field);
         let entry = apart.entry;
-        self.connectors.call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, action, args, &key).await?;
+        let condition = self.condition(entry, action).await;
+        let carried = condition.as_ref().and_then(|condition| condition.carried(apart.read, args));
+        let sent = carried.as_ref().unwrap_or(args);
+        let write = self.connectors.call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, action, sent, &key);
+        let answer = match write.await {
+            Err(error) if carried.is_some() && error.class == ErrorClass::Conflict => return Ok(Settled::overtaken()),
+            answered => answered?,
+        };
         let overtaken = usize::from(self.unchanged(apart).await?.is_none());
         self.sink.record(&apart.item.item, &[apart.told("reapplied")]).await?;
+        if let Some(replaced) = carried.and(condition).and_then(|condition| condition.replaced(&answer)) {
+            self.overwrote(apart, &replaced).await?;
+        }
         Ok(Settled { corrections: 1, overtaken })
     }
 
-    async fn announce(&self, entry: &Entry, event: &ExternalEvent) -> Result<Option<usize>, Error> {
-        let connection = entry.connection.id.as_str();
-        if self.store.was_seen(connection, &event.id)? {
-            return Ok(None);
+    async fn overwrote(&self, apart: &Apart<'_>, replaced: &Replaced) -> Result<(), Error> {
+        let divergence = &apart.divergence;
+        let told = reconciled(&divergence.field, divergence.local.clone(), replaced.to.clone(), "overwritten");
+        self.sink.record(&apart.item.item, &[told]).await?;
+        if divergence.policy != FieldPolicy::Event {
+            return Ok(());
         }
-        let mut event = event.clone();
-        self.connectors.canonical(&entry.connection.provider, &mut event);
-        let handled = self.sink.deliver(&event).await? + self.sink.trigger(&event).await?;
-        if handled > 0 {
-            self.store.mark_seen(connection, &event.id)?;
+        let Some(mut event) = overwritten(apart, replaced) else { return Ok(()) };
+        self.connectors.canonical(&apart.entry.connection.provider, &mut event);
+        if self.sink.deliver(&event).await? + self.sink.trigger(&event).await? == 0 {
+            self.sink.record(&apart.item.item, &[WorkflowEvent::ExternalObserved(observed(&event))]).await?;
         }
-        Ok(Some(handled))
+        Ok(())
     }
 }

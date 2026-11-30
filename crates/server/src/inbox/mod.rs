@@ -149,6 +149,7 @@ impl<'a> Inbox<'a> {
             let id = wait_id(&item.id, &run.id);
             let mut entry = json!({
                 "id": id,
+                "asked": orchestrator::question(&item, &run.id),
                 "kind": wait_kind(&shown),
                 "item": self.place(&item, &summary, &run.id)?,
                 "session": null,

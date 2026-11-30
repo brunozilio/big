@@ -1,6 +1,7 @@
 import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
-import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
+import { ApiError } from '../http'
+import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
@@ -246,9 +247,10 @@ export function mockApi(options: MockOptions = {}): Api {
     }, 400)
 
   const REVIEWED: Record<string, 'comment' | 'approve' | 'changes'> = { approve: 'approve', request_changes: 'changes', comment: 'comment' }
-  const input = (itemId: string, step: string, payload: { action: string; payload: unknown }) =>
+  const input = (itemId: string, step: string, payload: HumanInput) =>
     wait(() => {
       const it = findItem(itemId)
+      if (payload.asked && isStepId(step) && stepView(it, step, null).asked !== payload.asked) throw new ApiError(409, 'late', say('answeredLate'))
       const p = (payload.payload ?? {}) as { body?: string; lines?: { path: string; line: number; body: string }[]; method?: string }
       const verdict = REVIEWED[payload.action]
       const notes: Note[] = (p.lines ?? []).map((l) => ({ file: l.path, line: l.line, body: l.body }))

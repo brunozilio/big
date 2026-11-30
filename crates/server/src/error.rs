@@ -113,11 +113,34 @@ pub async fn localized(State(ctx): State<Ctx>, request: Request, next: Next) -> 
     }
 }
 
+fn late(kept: bool) -> ApiError {
+    let told = if kept {
+        said(
+            "This question stopped waiting before your answer. The answer is kept in case the same question comes back.",
+            "Esta pregunta dejó de esperar antes de tu respuesta. La respuesta queda guardada por si vuelve la misma pregunta.",
+            "Essa pergunta parou de esperar antes da sua resposta. A resposta fica guardada, para o caso de a mesma pergunta voltar.",
+        )
+    } else {
+        said(
+            "This question no longer waits for an answer, so yours was not used.",
+            "Esta pregunta ya no espera respuesta, así que la tuya no se usó.",
+            "Essa pergunta não espera mais resposta; a sua não foi usada.",
+        )
+    };
+    ApiError::new(StatusCode::CONFLICT, "late", told)
+}
+
 impl From<orchestrator::Error> for ApiError {
     fn from(error: orchestrator::Error) -> ApiError {
         let text = error.to_string();
         match error {
-            orchestrator::Error::NotWaiting { .. } | orchestrator::Error::Ended(_) => ApiError::busy(text),
+            orchestrator::Error::Late { kept, .. } => late(kept),
+            orchestrator::Error::NotWaiting { .. } => ApiError::busy(said(
+                "Nothing waits for an answer here anymore.",
+                "Ya nada espera una respuesta aquí.",
+                "Nada mais espera resposta aqui.",
+            )),
+            orchestrator::Error::Ended(_) => ApiError::busy(text),
             orchestrator::Error::UnknownStep(_)
             | orchestrator::Error::UnknownAsk(_)
             | orchestrator::Error::UnknownItem(_)

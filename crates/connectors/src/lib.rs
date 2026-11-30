@@ -4,6 +4,7 @@ pub mod device;
 pub mod calls;
 pub mod catalog;
 pub mod clock;
+pub mod condition;
 pub mod config;
 pub mod conformance;
 pub mod contracts;
@@ -30,6 +31,7 @@ pub mod texts;
 
 pub use anchors::{Anchor, Shown};
 pub use catalog::EventSpec;
+pub use condition::{Condition, Replaced};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use descriptor::{
     ActionSpec, AlternateAuth, AuthSpec, Idempotency, Offered, Presentation, ProviderDescriptor, TokenField, TokenForm,

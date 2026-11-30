@@ -93,6 +93,7 @@ pub use headless::{Headless, content_agent};
 pub use reload::{LINKS_FOLDER, Reloaded};
 pub use cli::{TOKEN_FILE as CLI_TOKEN_FILE, token as cli_token, Told, followed};
 pub use orchestrator::{Orchestrator as Kernel, OrchestratorEvent, PendingAsk};
+pub use orchestrator::{Answer, question};
 pub use connected_mcp::for_runs as connected_mcp;
 pub use connections::StoredSettings;
 pub use live::Live;

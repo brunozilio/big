@@ -10,6 +10,13 @@ use crate::trace::{Trace, short};
 
 const HELD_EVENTS: usize = 2048;
 
+#[derive(Debug)]
+pub struct Asked {
+    pub step: String,
+    pub asked: Option<String>,
+    pub view: Value,
+}
+
 #[derive(Default)]
 pub struct Seen {
     requested: HashSet<String>,
@@ -20,7 +27,7 @@ pub struct Seen {
     runs: HashMap<RunId, String>,
     held: HashMap<RunId, Vec<EngineEvent>>,
     pub asked: HashSet<String>,
-    pub waiting: Vec<(String, Value)>,
+    pub waiting: Vec<Asked>,
     pub last: Option<WorkItem>,
 }
 
@@ -111,7 +118,8 @@ impl Seen {
             if self.steps.get(&step.id) != Some(&step.state) {
                 self.steps.insert(step.id.clone(), step.state);
                 if step.state == StepState::WaitingHuman {
-                    self.waiting.push((step.id.clone(), step.view.clone()));
+                    let asked = server::question(item, &step.id);
+                    self.waiting.push(Asked { step: step.id.clone(), asked, view: step.view.clone() });
                 }
                 lines.push(format!("[{}] {:?}", step_label(&step.id), step.state).to_lowercase());
             }
