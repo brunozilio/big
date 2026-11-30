@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::activation::Script;
 use crate::matching::event_matches;
 use crate::platform_events::{EVENTS, Table, names, untold};
+use crate::schedules;
 
 pub const SOURCES: (&str, &str) = (content::declarations::EVENT_SOURCES, "SOURCES");
 
@@ -27,8 +28,12 @@ pub fn checked(connectors: &Connectors, platform: Table, described: &Value, work
     for shape in described["workflows"].as_array().into_iter().flatten() {
         for trigger in shape["triggers"].as_array().into_iter().flatten() {
             let kind = trigger["kind"].as_str().unwrap_or_default();
+            let named = |why: String| format!("workflows/{workflow}: {why}");
             let checked = decidable(platform, kind, trigger).and_then(|()| known(connectors, platform, kind, workflow));
-            checked.map_err(|why| format!("workflows/{workflow}: {why}"))?;
+            checked.map_err(named)?;
+            if kind == schedules::KIND {
+                schedules::Options::read(&trigger["filter"]).map_err(|why| named(format!("on('{kind}'): {why}")))?;
+            }
         }
     }
     Ok(())

@@ -44,10 +44,11 @@ async fn the_library_lists_what_the_content_declares_and_opens_an_agent_as_a_for
     let keys: Vec<&str> =
         listed["sections"].as_array().into_iter().flatten().filter_map(|section| section["key"].as_str()).collect();
     assert_eq!(keys, ["agents", "skills", "prompts", "workflows", "triggers", "tools", "styles", "scripts"]);
-    let drafted = json!({ "path": "workflows/drafted.ts", "source": "triggers: [on(\"desk.opened\")],\nsteps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
+    let drafted = json!({ "path": "workflows/drafted.ts", "source": "triggers: [on(\"desk.opened\"), on(\"schedule\", { cron: \"0 9 * * *\", zone: \"UTC\" })],\nsteps: [\n    draft({ agent: \"drafter\" }),\n  ],\n" });
     let (status, outline) = world.send(Method::POST, "/api/library/outline", Some(drafted)).await;
     assert_eq!((status, &outline["steps"][0]["agent"]), (StatusCode::OK, &json!("drafter")));
-    assert_eq!(outline["triggers"], json!(["desk.opened"]));
+    assert_eq!(outline["triggers"], json!(["desk.opened", "schedule"]));
+    assert_eq!(outline["schedules"], json!(["0 9 * * * · UTC"]));
     let opened = world.get("/api/library/item?path=agents/drafter.ts").await;
     assert_eq!(opened["mode"], "form");
     assert_eq!(opened["fields"][0]["key"], "avatar.shape");
@@ -119,6 +120,9 @@ async fn a_workflow_s_code_is_explained_and_the_tools_of_the_connections_are_lis
     assert!(triggers["values"].as_array().is_some_and(|values| !values.is_empty()), "{triggers}");
     let offered: Vec<&str> =
         triggers["values"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str()).collect();
+    let timed = triggers["values"].as_array().into_iter().flatten().find(|value| value["value"] == "schedule");
+    let until = timed.and_then(|value| value["more"]["fields"].as_array()?.iter().find(|field| field["name"] == "until"));
+    assert!(until.is_some_and(|field| field["info"].is_string() && field["example"].is_string()), "{timed:?}");
     let events = world.get("/api/events").await;
     let platform = events["platform"].as_array().into_iter().flatten().filter_map(|event| event["name"].as_str());
     let connectors = events["connectors"].as_array().into_iter().flatten();

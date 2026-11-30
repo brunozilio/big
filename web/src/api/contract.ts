@@ -1,5 +1,4 @@
 import type { SettingsApi } from './settingsContract'
-import type { Interpreted, Routine, RoutineDraft, RoutineStart } from './routines'
 
 export type Iso = string
 
@@ -955,6 +954,7 @@ export interface LibraryItem {
   assist: { ideas: string[] } | null
   outline: LibraryStep[] | null
   triggers?: string[]
+  schedules?: string[]
   actions?: LibraryAction[] | null
   editable: boolean
 }
@@ -975,6 +975,7 @@ export interface LibraryStep {
 export interface LibraryOutline {
   steps: LibraryStep[]
   triggers: string[]
+  schedules?: string[]
 }
 
 export interface ConnectorEvent {
@@ -1064,12 +1065,6 @@ export interface Api extends SettingsApi {
   createApplication(application: ApplicationDraft): Promise<Application>
   saveApplication(application: Application): Promise<Application>
   deleteApplication(id: string): Promise<void>
-  routines(): Promise<{ routines: Routine[] }>
-  createRoutine(draft: RoutineDraft): Promise<Routine>
-  saveRoutine(id: string, version: number, draft: RoutineDraft): Promise<Routine>
-  cancelRoutine(id: string): Promise<Routine>
-  interpretRoutine(text: string): Promise<{ interpreted: Interpreted; confirm: boolean }>
-  routineStart(): Promise<RoutineStart>
   dirs(path: string | null): Promise<DirListing>
   discoverRepository(directory: string): Promise<RepositoryFound>
   library(): Promise<Library>
@@ -1146,10 +1141,6 @@ export const ROUTES = {
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   discoverRepository: '/api/repositories/discover',
-  routines: '/api/routines',
-  routine: (id: string) => `/api/routines/${encodeURIComponent(id)}`,
-  routineInterpret: '/api/routines/interpret',
-  routineStart: '/api/routines/starters',
   dirs: (path: string | null) => (path ? `/api/fs/dirs?path=${encodeURIComponent(path)}` : '/api/fs/dirs'),
   library: '/api/library',
   libraryAssist: '/api/library/assist',

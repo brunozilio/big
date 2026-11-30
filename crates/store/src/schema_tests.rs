@@ -97,6 +97,7 @@ const PUBLISHED: &[u64] = &[
     0xfeb4_18b4_1966_31ce,
     0xded2_7d80_dc3f_6b98,
     0x5ea9_a034_ec8b_bd38,
+    0xaf2b_38b8_915b_b574,
 ];
 
 #[test]
@@ -242,28 +243,31 @@ macro_rules! scenarios {
 
 scenarios!(teams_become_groups, nested_teams_become_flat_groups, servers_starting_together_migrate_once);
 
-fn routines_come_to_a_store_that_had_none(place: &Place) {
+fn a_store_with_routines_drops_them_and_keeps_the_rest(place: &Place) {
     place.written_at(
-        "CREATE TABLE routines",
-        "INSERT INTO users (id, email, name, created, seen, sort_key, search) VALUES ('u-1', 'a@example.com', 'Ana', 1, 1, 'ana', 'ana')",
+        "DROP TABLE routines",
+        "INSERT INTO users (id, email, name, created, seen, sort_key, search) VALUES ('u-1', 'a@example.com', 'Ana', 1, 1, 'ana', 'ana');
+        INSERT INTO routines (id, version, owner, status, data, at) VALUES ('r-1', 1, 'u-1', 'active', '{}', 1);
+        INSERT INTO routines (id, version, owner, status, data, at) VALUES ('r-1', 2, 'u-1', 'failed', '{}', 2)",
     );
+    let held = |store: &Store| store.database().read(|conn| conn.query("SELECT id FROM routines", &[])).is_ok();
     let store = Store::with_database(place.database(), 100).expect("upgraded");
     assert!(store.user(&UserId("u-1".into())).expect("read").is_some(), "what was there stays");
-    assert!(store.active_routines().expect("read").is_empty());
+    assert!(!held(&store), "the table is gone");
     let again = Store::with_database(place.database(), 100).expect("opened again");
-    assert!(again.routines().expect("read").is_empty());
+    assert!(!held(&again) && again.user(&UserId("u-1".into())).expect("read").is_some());
 }
 
 #[test]
-fn an_older_store_gains_the_routines() {
-    routines_come_to_a_store_that_had_none(&Place::file());
+fn an_older_store_loses_the_routines() {
+    a_store_with_routines_drops_them_and_keeps_the_rest(&Place::file());
 }
 
 #[test]
 #[ignore = "runs against the PostgreSQL named by DATABASE_TEST_URL"]
-fn an_older_postgres_gains_the_routines() {
+fn an_older_postgres_loses_the_routines() {
     let Some(place) = Place::postgres() else { return };
-    routines_come_to_a_store_that_had_none(&place);
+    a_store_with_routines_drops_them_and_keeps_the_rest(&place);
 }
 
 const CROWD: &str = "

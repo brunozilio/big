@@ -206,7 +206,7 @@ fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<
         "path": path, "item": item.path, "section": section.key, "title": card["title"], "avatar": card["avatar"],
         "origin": super::origin(path).name(), "source": source, "files": item.files,
         "mode": shape["mode"], "language": shape["language"], "fields": shape["fields"], "body": shape["body"],
-        "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "actions": shape["actions"],
+        "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "schedules": shape["schedules"], "actions": shape["actions"],
         "editable": super::editing_root().is_some(),
     }))
 }
@@ -831,6 +831,16 @@ export default `You watch.`;
         assert_eq!(sourced(importing), json!(["a.b", "desk.made"]));
         assert_eq!(sourced("import urgent from \"./triggers/urgent\";\nworkflow({ triggers: [], steps: [urgent] })"), json!([]));
         assert_eq!(sourced("import other from \"./triggers/gone.ts\";\nworkflow({ triggers: [other] })"), json!([]));
+        let nested = "workflow({ triggers: [on(\"a.b\", on(\"c.d\")), on(\"e.f\")] })";
+        assert_eq!(triggers(nested), json!(["a.b", "c.d", "e.f"]));
+        let timers = json!([["workflows/triggers/night.ts", "export default on(\"schedule\", { cron: \"0 22 * * *\", title: \"Night\" });"]]);
+        let schedules = |source: &str| run("outline", json!({ "section": "workflows", "path": "workflows/w.ts", "source": source, "modules": timers }))["schedules"].clone();
+        let timed = "workflow({ triggers: [on(\"a.b\"), on('schedule', {\n  input: { title: \"inner\" }, // title: \"no\"\n  cron: \"0 9 * * *\", zone: 'UTC' }),\n  on(\"schedule\", { cron: \"0 8 * * 1\", title: \"The \\\"week\\\"\" }), on(\"schedule\", made), on(\"schedule\", { cron: \"0 9 * * *\", zone: \"UTC\" })] })";
+        assert_eq!(schedules(timed), json!(["0 9 * * * · UTC", "The \"week\"", "schedule"]));
+        assert_eq!(schedules("workflow({ triggers: [on(\"a.b\")] })"), json!([]));
+        assert_eq!(run("outline", json!({ "section": "agents", "path": "agents/a.ts", "source": timed }))["schedules"], json!([]));
+        let importing = "import night from \"./triggers/night.ts\";\nworkflow({ triggers: [night, on(\"schedule\", { cron: \"0 7 * * *\" })] })";
+        assert_eq!(schedules(importing), json!(["Night", "0 7 * * *"]));
         let style = run("open", about("styles", "output-styles/brief.md", STYLE, &[]));
         assert_eq!((&style["mode"], &style["fields"][3]["value"]), (&json!("form"), &json!(true)));
         let tool = run("card", about("tools", "tools/Read.ts", &shipped("tools/Read.ts"), &["spec"]));

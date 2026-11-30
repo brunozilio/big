@@ -1,9 +1,9 @@
-export type SettingsTab = 'connections' | 'ai' | 'library' | 'browser' | 'permissions' | 'memory' | 'applications' | 'routines' | 'usage' | 'audit' | 'appearance' | 'account' | 'people'
+export type SettingsTab = 'connections' | 'ai' | 'library' | 'browser' | 'permissions' | 'memory' | 'applications' | 'usage' | 'audit' | 'appearance' | 'account' | 'people'
 
 export type SettingsGroup = 'workspace' | 'agent' | 'preferences'
 
 export const SETTINGS_GROUPS: readonly { key: SettingsGroup; tabs: readonly SettingsTab[] }[] = [
-  { key: 'workspace', tabs: ['connections', 'ai', 'applications', 'routines', 'permissions', 'memory'] },
+  { key: 'workspace', tabs: ['connections', 'ai', 'applications', 'permissions', 'memory'] },
   { key: 'agent', tabs: ['library', 'browser', 'usage', 'audit'] },
   { key: 'preferences', tabs: ['appearance', 'account', 'people'] },
 ]

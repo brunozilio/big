@@ -135,8 +135,7 @@ fn needed(method: &Method, parts: &[&str]) -> Option<Grant> {
         ["api", "library", ..] => Some(Grant::Author),
         [
             "api",
-            "items" | "sessions" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "browser"
-            | "routines",
+            "items" | "sessions" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "browser",
             ..,
         ] if changes => Some(Grant::Use),
         _ => None,
@@ -160,7 +159,6 @@ fn owner_of(shared: &Shared, person: &Principal, parts: &[&str]) -> ApiResult<Op
         }
         ["api", "applications", id] => Some(store.owner_of(APPLICATION, id)?),
         ["api", "attachments", id] => Some(store.owner_of(ATTACHMENT, id)?),
-        ["api", "routines", id, ..] => store.routine(id)?.map(|routine| routine.owner),
         _ => None,
     })
 }

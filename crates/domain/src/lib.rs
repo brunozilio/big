@@ -11,7 +11,6 @@ pub mod knowledge;
 pub mod language;
 pub mod models;
 pub mod principal;
-pub mod routine;
 pub mod run;
 pub mod safety;
 pub mod session;

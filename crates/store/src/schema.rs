@@ -444,6 +444,9 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX browser_devices_owner ON browser_devices (owner);
 ",
+    "
+    DROP TABLE routines;
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

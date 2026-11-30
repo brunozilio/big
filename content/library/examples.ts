@@ -54,6 +54,11 @@ const PLATFORM_FIELDS: Record<string, Hinted[]> = {
     { name: "zone", type: "string", example: `zone: "America/Sao_Paulo"` },
     { name: "title", type: "string", example: `title: "Morning"` },
     { name: "applications", type: "string" },
+    { name: "label", type: "string" },
+    { name: "from", type: "string", example: `from: "2026-01-01"` },
+    { name: "until", type: "string", example: `until: "2026-12-31"` },
+    { name: "businessDays", type: "boolean", example: `businessDays: true` },
+    { name: "input", type: "object", example: `input: { text: "Close the week" }` },
   ],
   "item.step.finished": [
     { name: "data", type: "object", fields: [{ name: "step", type: "string" }, { name: "state", type: "string", values: [{ value: "passed" }, { value: "failed" }] }] },

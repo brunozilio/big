@@ -1,40 +1,61 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use connectors::calendar::CAPABILITY;
 use domain::calendar::Calendar;
 use domain::connection::{Capability, Connection, ConnectionId, ProviderKey};
-use domain::routine::Routine;
 use jiff::Zoned;
+use jiff::civil::Date;
+use serde_json::Value;
 use store::ConnectionRecord;
 
-use super::routines::{Calendars, calendar_of};
 use crate::shared::Shared;
 
-type Wanted = (String, String);
+const RETRY: Duration = Duration::from_secs(300);
+const PATIENCE: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Default)]
+pub struct Calendars {
+    by_owner: HashMap<String, Vec<Calendar>>,
+}
+
+impl Calendars {
+    pub fn of(by_owner: impl IntoIterator<Item = (String, Vec<Calendar>)>) -> Calendars {
+        Calendars { by_owner: by_owner.into_iter().collect() }
+    }
+
+    pub fn business_day(&self, owner: &str, day: Date) -> Option<bool> {
+        let held = self.by_owner.get(owner)?;
+        if held.is_empty() {
+            return Some(Calendar::default().is_business_day(day));
+        }
+        Some(held.iter().all(|calendar| calendar.is_business_day(day)))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Bound {
+    connection: Connection,
+    settings: Value,
+}
 
 #[derive(Debug, Default)]
 pub struct Kept {
-    calendars: HashMap<Wanted, (Calendar, Instant)>,
-    failed: HashMap<Wanted, Instant>,
+    read: HashMap<String, (Calendar, Instant)>,
+    failed: HashMap<String, Instant>,
+    bare: BTreeSet<String>,
 }
-
-const RETRY: Duration = Duration::from_secs(300);
 
 pub fn refresh_every() -> Duration {
-    let minutes = brand::routines::CALENDAR_REFRESH_MINUTES.trim().parse::<u64>().unwrap_or(720).max(1);
+    let minutes = brand::workflow::SCHEDULE_CALENDAR_REFRESH_MINUTES.get().trim().parse::<u64>().unwrap_or(720).max(1);
     Duration::from_secs(minutes * 60)
-}
-
-pub fn wanted(routines: &[Routine]) -> BTreeSet<Wanted> {
-    let named = |routine: &Routine| calendar_of(routine).map(|name| (routine.target.person.clone(), name));
-    routines.iter().filter_map(named).collect()
 }
 
 fn span(now: &Zoned) -> (String, String) {
     let year = now.year();
-    (format!("{year}-01-01"), format!("{}-12-31", year + 1))
+    (format!("{}-12-31", year - 1), format!("{}-12-31", year + 1))
 }
 
 fn connection_of(record: &ConnectionRecord) -> Connection {
@@ -47,59 +68,96 @@ fn connection_of(record: &ConnectionRecord) -> Connection {
     }
 }
 
-fn bound(records: &[ConnectionRecord], name: &str) -> Option<(Connection, serde_json::Value)> {
+fn bound(shared: &Shared, owner: &str) -> store::Result<Vec<Bound>> {
     let capability = Capability::from(CAPABILITY);
-    records
-        .iter()
-        .map(|record| (connection_of(record), record))
-        .find(|(found, _)| (found.id.as_str() == name || found.provider.as_str() == name) && found.offers(&capability))
-        .map(|(found, record)| (found, record.settings.clone()))
+    let tells = |provider: &ProviderKey| {
+        let found = shared.config.connectors.descriptor(provider);
+        found.is_ok_and(|descriptor| descriptor.action(connectors::calendar::HOLIDAYS).is_some())
+    };
+    let records = shared.store.connections_of(owner)?;
+    let held = records.iter().map(|record| Bound { connection: connection_of(record), settings: record.settings.clone() });
+    Ok(held.filter(|found| found.connection.offers(&capability) && tells(&found.connection.provider)).collect())
 }
 
-async fn fetched(shared: &Shared, (person, name): Wanted, now: Zoned) -> Option<Calendar> {
-    let store = std::sync::Arc::clone(&shared.store);
-    let records = tokio::task::spawn_blocking(move || store.connections_of(&person)).await.ok()?.ok()?;
-    let found = bound(&records, &name);
-    let key = found.as_ref().map_or_else(|| ProviderKey::from(name.as_str()), |(connection, _)| connection.provider.clone());
-    let (from, to) = span(&now);
-    let bound = found.as_ref().map(|(connection, settings)| (connection, settings));
-    match shared.config.connectors.holidays(&key, bound, &from, &to).await {
-        Ok(calendar) => Some(calendar),
-        Err(error) => {
-            tracing::warn!(calendar = name, %error, "the holiday calendar could not be read");
+async fn reached(shared: &Arc<Shared>, owners: BTreeSet<String>) -> BTreeMap<String, Vec<Bound>> {
+    let shared = Arc::clone(shared);
+    let read = move || {
+        let mut found = BTreeMap::new();
+        for owner in owners {
+            match bound(&shared, &owner) {
+                Ok(held) => {
+                    found.insert(owner, held);
+                }
+                Err(error) => tracing::warn!(owner, %error, "the calendars of a schedule's owner could not be listed"),
+            }
+        }
+        found
+    };
+    tokio::task::spawn_blocking(read).await.unwrap_or_default()
+}
+
+async fn fetched(shared: &Shared, bound: &Bound, now: &Zoned) -> Option<Calendar> {
+    let (from, to) = span(now);
+    let asked = shared.config.connectors.holidays(&bound.connection, &bound.settings, &from, &to);
+    let connection = bound.connection.id.as_str();
+    match tokio::time::timeout(PATIENCE, asked).await {
+        Ok(Ok(calendar)) => Some(calendar),
+        Ok(Err(error)) => {
+            tracing::warn!(connection, %error, "a holiday calendar could not be read; schedules of business days wait for it");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(connection, "a holiday calendar did not answer in time; schedules of business days wait for it");
             None
         }
     }
 }
 
 impl Kept {
-    pub async fn refreshed(&mut self, shared: &Shared, routines: &[Routine], now: &Zoned) -> Calendars {
-        self.refreshed_by(wanted(routines), Instant::now(), |named| fetched(shared, named, now.clone())).await
+    pub async fn refreshed(&mut self, shared: &Arc<Shared>, owners: BTreeSet<String>, now: &Zoned) -> Calendars {
+        let reached = reached(shared, owners).await;
+        self.refreshed_by(reached, Instant::now(), |bound| {
+            let (shared, now) = (Arc::clone(shared), now.clone());
+            async move { fetched(&shared, &bound, &now).await }
+        })
+        .await
     }
 
-    pub async fn refreshed_by<F, Fut>(&mut self, names: BTreeSet<Wanted>, at: Instant, mut fetch: F) -> Calendars
+    async fn refreshed_by<F, Fut>(&mut self, reached: BTreeMap<String, Vec<Bound>>, at: Instant, mut fetch: F) -> Calendars
     where
-        F: FnMut(Wanted) -> Fut,
+        F: FnMut(Bound) -> Fut,
         Fut: Future<Output = Option<Calendar>>,
     {
         let every = refresh_every();
-        for name in names {
-            let fresh = self.calendars.get(&name).is_some_and(|(_, kept)| at.saturating_duration_since(*kept) < every);
-            let resting = self.failed.get(&name).is_some_and(|failed| at.saturating_duration_since(*failed) < RETRY);
+        for bound in reached.values().flatten() {
+            let id = bound.connection.id.as_str().to_owned();
+            let fresh = self.read.get(&id).is_some_and(|(_, read)| at.saturating_duration_since(*read) < every);
+            let resting = self.failed.get(&id).is_some_and(|failed| at.saturating_duration_since(*failed) < RETRY);
             if fresh || resting {
                 continue;
             }
-            match fetch(name.clone()).await {
+            match fetch(bound.clone()).await {
                 Some(calendar) => {
-                    self.failed.remove(&name);
-                    self.calendars.insert(name, (calendar, at));
+                    self.failed.remove(&id);
+                    self.read.insert(id, (calendar, at));
                 }
                 None => {
-                    self.failed.insert(name, at);
+                    self.failed.insert(id, at);
                 }
             }
         }
-        self.calendars.iter().map(|(name, (calendar, _))| (name.clone(), calendar.clone())).collect()
+        Calendars::of(reached.into_iter().filter_map(|(owner, held)| self.known(owner, &held)))
+    }
+
+    fn known(&mut self, owner: String, held: &[Bound]) -> Option<(String, Vec<Calendar>)> {
+        if held.is_empty() && self.bare.insert(owner.clone()) {
+            tracing::warn!(owner, "no calendar connector is connected: business days are Monday to Friday, without holidays");
+        }
+        if !held.is_empty() {
+            self.bare.remove(&owner);
+        }
+        let read = held.iter().map(|bound| self.read.get(bound.connection.id.as_str()).map(|(found, _)| found.clone()));
+        read.collect::<Option<Vec<Calendar>>>().map(|calendars| (owner, calendars))
     }
 }
 
@@ -108,42 +166,74 @@ mod tests {
     use std::cell::Cell;
 
     use domain::calendar::Holiday;
-    use jiff::civil::date;
+    use jiff::civil::{Weekday, date};
 
     use super::*;
 
-    fn feriados() -> Wanted {
-        ("ana".to_owned(), "feriados".to_owned())
+    fn holiday(day: Date) -> Calendar {
+        Calendar::default().with([Holiday { date: day, name: "Rest".into() }])
     }
 
-    fn christmas() -> Calendar {
-        Calendar::default().with([Holiday { date: date(2026, 12, 25), name: "Natal".into() }])
+    fn held(ids: &[&str]) -> Vec<Bound> {
+        let bound = |id: &&str| Bound {
+            connection: Connection {
+                id: ConnectionId::from(*id),
+                provider: ProviderKey::from("days"),
+                label: (*id).to_owned(),
+                account: String::new(),
+                capabilities: vec![Capability::from(CAPABILITY)],
+            },
+            settings: Value::Null,
+        };
+        ids.iter().map(bound).collect()
+    }
+
+    fn reached(ids: &[&str]) -> BTreeMap<String, Vec<Bound>> {
+        BTreeMap::from([("ana".to_owned(), held(ids))])
+    }
+
+    #[test]
+    fn a_day_is_a_business_day_only_when_every_calendar_says_so() {
+        let friday = date(2026, 12, 25);
+        let thursday = date(2026, 12, 24);
+        let sunday_works = Calendar::new([Weekday::Friday, Weekday::Saturday]);
+        let of = |held: Vec<Calendar>| Calendars::of([("ana".to_owned(), held)]);
+        assert_eq!(of(vec![holiday(friday)]).business_day("ana", friday), Some(false));
+        assert_eq!(of(vec![holiday(friday), holiday(thursday)]).business_day("ana", thursday), Some(false));
+        assert_eq!(of(vec![sunday_works]).business_day("ana", date(2026, 12, 27)), Some(true));
+        assert_eq!(of(Vec::new()).business_day("ana", friday), Some(true), "no calendar: Monday to Friday");
+        assert_eq!(of(Vec::new()).business_day("ana", date(2026, 12, 26)), Some(false));
+        assert_eq!(of(Vec::new()).business_day("bia", friday), None, "what could not be read is not known");
     }
 
     #[tokio::test]
-    async fn a_failed_calendar_rests_before_a_new_try_and_a_read_one_is_kept_until_the_refresh() {
+    async fn a_failed_calendar_leaves_the_owner_unknown_rests_and_a_read_one_is_kept() {
         let mut kept = Kept::default();
-        let names = || BTreeSet::from([feriados()]);
+        let friday = date(2026, 12, 25);
         let calls = Cell::new(0);
         let answers = Cell::new(false);
-        let fetch = |_: Wanted| {
+        let fetch = |_: Bound| {
             calls.set(calls.get() + 1);
-            let answer = answers.get().then(christmas);
+            let answer = answers.get().then(|| holiday(friday));
             async move { answer }
         };
         let start = Instant::now();
         let minutes = |count: u64| start + Duration::from_secs(count * 60);
-        assert!(kept.refreshed_by(names(), start, fetch).await.is_empty());
-        assert!(kept.refreshed_by(names(), minutes(1), fetch).await.is_empty());
+        assert_eq!(kept.refreshed_by(reached(&["one"]), start, fetch).await.business_day("ana", friday), None);
+        assert_eq!(kept.refreshed_by(reached(&["one"]), minutes(1), fetch).await.business_day("ana", friday), None);
         assert_eq!(calls.get(), 1, "a failure rests for the retry interval");
         answers.set(true);
-        assert!(kept.refreshed_by(names(), minutes(6), fetch).await.contains_key(&feriados()));
-        assert_eq!(calls.get(), 2);
-        kept.refreshed_by(names(), minutes(7), fetch).await;
+        let read = kept.refreshed_by(reached(&["one"]), minutes(6), fetch).await;
+        assert_eq!((read.business_day("ana", friday), calls.get()), (Some(false), 2));
+        kept.refreshed_by(reached(&["one"]), minutes(7), fetch).await;
         assert_eq!(calls.get(), 2, "a calendar read is kept until the refresh");
         answers.set(false);
         let later = minutes(6) + refresh_every();
-        assert!(kept.refreshed_by(names(), later, fetch).await.contains_key(&feriados()), "a failed refresh keeps the last one");
-        assert_eq!(calls.get(), 3);
+        let stale = kept.refreshed_by(reached(&["one"]), later, fetch).await;
+        assert_eq!(stale.business_day("ana", friday), Some(false), "a failed refresh keeps the last one");
+        let half = kept.refreshed_by(reached(&["one", "two"]), later, fetch).await;
+        assert_eq!(half.business_day("ana", friday), None, "one unread calendar is enough not to know");
+        let none = kept.refreshed_by(reached(&[]), later, fetch).await;
+        assert_eq!(none.business_day("ana", friday), Some(true));
     }
 }

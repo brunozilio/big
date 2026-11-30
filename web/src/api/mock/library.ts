@@ -44,14 +44,18 @@ function code(section: string, path: string, title: string, description: string,
   return { section, path, title, description, avatar: null, origin: 'shipped', files: [], values: {}, body: null, source }
 }
 
-const WORKFLOW = `import { workflow } from "sdk";
+const WORKFLOW = `import { workflow, on } from "sdk";
 import { outline, write, check, present, approve, deliver } from "sdk/steps";
 import urgentRecord from "./triggers/urgent-record.ts";
 
 export default workflow({
   name: "entrega",
   accepts: ["record", "text"],
-  triggers: [urgentRecord],
+  triggers: [
+    urgentRecord,
+    on("schedule", { cron: "0 9 * * 1-5", zone: "America/Sao_Paulo", title: "Manhã", businessDays: true }),
+    on("schedule", { cron: "0 18 * * 5", zone: "America/Sao_Paulo" }),
+  ],
   steps: [
     outline({ agent: "editor", status: { category: "todo" } }),
     write({ agent: "writer", status: { category: "doing" } }),
@@ -137,6 +141,13 @@ export function triggersOf(source: string, imported: (file: string) => string | 
   return [...new Set([...toldIn(list), ...files.flatMap((match) => toldIn(imported(`workflows/${match[2]}`) ?? ''))])]
 }
 
+const ownText = (text: string, key: string) => new RegExp(`\\b${key}:\\s*["']([^"']+)["']`).exec(text)?.[1]
+
+export function schedulesOf(source: string): string[] {
+  const list = /\btriggers:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? ''
+  return [...list.matchAll(/\bon\(\s*["']schedule["'],\s*\{([^}]*)\}/g)].map(([, text]) => ownText(text, 'title') ?? [ownText(text, 'cron'), ownText(text, 'zone')].filter(Boolean).join(' · '))
+}
+
 const event = (name: string, alias: string, info: string): LibraryHintValue[] => {
   const filters = /\{ (.*) \}/.exec(info)?.[1].split(', ') ?? []
   const more = filters.length > 0 ? { name, fields: filters.map((one) => ({ name: one, type: 'string' })) } : undefined
@@ -152,7 +163,7 @@ const EVENTS: LibraryHintValue[] = [
   { value: 'item.step.finished', info: 'Uma etapa de outro item terminou' },
   { value: 'factory.gate.escaped', info: 'Um defeito passou por uma verificação' },
   { value: 'factory.step.recurring', info: 'A mesma etapa falha repetidamente' },
-  { value: 'schedule', info: 'Em um horário definido', example: 'on("schedule", { cron: "0 9 * * 1-5", zone: "America/Sao_Paulo", title: "Manhã" })', more: { name: 'schedule', fields: ['cron', 'zone', 'title'].map((name) => ({ name, type: 'string' })) } },
+  { value: 'schedule', info: 'Em um horário definido', example: 'on("schedule", { cron: "0 9 * * 1-5", zone: "America/Sao_Paulo", title: "Manhã" })', more: { name: 'schedule', fields: ['cron', 'zone', 'title', 'applications', 'label', 'from', 'until', 'businessDays', 'input'].map((name) => ({ name, type: name === 'businessDays' ? 'boolean' : name === 'input' ? 'object' : 'string' })) } },
 ]
 
 const EXAMPLES: Record<string, string> = {
@@ -221,7 +232,7 @@ export function mockLibrary() {
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
     if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], schedules: item.section === 'workflows' ? schedulesOf(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({
@@ -295,5 +306,5 @@ export function mockLibrary() {
 
   const hints = (path: string, source: string) => (find(path)?.section === 'workflows' ? hintsFor(source, kept.filter((item) => item.section === 'agents').map((item) => fileStem(item.path))).map(exampled) : [])
 
-  return { tools: () => REMOTE, triggers, hints, list, shown, save, create, restore, assist, createFile, act }
+  return { tools: () => REMOTE, triggers, schedules: schedulesOf, hints, list, shown, save, create, restore, assist, createFile, act }
 }

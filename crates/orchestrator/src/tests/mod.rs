@@ -69,7 +69,7 @@ pub struct FakeProvider {
     pub calls: Mutex<Vec<(String, Value, String)>>,
 }
 
-const ACTIONS: [&str; 21] = [
+const ACTIONS: [&str; 22] = [
     "desk.issue",
     "desk.schema",
     "desk.projects",
@@ -91,6 +91,7 @@ const ACTIONS: [&str; 21] = [
     "design.frame",
     "code.comment",
     "desk.close",
+    "calendar.holidays",
 ];
 
 impl FakeProvider {
@@ -144,6 +145,7 @@ impl Provider for FakeProvider {
                 Capability::from("vault"),
                 Capability::from("window"),
                 Capability::from("design"),
+                Capability::from("calendar"),
             ],
             auth: AuthSpec::Device(DeviceApp {
                 client_id: "c".into(),
@@ -509,7 +511,7 @@ impl World {
             store.save_connection(&vault).expect("vault connection");
         }
         let tokens = Arc::new(MemoryTokenStore::new());
-        for id in ["c1", "vault1"] {
+        for id in ["c1", "vault1", "days"] {
             tokens.save(&ConnectionId::from(id), &Grant::bearer("tok")).await.expect("grant");
         }
         let keeper = TokenKeeper::new(tokens, Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));

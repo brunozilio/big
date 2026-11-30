@@ -1,7 +1,9 @@
-pub(crate) mod calendars;
+mod calendars;
 mod cron;
-mod routines;
+mod options;
 
+use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,8 +11,9 @@ use jiff::{ToSpan, Zoned};
 use serde_json::{Value, json};
 use store::{Application, Repository};
 
+pub use calendars::Calendars;
 pub use cron::Cron;
-pub use routines::{Calendars, Due};
+pub(crate) use options::Options;
 
 use crate::api::Orchestrator;
 use crate::error::Result;
@@ -40,10 +43,10 @@ fn minute_of(now: &Zoned) -> Option<Zoned> {
     now.with().second(0).subsec_nanosecond(0).build().ok()
 }
 
-pub fn latest(cron: &Cron, now: &Zoned, window: Duration) -> Option<Zoned> {
+pub fn latest(cron: &Cron, now: &Zoned, window: Duration, allowed: impl Fn(&Zoned) -> bool) -> Option<Zoned> {
     let mut at = minute_of(now)?;
     for _ in 0..=window.as_secs() / 60 {
-        if cron.matches(at.datetime()) {
+        if cron.matches(at.datetime()) && allowed(&at) {
             return Some(at);
         }
         at = at.checked_sub(1.minute()).ok()?;
@@ -113,7 +116,14 @@ fn subject_of(workflow: &str, target: Option<&Target>, slot: &Zoned) -> String {
     format!("{KIND}:{workflow}:{owner}:{}", slot.strftime("%Y-%m-%dT%H:%M"))
 }
 
-fn input_of(shared: &Shared, workflow: &str, filter: &Value, target: Option<&Target>, slot: &Zoned) -> Value {
+fn input_of(
+    shared: &Shared,
+    workflow: &str,
+    filter: &Value,
+    options: &Options,
+    target: Option<&Target>,
+    slot: &Zoned,
+) -> Value {
     let subject = subject_of(workflow, target, slot);
     let named = filter["title"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or(workflow);
     let day = slot.strftime("%Y-%m-%d").to_string();
@@ -129,11 +139,11 @@ fn input_of(shared: &Shared, workflow: &str, filter: &Value, target: Option<&Tar
     if let Some(repository) = target.and_then(|target| target.repository.as_ref()) {
         source["repository"] = json!(repository);
     }
-    let mut input = json!({
-        "title": title,
-        "schedule": { "subject": subject, "cron": filter["cron"], "slot": slot.timestamp().to_string(), "day": day },
-        "sources": [source],
-    });
+    let mut input = Value::Object(options.input.clone());
+    input["title"] = json!(title);
+    input[KIND] =
+        json!({ "subject": subject, "cron": filter["cron"], "slot": slot.timestamp().to_string(), "day": day });
+    input["sources"] = json!([source]);
     if let Some(target) = target {
         input["application"] = crate::provenance::snapshot(&shared.store, &target.application);
     }
@@ -146,15 +156,22 @@ fn input_of(shared: &Shared, workflow: &str, filter: &Value, target: Option<&Tar
 struct Tick<'a> {
     now: &'a Zoned,
     shared: &'a [String],
+    calendars: &'a Calendars,
     seen: Vec<String>,
 }
 
+type Found = (String, Value);
+
 impl Orchestrator {
     pub fn tick_schedules(&self, now: &Zoned) -> Result<usize> {
+        self.tick_schedules_with(now, &Calendars::default())
+    }
+
+    pub fn tick_schedules_with(&self, now: &Zoned, calendars: &Calendars) -> Result<usize> {
         let existing = self.shared.store.items()?;
-        let seen = existing.iter().filter_map(|item| item.input["schedule"]["subject"].as_str()).map(str::to_owned);
+        let seen = existing.iter().filter_map(|item| item.input[KIND]["subject"].as_str()).map(str::to_owned);
         let shared = self.workflows();
-        let mut tick = Tick { now, shared: &shared, seen: seen.collect() };
+        let mut tick = Tick { now, shared: &shared, calendars, seen: seen.collect() };
         let mut created = self.tick_in(None, &mut tick)?;
         for application in self.shared.store.applications()? {
             created += self.tick_in(Some(&application), &mut tick)?;
@@ -162,38 +179,79 @@ impl Orchestrator {
         Ok(created)
     }
 
-    fn tick_in(&self, scope: Option<&Application>, tick: &mut Tick<'_>) -> Result<usize> {
+    fn scheduled_in(&self, scope: Option<&Application>) -> Vec<Found> {
         let within = scope.map_or(Value::Null, |application| json!({ "application": { "id": application.id } }));
-        let window = self.shared.config.schedules.window;
-        let mut created = 0;
+        let mut found = Vec::new();
         for workflow in self.workflows_within(&within) {
             let Some(shape) = self.shape_within(&workflow, &within) else { continue };
-            let only_here = !tick.shared.contains(&workflow);
-            for trigger in shape["triggers"].as_array().into_iter().flatten().filter(|on| on["kind"] == KIND) {
-                let filter = &trigger["filter"];
-                let targets = chosen(filter, scope, only_here);
-                if targets.is_empty() {
+            let triggers = shape["triggers"].as_array().into_iter().flatten().filter(|on| on["kind"] == KIND);
+            found.extend(triggers.map(|trigger| (workflow.clone(), trigger["filter"].clone())));
+        }
+        found
+    }
+
+    fn calendar_owners(&self) -> Result<BTreeSet<String>> {
+        let mut found = self.scheduled_in(None);
+        for application in self.shared.store.applications()? {
+            found.extend(self.scheduled_in(Some(&application)));
+        }
+        let kept = found.iter().filter(|(_, filter)| filter["businessDays"] == json!(true));
+        kept.map(|(workflow, _)| self.scheduled_owner(workflow)).collect()
+    }
+
+    fn scheduled_owner(&self, workflow: &str) -> Result<String> {
+        Ok(crate::owners::workflow_identity(&self.shared.store, workflow, domain::principal::LOCAL_USER)?)
+    }
+
+    fn due(&self, workflow: &str, filter: &Value, options: &Options, tick: &Tick<'_>) -> Result<Option<Zoned>> {
+        let cron = match Cron::parse(filter["cron"].as_str().unwrap_or_default()) {
+            Ok(cron) => cron,
+            Err(error) => {
+                tracing::warn!(%workflow, %error, "the workflow schedule is not a valid cron expression");
+                return Ok(None);
+            }
+        };
+        let owner = if options.business_days { Some(self.scheduled_owner(workflow)?) } else { None };
+        let unknown = Cell::new(false);
+        let allowed = |slot: &Zoned| {
+            let business = match &owner {
+                None => Some(true),
+                Some(owner) => tick.calendars.business_day(owner, slot.date()),
+            };
+            unknown.set(unknown.get() || business.is_none());
+            options.in_force(slot) && business == Some(true)
+        };
+        let slot = latest(&cron, &in_zone(tick.now, filter), self.shared.config.schedules.window, allowed);
+        if slot.is_none() && unknown.get() {
+            tracing::warn!(%workflow, "the schedule waits: whether the day is a business day is not known yet");
+        }
+        Ok(slot)
+    }
+
+    fn tick_in(&self, scope: Option<&Application>, tick: &mut Tick<'_>) -> Result<usize> {
+        let mut created = 0;
+        for (workflow, filter) in self.scheduled_in(scope) {
+            let targets = chosen(&filter, scope, !tick.shared.contains(&workflow));
+            if targets.is_empty() {
+                continue;
+            }
+            let options = match Options::read(&filter) {
+                Ok(options) => options,
+                Err(error) => {
+                    tracing::warn!(%workflow, %error, "the workflow schedule could not be read");
                     continue;
                 }
-                let text = filter["cron"].as_str().unwrap_or_default();
-                let cron = match Cron::parse(text) {
-                    Ok(cron) => cron,
-                    Err(error) => {
-                        tracing::warn!(%workflow, %error, "the workflow schedule is not a valid cron expression");
-                        continue;
-                    }
-                };
-                let Some(slot) = latest(&cron, &in_zone(tick.now, filter), window) else { continue };
-                for target in targets {
-                    let subject = subject_of(&workflow, target.as_ref(), &slot);
-                    if tick.seen.contains(&subject) {
-                        continue;
-                    }
-                    let input = input_of(&self.shared, &workflow, filter, target.as_ref(), &slot);
-                    self.create_item(&workflow, input)?;
-                    tick.seen.push(subject);
-                    created += 1;
+            };
+            let Some(slot) = self.due(&workflow, &filter, &options, tick)? else { continue };
+            for target in targets {
+                let subject = subject_of(&workflow, target.as_ref(), &slot);
+                if tick.seen.contains(&subject) {
+                    continue;
                 }
+                let input = input_of(&self.shared, &workflow, &filter, &options, target.as_ref(), &slot);
+                self.create_item(&workflow, input)?;
+                tick.seen.push(subject);
+                created += 1;
             }
         }
         Ok(created)
@@ -208,15 +266,15 @@ pub fn watch(shared: &Arc<Shared>) {
     let weak = Arc::downgrade(shared);
     shared.spawn(async move {
         let mut kept = calendars::Kept::default();
+        let mut calendars = Calendars::default();
         loop {
             let Some(shared) = weak.upgrade() else { return };
-            let orchestrator = Orchestrator::of(Arc::clone(&shared));
-            let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_schedules(&Zoned::now())).await;
-            if let Ok(Err(error)) = ticked {
-                tracing::warn!(%error, "the workflow schedules could not run");
-            }
-            if let Err(error) = tick_routines(&shared, &mut kept).await {
-                tracing::warn!(%error, "the routines could not run");
+            match ticked(&shared, &mut kept, calendars).await {
+                Ok(read) => calendars = read,
+                Err(error) => {
+                    calendars = Calendars::default();
+                    tracing::warn!(%error, "the workflow schedules could not run");
+                }
             }
             drop(shared);
             tokio::time::sleep(schedules.tick).await;
@@ -224,18 +282,19 @@ pub fn watch(shared: &Arc<Shared>) {
     });
 }
 
-async fn tick_routines(shared: &Arc<Shared>, kept: &mut calendars::Kept) -> Result<usize> {
-    let store = Arc::clone(&shared.store);
-    let listed = tokio::task::spawn_blocking(move || store.active_routines()).await;
-    let routines = listed.map_err(|error| crate::error::Error::Script(error.to_string()))??;
-    if routines.is_empty() {
-        return Ok(0);
-    }
-    let now = Zoned::now();
-    let calendars = kept.refreshed(shared, &routines, &now).await;
+async fn ticked(shared: &Arc<Shared>, kept: &mut calendars::Kept, calendars: Calendars) -> Result<Calendars> {
     let orchestrator = Orchestrator::of(Arc::clone(shared));
-    let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_routines(&now, &calendars)).await;
-    ticked.map_err(|error| crate::error::Error::Script(error.to_string()))?
+    let now = Zoned::now();
+    let at = now.clone();
+    let run = move || -> Result<BTreeSet<String>> {
+        orchestrator.tick_schedules_with(&at, &calendars)?;
+        orchestrator.calendar_owners()
+    };
+    let owners = tokio::task::spawn_blocking(run).await.map_err(|error| crate::error::Error::Script(error.to_string()))??;
+    if owners.is_empty() {
+        return Ok(Calendars::default());
+    }
+    Ok(kept.refreshed(shared, owners, &now).await)
 }
 
 #[cfg(test)]

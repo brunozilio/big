@@ -192,7 +192,7 @@ fn from_folder(api: Router<Ctx>, dist: &Path) -> Router<Ctx> {
 
 pub fn router(ctx: Ctx) -> Router {
     let bundle = ctx.bundle;
-    let api = api().merge(crate::routines::routes());
+    let api = api();
     let app = match chosen_folder() {
         Some(dist) => from_folder(api, &dist),
         None if page::has_index(bundle) => {

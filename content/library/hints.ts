@@ -150,6 +150,23 @@ const PLATFORM: Record<string, Text> = {
   schedule: t("At a set time", "En un horario definido", "Em um horário definido"),
 };
 
+const SCHEDULE_FIELDS: Record<string, Text> = {
+  cron: t("When it fires: minute hour day month weekday", "Cuándo se dispara: minuto hora día mes día de la semana", "Quando dispara: minuto hora dia mês dia da semana"),
+  zone: t("Time zone of the cron and of the dates", "Zona horaria del cron y de las fechas", "Fuso do cron e das datas"),
+  title: t("Title of the items it opens", "Título de los ítems que abre", "Título dos itens que abre"),
+  applications: t("One item per application or repository with this link", "Un ítem por aplicación o repositorio con este vínculo", "Um item por aplicação ou repositório com este vínculo"),
+  label: t("Link that names the repository in the title", "Vínculo que nombra el repositorio en el título", "Vínculo que dá nome ao repositório no título"),
+  from: t("First day it fires, included", "Primer día en que se dispara, incluido", "Primeiro dia em que dispara, incluído"),
+  until: t("Last day it fires, included", "Último día en que se dispara, incluido", "Último dia em que dispara, incluído"),
+  businessDays: t("Only on business days of the connected calendars", "Solo en días hábiles de los calendarios conectados", "Só nos dias úteis dos calendários conectados"),
+  input: t("What the item starts with", "Con qué empieza el ítem", "Com o que o item começa"),
+};
+
+function explained(name: string, more: Hinted | undefined, speak: Say): Hinted | undefined {
+  if (name !== "schedule" || !more?.fields) return more;
+  return { ...more, fields: more.fields.map((field) => (SCHEDULE_FIELDS[field.name] ? { ...field, info: speak(SCHEDULE_FIELDS[field.name]) } : field)) };
+}
+
 function typesOf(schema: unknown): Record<string, unknown> {
   const properties = schema !== null && typeof schema === "object" ? (schema as { properties?: unknown }).properties : undefined;
   return properties !== null && typeof properties === "object" ? (properties as Record<string, unknown>) : {};
@@ -170,7 +187,7 @@ function events(facts: Facts, speak: Say): Value[] {
   }
   for (const event of facts.catalog?.platform ?? []) {
     const told = PLATFORM[event.name];
-    listed.push({ value: event.name, info: told ? speak(told) : undefined, example: eventExample(event.name, []), more: eventMore(event.name, [], {}) });
+    listed.push({ value: event.name, info: told ? speak(told) : undefined, example: eventExample(event.name, []), more: explained(event.name, eventMore(event.name, [], {}), speak) });
   }
   return listed;
 }

@@ -5,7 +5,7 @@ import { setApi } from '../src/api'
 import type { Api } from '../src/api/contract'
 import { mockApi } from '../src/api/mock'
 import { mockEvents } from '../src/api/mock/events'
-import { triggersOf } from '../src/api/mock/library'
+import { schedulesOf, triggersOf } from '../src/api/mock/library'
 import { LibraryEditor } from '../src/screens/settings/LibraryEditor'
 import { LibraryEvents, groupsOf } from '../src/screens/settings/LibraryEvents'
 import { TooltipProvider } from '../src/ui/overlay'
@@ -36,6 +36,16 @@ describe('gatilhos do workflow', () => {
     expect(groupsOf(['schedule'], null)).toEqual([{ key: '', name: null, labels: ['schedule'] }])
   })
 
+  test('o agendamento aparece pelo título ou pelo cron e fuso, ao lado dos eventos', async () => {
+    serve()
+    const view = render(<LibraryEvents declared={['desk.record.created', 'schedule']} schedules={['Manhã', '0 18 * * 5 · UTC']} />)
+    const timed = await view.findByRole('region', { name: 'Horários' })
+    expect(within(timed).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Manhã', '0 18 * * 5 · UTC'])
+    expect(view.getByRole('region', { name: 'Balcão' })).toBeTruthy()
+    expect(view.queryByText('schedule')).toBeNull()
+    expect(schedulesOf('workflow({ triggers: [on("schedule", { cron: "0 9 * * *", zone: "UTC" }), on("a.b")] })')).toEqual(['0 9 * * * · UTC'])
+  })
+
   test('o catálogo que falha não esconde o que foi declarado', async () => {
     setApi({ events: async () => Promise.reject(new Error('down')) } as unknown as Api)
     const view = render(<LibraryEvents declared={['desk.record.created']} />)
@@ -61,5 +71,7 @@ describe('gatilhos do workflow', () => {
     const view = render(<MemoryRouter><TooltipProvider><LibraryEditor path="workflows/default.ts" onPath={() => undefined} onClose={() => undefined} onChanged={() => undefined} /></TooltipProvider></MemoryRouter>)
     expect(await view.findByText('Registro criado')).toBeTruthy()
     expect(view.queryByText('Registro movido')).toBeNull()
+    const timed = view.getByRole('region', { name: 'Horários' })
+    expect(within(timed).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Manhã', '0 18 * * 5 · America/Sao_Paulo'])
   })
 })
