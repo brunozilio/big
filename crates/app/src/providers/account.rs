@@ -14,6 +14,7 @@ use crate::secrets::{SecretStore, Secrets};
 pub(crate) const CONFIG: &str = "config";
 const ANSWER_LIMIT: u64 = 1 << 20;
 const STOP_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+const DISCONNECTED: &str = "provider account disconnected";
 const REPLACED: &str = "this sign-in was replaced by a newer one";
 
 pub trait SignIn: Send + Sync {
@@ -165,16 +166,17 @@ pub(crate) struct AccountStore {
 
 impl ProviderKeyStore for AccountStore {
     fn load(&self) -> Result<String, String> {
-        let values = self.secrets.get(self.slot).ok_or("provider account disconnected")?;
+        let values = self.secrets.get(self.slot)?.ok_or(DISCONNECTED)?;
         values.get(CONFIG).cloned().ok_or_else(|| "provider account has no credential".to_owned())
     }
 
     fn save(&self, value: &str) -> Result<(), String> {
         let provider = agent_engine::providers::get(self.provider).map_err(|e| e.to_string())?;
         Config::parse(provider, value).map_err(|e| e.to_string())?;
-        let mut secrets = self.secrets.get(self.slot).ok_or("provider account disconnected")?;
-        secrets.insert(CONFIG.into(), value.to_owned());
-        self.secrets.set(self.slot, &secrets)
+        self.secrets.change(self.slot, &mut |kept| {
+            kept.as_mut().ok_or(DISCONNECTED)?.insert(CONFIG.into(), value.to_owned());
+            Ok(())
+        })
     }
 
     fn hold_for_refresh(&self) -> Result<Option<domain::provider::RefreshHold>, String> {

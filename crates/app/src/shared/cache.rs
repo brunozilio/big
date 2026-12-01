@@ -67,11 +67,15 @@ impl Cache {
     }
 
     pub(crate) fn forget(&self, key: &str) {
-        self.held.forget(Some(key));
+        let mut values = self.held.values.locked();
+        self.held.generation.fetch_add(1, Ordering::SeqCst);
+        values.remove(key);
     }
 
     pub(crate) fn forget_all(&self) {
-        self.held.forget(None);
+        let mut values = self.held.values.locked();
+        self.held.generation.fetch_add(1, Ordering::SeqCst);
+        values.clear();
     }
 
     pub(crate) fn read<E>(&self, key: &str, read: impl FnOnce() -> Result<String, E>) -> Result<Arc<str>, E> {

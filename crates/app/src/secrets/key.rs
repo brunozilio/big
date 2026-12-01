@@ -2,7 +2,7 @@ use std::path::Path;
 
 use platform::keychain::Keychain;
 
-use super::sealed::{hex, unhex};
+use super::seal::{hex, unhex};
 
 pub const IN_KEYCHAIN: &str = "keychain";
 pub const NO_PREVIOUS: &str = "none";

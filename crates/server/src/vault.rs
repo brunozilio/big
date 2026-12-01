@@ -1,16 +1,18 @@
 use std::sync::Arc;
 
-use app::SecretStore;
+use app::{SecretStore, Secrets};
 use async_trait::async_trait;
 use connectors::{ActionError, Grant, TokenStore};
 use domain::SecretId;
 use domain::connection::ConnectionId;
+use domain::provider::RefreshHold;
 
 const GRANTS: u128 = 0x6772_616e_7473_2d63_6f6e_6e65_6374_6f72;
+const GRANT: &str = "grant";
 
 pub struct VaultTokens {
     secrets: Arc<dyn SecretStore>,
-    id: SecretId,
+    together: SecretId,
 }
 
 impl std::fmt::Debug for VaultTokens {
@@ -21,52 +23,115 @@ impl std::fmt::Debug for VaultTokens {
 
 impl VaultTokens {
     pub fn new(secrets: Arc<dyn SecretStore>) -> VaultTokens {
-        VaultTokens { secrets, id: SecretId::from_uuid(uuid_of(GRANTS)) }
+        VaultTokens { secrets, together: SecretId::from_uuid(uuid::Uuid::from_u128(GRANTS)) }
     }
-}
 
-fn uuid_of(value: u128) -> uuid::Uuid {
-    uuid::Uuid::from_u128(value)
+    fn alone(connection: &ConnectionId) -> SecretId {
+        app::secret_named(GRANT, connection.as_str())
+    }
+
+    fn kept(&self, connection: &ConnectionId) -> Result<Option<String>, ActionError> {
+        if self.secrets.apart()
+            && let Some(mut own) = self.secrets.get(Self::alone(connection)).map_err(away)?
+        {
+            return Ok(own.remove(GRANT));
+        }
+        Ok(self.secrets.get(self.together).map_err(away)?.and_then(|mut all| all.remove(connection.as_str())))
+    }
+
+    fn forget_together(&self, connection: &ConnectionId) -> Result<(), ActionError> {
+        self.secrets
+            .change(self.together, &mut |all| {
+                if let Some(all) = all.as_mut() {
+                    all.remove(connection.as_str());
+                }
+                Ok(())
+            })
+            .map_err(away)
+    }
 }
 
 fn failed(error: impl ToString) -> ActionError {
     ActionError::permanent(error.to_string())
 }
 
+fn away(error: String) -> ActionError {
+    ActionError::transient(error)
+}
+
 #[async_trait]
 impl TokenStore for VaultTokens {
     async fn load(&self, connection: &ConnectionId) -> Result<Option<Grant>, ActionError> {
-        let kept = self.secrets.get(self.id).unwrap_or_default();
-        kept.get(connection.as_str()).map(|text| serde_json::from_str(text).map_err(failed)).transpose()
+        self.kept(connection)?.map(|text| serde_json::from_str(&text).map_err(failed)).transpose()
     }
 
     async fn save(&self, connection: &ConnectionId, grant: &Grant) -> Result<(), ActionError> {
         let text = serde_json::to_string(grant).map_err(failed)?;
-        let key = connection.as_str().to_owned();
+        if self.secrets.apart() {
+            let own = Secrets::from([(GRANT.to_owned(), text)]);
+            return self.secrets.set(Self::alone(connection), &own).map_err(away);
+        }
         self.secrets
-            .update(self.id, &mut |kept| {
-                kept.insert(key.clone(), text.clone());
+            .update(self.together, &mut |all| {
+                all.insert(connection.as_str().to_owned(), text.clone());
             })
-            .map_err(failed)
+            .map_err(away)
     }
 
     async fn remove(&self, connection: &ConnectionId) -> Result<(), ActionError> {
-        let key = connection.as_str().to_owned();
-        self.secrets
-            .update(self.id, &mut |kept| {
-                kept.remove(&key);
-            })
-            .map_err(failed)
+        self.forget_together(connection)?;
+        if self.secrets.apart() {
+            self.secrets.delete(Self::alone(connection)).map_err(away)?;
+        }
+        Ok(())
+    }
+
+    async fn hold(&self, connection: &ConnectionId) -> Result<Option<RefreshHold>, ActionError> {
+        let (secrets, id) = (Arc::clone(&self.secrets), Self::alone(connection));
+        let held = tokio::task::spawn_blocking(move || secrets.hold_for_refresh(id)).await;
+        held.map_err(|error| ActionError::transient(error.to_string()))?.map_err(away)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
     use super::*;
 
-    #[tokio::test]
-    async fn grants_are_kept_in_the_app_s_vault_per_connection() {
-        let secrets: Arc<dyn SecretStore> = Arc::new(app::InMemorySecretStore::default());
+    #[derive(Default)]
+    struct Rows {
+        kept: Mutex<HashMap<SecretId, Secrets>>,
+        fails: std::sync::atomic::AtomicBool,
+    }
+
+    impl SecretStore for Rows {
+        fn get(&self, id: SecretId) -> Result<Option<Secrets>, String> {
+            if self.fails.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("the database is away".to_owned());
+            }
+            Ok(self.kept.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned())
+        }
+        fn delete(&self, id: SecretId) -> Result<(), String> {
+            self.kept.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+            Ok(())
+        }
+        fn change(&self, id: SecretId, change: &mut app::SecretChange<'_>) -> Result<(), String> {
+            let mut all = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut kept = all.get(&id).cloned();
+            change(&mut kept)?;
+            if let Some(kept) = kept {
+                all.insert(id, kept);
+            }
+            Ok(())
+        }
+        fn apart(&self) -> bool {
+            true
+        }
+    }
+
+    async fn kept_and_removed(secrets: Arc<dyn SecretStore>) {
         let vault = VaultTokens::new(Arc::clone(&secrets));
         let id = ConnectionId::from("c1");
         assert_eq!(vault.load(&id).await, Ok(None));
@@ -75,5 +140,36 @@ mod tests {
         assert_eq!(again.load(&id).await, Ok(Some(Grant::bearer("t"))));
         again.remove(&id).await.expect("removed");
         assert_eq!(again.load(&id).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn grants_are_kept_in_the_app_s_vault_per_connection() {
+        kept_and_removed(Arc::new(app::InMemorySecretStore::default())).await;
+        kept_and_removed(Arc::new(Rows::default())).await;
+    }
+
+    #[tokio::test]
+    async fn a_vault_of_rows_keeps_one_row_per_connection_and_still_reads_the_ones_kept_together() {
+        let rows = Arc::new(Rows::default());
+        let vault = VaultTokens::new(Arc::clone(&rows) as Arc<dyn SecretStore>);
+        let (one, two) = (ConnectionId::from("c1"), ConnectionId::from("c2"));
+        let text = serde_json::to_string(&Grant::bearer("together")).expect("json");
+        rows.set(vault.together, &Secrets::from([("c1".into(), text.clone()), ("c2".into(), text)])).expect("set");
+        assert_eq!(vault.load(&one).await, Ok(Some(Grant::bearer("together"))));
+        vault.save(&one, &Grant::bearer("apart")).await.expect("saved");
+        assert_eq!(vault.load(&one).await, Ok(Some(Grant::bearer("apart"))));
+        assert_eq!(rows.kept.lock().unwrap_or_else(PoisonError::into_inner).len(), 2);
+        vault.remove(&one).await.expect("removed");
+        assert_eq!(vault.load(&one).await, Ok(None), "the one kept together does not come back");
+        assert_eq!(vault.load(&two).await, Ok(Some(Grant::bearer("together"))));
+    }
+
+    #[tokio::test]
+    async fn a_vault_that_cannot_be_read_is_a_failure_to_try_again_and_not_a_sign_in_that_is_gone() {
+        let rows = Arc::new(Rows::default());
+        rows.fails.store(true, std::sync::atomic::Ordering::SeqCst);
+        let vault = VaultTokens::new(rows);
+        let refused = vault.load(&ConnectionId::from("c1")).await.map_err(|error| error.class);
+        assert_eq!(refused, Err(connectors::ErrorClass::Transient));
     }
 }

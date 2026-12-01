@@ -87,7 +87,7 @@ fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() 
     assert_eq!(results, [Ok(()), Ok(())], "neither process was signed out");
     assert_eq!(endpoint.refused.load(Ordering::SeqCst), 0, "no refresh token was presented twice");
     assert_eq!(endpoint.issued.load(Ordering::SeqCst), 1, "the second process used the first one's new token");
-    let kept = secrets_in(Some(dir.path())).get(slot).expect("kept")[CONFIG].clone();
+    let kept = secrets_in(Some(dir.path())).get(slot).expect("read").expect("kept")[CONFIG].clone();
     assert!(kept.contains("refresh-2"), "{kept}");
     let leftovers: Vec<_> = std::fs::read_dir(dir.path())
         .expect("dir")

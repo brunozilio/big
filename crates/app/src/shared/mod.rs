@@ -1,4 +1,4 @@
-mod cache;
+pub(crate) mod cache;
 pub(crate) mod claims;
 pub(crate) mod documents;
 pub(crate) mod history;

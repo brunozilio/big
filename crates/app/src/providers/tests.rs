@@ -72,7 +72,7 @@ fn a_key_is_kept_as_a_secret_and_listed_only_by_its_end() {
 fn a_blank_key_fails_and_keeps_nothing() {
     let rig = rig();
     assert_eq!(failure(&rig.providers.connect(ModelProvider::new("keyed-too"), "   ")), "the key is empty");
-    assert!(rig.secrets.get(secret_id(ModelProvider::new("keyed-too"))).is_none());
+    assert!(rig.secrets.get(secret_id(ModelProvider::new("keyed-too"))).is_ok_and(|kept| kept.is_none()));
     let missing = rig.providers.key(ModelProvider::new("keyed-too")).expect_err("no key");
     assert!(missing.contains("not connected"), "{missing}");
 }
@@ -84,7 +84,7 @@ fn a_new_key_replaces_the_old_and_disconnecting_forgets_it() {
     rig.providers.connect(ModelProvider::new("keyed"), "sk-proj-0123456789wxyz");
     assert_eq!(api_key(&rig, ModelProvider::new("keyed")), "sk-proj-0123456789wxyz");
     assert!(account(&rig.providers.disconnect(ModelProvider::new("keyed")), "keyed").is_none());
-    assert!(rig.secrets.get(secret_id(ModelProvider::new("keyed"))).is_none());
+    assert!(rig.secrets.get(secret_id(ModelProvider::new("keyed"))).is_ok_and(|kept| kept.is_none()));
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn a_way_without_a_method_takes_the_key_field_and_an_undeclared_way_keeps_nothin
     let other = ModelProvider::new("keyed-too");
     let refused = failure(&rig.providers.connect_way(other, Some("api_key"), &fields));
     assert!(refused.contains("no way to sign in called api_key"), "{refused}");
-    assert!(rig.secrets.get(secret_id(other)).is_none());
+    assert!(rig.secrets.get(secret_id(other)).is_ok_and(|kept| kept.is_none()));
 }
 
 #[test]

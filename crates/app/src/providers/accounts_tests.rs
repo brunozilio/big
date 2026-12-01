@@ -61,7 +61,7 @@ fn removing_an_account_forgets_only_its_secret() {
     let second = accounts(&providers.list()).remove(1);
     let event = providers.remove_account(KEYED, "2");
     assert_eq!(accounts(&event).len(), 1);
-    assert!(secrets.get(slot(KEYED, &second.id)).is_none());
+    assert!(secrets.get(slot(KEYED, &second.id)).is_ok_and(|kept| kept.is_none()));
     assert_eq!(in_use(&providers), FIRST);
 }
 
@@ -72,8 +72,8 @@ fn disconnecting_forgets_every_account_of_the_provider() {
     providers.connect(KEYED, SECOND);
     let second = accounts(&providers.list()).remove(1);
     assert!(accounts(&providers.disconnect(KEYED)).is_empty());
-    assert!(secrets.get(slot(KEYED, "")).is_none());
-    assert!(secrets.get(slot(KEYED, &second.id)).is_none());
+    assert!(secrets.get(slot(KEYED, "")).is_ok_and(|kept| kept.is_none()));
+    assert!(secrets.get(slot(KEYED, &second.id)).is_ok_and(|kept| kept.is_none()));
 }
 
 #[test]

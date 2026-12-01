@@ -49,7 +49,7 @@ pub use llm_providers::{efforts, logo, maker};
 pub(crate) use mcp_auth::McpAuth;
 pub use providers::routing::{AiRouting, RoutingAccount, install as install_ai_routing};
 pub use providers::{InMemoryProviderStore, ModelProviders};
-pub use secrets::{InMemorySecretStore, SecretStore};
+pub use secrets::{Change as SecretChange, InMemorySecretStore, SecretStore, Secrets, secret_named};
 
 pub mod team {
     pub use agent_engine::team::{Me, Team};

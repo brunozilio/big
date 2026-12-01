@@ -8,26 +8,18 @@ use platform::sync::Locked;
 
 const REFRESH_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use domain::SecretId;
 use domain::legacy::OWNER_DIR;
-use serde::{Deserialize, Serialize};
 
-use super::{SecretStore, Secrets};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Sealed {
-    nonce: String,
-    sealed: String,
-}
+use super::seal::{Seal, Sealed};
+use super::{Change, SecretStore, Secrets};
 
 type Entries = BTreeMap<String, Sealed>;
 
 pub struct SealedSecretStore {
     vault: Document,
-    cipher: XChaCha20Poly1305,
-    previous: Option<XChaCha20Poly1305>,
+    cipher: Seal,
+    previous: Option<Seal>,
     unreadable: Mutex<Option<String>>,
 }
 
@@ -53,8 +45,8 @@ impl SealedSecretStore {
             }
             Err(error) => return Err(format!("the secrets file cannot be used: {error}")),
         };
-        let previous = previous.filter(|previous| *previous != key).map(|previous| XChaCha20Poly1305::new(&previous.into()));
-        let store = Self { vault, cipher: XChaCha20Poly1305::new(&key.into()), previous, unreadable: Mutex::new(None) };
+        let previous = previous.filter(|previous| *previous != key).map(|previous| Seal::new(previous));
+        let store = Self { vault, cipher: Seal::new(key), previous, unreadable: Mutex::new(None) };
         let entries = if store.previous.is_some() { store.resealed(entries)? } else { entries };
         let closed = entries.iter().filter(|(name, entry)| store.opened(name, entry).is_none()).count();
         if closed > 0 {
@@ -64,17 +56,17 @@ impl SealedSecretStore {
     }
 
     fn resealed(&self, entries: Entries) -> Result<Entries, String> {
-        let stale = |entries: &Entries| entries.iter().any(|(name, entry)| self.opened_with(&self.cipher, name, entry).is_none());
+        let stale = |entries: &Entries| entries.iter().any(|(name, entry)| self.cipher.opened(name, entry).is_none());
         if !stale(&entries) {
             return Ok(entries);
         }
         let mut moved = 0;
         let kept = self.vault.try_update(|entries: &mut Entries| {
             for (name, entry) in entries.iter_mut() {
-                if self.opened_with(&self.cipher, name, entry).is_some() {
+                if self.cipher.opened(name, entry).is_some() {
                     continue;
                 }
-                let Some(secrets) = self.previous.as_ref().and_then(|previous| self.opened_with(previous, name, entry)) else {
+                let Some(secrets) = self.previous.as_ref().and_then(|previous| previous.opened(name, entry)) else {
                     continue;
                 };
                 *entry = self.sealed(name, &secrets)?;
@@ -107,27 +99,11 @@ impl SealedSecretStore {
     }
 
     fn sealed(&self, name: &str, secrets: &Secrets) -> Result<Sealed, String> {
-        let json = serde_json::to_vec(secrets).map_err(|error| error.to_string())?;
-        let mut nonce = [0u8; 24];
-        getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
-        let sealed = self
-            .cipher
-            .encrypt(XNonce::from_slice(&nonce), Payload { msg: &json, aad: name.as_bytes() })
-            .map_err(|_| "could not seal the secrets".to_owned())?;
-        Ok(Sealed { nonce: hex(&nonce), sealed: hex(&sealed) })
+        self.cipher.sealed(name, secrets)
     }
 
     fn opened(&self, name: &str, entry: &Sealed) -> Option<Secrets> {
-        self.opened_with(&self.cipher, name, entry)
-            .or_else(|| self.previous.as_ref().and_then(|previous| self.opened_with(previous, name, entry)))
-    }
-
-    fn opened_with(&self, cipher: &XChaCha20Poly1305, name: &str, entry: &Sealed) -> Option<Secrets> {
-        let nonce: [u8; 24] = unhex(&entry.nonce)?.try_into().ok()?;
-        let opened = cipher
-            .decrypt(XNonce::from_slice(&nonce), Payload { msg: &unhex(&entry.sealed)?, aad: name.as_bytes() })
-            .ok()?;
-        serde_json::from_slice(&opened).ok()
+        self.cipher.opened(name, entry).or_else(|| self.previous.as_ref().and_then(|previous| previous.opened(name, entry)))
     }
 
     #[cfg(test)]
@@ -136,34 +112,30 @@ impl SealedSecretStore {
     }
 }
 
-fn name(connection: SecretId) -> String {
+pub(super) fn name(connection: SecretId) -> String {
     format!("{OWNER_DIR}/{connection}")
 }
 
 impl SecretStore for SealedSecretStore {
-    fn get(&self, connection: SecretId) -> Option<Secrets> {
+    fn get(&self, connection: SecretId) -> Result<Option<Secrets>, String> {
         let name = name(connection);
-        let entry = self.vault.read_or_default::<Entries>().remove(&name);
-        self.opened_or_refused(&name, entry.as_ref()).ok().flatten()
+        let entry = match self.vault.read::<Entries>() {
+            Ok(entries) => entries.unwrap_or_default().remove(&name),
+            Err(Error::Corrupt { .. }) => None,
+            Err(error) => return Err(format!("the secrets file cannot be used: {error}")),
+        };
+        self.opened_or_refused(&name, entry.as_ref())
     }
 
-    fn set(&self, connection: SecretId, secrets: &Secrets) -> Result<(), String> {
-        let name = name(connection);
-        let sealed = self.sealed(&name, secrets)?;
-        let kept = self.vault.try_update(|entries: &mut Entries| {
-            self.opened_or_refused(&name, entries.get(&name))?;
-            entries.insert(name.clone(), sealed);
-            Ok::<(), String>(())
-        });
-        kept.map_err(|error| error.to_string())?
-    }
-
-    fn update(&self, connection: SecretId, change: &mut dyn FnMut(&mut Secrets)) -> Result<(), String> {
+    fn change(&self, connection: SecretId, change: &mut Change<'_>) -> Result<(), String> {
         let name = name(connection);
         let kept = self.vault.try_update(|entries: &mut Entries| {
-            let mut secrets = self.opened_or_refused(&name, entries.get(&name))?.unwrap_or_default();
-            change(&mut secrets);
-            entries.insert(name.clone(), self.sealed(&name, &secrets)?);
+            let mut secrets = self.opened_or_refused(&name, entries.get(&name))?;
+            change(&mut secrets)?;
+            match secrets {
+                Some(secrets) => entries.insert(name.clone(), self.sealed(&name, &secrets)?),
+                None => entries.remove(&name),
+            };
             Ok::<(), String>(())
         });
         kept.map_err(|error| error.to_string())?
@@ -183,23 +155,10 @@ impl SecretStore for SealedSecretStore {
         Ok(Some(Box::new(held)))
     }
 
-    fn delete(&self, connection: SecretId) {
+    fn delete(&self, connection: SecretId) -> Result<(), String> {
         let forgotten = self.vault.update(|entries: &mut Entries| entries.remove(&name(connection)));
-        if let Err(error) = forgotten {
-            tracing::error!(%error, "could not forget the secrets");
-        }
+        forgotten.map(|_| ()).map_err(|error| format!("the secrets could not be forgotten: {error}"))
     }
-}
-
-pub(super) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
-    (0..text.len())
-        .step_by(2)
-        .map(|at| text.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
-        .collect()
 }
 
 #[cfg(test)]
@@ -216,8 +175,8 @@ mod tests {
         let (a, b) = (SecretId::new(), SecretId::new());
         one.set(a, &Secrets::from([("k".into(), "from one".into())])).expect("set a");
         two.set(b, &Secrets::from([("k".into(), "from two".into())])).expect("set b");
-        assert_eq!(two.get(a).and_then(|s| s.get("k").cloned()).as_deref(), Some("from one"));
-        assert_eq!(one.get(b).and_then(|s| s.get("k").cloned()).as_deref(), Some("from two"));
+        assert_eq!(two.get(a).expect("read").and_then(|s| s.get("k").cloned()).as_deref(), Some("from one"));
+        assert_eq!(one.get(b).expect("read").and_then(|s| s.get("k").cloned()).as_deref(), Some("from two"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -238,7 +197,7 @@ mod tests {
             }
         });
         let reader = SealedSecretStore::open(&file, key).expect("reader");
-        assert!(ids.iter().all(|id| reader.get(*id).is_some()));
+        assert!(ids.iter().all(|id| reader.get(*id).expect("read").is_some()));
     }
 
     fn secrets() -> Secrets {
@@ -253,7 +212,7 @@ mod tests {
         let connection = SecretId::new();
         SealedSecretStore::open(&path, key).expect("open").set(connection, &secrets()).expect("set");
         let reopened = SealedSecretStore::open(&path, key).expect("reopen");
-        assert_eq!(reopened.get(connection), Some(secrets()));
+        assert_eq!(reopened.get(connection), Ok(Some(secrets())));
         assert!(!std::fs::read_to_string(&path).expect("read").contains("very_secret"));
     }
 
@@ -267,12 +226,12 @@ mod tests {
         SealedSecretStore::open(&path, [3; 32]).expect("other").set(stranger, &secrets()).expect("set");
         let before = std::fs::read_to_string(&path).expect("read");
         let rotated = SealedSecretStore::rotating(&path, new, Some(old)).expect("rotated");
-        assert_eq!(rotated.get(kept), Some(secrets()));
+        assert_eq!(rotated.get(kept), Ok(Some(secrets())));
         assert!(rotated.unkept().is_some_and(|reason| reason.starts_with("1 saved secret ")), "only the stranger stays shut");
         assert_ne!(std::fs::read_to_string(&path).expect("read"), before);
         let alone = SealedSecretStore::open(&path, new).expect("new alone");
-        assert_eq!(alone.get(kept), Some(secrets()), "the new key opens it without the previous one");
-        assert_eq!(SealedSecretStore::open(&path, old).expect("old alone").get(kept), None);
+        assert_eq!(alone.get(kept), Ok(Some(secrets())), "the new key opens it without the previous one");
+        assert!(SealedSecretStore::open(&path, old).expect("old alone").get(kept).is_err());
     }
 
     #[test]
@@ -285,7 +244,7 @@ mod tests {
         let connection = SecretId::new();
         SealedSecretStore::open(&path, key).expect("open").set(connection, &secrets()).expect("set");
         let stranger = SealedSecretStore::open(&path, [9; 32]).expect("open");
-        assert_eq!(stranger.get(connection), None);
+        assert!(stranger.get(connection).is_err());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -307,8 +266,8 @@ mod tests {
             sealed.is_some()
         });
         assert!(moved.expect("moved"), "the sealed entry now also sits under the other connection");
-        assert_eq!(store.get(a), Some(secrets()));
-        assert_eq!(store.get(b), None);
+        assert_eq!(store.get(a), Ok(Some(secrets())));
+        assert!(store.get(b).is_err());
     }
 
     #[test]
@@ -321,7 +280,7 @@ mod tests {
 
         let connection = SecretId::new();
         store.set(connection, &secrets()).expect("set");
-        assert_eq!(store.get(connection), Some(secrets()));
+        assert_eq!(store.get(connection), Ok(Some(secrets())));
         let aside: Vec<String> = std::fs::read_dir(dir.path())
             .expect("list")
             .flatten()
@@ -344,7 +303,7 @@ mod tests {
 
         let said = stranger.unkept().expect("the unreadable entry is said");
         assert!(said.contains("cannot be decrypted") && said.contains(&path.display().to_string()), "{said}");
-        assert_eq!(stranger.get(connection), None);
+        assert!(stranger.get(connection).is_err());
         let updated = stranger.update(connection, &mut |secrets| {
             secrets.insert("other".into(), "x".into());
         });
@@ -352,7 +311,7 @@ mod tests {
         let replaced = stranger.set(connection, &secrets());
         assert!(replaced.expect_err("refused").contains("cannot be decrypted"));
         assert_eq!(std::fs::read(&path).expect("read"), before, "the sealed entries are as they were");
-        assert_eq!(SealedSecretStore::open(&path, [3; 32]).expect("open").get(connection), Some(secrets()));
+        assert_eq!(SealedSecretStore::open(&path, [3; 32]).expect("open").get(connection), Ok(Some(secrets())));
     }
 
     #[test]
@@ -364,7 +323,7 @@ mod tests {
         let connection = SecretId::new();
         SealedSecretStore::open(&path, [9; 32]).expect("open").set(connection, &secrets()).expect("set");
 
-        assert_eq!(store.get(connection), None);
+        assert!(store.get(connection).is_err());
 
         assert!(store.unkept().expect("said").contains("cannot be decrypted"));
     }
@@ -376,6 +335,6 @@ mod tests {
         let connection = SecretId::new();
         store.set(connection, &secrets()).expect("set");
         store.delete(connection);
-        assert_eq!(store.get(connection), None);
+        assert_eq!(store.get(connection), Ok(None));
     }
 }

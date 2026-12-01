@@ -119,7 +119,7 @@ fn two_processes_with_a_stale_mcp_sign_in_refresh_it_once_and_both_get_a_token()
     assert_eq!(tokens, [Some("a-2".to_owned()), Some("a-2".to_owned())], "neither process lost the sign-in");
     assert_eq!(endpoint.refused.load(Ordering::SeqCst), 0, "no refresh token was presented twice");
     assert_eq!(endpoint.issued.load(Ordering::SeqCst), 1, "the second process used the first one's new token");
-    let kept = McpAuth::new(crate::secrets::secrets_in(Some(dir.path())), endpoint.clone()).load(SERVER);
+    let kept = McpAuth::new(crate::secrets::secrets_in(Some(dir.path())), endpoint.clone()).load(SERVER).expect("read");
     assert_eq!(kept.and_then(|tokens| tokens.refresh_token).as_deref(), Some("r-2"));
     let leftovers: Vec<_> = std::fs::read_dir(dir.path())
         .expect("dir")

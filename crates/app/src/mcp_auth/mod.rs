@@ -56,10 +56,7 @@ impl McpAuth {
     }
 
     pub fn token(&self, server: &str) -> Option<String> {
-        let tokens = {
-            let _guard = self.lock.locked();
-            self.load(server)?
-        };
+        let tokens = self.known(server)?;
         let now = (self.clock)();
         if tokens.fresh(now) {
             return Some(tokens.access_token);
@@ -69,10 +66,7 @@ impl McpAuth {
             .hold_for_refresh(refresh_slot(server))
             .inspect_err(|error| tracing::warn!(%error, server, "an MCP sign-in could not be refreshed"))
             .ok()?;
-        let tokens = {
-            let _guard = self.lock.locked();
-            self.load(server)?
-        };
+        let tokens = self.known(server)?;
         if tokens.fresh(now) {
             return Some(tokens.access_token);
         }
@@ -93,9 +87,9 @@ impl McpAuth {
             .ok()?;
         let _guard = self.lock.locked();
         match self.load(server) {
-            Some(kept) if kept.access_token != tokens.access_token && kept.fresh(now) => Some(kept.access_token),
-            None => None,
-            Some(_) => {
+            Ok(Some(kept)) if kept.access_token != tokens.access_token && kept.fresh(now) => Some(kept.access_token),
+            Ok(None) => None,
+            Ok(Some(_)) | Err(_) => {
                 if let Err(error) = self.save(server, Some(&refreshed)) {
                     tracing::warn!(%error, server, "a refreshed MCP sign-in could not be kept");
                 }
@@ -124,9 +118,18 @@ impl McpAuth {
         Err(format!("HTTP {status} {said}").trim_end().to_owned())
     }
 
-    fn load(&self, server: &str) -> Option<McpTokens> {
-        let kept = self.secrets.get(SLOT)?;
-        serde_json::from_str(kept.get(server)?).ok()
+    fn known(&self, server: &str) -> Option<McpTokens> {
+        let _guard = self.lock.locked();
+        self.load(server)
+            .inspect_err(|error| tracing::warn!(%error, server, "an MCP sign-in could not be read"))
+            .ok()
+            .flatten()
+    }
+
+    fn load(&self, server: &str) -> Result<Option<McpTokens>, String> {
+        let kept = self.secrets.get(SLOT)?.unwrap_or_default();
+        let Some(text) = kept.get(server) else { return Ok(None) };
+        serde_json::from_str(text).map(Some).map_err(|error| error.to_string())
     }
 
     fn save(&self, server: &str, tokens: Option<&McpTokens>) -> Result<(), String> {

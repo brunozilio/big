@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use domain::connection::ConnectionId;
+use domain::provider::RefreshHold;
 
 use super::Grant;
 use crate::clock::Clock;
@@ -19,6 +20,9 @@ pub trait TokenStore: Send + Sync + std::fmt::Debug {
     async fn load(&self, connection: &ConnectionId) -> Result<Option<Grant>, ActionError>;
     async fn save(&self, connection: &ConnectionId, grant: &Grant) -> Result<(), ActionError>;
     async fn remove(&self, connection: &ConnectionId) -> Result<(), ActionError>;
+    async fn hold(&self, _connection: &ConnectionId) -> Result<Option<RefreshHold>, ActionError> {
+        Ok(None)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -106,6 +110,7 @@ impl TokenKeeper {
     ) -> Result<String, ActionError> {
         let grant = self.store.load(connection).await?.ok_or_else(|| reconnect("the connection has no token"))?;
         if !grant.stale(self.clock.now()) {
+            self.mark(connection, false);
             return Ok(grant.access_token);
         }
         self.refreshed_of(connection, auth, alternatives, &grant.access_token).await
@@ -148,6 +153,7 @@ impl TokenKeeper {
             Arc::clone(all.entry(connection.clone()).or_default())
         };
         let _held = lock.lock().await;
+        let _apart = self.store.hold(connection).await?;
         let now = self.clock.now();
         let grant = self.store.load(connection).await?.ok_or_else(|| reconnect("the connection has no token"))?;
         if grant.access_token != stale && !grant.stale(now) {
@@ -220,6 +226,63 @@ mod tests {
             refresh_token: Some("rt".into()),
             ..Grant::bearer(token)
         }
+    }
+
+    #[derive(Debug)]
+    struct Together {
+        grants: Arc<MemoryTokenStore>,
+        turn: Arc<tokio::sync::Mutex<()>>,
+    }
+
+    #[async_trait]
+    impl TokenStore for Together {
+        async fn load(&self, connection: &ConnectionId) -> Result<Option<Grant>, ActionError> {
+            self.grants.load(connection).await
+        }
+        async fn save(&self, connection: &ConnectionId, grant: &Grant) -> Result<(), ActionError> {
+            self.grants.save(connection, grant).await
+        }
+        async fn remove(&self, connection: &ConnectionId) -> Result<(), ActionError> {
+            self.grants.remove(connection).await
+        }
+        async fn hold(&self, _: &ConnectionId) -> Result<Option<RefreshHold>, ActionError> {
+            Ok(Some(Box::new(Arc::clone(&self.turn).lock_owned().await)))
+        }
+    }
+
+    #[tokio::test]
+    async fn two_servers_over_the_same_grants_spend_a_refresh_token_once() {
+        let clock = Arc::new(FixedClock::at_second(1_000));
+        let answer = r#"{"access_token":"new","refresh_token":"rt2","expires_in":3600}"#;
+        let http = Arc::new(FakeHttp::new().once(Method::Post, "/token", 200, answer));
+        let grants = Arc::new(MemoryTokenStore::new());
+        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        let id = ConnectionId::from("c1");
+        let _ = grants.save(&id, &expiring("old", &clock, 10)).await;
+        let servers: Vec<TokenKeeper> = (0..2)
+            .map(|_| {
+                let store = Together { grants: Arc::clone(&grants), turn: Arc::clone(&turn) };
+                TokenKeeper::new(Arc::new(store), http.clone(), clock.clone())
+            })
+            .collect();
+        let auth = device();
+        let (one, two) = tokio::join!(servers[0].access_token(&id, &auth), servers[1].access_token(&id, &auth));
+        assert_eq!((one, two), (Ok("new".to_owned()), Ok("new".to_owned())));
+        assert_eq!(http.sent().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_connection_signed_in_again_on_another_server_no_longer_asks_to_reconnect_here() {
+        let clock = Arc::new(FixedClock::at_second(1_000));
+        let http = FakeHttp::new().once(Method::Post, "/token", 400, r#"{"error":"invalid_grant"}"#);
+        let (keeper, store, _) = keeper(http, clock.clone());
+        let id = ConnectionId::from("c1");
+        let _ = store.save(&id, &expiring("old", &clock, 10)).await;
+        assert!(keeper.access_token(&id, &device()).await.is_err());
+        assert!(keeper.lapsed().contains(&id));
+        let _ = store.save(&id, &expiring("elsewhere", &clock, 3600)).await;
+        assert_eq!(keeper.access_token(&id, &device()).await, Ok("elsewhere".to_owned()));
+        assert!(keeper.lapsed().is_empty());
     }
 
     #[tokio::test]

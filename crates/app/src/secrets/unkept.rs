@@ -1,6 +1,6 @@
 use domain::SecretId;
 
-use super::{SecretStore, Secrets};
+use super::{Change, SecretStore, Secrets};
 
 #[derive(Debug)]
 pub struct Unkept {
@@ -18,17 +18,15 @@ pub fn refusal(reason: &str) -> String {
 }
 
 impl SecretStore for Unkept {
-    fn get(&self, _: SecretId) -> Option<Secrets> {
-        None
-    }
-
-    fn set(&self, _: SecretId, _: &Secrets) -> Result<(), String> {
+    fn get(&self, _: SecretId) -> Result<Option<Secrets>, String> {
         Err(refusal(&self.reason))
     }
 
-    fn delete(&self, _: SecretId) {}
+    fn delete(&self, _: SecretId) -> Result<(), String> {
+        Err(refusal(&self.reason))
+    }
 
-    fn update(&self, _: SecretId, _: &mut dyn FnMut(&mut Secrets)) -> Result<(), String> {
+    fn change(&self, _: SecretId, _: &mut Change<'_>) -> Result<(), String> {
         Err(refusal(&self.reason))
     }
 

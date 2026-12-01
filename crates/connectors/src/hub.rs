@@ -150,8 +150,12 @@ impl Connectors {
         self.keeper.store().load(connection).await.ok().flatten().and_then(|grant| grant.method)
     }
 
+    pub async fn signed_by(&self, connection: &ConnectionId) -> Result<Option<String>, ActionError> {
+        Ok(self.keeper.store().load(connection).await?.and_then(|grant| grant.method))
+    }
+
     pub async fn offered_to(&self, connection: &Connection) -> Result<ProviderDescriptor, ActionError> {
-        let method = self.method(&connection.id).await;
+        let method = self.signed_by(&connection.id).await?;
         self.offered(&connection.provider, method.as_deref())
     }
 
@@ -268,7 +272,7 @@ impl Connectors {
         idempotency_key: &str,
     ) -> Result<Value, ActionError> {
         let entry = self.entry(&connection.provider)?;
-        let offered = entry.provider.offered(self.method(&connection.id).await.as_deref());
+        let offered = entry.provider.offered(self.signed_by(&connection.id).await?.as_deref());
         let spec = match &offered {
             Some(way) => way.action(action),
             None => entry.descriptor.action(action),

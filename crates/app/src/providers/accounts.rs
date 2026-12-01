@@ -52,11 +52,12 @@ impl ModelProviders {
     }
 
     pub fn remove_account(&self, provider: ModelProvider, wanted: &str) -> Reply {
+        let mut gone = Vec::new();
         let result = self.change(&mut |book| {
-            let removed = book.remove(provider, wanted)?;
-            self.secrets.delete(slot(provider, &removed.id));
+            gone = vec![book.remove(provider, wanted)?];
             Ok(())
         });
+        let result = result.and_then(|()| self.forgotten(provider, &gone));
         self.answer(provider, result)
     }
 
@@ -136,13 +137,17 @@ impl ModelProviders {
     }
 
     pub fn disconnect(&self, provider: ModelProvider) -> Reply {
+        let mut gone = Vec::new();
         let result = self.change(&mut |book| {
-            for account in book.disconnect(provider) {
-                self.secrets.delete(slot(provider, &account.id));
-            }
+            gone = book.disconnect(provider);
             Ok(())
         });
+        let result = result.and_then(|()| self.forgotten(provider, &gone));
         self.answer(provider, result)
+    }
+
+    fn forgotten(&self, provider: ModelProvider, gone: &[ProviderAccount]) -> Result<(), String> {
+        gone.iter().try_for_each(|account| self.secrets.delete(slot(provider, &account.id)))
     }
 
     fn change(&self, change: &mut dyn FnMut(&mut ProviderBook) -> Result<(), String>) -> Result<(), String> {

@@ -4,6 +4,10 @@ use store::Store;
 pub(crate) async fn narrow(store: &Store, connectors: &Connectors) {
     let Ok(records) = store.connections() else { return };
     for record in records {
+        let id = domain::connection::ConnectionId::from(record.id.as_str());
+        if !matches!(connectors.keeper().store().load(&id).await, Ok(Some(_))) {
+            continue;
+        }
         let Ok(offered) = connectors.offered_to(&crate::calls::connection(&record)).await else { continue };
         let offers = |name: &String| offered.capabilities.iter().any(|capability| capability.as_str() == name.as_str());
         if record.capabilities.iter().all(offers) {
@@ -26,10 +30,10 @@ mod tests {
 
     use async_trait::async_trait;
     use connectors::{
-        AccountOption, ActionError, AuthSpec, Credentials, FakeHttp, Http, MemoryTokenStore, Offered, Provider,
-        ProviderDescriptor, SystemClock, TokenForm, TokenKeeper, TokenSpec,
+        AccountOption, ActionError, AuthSpec, Credentials, FakeHttp, Grant, Http, MemoryTokenStore, Offered, Provider,
+        ProviderDescriptor, SystemClock, TokenForm, TokenKeeper, TokenSpec, TokenStore,
     };
-    use domain::connection::{Capability, ProviderKey};
+    use domain::connection::{Capability, ConnectionId, ProviderKey};
     use serde_json::{Value, json};
 
     use store::ConnectionRecord;
@@ -82,12 +86,47 @@ mod tests {
         store.save_connection(&record("c-1", "narrow", &["mcp", "observability"])).expect("saved");
         store.save_connection(&record("c-2", "nobody", &["code"])).expect("saved");
         let http = Arc::new(FakeHttp::new());
-        let keeper = TokenKeeper::new(Arc::new(MemoryTokenStore::new()), http.clone(), Arc::new(SystemClock));
+        let tokens = Arc::new(MemoryTokenStore::new());
+        for id in ["c-1", "c-2"] {
+            let _ = tokens.save(&ConnectionId::from(id), &Grant::bearer("t")).await;
+        }
+        let keeper = TokenKeeper::new(tokens, http.clone(), Arc::new(SystemClock));
         let hub = Connectors::from_providers(vec![Arc::new(Narrow)], http, keeper);
         narrow(&store, &hub).await;
         let kept = store.connections().expect("connections");
         let of = |id: &str| kept.iter().find(|found| found.id == id).map(|found| found.capabilities.clone());
         assert_eq!(of("c-1"), Some(vec!["mcp".to_owned()]));
         assert_eq!(of("c-2"), Some(vec!["code".to_owned()]));
+    }
+
+    #[derive(Debug)]
+    struct Unreachable;
+
+    #[async_trait]
+    impl TokenStore for Unreachable {
+        async fn load(&self, _: &ConnectionId) -> Result<Option<Grant>, ActionError> {
+            Err(ActionError::transient("the vault is away"))
+        }
+        async fn save(&self, _: &ConnectionId, _: &Grant) -> Result<(), ActionError> {
+            Ok(())
+        }
+        async fn remove(&self, _: &ConnectionId) -> Result<(), ActionError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_whose_sign_in_is_not_here_keeps_everything_it_had() {
+        let store = Store::in_memory(0).expect("store");
+        let kept = record("c-1", "narrow", &["mcp", "observability"]);
+        store.save_connection(&kept).expect("saved");
+        let vaults: [Arc<dyn TokenStore>; 2] = [Arc::new(MemoryTokenStore::new()), Arc::new(Unreachable)];
+        for tokens in vaults {
+            let http = Arc::new(FakeHttp::new());
+            let keeper = TokenKeeper::new(tokens, http.clone(), Arc::new(SystemClock));
+            let hub = Connectors::from_providers(vec![Arc::new(Narrow)], http, keeper);
+            narrow(&store, &hub).await;
+            assert_eq!(store.connections().expect("connections")[0].capabilities, kept.capabilities);
+        }
     }
 }

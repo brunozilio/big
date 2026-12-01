@@ -1,4 +1,6 @@
 mod key;
+mod rows;
+mod seal;
 mod sealed;
 mod unkept;
 
@@ -12,20 +14,40 @@ use domain::SecretId;
 
 use self::key::Keeper;
 
+pub(crate) use self::rows::RowSecretStore;
 pub use self::sealed::SealedSecretStore;
 pub use self::unkept::{Unkept, refusal};
 
 pub type Secrets = BTreeMap<String, String>;
 
+pub type Change<'a> = dyn FnMut(&mut Option<Secrets>) -> Result<(), String> + 'a;
+
+pub fn secret_named(kind: &str, name: &str) -> SecretId {
+    let digest = agent_engine::checkpoints::digest_of(format!("{kind}/{name}").as_bytes());
+    SecretId::from_uuid(uuid::Uuid::from_u128(u128::from_str_radix(&digest[..32], 16).unwrap_or(u128::MAX)))
+}
+
 pub trait SecretStore: Send + Sync {
-    fn get(&self, connection: SecretId) -> Option<Secrets>;
-    fn set(&self, connection: SecretId, secrets: &Secrets) -> Result<(), String>;
-    fn delete(&self, connection: SecretId);
+    fn get(&self, connection: SecretId) -> Result<Option<Secrets>, String>;
+    fn delete(&self, connection: SecretId) -> Result<(), String>;
+    fn change(&self, connection: SecretId, change: &mut Change<'_>) -> Result<(), String>;
+
+    fn set(&self, connection: SecretId, secrets: &Secrets) -> Result<(), String> {
+        self.change(connection, &mut |kept| {
+            *kept = Some(secrets.clone());
+            Ok(())
+        })
+    }
 
     fn update(&self, connection: SecretId, change: &mut dyn FnMut(&mut Secrets)) -> Result<(), String> {
-        let mut secrets = self.get(connection).unwrap_or_default();
-        change(&mut secrets);
-        self.set(connection, &secrets)
+        self.change(connection, &mut |kept| {
+            change(kept.get_or_insert_default());
+            Ok(())
+        })
+    }
+
+    fn apart(&self) -> bool {
+        false
     }
 
     fn unkept(&self) -> Option<String> {
@@ -89,6 +111,23 @@ fn sealed_in(dir: Option<&Path>, keeper: Keeper<'_>) -> Result<SealedSecretStore
     SealedSecretStore::rotating(&dir.join("secrets.json"), key, previous_key())
 }
 
+pub(crate) fn secrets_on(shared: &crate::shared::Shared) -> Arc<dyn SecretStore> {
+    let opened = match brand::secrets::KEY_FILE.trim() {
+        "" => Err(NO_KEY.to_owned()),
+        file => key::given(Path::new(file)).and_then(|key| RowSecretStore::open(shared, key, previous_key())),
+    };
+    match opened {
+        Ok(store) => Arc::new(store),
+        Err(reason) => {
+            tracing::error!(%reason, "the secrets of the shared database are unusable; no key can be kept");
+            Arc::new(Unkept::because(reason))
+        }
+    }
+}
+
+const NO_KEY: &str = "a shared database needs its secrets key in a file outside it, named by key_file in the [secrets] \
+                      section of config.toml, the same on every server";
+
 fn previous_key() -> Option<[u8; 32]> {
     let file = brand::secrets::PREVIOUS_KEY_FILE.trim();
     if file.is_empty() {
@@ -103,24 +142,23 @@ pub struct InMemorySecretStore {
 }
 
 impl SecretStore for InMemorySecretStore {
-    fn get(&self, connection: SecretId) -> Option<Secrets> {
-        let secrets = self.secrets.locked();
-        secrets.get(&connection).cloned()
+    fn get(&self, connection: SecretId) -> Result<Option<Secrets>, String> {
+        Ok(self.secrets.locked().get(&connection).cloned())
     }
 
-    fn set(&self, connection: SecretId, secrets: &Secrets) -> Result<(), String> {
-        let mut map = self.secrets.locked();
-        map.insert(connection, secrets.clone());
+    fn delete(&self, connection: SecretId) -> Result<(), String> {
+        self.secrets.locked().remove(&connection);
         Ok(())
     }
 
-    fn delete(&self, connection: SecretId) {
+    fn change(&self, connection: SecretId, change: &mut Change<'_>) -> Result<(), String> {
         let mut map = self.secrets.locked();
-        map.remove(&connection);
-    }
-
-    fn update(&self, connection: SecretId, change: &mut dyn FnMut(&mut Secrets)) -> Result<(), String> {
-        change(self.secrets.locked().entry(connection).or_default());
+        let mut kept = map.get(&connection).cloned();
+        change(&mut kept)?;
+        match kept {
+            Some(secrets) => map.insert(connection, secrets),
+            None => map.remove(&connection),
+        };
         Ok(())
     }
 }
@@ -178,7 +216,7 @@ mod tests {
         let connection = SecretId::new();
         let secrets = Secrets::from([("k".to_owned(), "v".to_owned())]);
         kept_in(Some(dir.path()), Keeper::Keychain(&keychain)).set(connection, &secrets).expect("kept");
-        assert_eq!(kept_in(Some(dir.path()), Keeper::Keychain(&keychain)).get(connection), Some(secrets));
+        assert_eq!(kept_in(Some(dir.path()), Keeper::Keychain(&keychain)).get(connection), Ok(Some(secrets)));
         keychain.gone.store(true, std::sync::atomic::Ordering::SeqCst);
 
         let store = kept_in(Some(dir.path()), Keeper::Keychain(&keychain));
