@@ -10,7 +10,7 @@ pub struct Brand {
 
 impl Brand {
     pub fn read(root: &Path) -> Result<Self, String> {
-        let file = root.join("config.toml");
+        let file = root.join("brand.toml");
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let values: Vec<(String, String)> = text
             .lines()
@@ -25,7 +25,7 @@ impl Brand {
                 .find(|(name, _)| name == key)
                 .map(|(_, value)| value.clone())
                 .filter(|value| !value.is_empty())
-                .ok_or_else(|| format!("config.toml has no `{key}`"))
+                .ok_or_else(|| format!("brand.toml has no `{key}`"))
         };
         Ok(Self { name: get("name")?, command: get("command")?, company: get("company")?, author: get("author")? })
     }
@@ -179,9 +179,9 @@ mod tests {
         let root = tempfile::tempdir().expect("root");
         let text =
             "name = \"Nova\"\ncommand = \"nova\"\ncompany = \"Acme\"\nauthor = \"Ana\"\n\n[server]\nname = \"other\"\n";
-        std::fs::write(root.path().join("config.toml"), text).expect("config.toml");
+        std::fs::write(root.path().join("brand.toml"), text).expect("brand.toml");
         assert_eq!(Brand::read(root.path()).expect("read").name, "Nova");
-        std::fs::write(root.path().join("config.toml"), "[server]\nname = \"Nova\"\n").expect("config.toml");
+        std::fs::write(root.path().join("brand.toml"), "[server]\nname = \"Nova\"\n").expect("brand.toml");
         assert!(Brand::read(root.path()).is_err(), "a name inside a section is not the product's");
     }
 
@@ -200,7 +200,7 @@ mod tests {
 
 fn allowed(path: &str, brand: &Brand) -> bool {
     let own = format!(".{}/", brand.command);
-    ["config.toml", "Cargo.lock", "Cargo.toml", "crates/cli/Cargo.toml"].contains(&path)
+    ["brand.toml", "Cargo.lock", "Cargo.toml", "crates/cli/Cargo.toml"].contains(&path)
         || ["README.md", "CLAUDE.md", "AGENTS.md", "LICENSE"].contains(&path)
         || path.starts_with(&own)
         || path.starts_with(".claude/")

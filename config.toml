@@ -1,8 +1,3 @@
-name = "Big"
-command = "big"
-company = "brunozilio"
-author = "brunozilio"
-
 [connectors]
 oauth_redirect = "{origin}/api/connections/oauth/callback"
 marker = "ref"

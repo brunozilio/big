@@ -13,5 +13,5 @@ fn main() {
     let manifest = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let Some(updated) = synced(&manifest, brand::COMMAND) else { return };
     std::fs::write(&path, updated).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    panic!("{} now names the binary `{}`, the `command` in config.toml; build again", path.display(), brand::COMMAND);
+    panic!("{} now names the binary `{}`, the `command` in brand.toml; build again", path.display(), brand::COMMAND);
 }

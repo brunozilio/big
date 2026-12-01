@@ -1,5 +1,5 @@
-COMMAND := $(shell sed -n '1,/^\[/s/^command *= *"\(.*\)"/\1/p' config.toml)
-NAME := $(shell sed -n '1,/^\[/s/^name *= *"\(.*\)"/\1/p' config.toml)
+COMMAND := $(shell sed -n '1,/^\[/s/^command *= *"\(.*\)"/\1/p' brand.toml)
+NAME := $(shell sed -n '1,/^\[/s/^name *= *"\(.*\)"/\1/p' brand.toml)
 
 ifeq ($(shell uname),Darwin)
 DATA := $(HOME)/Library/Application Support/$(NAME)

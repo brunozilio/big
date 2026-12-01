@@ -58,13 +58,20 @@ fn image_code(file: &std::path::Path, name: &str, stem: &str) -> String {
     )
 }
 
+fn read_pairs(file: &std::path::Path) -> (Pairs, Vec<(String, Pairs)>) {
+    println!("cargo:rerun-if-changed={}", file.display());
+    let text = std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    values(&text)
+}
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let file = std::env::var("BRAND_FILE").map_or_else(|_| manifest.join("../../config.toml"), PathBuf::from);
-    println!("cargo:rerun-if-changed={}", file.display());
+    let root = manifest.join("../..");
+    let file = std::env::var("BRAND_FILE").map_or_else(|_| root.join("brand.toml"), PathBuf::from);
     println!("cargo:rerun-if-env-changed=BRAND_FILE");
-    let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-    let (mut values, mut sections) = values(&text);
+    let (mut values, _) = read_pairs(&file);
+    let config = root.join("config.toml");
+    let (_, mut sections) = read_pairs(&config);
     println!("cargo:rerun-if-env-changed=BRAND_OVERLAY");
     if let Ok(overlay) = std::env::var("BRAND_OVERLAY").map(PathBuf::from) {
         println!("cargo:rerun-if-changed={}", overlay.display());
@@ -103,7 +110,7 @@ fn main() {
     for (name, image) in [("LOGO", "logo"), ("FAVICON", "favicon")] {
         code.push_str(&image_code(&file, name, image));
     }
-    code.push_str(&section_code(&file, &sections));
+    code.push_str(&section_code(&config, &sections));
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("brand.rs");
     std::fs::write(&out, code).unwrap_or_else(|error| panic!("{}: {error}", out.display()));
 }
