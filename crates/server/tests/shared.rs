@@ -829,6 +829,7 @@ async fn a_teammate_s_process_uses_the_same_storage_under_the_same_rule() {
     });
     assert_eq!(mine.await.expect("process").as_deref(), Some(b"oi".as_slice()));
     assert!(objects::installed().is_some(), "what the engine of that process uses");
+}
 
 fn lent() -> Value {
     json!({ "computer": {
