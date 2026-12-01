@@ -17,7 +17,7 @@ fn sessionless(asked: Asked<'_>, tool: &str) -> String {
     policy_gate::refusal(&told)
 }
 
-fn refused(asked: Asked<'_>, tool: &str, spec: &ActionSpec, levels: &Levels, reads: &[Read]) -> Option<String> {
+pub(super) fn refused(asked: Asked<'_>, tool: &str, spec: &ActionSpec, levels: &Levels, reads: &[Read]) -> Option<String> {
     let mark = Mark::of(levels, reads);
     let sink = Sink { ceiling: spec.max_input_level.as_deref(), risky: spec.risky() };
     let verdict = match labels::flow(asked, tool, levels, &mark, &sink) {
@@ -34,7 +34,7 @@ fn refused(asked: Asked<'_>, tool: &str, spec: &ActionSpec, levels: &Levels, rea
     }
 }
 
-fn shown(levels: &Levels, labelled: Labelled) -> (Read, String) {
+pub(super) fn shown(levels: &Levels, labelled: Labelled) -> (Read, String) {
     let read = labels::classified(levels, labelled.read, &labelled.value);
     let text = match labelled.value {
         serde_json::Value::String(text) => text,

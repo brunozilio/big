@@ -124,8 +124,14 @@ pub(crate) fn for_runs(base: &Base, connectors: &Arc<Connectors>) -> app::LocalS
     let store = &base.store;
     let connected =
         crate::connected_mcp::for_runs(Arc::clone(store), Arc::clone(connectors), tokio::runtime::Handle::current());
+    let tools = crate::mcp::run_connectors::for_runs(
+        Arc::clone(store),
+        Arc::clone(connectors),
+        tokio::runtime::Handle::current(),
+    );
     base.services
         .clone()
+        .with_connector_mcp(tools)
         .with_applications(crate::memories::applications(Arc::clone(store)))
         .with_connected_mcp(connected)
         .with_desk(Arc::new(crate::conversations::ConversationDesk))

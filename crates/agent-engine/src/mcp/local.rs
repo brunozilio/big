@@ -37,6 +37,10 @@ impl Transport for LocalTransport {
         answer.ok_or_else(|| "the in-process MCP server did not reply".into())
     }
 
+    fn tools_changed(&self) -> bool {
+        self.0.tools_changed()
+    }
+
     fn notify(&self, message: &Value) -> Result<(), McpError> {
         self.0.handle(message);
         Ok(())

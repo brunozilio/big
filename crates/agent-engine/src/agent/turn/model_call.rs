@@ -16,6 +16,7 @@ impl Agent<'_> {
         if self.control.is_stopped() {
             return Err(Ending::Cancelled);
         }
+        self.grow();
         let budget = self.upkeep(turn)?;
         let reminder = self.runtime_reminder(&budget, turn.reminders.quiet_tasks(), run);
         turn.reminders.deliver(reminder, turn.history);
@@ -174,9 +175,9 @@ impl Agent<'_> {
         if self.workspace.policy.code_mode == domain::code_mode::Mode::Only {
             let more_to_find =
                 self.workspace.services.deferred.as_ref().is_some_and(|deferred| !deferred.waiting().is_empty());
-            return crate::tools::repl::only(self.request.tools.clone(), more_to_find);
+            return crate::tools::repl::only(self.catalog(), more_to_find);
         }
-        let mut tools = self.request.tools.clone();
+        let mut tools = self.catalog();
         if let Some(deferred) = &self.workspace.services.deferred {
             tools.extend(deferred.loaded());
         }

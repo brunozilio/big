@@ -46,12 +46,12 @@ impl Wanted<'_> {
     }
 }
 
-struct Tool {
-    definition: Value,
-    record: ConnectionRecord,
-    action: String,
+pub(super) struct Tool {
+    pub(super) definition: Value,
+    pub(super) record: ConnectionRecord,
+    pub(super) action: String,
     declared: domain::operation::Declaration,
-    spec: ActionSpec,
+    pub(super) spec: ActionSpec,
 }
 
 pub struct ConnectorTools {
@@ -81,9 +81,9 @@ fn definition(name: &str, provider: &str, record: &ConnectionRecord, action: &Ac
     })
 }
 
-type Methods = std::collections::HashMap<String, Option<String>>;
+pub(super) type Methods = std::collections::HashMap<String, Option<String>>;
 
-fn methods_of(hub: &Connectors, records: &[ConnectionRecord], runtime: &tokio::runtime::Handle) -> Methods {
+pub(super) fn methods_of(hub: &Connectors, records: &[ConnectionRecord], runtime: &tokio::runtime::Handle) -> Methods {
     let found = async {
         let mut methods = Methods::new();
         for record in records {
@@ -95,7 +95,7 @@ fn methods_of(hub: &Connectors, records: &[ConnectionRecord], runtime: &tokio::r
     std::thread::scope(|scope| scope.spawn(|| runtime.block_on(found)).join().unwrap_or_default())
 }
 
-fn tools_of(hub: &Connectors, records: Vec<ConnectionRecord>, methods: &Methods, wanted: &Wanted<'_>) -> Vec<Tool> {
+pub(super) fn tools_of(hub: &Connectors, records: Vec<ConnectionRecord>, methods: &Methods, wanted: &Wanted<'_>) -> Vec<Tool> {
     let mut tools = Vec::new();
     for record in records {
         if !wanted.reaches(&record) {
@@ -144,14 +144,14 @@ pub fn local(
         .then(|| LocalMcp::new(server(), Arc::new(ConnectorTools { hub, runtime, tools, session, known })))
 }
 
-fn server() -> String {
+pub(super) fn server() -> String {
     domain::mcp::connectors_server()
 }
 
 const ASKED: Asked<'static> =
     Asked { surface: Surface::Mcp, stage: STAGE, owner: domain::principal::LOCAL_USER, operation: None };
 
-fn served(tool: &Tool) -> String {
+pub(super) fn served(tool: &Tool) -> String {
     served_name(&server(), tool.definition["name"].as_str().unwrap_or_default())
 }
 

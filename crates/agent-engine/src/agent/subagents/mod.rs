@@ -290,12 +290,12 @@ impl Agent<'_> {
 
     fn child_tools(&self, chosen: &Chosen, config: &AgentConfig, planning: bool, run: &ThisRun) -> Vec<ToolSpec> {
         if chosen.forked {
-            return self.request.tools.clone();
+            return self.catalog();
         }
         let searches = config.allows(crate::tools::tool_search::TOOL_SEARCH);
         let waiting = self.workspace.services.deferred.as_ref().filter(|_| !searches);
-        self.request
-            .tools
+        let catalog = self.catalog();
+        catalog
             .iter()
             .chain(waiting.map(|deferred| deferred.specs()).unwrap_or_default())
             .filter(|spec| {

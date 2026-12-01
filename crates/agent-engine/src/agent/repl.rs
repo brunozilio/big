@@ -48,7 +48,7 @@ impl Agent<'_> {
         let owner = format!("{}/{}", self.workspace.session_id, self.workspace.agent_name);
         let context = session(&owner);
         let functions: Vec<String> =
-            self.request.tools.iter().map(|spec| spec.name.clone()).filter(|name| reachable(name)).collect();
+            self.catalog().into_iter().map(|spec| spec.name).filter(|name| reachable(name)).collect();
         let limits = Limits {
             running: domain::code_mode::running_limit(input["timeout"].as_u64()),
             total: domain::code_mode::WALL,
@@ -176,8 +176,8 @@ impl Agent<'_> {
     fn describe_tool(&self, input: &Value) -> Result<Value, String> {
         let name = input["name"].as_str().map(str::trim).unwrap_or_default();
         let deferred = self.found(&format!("select:{name}"))?;
-        let spec =
-            self.request.tools.iter().chain(deferred.iter()).find(|spec| spec.name == name && reachable(&spec.name));
+        let catalog = self.catalog();
+        let spec = catalog.iter().chain(deferred.iter()).find(|spec| spec.name == name && reachable(&spec.name));
         let Some(spec) = spec else {
             return Ok(Value::String(format!(
                 "No tool is named {name}; searchTools(words) finds tools by what they do."

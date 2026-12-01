@@ -71,3 +71,53 @@ async fn reconnecting_with_another_name_and_address_keeps_the_same_connection() 
     assert_eq!(connected_as(&world, moved.clone(), Some("c1")).await.0, StatusCode::NOT_FOUND, "of another provider");
     assert_eq!(connected_as(&world, moved, Some("gone")).await.0, StatusCode::NOT_FOUND);
 }
+
+fn named(endpoint: &domain::mcp::LocalMcp) -> Vec<String> {
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let listed = endpoint.endpoint.handle(&list).unwrap_or_default();
+    let tools = listed["result"]["tools"].as_array().cloned().unwrap_or_default();
+    tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect()
+}
+
+fn called(endpoint: &domain::mcp::LocalMcp, name: &str) -> Value {
+    let params = json!({ "name": name, "arguments": { "issue": "K-1" } });
+    let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params });
+    endpoint.endpoint.handle(&call).unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_run_reads_through_the_connections_and_sees_the_one_made_after_it_started() {
+    let world = World::new().await;
+    let body = json!({ "text": "leia a tarefa", "issue": null, "model": "m1", "attachments": [] });
+    let (status, item) = world.send(Method::POST, "/api/items", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    world.until("the agent ran", |item| item["group"] == "you").await;
+    let served = domain::mcp::connectors_server();
+    let endpoint = world
+        .engine
+        .requests()
+        .into_iter()
+        .flat_map(|request| request.host.credentials.mcp)
+        .find(|local| local.name == served)
+        .expect("the run has the connections");
+    let before = named(&endpoint);
+    assert!(before.contains(&"fake_desk_issue".to_owned()), "{before:?}");
+    assert!(!endpoint.endpoint.tools_changed());
+    let record = ConnectionRecord {
+        id: "late".into(),
+        provider: "picky".into(),
+        label: "Late".into(),
+        account: None,
+        capabilities: vec!["desk".into()],
+        settings: json!({}),
+    };
+    world.store.save_connection(&record).expect("connection");
+    assert!(endpoint.endpoint.tools_changed());
+    assert!(named(&endpoint).contains(&"late_desk_search".to_owned()));
+    assert!(!endpoint.endpoint.tools_changed());
+    let asked = endpoint.clone();
+    let answer = tokio::task::spawn_blocking(move || called(&asked, "fake_desk_issue")).await.expect("called");
+    assert_eq!(answer["result"]["isError"], json!(false), "{answer}");
+    let refused = called(&endpoint, "gone_desk_issue");
+    assert!(refused["error"].is_object(), "{refused}");
+}

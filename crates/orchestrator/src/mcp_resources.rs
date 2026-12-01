@@ -32,6 +32,8 @@ pub struct Resource {
     pub description: String,
     #[serde(default)]
     pub needs: Vec<String>,
+    #[serde(default)]
+    pub runs: bool,
     pub serves: Vec<Serve>,
 }
 
@@ -71,6 +73,8 @@ mod tests {
     fn the_built_in_content_declares_what_each_resource_serves() {
         let declared = declared_in(None);
         assert_eq!(names(&declared), "browser, memory, memory-read, connectors, connection");
+        let runs: Vec<&str> = declared.iter().filter(|found| found.runs).map(|found| found.name.as_str()).collect();
+        assert_eq!(runs, ["connectors"]);
         assert_eq!(declared[1].needs, ["project"]);
         assert_eq!(declared[4].needs, ["connection"]);
         assert_eq!(declared[4].serves[0], Serve::Connector { connector: "*".into(), actions: vec![], writes: true });

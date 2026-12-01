@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn a_resource_that_serves_only_a_whole_host_stands_for_it() {
         let host = |tools: Vec<String>| Serve::Host { host: BROWSER.into(), tools };
-        let resource = |serves| Resource { name: "b".into(), description: String::new(), needs: vec![], serves };
+        let resource = |serves| Resource { name: "b".into(), description: String::new(), needs: vec![], runs: false, serves };
         assert!(serves_only(&resource(vec![host(vec![])]), BROWSER));
         assert!(!serves_only(&resource(vec![host(vec!["navigate".into()])]), BROWSER));
         assert!(!serves_only(&resource(vec![host(vec![]), host(vec![])]), BROWSER));
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn the_header_names_declared_resources_once_each() {
         let resource =
-            |name: &str| Resource { name: name.into(), description: String::new(), needs: vec![], serves: vec![] };
+            |name: &str| Resource { name: name.into(), description: String::new(), needs: vec![], runs: false, serves: vec![] };
         let declared = vec![resource("memory"), resource("browser")];
         let found = wanted("Memory, browser memory", &declared).expect("named");
         assert_eq!(found.iter().map(|resource| resource.name.as_str()).collect::<Vec<_>>(), ["memory", "browser"]);

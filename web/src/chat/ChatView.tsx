@@ -66,7 +66,7 @@ const sameEvents = (a: SessionEvent[], b: SessionEvent[]) => a.length === b.leng
 function useTurns(events: SessionEvent[], hidePlans: boolean | undefined): Turn[] {
   const previous = useRef<Turn[]>([])
   return useMemo(() => {
-    const shown = hidePlans ? events.filter((e) => e.type !== 'plan') : withoutRepeatedPlans(events)
+    const shown = hidePlans ? plansAsFeedback(events) : withoutRepeatedPlans(events)
     const turns = toTurns(shown).map((turn, i) => {
       const old = previous.current[i]
       return old && old.user === turn.user && sameEvents(old.events, turn.events) ? old : turn
@@ -289,6 +289,14 @@ export function segmentsOf(events: SessionEvent[], live: boolean): Segment[] {
     else segments.push({ kind: 'work', events: [e] })
   }
   return segments
+}
+
+export function plansAsFeedback(events: SessionEvent[]): SessionEvent[] {
+  return events.flatMap((e): SessionEvent[] => {
+    if (e.type !== 'plan') return [e]
+    if (e.resolution !== 'revised' || !e.feedback) return []
+    return [{ type: 'user', id: `${e.id}-feedback`, at: e.at, text: e.feedback, attachments: 0, author: { id: 'you', name: 'Você', avatar: null, you: true } }]
+  })
 }
 
 export function withoutRepeatedPlans(events: SessionEvent[]): SessionEvent[] {

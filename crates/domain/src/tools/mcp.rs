@@ -8,6 +8,10 @@ pub trait McpEndpoint: std::any::Any + Send + Sync {
     fn handle_stopped(&self, message: &Value, _stop: &std::sync::atomic::AtomicBool) -> Option<Value> {
         self.handle(message)
     }
+
+    fn tools_changed(&self) -> bool {
+        false
+    }
 }
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";

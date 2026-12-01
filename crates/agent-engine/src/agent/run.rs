@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::Agent;
 use super::subagents::background::Background;
 use super::subagents::conversations::Conversations;
+use crate::model::ToolSpec;
 use crate::tools::Tool;
 
 #[derive(Default)]
@@ -54,7 +55,21 @@ fn by_name(tools: &[Box<dyn Tool>]) -> HashMap<String, usize> {
 
 impl<'a> Agent<'a> {
     pub(in crate::agent) fn tool(&self, run: &ThisRun, name: &str) -> Option<&'a dyn Tool> {
-        run.tools.find(self.tools, name)
+        let late = || self.workspace.services.late.as_deref().and_then(|late| late.find(name));
+        run.tools.find(self.tools, name).or_else(late)
+    }
+
+    pub(in crate::agent) fn grow(&self) {
+        let Some(late) = self.workspace.services.late.as_deref().filter(|_| self.depth == 0) else { return };
+        for tool in crate::mcp::tools_of(&self.workspace.services.mcp, self.control.stop_flag()) {
+            late.add(tool);
+        }
+    }
+
+    pub(in crate::agent) fn catalog(&self) -> Vec<ToolSpec> {
+        let late = self.workspace.services.late.as_deref().filter(|_| self.depth == 0);
+        let late = late.map(crate::tools::late::LateTools::specs).unwrap_or_default();
+        self.request.tools.iter().cloned().chain(late).collect()
     }
 }
 
@@ -104,7 +119,6 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use super::*;
-    use crate::model::ToolSpec;
     use crate::tools::{Effect, Outcome, Workspace};
 
     struct Counting {

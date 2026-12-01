@@ -60,7 +60,7 @@ pub mod team {
     pub use agent_engine::team::{Me, Team};
 }
 pub use shared::SESSION as SESSION_CLAIM;
-pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
+pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, ConnectorAsk, ConnectorMcp, LocalServices};
 pub use spoken::{Spoken, wake_again};
 pub use settings::{SettingsError, SettingsStore};
 

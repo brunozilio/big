@@ -122,6 +122,7 @@ pub use error::most_body;
 pub use orchestrator::{Orchestrator as Kernel, OrchestratorEvent, PendingAsk};
 pub use orchestrator::{Answer, question};
 pub use connected_mcp::for_runs as connected_mcp;
+pub use mcp::run_connectors::for_runs as connector_mcp;
 pub use connections::StoredSettings;
 pub use peers::{Peers, Timing, Together};
 pub use live::Live;

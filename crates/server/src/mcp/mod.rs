@@ -22,6 +22,7 @@ type Refusal = (StatusCode, String);
 pub(crate) mod connector;
 mod connector_flow;
 mod resources;
+pub(crate) mod run_connectors;
 mod session_reads;
 mod tokens;
 mod traced;

@@ -50,6 +50,8 @@ impl Job {
             offered.extend(now_offered.iter().map(|script| script.spec.clone()));
             toolbox.tools.extend(now_offered.into_iter().map(|script| Box::new(script) as Box<dyn tools::Tool>));
         }
+        let late = tools::late::LateTools::after(&toolbox.tools, main.config.clone());
+        workspace.services.late = Some(Arc::new(late));
         let template = TurnRequest {
             model: self.request.session.model.id.clone(),
             system,

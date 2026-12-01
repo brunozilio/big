@@ -11,6 +11,7 @@ mod input_validation;
 mod intercepted_model;
 mod intercepted_tools;
 mod interception;
+mod late_tools;
 mod model_hooks;
 mod native_search;
 mod observers;

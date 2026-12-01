@@ -25,7 +25,7 @@ impl Agent<'_> {
             }),
             ADAPT_SCRIPT => {
                 let tools: Vec<String> =
-                    self.request.tools.iter().map(|spec| spec.name.clone()).filter(|name| reachable(name)).collect();
+                    self.catalog().into_iter().map(|spec| spec.name).filter(|name| reachable(name)).collect();
                 Some(bank::adapt(input, &tools, |system, prompt| self.ask_small_model(system, prompt)))
             }
             _ => None,
@@ -33,7 +33,7 @@ impl Agent<'_> {
     }
 
     fn has_tool(&self, name: &str) -> bool {
-        let offered = self.request.tools.iter().any(|spec| spec.name == name);
+        let offered = self.catalog().iter().any(|spec| spec.name == name);
         let deferred = self.workspace.services.deferred.as_ref();
         reachable(name) && (offered || deferred.is_some_and(|tools| tools.specs().iter().any(|spec| spec.name == name)))
     }

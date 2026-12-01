@@ -31,6 +31,34 @@ impl std::fmt::Debug for ConnectedMcp {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct ConnectorAsk {
+    pub owner: Option<String>,
+    pub folder: PathBuf,
+    pub reads: domain::label::SessionReads,
+}
+
+type ConnectorsOf = Arc<dyn Fn(ConnectorAsk) -> Option<domain::mcp::LocalMcp> + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub struct ConnectorMcp(Option<ConnectorsOf>);
+
+impl ConnectorMcp {
+    pub fn new(server: impl Fn(ConnectorAsk) -> Option<domain::mcp::LocalMcp> + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(server)))
+    }
+
+    pub fn for_run(&self, ask: impl FnOnce() -> ConnectorAsk) -> Option<domain::mcp::LocalMcp> {
+        self.0.as_ref().and_then(|server| server(ask()))
+    }
+}
+
+impl std::fmt::Debug for ConnectorMcp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ConnectorMcp").field(&self.0.is_some()).finish()
+    }
+}
+
 pub type BrowserAsk = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 
 type BrowserOf = Arc<dyn Fn(&str, Vec<PathBuf>, Option<BrowserAsk>) -> Option<domain::mcp::LocalMcp> + Send + Sync>;
@@ -89,6 +117,7 @@ pub struct LocalServices {
     pub mcp_auth: crate::McpAuth,
     pub secrets: Arc<dyn crate::SecretStore>,
     pub connected_mcp: ConnectedMcp,
+    pub connector_mcp: ConnectorMcp,
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
     pub desk: Option<domain::workflow::desk::HostDesk>,
@@ -210,6 +239,7 @@ impl LocalServices {
             mcp_auth: crate::McpAuth::new(Arc::clone(&stores.secrets), http),
             secrets: stores.secrets,
             connected_mcp: ConnectedMcp::default(),
+            connector_mcp: ConnectorMcp::default(),
             browser_mcp: BrowserMcp::default(),
             ledger: None,
             desk: None,
@@ -252,6 +282,11 @@ impl LocalServices {
 
     pub fn with_connected_mcp(mut self, connected: ConnectedMcp) -> Self {
         self.connected_mcp = connected;
+        self
+    }
+
+    pub fn with_connector_mcp(mut self, connectors: ConnectorMcp) -> Self {
+        self.connector_mcp = connectors;
         self
     }
 

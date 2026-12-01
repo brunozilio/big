@@ -86,7 +86,7 @@ impl Agent<'_> {
     }
 
     pub(in crate::agent) fn offers(&self, name: &str) -> bool {
-        self.request.tools.iter().any(|spec| spec.name == name)
+        self.catalog().iter().any(|spec| spec.name == name)
             || self.workspace.services.deferred.as_ref().is_some_and(|deferred| deferred.is_loaded(name))
     }
 

@@ -119,9 +119,9 @@ pub fn defer(specs: Vec<ToolSpec>) -> (Vec<ToolSpec>, Option<Deferred>) {
 }
 
 pub fn defer_declared(specs: Vec<ToolSpec>, declared: &[String]) -> (Vec<ToolSpec>, Option<Deferred>) {
-    let mcp = |spec: &ToolSpec| {
-        spec.name.starts_with("mcp__") && !spec.name.starts_with(concat!("mcp__", brand::command!(), "_"))
-    };
+    let connectors = domain::mcp::served_name(&domain::mcp::connectors_server(), "");
+    let own = |name: &str| name.starts_with(concat!("mcp__", brand::command!(), "_")) && !name.starts_with(&connectors);
+    let mcp = |spec: &ToolSpec| spec.name.starts_with("mcp__") && !own(&spec.name);
     let many_mcp = specs.iter().filter(|spec| mcp(spec)).count() > crate::limits::mcp_defer_over();
     let deferrable = |spec: &ToolSpec| (many_mcp && mcp(spec)) || declared.contains(&spec.name);
     if !specs.iter().any(deferrable) {
@@ -139,6 +139,17 @@ mod tests {
 
     fn spec(name: &str, description: &str) -> ToolSpec {
         ToolSpec { name: name.into(), description: description.into(), schema: json!({"type": "object"}) }
+    }
+
+    #[test]
+    fn many_connection_tools_wait_until_searched_for_and_the_app_s_own_do_not() {
+        let server = domain::mcp::connectors_server();
+        let own = domain::mcp::served_name(&domain::mcp::browser_server(), "navigate");
+        let mut specs = vec![spec(&own, "")];
+        specs.extend((0..25).map(|n| spec(&domain::mcp::served_name(&server, &format!("t{n}")), "")));
+        let (kept, deferred) = defer(specs);
+        assert_eq!(kept.into_iter().map(|spec| spec.name).collect::<Vec<_>>(), [own]);
+        assert_eq!(deferred.expect("deferred").specs().len(), 25);
     }
 
     #[test]

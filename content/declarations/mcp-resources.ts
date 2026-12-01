@@ -4,7 +4,7 @@ type Serve =
 
 type Need = "project" | "connection";
 
-type Resource = { name: string; description: string; needs?: Need[]; serves: Serve[] };
+type Resource = { name: string; description: string; needs?: Need[]; runs?: boolean; serves: Serve[] };
 
 export const resources: Resource[] = [
   {
@@ -26,7 +26,8 @@ export const resources: Resource[] = [
   },
   {
     name: "connectors",
-    description: "Read through every connection made in the app, without writing.",
+    description: "Read through every connection made in the app, without writing. When one of these tools covers a site, a file or a link, use it before the browser tools.",
+    runs: true,
     serves: [{ connector: "*", writes: false }],
   },
   {

@@ -22,7 +22,7 @@ export function PlanSplit({ sessionId, composer }: { sessionId: string; composer
   const latest = plans[plans.length - 1]
   const [tab, setTab] = useState<Tab>('plan')
   useEffect(() => {
-    if (latest?.resolution === 'pending') setTab('plan')
+    if (latest) setTab(latest.resolution === 'revised' ? 'chat' : 'plan')
   }, [latest?.id, latest?.resolution])
   if (!session || !latest) return <ChatView sessionId={sessionId} composer={composer} />
   const respond: Respond = (event, response) => api().respond(session.id, event, response)

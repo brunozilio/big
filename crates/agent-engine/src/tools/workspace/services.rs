@@ -6,6 +6,7 @@ pub struct Services {
     pub plugins: Option<Arc<crate::plugins::Session>>,
     pub files: Option<Arc<crate::checkpoints::FileHistory>>,
     pub deferred: Option<Arc<crate::tools::tool_search::Deferred>>,
+    pub late: Option<Arc<crate::tools::late::LateTools>>,
     pub search: Option<WebSearcher>,
     pub launch: super::Launch,
     pub mcp: Vec<Arc<crate::mcp::McpServer>>,

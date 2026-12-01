@@ -614,7 +614,8 @@ impl World {
         let connectors = Arc::new(Connectors::from_providers(providers, http, keeper).with_sink(sink));
         let runtime = tokio::runtime::Handle::current();
         let connected = server::connected_mcp(Arc::clone(&store), Arc::clone(&connectors), runtime);
-        let services = services.with_connected_mcp(connected).with_desk(Arc::new(server::ConversationDesk)).with_ledger(Arc::new(server::StoredWorklog::configured(
+        let tools = server::connector_mcp(Arc::clone(&store), Arc::clone(&connectors), tokio::runtime::Handle::current());
+        let services = services.with_connector_mcp(tools).with_connected_mcp(connected).with_desk(Arc::new(server::ConversationDesk)).with_ledger(Arc::new(server::StoredWorklog::configured(
             Arc::clone(&store),
             connectors::redaction::redactor(std::iter::empty::<&dyn Provider>()),
         )));
