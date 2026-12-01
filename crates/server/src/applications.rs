@@ -206,6 +206,33 @@ fn parsed(body: Value) -> ApiResult<Application> {
     })
 }
 
+pub fn visible(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
+    let mut found = Vec::new();
+    for application in shared.backend.store.applications()? {
+        let owner = shared.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+        if !crate::scope::shared_mode() || crate::scope::may_see(shared, person, &owner)? {
+            found.push(application);
+        }
+    }
+    Ok(found)
+}
+
+pub fn reached(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
+    let mut found = visible(shared, person)?;
+    let theirs = shared.backend.store.owned_ids(store::ownership::APPLICATION, person.owner())?;
+    let seen = |application: &Application, found: &[Application]| found.iter().any(|known| known.id == application.id);
+    for application in shared.backend.store.applications()? {
+        if theirs.contains(&application.id) && !seen(&application, &found) {
+            found.push(application);
+        }
+    }
+    Ok(found)
+}
+
+pub fn seen(shared: &Shared, person: &Principal, id: &str) -> ApiResult<Option<Application>> {
+    Ok(reached(shared, person)?.into_iter().find(|application| application.id == id))
+}
+
 pub async fn all(shared: &Shared, owner: &str) -> ApiResult<Vec<Application>> {
     let theirs = shared.backend.store.owned_ids(store::ownership::APPLICATION, owner)?;
     Ok(shared

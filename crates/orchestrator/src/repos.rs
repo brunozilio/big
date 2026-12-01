@@ -53,6 +53,8 @@ fn quoted(commands: &[String]) -> String {
     commands.iter().map(|command| format!("`{command}`")).collect::<Vec<_>>().join(", ")
 }
 
+const PERSON_LETTERS: usize = 16;
+
 const OWN: [&str; 5] = ["id", "directory", "kind", "bindings", "readOnly"];
 
 fn own_fields(repository: &Value) -> Value {
@@ -114,6 +116,14 @@ pub fn folder(branch: &str, id: &str) -> String {
     } else {
         format!("{}--{}", git::folder_for(branch), git::folder_for(id))
     }
+}
+
+pub fn folder_of(owner: &str, branch: &str, id: &str) -> String {
+    if id.is_empty() && crate::area::enforced() {
+        let person = crate::places::names::digest(owner);
+        return folder(branch, &person.chars().take(PERSON_LETTERS).collect::<String>());
+    }
+    folder(branch, id)
 }
 
 pub fn described(worktrees: &[Worktree]) -> Option<String> {

@@ -46,11 +46,11 @@ fn bound<'a>(application: Option<&'a Application>, capability: &str) -> Option<&
 
 pub fn record_for(
     shared: &Shared,
-    source: &Value,
-    application: Option<&Application>,
+    owner: &str,
+    (source, application): (&Value, Option<&Application>),
     capability: &str,
 ) -> ApiResult<ConnectionRecord> {
-    let connections = shared.backend.store.connections()?;
+    let connections = shared.backend.store.connections_of(owner)?;
     let chosen = filled(&source["connection"]).or_else(|| bound(application, capability).map(str::to_owned));
     let found = match &chosen {
         Some(id) => connections.iter().find(|record| &record.id == id),
@@ -95,13 +95,13 @@ pub async fn read(shared: &Shared, spec: &PickSpec, record: &ConnectionRecord, s
 
 pub async fn resolve(
     shared: &Shared,
+    owner: &str,
     spec: &PickSpec,
-    source: &Value,
-    application: Option<&Application>,
+    (source, application): (&Value, Option<&Application>),
 ) -> ApiResult<Option<Resolved>> {
     let declared = &spec.becomes["resolve"];
     let subject = filled(&source["subject"]).unwrap_or_default();
-    let record = record_for(shared, source, application, &spec.capability)?;
+    let record = record_for(shared, owner, (source, application), &spec.capability)?;
     let found = match read(shared, spec, &record, &subject).await {
         Ok(found) => found,
         Err(_) if declared["optional"] == true => return Ok(None),

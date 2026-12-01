@@ -204,7 +204,7 @@ impl<'a> Origin<'a> {
         self.sources.first().and_then(|source| source["kind"].as_str()).unwrap_or("text")
     }
 
-    async fn resolve(&mut self, shared: &Shared, applications: &'a [Application]) -> ApiResult<()> {
+    async fn resolve(&mut self, shared: &Shared, owner: &str, applications: &'a [Application]) -> ApiResult<()> {
         for at in 0..self.sources.len() {
             let kind = self.sources[at]["kind"].as_str().unwrap_or_default().to_owned();
             if kind == BRANCH {
@@ -212,7 +212,7 @@ impl<'a> Origin<'a> {
                 continue;
             }
             let Some(spec) = crate::item_sources::resolver(shared, &kind) else { continue };
-            let found = crate::item_sources::resolve(shared, &spec, &self.sources[at], self.application).await?;
+            let found = crate::item_sources::resolve(shared, owner, &spec, (&self.sources[at], self.application)).await?;
             if let Some(found) = found {
                 self.adopt(applications, at, found)?;
             }
@@ -457,7 +457,7 @@ fn chosen<'a>(applications: &'a [Application], body: &Value) -> ApiResult<Option
 pub async fn created(ctx: &Ctx, person: &Principal, body: &Value) -> ApiResult<ItemId> {
     let applications = crate::applications::all(ctx, person.owner()).await?;
     let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
-    origin.resolve(ctx, &applications).await?;
+    origin.resolve(ctx, person.owner(), &applications).await?;
     let mut input = input(ctx, body, &origin)?;
     input["creator"] = json!(person.owner());
     if input.get("language").is_none_or(Value::is_null) {
@@ -506,9 +506,15 @@ fn known(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     }
 }
 
-pub async fn grouping(State(ctx): State<Ctx>, Query(query): Query<HashMap<String, String>>) -> ApiResult<Response> {
+pub async fn grouping(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Response> {
     let orchestrator = &ctx.backend.orchestrator;
-    let within = within(query.get("application").map(String::as_str));
+    let asked = query.get("application").map(String::as_str).filter(|id| !id.is_empty());
+    let seen = asked.map(|id| crate::applications::seen(&ctx, &person, id)).transpose()?.flatten();
+    let within = within(seen.as_ref().map(|application| application.id.as_str()));
     let workflow = orchestrator.grouping_workflow(&within);
     let commands = workflow.as_deref().and_then(|workflow| orchestrator.groups(workflow, &within));
     Ok(reply(json!({ "workflow": workflow, "commands": commands })))

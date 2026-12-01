@@ -120,7 +120,10 @@ pub async fn scratch(shared: &Arc<Shared>, item: &WorkItem) -> Result<(PathBuf, 
         return Ok((path, stay));
     }
     let scratch = shared.config.data.join(SCRATCH).join(item.id.to_string());
-    std::fs::create_dir_all(&scratch).map_err(|error| Failure::permanent(error.to_string()))?;
+    let owner = crate::owners::of(&shared.store, item);
+    let made = platform::confine::passable_dir(&shared.config.data.join(SCRATCH))
+        .and_then(|()| platform::confine::dir_for(&scratch, Some(&owner)));
+    made.map_err(|error| Failure::permanent(error.to_string()))?;
     Ok((scratch, stay))
 }
 

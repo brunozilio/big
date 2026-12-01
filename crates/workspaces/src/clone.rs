@@ -49,12 +49,16 @@ pub fn cloned(asked: &Clone<'_>) -> Result<bool> {
     made.map(|()| true)
 }
 
+pub(crate) fn may_be_partial() -> bool {
+    !brand::tenants::several()
+}
+
 fn run(asked: &Clone<'_>, route: &[String], (parent, making): (&Path, &Path)) -> Result<()> {
     let git = crate::git::Git::at(parent);
     let passing = Passing::of(&git, asked.helper)?;
     let mut command = git.command(route);
     command.args(passing.args()).args(["clone", "--quiet"]);
-    if asked.partial {
+    if asked.partial && may_be_partial() {
         command.arg("--filter=blob:none");
     }
     command.arg("--").arg(asked.remote).arg(making);

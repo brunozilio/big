@@ -7,25 +7,30 @@ use agent_engine::tools::kept::{AgentFolder, AgentFolders};
 use database::args;
 use platform::sync::Locked;
 
+use super::big_files::{BigFiles, Limits, folder_of};
 use super::{Shared, revision};
 use crate::db::Db;
 
 const SAVED_EVERY: Duration = Duration::from_secs(5);
 const LEFT_BEHIND: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const FILES_AT_MOST: usize = 500;
-const FILE_AT_MOST: u64 = 1024 * 1024;
 const TRIES: usize = 8;
 
 pub(crate) struct DbFolders {
     db: Db,
     root: PathBuf,
+    big: Arc<BigFiles>,
 }
 
 impl DbFolders {
     pub(crate) fn on(shared: &Shared) -> Self {
+        Self::with(shared, BigFiles::installed())
+    }
+
+    pub(crate) fn with(shared: &Shared, big: BigFiles) -> Self {
         let root = std::env::temp_dir().join(format!("{}-agent-memory", brand::COMMAND));
         forget_old(&root);
-        Self { db: shared.db.clone(), root }
+        Self { db: shared.db.clone(), root, big: Arc::new(big) }
     }
 }
 
@@ -48,6 +53,8 @@ impl AgentFolders for DbFolders {
             db: self.db.clone(),
             owner: owner.to_owned(),
             agent: agent.to_owned(),
+            big: Arc::clone(&self.big),
+            place: folder_of(owner, agent),
             dir,
             known: Mutex::default(),
             left: Mutex::default(),
@@ -62,12 +69,39 @@ impl AgentFolders for DbFolders {
 struct Known {
     revision: String,
     body: Vec<u8>,
+    stored: bool,
 }
+
+struct Row {
+    revision: String,
+    body: Vec<u8>,
+    mark: String,
+}
+
+impl Row {
+    fn of(row: &database::Row, from: usize) -> database::Result<Row> {
+        Ok(Row { body: row.get(from)?, revision: row.get(from + 1)?, mark: row.get(from + 2)? })
+    }
+
+    fn stored(&self) -> bool {
+        self.mark.strip_prefix(self.revision.as_str()).is_some_and(|rest| rest.starts_with(':'))
+    }
+}
+
+struct Next<'a> {
+    revision: String,
+    body: &'a [u8],
+    mark: Option<String>,
+}
+
+const ROW: &str = "SELECT body, revision, stored FROM agent_files WHERE owner = ?1 AND agent = ?2 AND path = ?3";
 
 struct Folder {
     db: Db,
     owner: String,
     agent: String,
+    big: Arc<BigFiles>,
+    place: String,
     dir: PathBuf,
     known: Mutex<BTreeMap<String, Known>>,
     left: Mutex<BTreeSet<String>>,
@@ -127,8 +161,17 @@ fn paths_in(dir: &Path) -> Vec<(String, PathBuf)> {
     found
 }
 
-fn small(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= FILE_AT_MOST)
+fn sized(path: &Path, limits: Limits, room: &mut u64) -> bool {
+    let Some(length) = std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file).map(|meta| meta.len())
+    else {
+        return false;
+    };
+    if length <= limits.inline {
+        return true;
+    }
+    let fits = length <= limits.file && length <= *room;
+    *room -= if fits { length } else { 0 };
+    fits
 }
 
 pub(crate) struct Found {
@@ -136,11 +179,12 @@ pub(crate) struct Found {
     pub left: BTreeSet<String>,
 }
 
-pub(crate) fn files_in(dir: &Path, first: impl Fn(&str) -> bool) -> Found {
+pub(crate) fn files_in(dir: &Path, limits: Limits, first: impl Fn(&str) -> bool) -> Found {
+    let mut room = limits.folder;
     let (known, new): (Vec<_>, Vec<_>) = paths_in(dir).into_iter().partition(|(name, _)| first(name));
     let mut found = Found { files: BTreeMap::new(), left: BTreeSet::new() };
     for (name, path) in known.into_iter().chain(new) {
-        let fits = found.files.len() < FILES_AT_MOST && small(&path);
+        let fits = found.files.len() < FILES_AT_MOST && sized(&path, limits, &mut room);
         match fits.then(|| std::fs::read(&path)) {
             Some(Ok(body)) => drop(found.files.insert(name, body)),
             Some(Err(_)) | None => drop(found.left.insert(name)),
@@ -159,20 +203,53 @@ fn absent(path: &Path) -> bool {
 impl Folder {
     fn filled(&self) -> Result<(), String> {
         let rows = self.db.read(|conn| {
-            let sql = "SELECT path, body, revision FROM agent_files WHERE owner = ?1 AND agent = ?2 ORDER BY path";
+            let sql = "SELECT path, body, revision, stored FROM agent_files WHERE owner = ?1 AND agent = ?2 ORDER BY path";
             conn.query(sql, args![self.owner, self.agent])?
                 .iter()
-                .map(|row| Ok((row.get::<String>(0)?, Known { body: row.get(1)?, revision: row.get(2)? })))
-                .collect::<database::Result<Vec<(String, Known)>>>()
+                .map(|row| Ok((row.get::<String>(0)?, Row::of(row, 1)?)))
+                .collect::<database::Result<Vec<(String, Row)>>>()
         });
+        let rows = rows.map_err(|error| error.to_string())?;
+        let stored: Vec<String> =
+            rows.iter().filter(|(_, row)| row.stored()).map(|(_, row)| row.revision.clone()).collect();
         let mut known = self.known.locked();
-        for (path, kept) in rows.map_err(|error| error.to_string())? {
-            if plain(&path) {
-                self.written(&path, &kept.body)?;
-                known.insert(path, kept);
+        for (path, row) in rows.into_iter().filter(|(path, _)| plain(path)) {
+            match self.brought(&path, row) {
+                Ok(Some(kept)) => {
+                    self.written(&path, &kept.body)?;
+                    known.insert(path, kept);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(agent = self.agent, path, error, "a big file of an agent's memory was not brought here");
+                }
             }
         }
+        if !stored.is_empty() {
+            self.big.swept(&self.place, &stored);
+        }
         Ok(())
+    }
+
+    fn brought(&self, path: &str, row: Row) -> Result<Option<Known>, String> {
+        let mut row = row;
+        for _ in 0..TRIES {
+            if !row.stored() {
+                return Ok(Some(Known { revision: row.revision, body: row.body, stored: false }));
+            }
+            if let Some(body) = self.big.read(&self.place, &row.revision, &row.mark)? {
+                return Ok(Some(Known { revision: row.revision, body, stored: true }));
+            }
+            let again = self.db.read(|conn| {
+                conn.row(ROW, args![self.owner, self.agent, path])?.map(|found| Row::of(&found, 0)).transpose()
+            });
+            match again.map_err(|error| error.to_string())? {
+                Some(found) if found.revision != row.revision => row = found,
+                Some(_) => return Err("the storage no longer has it".to_owned()),
+                None => return Ok(None),
+            }
+        }
+        Err("the file kept changing while it was being read".to_owned())
     }
 
     fn written(&self, path: &str, body: &[u8]) -> Result<(), String> {
@@ -200,7 +277,7 @@ impl Folder {
             return;
         }
         let mut known = self.known.locked();
-        let Found { files, left } = files_in(&self.dir, |path| known.contains_key(path));
+        let Found { files, left } = files_in(&self.dir, self.big.limits(), |path| known.contains_key(path));
         self.told(&left);
         let gone: Vec<String> = known.keys().filter(|path| absent(&self.dir.join(path))).cloned().collect();
         if !self.dir.is_dir() {
@@ -237,52 +314,77 @@ impl Folder {
                 args![self.owner, self.agent, path, kept.revision],
             )
         });
-        gone.inspect_err(|error| tracing::warn!(%error, "a file of an agent's memory was not forgotten")).is_ok()
+        match gone {
+            Ok(0) => true,
+            Ok(_) => {
+                self.let_go(Some(kept));
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "a file of an agent's memory was not forgotten");
+                false
+            }
+        }
+    }
+
+    fn let_go(&self, past: Option<&Known>) {
+        if let Some(past) = past.filter(|past| past.stored) {
+            self.big.forgotten(&self.place, &past.revision);
+        }
     }
 
     fn kept(&self, path: &str, before: Option<&Known>, body: &[u8]) -> Result<Known, String> {
         let mut base = before.cloned();
         let mut wanted = body.to_vec();
         for _ in 0..TRIES {
-            let next = revision();
-            let (expected, found) = self.swapped(path, base.as_ref(), &wanted, &next)?;
-            if expected {
-                return Ok(Known { revision: next, body: wanted });
+            let revision = revision();
+            let mark = self.big.kept(&self.place, &revision, &wanted)?;
+            let next = Next { revision, body: &wanted, mark };
+            let swapped = self.swapped(path, base.as_ref(), &next);
+            let stored = next.mark.is_some();
+            if stored && !matches!(swapped, Ok((true, _))) {
+                self.big.forgotten(&self.place, &next.revision);
             }
-            let theirs = found.unwrap_or_else(|| Known { revision: String::new(), body: Vec::new() });
+            let (expected, found) = swapped?;
+            if expected {
+                let revision = next.revision;
+                self.let_go(base.as_ref());
+                return Ok(Known { revision, body: wanted, stored });
+            }
+            let theirs = match found {
+                Some(row) => self.brought(path, row)?,
+                None => None,
+            };
             let was = base.as_ref().map(|kept| kept.body.clone()).unwrap_or_default();
-            wanted = merged(&was, &theirs.body, &wanted);
-            base = (!theirs.revision.is_empty()).then_some(theirs);
+            wanted = merged(&was, theirs.as_ref().map(|kept| kept.body.as_slice()).unwrap_or_default(), &wanted);
+            base = theirs;
         }
         Err("the file kept changing while it was being saved".to_owned())
     }
 
-    fn swapped(
-        &self,
-        path: &str,
-        base: Option<&Known>,
-        body: &[u8],
-        next: &str,
-    ) -> Result<(bool, Option<Known>), String> {
+    fn swapped(&self, path: &str, base: Option<&Known>, next: &Next<'_>) -> Result<(bool, Option<Row>), String> {
+        let (body, mark): (&[u8], &str) = match &next.mark {
+            Some(mark) => (&[], mark),
+            None => (next.body, ""),
+        };
         let swapped = self.db.transact(|conn| {
             let changed = match base {
                 Some(base) => conn.execute(
-                    "UPDATE agent_files SET body = ?4, revision = ?5
+                    "UPDATE agent_files SET body = ?4, revision = ?5, stored = ?7
                      WHERE owner = ?1 AND agent = ?2 AND path = ?3 AND revision = ?6",
-                    args![self.owner, self.agent, path, body, next, base.revision],
+                    args![self.owner, self.agent, path, body, next.revision, base.revision, mark],
                 )?,
                 None => conn.execute(
-                    "INSERT INTO agent_files (owner, agent, path, body, revision) VALUES (?1, ?2, ?3, ?4, ?5)
+                    "INSERT INTO agent_files (owner, agent, path, body, revision, stored) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT (owner, agent, path) DO NOTHING",
-                    args![self.owner, self.agent, path, body, next],
+                    args![self.owner, self.agent, path, body, next.revision, mark],
                 )?,
             };
             if changed > 0 {
                 return Ok((true, None));
             }
-            let sql = "SELECT body, revision FROM agent_files WHERE owner = ?1 AND agent = ?2 AND path = ?3";
-            let row = conn.row(sql, args![self.owner, self.agent, path])?;
-            Ok((false, row.map(|row| Ok::<Known, database::Error>(Known { body: row.get(0)?, revision: row.get(1)? })).transpose()?))
+            let row = conn.row(ROW, args![self.owner, self.agent, path])?;
+            Ok((false, row.map(|row| Row::of(&row, 0)).transpose()?))
         });
         swapped.map_err(|error| error.to_string())
     }
@@ -362,7 +464,7 @@ mod tests {
 
         let folder = folders.open("ana", "reviewer").expect("opened");
         let dir = folder.dir().to_path_buf();
-        std::fs::write(dir.join("big.md"), "x".repeat(usize::try_from(FILE_AT_MOST).expect("size") + 1)).expect("write");
+        std::fs::write(dir.join("big.md"), "x".repeat(usize::try_from(Limits::INLINE.file).expect("size") + 1)).expect("write");
         std::fs::remove_file(dir.join("gone.md")).expect("removed");
         for (name, mode) in [("unreadable.md", 0o000), ("shut", 0o000)] {
             std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(mode)).expect("mode");
@@ -379,6 +481,92 @@ mod tests {
         assert!(!again.dir().join("gone.md").exists(), "a file that is gone is forgotten");
         let _ = std::fs::set_permissions(dir.join("shut"), std::fs::Permissions::from_mode(0o700));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn a_big_file_goes_to_the_storage_and_comes_back_on_another_server(place: &Place) {
+        let storage = objects::testing::Place::start();
+        let dirs = [tempfile::tempdir().expect("one"), tempfile::tempdir().expect("two")];
+        let limits = Limits { inline: 1024, file: 64 * 1024, folder: 100 * 1024 };
+        let server = |at: usize, limits: Limits| {
+            let objects = objects::Objects::remote(dirs[at].path(), storage.remote(""));
+            DbFolders::with(&Shared::on(place.open(), Path::new("/srv")), BigFiles::at(objects, limits))
+        };
+        let kept_bytes = || {
+            let sql = "SELECT COALESCE(MAX(LENGTH(body)), 0) FROM agent_files";
+            place.open().read(|conn| conn.one::<i64>(sql, &[])).ok().flatten()
+        };
+        let (one, two) = (server(0, limits), server(1, limits));
+        let line = |text: &str| format!("{text}\n{}\n", "x".repeat(4096));
+        let first = one.open("ana", "reviewer").expect("opened");
+        std::fs::write(first.dir().join("big.md"), line("base")).expect("write");
+        std::fs::write(first.dir().join("huge.md"), "h".repeat(65 * 1024)).expect("write");
+        drop(first);
+        assert_eq!((kept_bytes(), storage.keys().len()), (Some(0), 1), "only over the limit of one file is left");
+
+        let (a, b) = (one.open("ana", "reviewer").expect("a"), two.open("ana", "reviewer").expect("b"));
+        assert_eq!(read(&b, "big.md"), line("base"));
+        assert!(read(&two.open("bia", "reviewer").expect("another"), "big.md").is_empty());
+        std::fs::write(a.dir().join("big.md"), line("base") + "from a\n").expect("write");
+        std::fs::write(b.dir().join("big.md"), line("base") + "from b\n").expect("write");
+        drop(a);
+        drop(b);
+        let again = one.open("ana", "reviewer").expect("again");
+        assert_eq!(read(&again, "big.md"), line("base") + "from a\nfrom b\n");
+        assert_eq!(storage.keys().len(), 1, "past versions go");
+        for at in 0..3 {
+            std::fs::write(again.dir().join(format!("more{at}.md")), "m".repeat(40 * 1024)).expect("write");
+        }
+        drop(again);
+        assert_eq!(storage.keys().len(), 3, "a folder has its limit too");
+
+        let small = one.open("ana", "reviewer").expect("small");
+        std::fs::write(small.dir().join("big.md"), "short\n").expect("write");
+        for at in 0..3 {
+            let _ = std::fs::remove_file(small.dir().join(format!("more{at}.md")));
+        }
+        drop(small);
+        assert_eq!((storage.keys().len(), kept_bytes()), (0, Some(6)), "back in the rows, and nothing is left behind");
+    }
+
+    #[test]
+    fn a_big_file_that_the_storage_refuses_or_changed_is_not_lost() {
+        let place = Place::file();
+        let storage = objects::testing::Place::start();
+        let dir = tempfile::tempdir().expect("dir");
+        let limits = Limits { inline: 16, file: 64 * 1024, folder: 64 * 1024 };
+        let objects = objects::Objects::remote(dir.path(), storage.remote(""));
+        let folders = DbFolders::with(&Shared::on(place.open(), Path::new("/srv")), BigFiles::at(objects.clone(), limits));
+        let first = folders.open("ana", "reviewer").expect("opened");
+        std::fs::write(first.dir().join("big.md"), "what was learned first\n").expect("write");
+        drop(first);
+        let second = folders.open("ana", "reviewer").expect("opened");
+        std::fs::write(second.dir().join("big.md"), "what was learned after\n").expect("write");
+        storage.refuse(&[500; 8]);
+        drop(second);
+        storage.refuse(&[]);
+        assert_eq!(read(&folders.open("ana", "reviewer").expect("opened"), "big.md"), "what was learned first\n");
+
+        let older = "UPDATE agent_files SET body = ?1, revision = 'older'";
+        place.open().write(|conn| conn.execute(older, args![b"by an older server\n".as_slice()])).expect("older");
+        assert_eq!(read(&folders.open("ana", "reviewer").expect("opened"), "big.md"), "by an older server\n");
+
+        let third = folders.open("ana", "reviewer").expect("opened");
+        std::fs::write(third.dir().join("big.md"), "what was learned last of all\n").expect("write");
+        drop(third);
+        let place_of = folder_of("ana", "reviewer");
+        let key = objects::Key::of(super::super::big_files::SPACE, &[&place_of, "orphan"]).expect("key");
+        objects.now().put(&key, b"x".to_vec(), objects::Put::of("text/plain")).expect("orphan");
+        storage.date_everything("Thu, 01 Jan 2026 00:00:00 GMT");
+        drop(folders.open("ana", "reviewer").expect("opened"));
+        assert!(!storage.keys().iter().any(|kept| kept.ends_with("orphan")), "{:?}", storage.keys());
+        storage.corrupt();
+        let last = folders.open("ana", "reviewer").expect("opened");
+        assert_eq!(read(&last, "big.md"), "", "a changed file is never given");
+    }
+
+    #[test]
+    fn stored() {
+        a_big_file_goes_to_the_storage_and_comes_back_on_another_server(&Place::file());
     }
 
     #[cfg(unix)]
@@ -408,6 +596,7 @@ mod tests {
 
     on_postgres!(
         learned_on_postgres => what_an_agent_learns_is_read_on_another_server_by_the_same_person,
+        stored_on_postgres => a_big_file_goes_to_the_storage_and_comes_back_on_another_server,
         both_learned_on_postgres => two_runs_at_once_keep_what_both_learned,
     );
 }

@@ -2,10 +2,8 @@ use std::path::{Path, PathBuf};
 
 use domain::principal::Principal;
 use store::Application;
-use store::ownership::APPLICATION;
 
 use crate::error::{ApiError, ApiResult, said};
-use crate::scope;
 use crate::state::Shared;
 
 const SCRATCH_LETTERS: usize = 24;
@@ -41,19 +39,8 @@ pub fn folder(given: &str) -> ApiResult<Places> {
     if found.is_dir() { Ok((found, Vec::new(), Vec::new())) } else { Err(no_folder()) }
 }
 
-fn visible(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
-    let mut found = Vec::new();
-    for application in shared.backend.store.applications()? {
-        let owner = shared.backend.store.owner_of(APPLICATION, &application.id)?;
-        if !scope::shared_mode() || scope::may_see(shared, person, &owner)? {
-            found.push(application);
-        }
-    }
-    Ok(found)
-}
-
 pub fn application(shared: &Shared, person: &Principal, wanted: &str) -> ApiResult<Application> {
-    let known = visible(shared, person)?;
+    let known = crate::applications::visible(shared, person)?;
     if let Some(found) = known.iter().find(|application| application.id == wanted) {
         return Ok(found.clone());
     }

@@ -32,7 +32,7 @@ pub fn holds(data: &Path, owner: &str, folder: &Path) -> bool {
 }
 
 pub fn only_over(scheme: &str) {
-    platform::git::only_over(scheme);
+    platform::git::only_over(scheme, workspaces::lazily);
 }
 
 pub fn allowed(data: &Path, owner: &str, folder: &Path) -> bool {

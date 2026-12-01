@@ -99,3 +99,50 @@ async fn a_project_bound_while_the_item_runs_is_used_by_the_steps_that_start_aft
         world.provider.calls.lock().expect("lock").iter().find(|(name, _, _)| name == "desk.create_issue").cloned();
     assert_eq!(created.map(|(_, args, _)| args["project"].clone()), Some(json!("XP")));
 }
+
+const WHEREABOUTS: &str = r#"
+import { workflow } from "sdk";
+export default workflow({
+  name: "whereabouts",
+  async run(ctx) {
+    const ran = await ctx.exec("pwd; cat README 2>/dev/null");
+    const mine = await ctx.agent("worker", "look");
+    const still = await ctx.agent("worker", "look in place", { inPlace: true });
+    return { at: ran.stdout, mine: mine.text, still: still.text };
+  },
+});
+"#;
+
+async fn whereabouts(kernel: &Handle, owner: &str) -> (String, String) {
+    let git = json!({ "": { "head": "same/branch" } });
+    let input = json!({ "title": "x", "creator": owner, "git": git });
+    let id = kernel.create_item("whereabouts", input).expect("item");
+    let item = ended(kernel, &id).await;
+    (output(&item)["at"].as_str().unwrap_or_default().to_owned(), id.to_string())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_several_people_an_item_without_an_application_works_in_a_place_of_its_own_person() {
+    brand::tenants::force(true);
+    let mut world = World::new();
+    world.workflow("whereabouts", WHEREABOUTS);
+    world.init_git();
+    let kernel = world.start().await;
+    let (ana, of_ana) = whereabouts(&kernel, "ana").await;
+    let (again, _) = whereabouts(&kernel, "ana").await;
+    let (bia, _) = whereabouts(&kernel, "bia").await;
+    assert!(!ana.contains("oi"), "the launch folder was brought: {ana}");
+    assert_eq!(ana, again, "the same branch of the same person");
+    assert_ne!(ana, bia, "another person never enters it by naming the same branch");
+    let data = world.dir.path().join("data").canonicalize().expect("data");
+    let launch = world.repo().canonicalize().expect("repo");
+    for request in world.engine.requests() {
+        let cwd = request.session.cwd.canonicalize().unwrap_or(request.session.cwd);
+        assert!(cwd.starts_with(&data) && cwd != data && !cwd.starts_with(&launch), "{}", cwd.display());
+    }
+    let scratch = data.join("scratch").join(&of_ana);
+    assert!(world.engine.requests().iter().any(|request| request.session.cwd.ends_with(format!("scratch/{of_ana}"))));
+    assert!(scratch.is_dir());
+    let secrets = kernel.shared.home(&json!({ "title": "x" }));
+    assert_eq!(secrets, None, "the launch folder is nobody's home");
+}

@@ -14,6 +14,14 @@ pub fn load(gate: &Scope, redactor: &Redactor) -> Vec<Memory> {
     load_in(gate.cwd(), redactor)
 }
 
+fn own(project: &Path, file: &Path) -> bool {
+    if !brand::tenants::several() {
+        return true;
+    }
+    let real = |path: &Path| path.canonicalize().ok();
+    real(project).zip(real(file)).is_some_and(|(project, file)| file.starts_with(project) && file.is_file())
+}
+
 pub fn load_in(project: &Path, redactor: &Redactor) -> Vec<Memory> {
     if !on(flags::TEAM_MEMORY.get()) {
         return Vec::new();
@@ -23,7 +31,7 @@ pub fn load_in(project: &Path, redactor: &Redactor) -> Vec<Memory> {
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md") && own(project, path))
         .collect();
     files.sort();
     files
@@ -76,5 +84,23 @@ mod tests {
             (MemoryKind::Procedural, "Run make check before pushing.")
         );
         assert_eq!(loaded[0].touches, ["ci"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_several_people_a_shared_memory_is_read_only_inside_the_project() {
+        brand::tenants::force(true);
+        let (project, other) = (tempfile::tempdir().expect("project"), tempfile::tempdir().expect("other"));
+        std::fs::create_dir_all(folder(project.path())).expect("folder");
+        std::fs::write(other.path().join("secret.md"), "what another person keeps").expect("secret");
+        std::fs::write(folder(project.path()).join("own.md"), "ours").expect("own");
+        std::os::unix::fs::symlink(other.path().join("secret.md"), folder(project.path()).join("x.md")).expect("link");
+        let texts = |project: &Path| -> Vec<String> {
+            load_in(project, &Redactor::default()).into_iter().map(|memory| memory.text).collect()
+        };
+        assert_eq!(texts(project.path()), ["ours"]);
+        std::fs::remove_dir_all(folder(project.path())).expect("removed");
+        std::os::unix::fs::symlink(other.path(), folder(project.path())).expect("linked folder");
+        assert!(texts(project.path()).is_empty());
     }
 }

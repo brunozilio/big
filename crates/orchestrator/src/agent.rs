@@ -128,7 +128,7 @@ pub async fn worktree(shared: &Arc<Shared>, mut checkout: Checkout, at: At<'_>) 
         let folder = folder.display().to_string();
         return Err(Failure::Class(ErrorClass::Transient, crate::texts::no_folder(language, &checkout.name, &folder)));
     }
-    let folder = repos::folder(at.branch, &checkout.id);
+    let folder = repos::folder_of(&crate::owners::of(&shared.store, at.item), at.branch, &checkout.id);
     let branch = at.branch.to_owned();
     if shared.config.servers.is_none() {
         let (data, repo, named) = (shared.config.data.clone(), checkout.directory.clone(), branch.clone());

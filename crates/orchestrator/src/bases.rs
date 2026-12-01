@@ -65,14 +65,14 @@ fn created(repo: &Path, base: &str, from: &str) -> std::io::Result<()> {
     git::attempt(repo, &["check-ref-format", "--branch", base])?;
     let remote = git::origin(repo).is_some();
     if remote {
-        git::run(repo, &["fetch", "--quiet", "origin"]);
+        let _ = git::fetching(repo, &["fetch", "--quiet", "origin"]);
     }
     if !git::exists(repo, &format!("refs/heads/{base}")) {
         let start = start_of(repo, from, remote)?;
         git::attempt(repo, &["branch", "--no-track", base, &start])?;
     }
     if remote && !git::exists(repo, &format!("refs/remotes/origin/{base}")) {
-        git::attempt(repo, &["push", "--quiet", "origin", &format!("refs/heads/{base}:refs/heads/{base}")])?;
+        git::pushing(repo, &["push", "--quiet", "origin", &format!("refs/heads/{base}:refs/heads/{base}")])?;
     }
     Ok(())
 }

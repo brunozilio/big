@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -332,14 +332,18 @@ impl Shared {
         .abort_handle()
     }
 
+    pub fn fallback(&self) -> Option<&Path> {
+        self.config.repo.as_deref().filter(|_| !crate::area::enforced())
+    }
+
     pub fn checkouts(&self, item: &WorkItem) -> Vec<Checkout> {
         let live = crate::application::live(&self.store, &item.input);
-        let found = repos::of_input(&live, self.config.repo.as_deref());
+        let found = repos::of_input(&live, self.fallback());
         crate::places::repository::located(self, &item.input, found)
     }
 
     pub fn home(&self, input: &Value) -> Option<PathBuf> {
-        let found = repos::of_input(&crate::application::live(&self.store, input), self.config.repo.as_deref());
+        let found = repos::of_input(&crate::application::live(&self.store, input), self.fallback());
         crate::places::repository::located(self, input, found).into_iter().next().and_then(|first| first.directory)
     }
 

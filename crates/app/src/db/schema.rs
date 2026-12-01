@@ -170,8 +170,10 @@ CREATE TABLE learned_edits (
 );
 ";
 
+const STORED_FILES: &str = "ALTER TABLE agent_files ADD COLUMN stored TEXT NOT NULL DEFAULT '';";
+
 pub(super) const MIGRATIONS: &[&str] =
-    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE, SAID_AND_LEARNED];
+    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE, SAID_AND_LEARNED, STORED_FILES];
 
 const READABLE_FROM: usize = 5;
 
@@ -183,7 +185,7 @@ mod tests {
 
     const PUBLISHED: &[u64] = &[
         0x3952_518d_4f81_a884, 0x0f5b_9087_3602_8deb, 0xfe2c_403d_c259_e9fd, 0xc7c2_aca4_fed1_220d,
-        0x6a9d_b803_3051_24a6, 0x5ab2_cffa_5b99_7020,
+        0x6a9d_b803_3051_24a6, 0x5ab2_cffa_5b99_7020, 0x582f_8828_0911_2501,
     ];
 
     #[test]

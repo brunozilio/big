@@ -51,15 +51,19 @@ type Setting = (String, String);
 pub struct Drivers {
     drivers: BTreeSet<Driver>,
     programs: Vec<Setting>,
+    reach: Vec<Setting>,
     unread: bool,
 }
 
 impl Drivers {
     pub fn of(cwd: &Path) -> Drivers {
         match scanned(cwd) {
-            Some(entries) => {
-                Drivers { drivers: drivers_in(&names(&entries)), programs: programs_in(&entries), unread: false }
-            }
+            Some(entries) => Drivers {
+                drivers: drivers_in(&names(&entries)),
+                programs: programs_in(&entries),
+                reach: lazily(cwd, &entries),
+                unread: false,
+            },
             None => Drivers { unread: true, ..Drivers::default() },
         }
     }
@@ -70,14 +74,52 @@ impl Drivers {
 }
 
 static NARROWED: OnceLock<Vec<Setting>> = OnceLock::new();
+static LAZILY: OnceLock<Lazily> = OnceLock::new();
 
-pub fn only_over(scheme: &str) {
+pub type Lazily = fn(&Path) -> Option<Vec<(String, String)>>;
+
+const FETCHED_FROM: &str = "origin";
+
+pub fn only_over(scheme: &str, lazily: Lazily) {
+    let _ = LAZILY.set(lazily);
     let settings = [
         ("protocol.allow".to_owned(), "never".to_owned()),
         (format!("protocol.{scheme}.allow"), "always".to_owned()),
         ("http.followRedirects".to_owned(), "false".to_owned()),
     ];
     let _ = NARROWED.set(settings.into());
+}
+
+fn closed() -> Vec<Setting> {
+    let allows = NARROWED.get().into_iter().flatten().filter(|(key, _)| key.ends_with(".allow"));
+    allows.map(|(key, _)| (key.clone(), "never".to_owned())).collect()
+}
+
+fn promised(entry: &Entry) -> Option<&str> {
+    if entry.key == "extensions.partialclone" {
+        return Some(&entry.value);
+    }
+    let (name, last) = entry.key.strip_prefix("remote.")?.rsplit_once('.')?;
+    matches!(last, "promisor" | "partialclonefilter").then_some(name)
+}
+
+fn astray(entry: &Entry) -> bool {
+    entry.own() && (entry.key.ends_with(".proxy") || promised(entry).is_some_and(|name| name != FETCHED_FROM))
+}
+
+fn lazily(cwd: &Path, entries: &[Entry]) -> Vec<Setting> {
+    let Some(reach) = LAZILY.get() else { return Vec::new() };
+    if entries.iter().any(astray) {
+        return closed();
+    }
+    if !entries.iter().any(|entry| promised(entry).is_some()) {
+        return Vec::new();
+    }
+    reach(cwd).unwrap_or_else(closed)
+}
+
+pub fn goes_astray(cwd: &Path) -> bool {
+    scanned(cwd).is_none_or(|entries| entries.iter().any(astray))
 }
 
 pub const HELPER_COMMAND: &str = "git-credential";
@@ -103,6 +145,7 @@ pub fn command_without(cwd: &Path, drivers: &Drivers) -> Command {
         drivers.drivers.iter().filter(|driver| driver.section != "diff").flat_map(emptied).collect();
     settings.extend(drivers.programs.iter().cloned());
     settings.extend(NARROWED.get().into_iter().flatten().cloned());
+    settings.extend(drivers.reach.iter().cloned());
     if drivers.unread {
         command.env(COUNT, UNREADABLE);
     } else if !settings.is_empty() {
@@ -184,7 +227,7 @@ fn hardened(cwd: &Path) -> Command {
     command
 }
 
-const NAMES_A_PROGRAM: &str = r"^(filter\..*\.(clean|smudge|process)|diff\..*\.(textconv|command)|diff\.external|gpg\.(ssh\.|x509\.)?program|gpg\.ssh\.defaultkeycommand|core\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\.(.*\.)?helper|remote\..*\.(uploadpack|receivepack|vcs)|merge\..*\.driver|gc\.recentobjectshook)$";
+const NAMES_A_PROGRAM: &str = r"^(filter\..*\.(clean|smudge|process)|diff\..*\.(textconv|command)|diff\.external|gpg\.(ssh\.|x509\.)?program|gpg\.ssh\.defaultkeycommand|core\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\.(.*\.)?helper|remote\..*\.(uploadpack|receivepack|vcs|promisor|partialclonefilter|proxy)|extensions\.partialclone|http\.(.*\.)?proxy|merge\..*\.driver|gc\.recentobjectshook)$";
 
 struct Entry {
     scope: String,

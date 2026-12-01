@@ -139,7 +139,11 @@ fn copied(part: &Part, place: &Place<'_>, folder: &Path, remote: &str) -> Result
     let git = Git::at(folder);
     let passing = crate::lending::Passing::of(&git, place.helper)?;
     args.extend(passing.args());
-    args.extend(["clone", "--quiet", "--no-checkout", "--filter=blob:none", "--", remote, "."].map(str::to_owned));
+    args.extend(["clone", "--quiet", "--no-checkout"].map(str::to_owned));
+    if crate::clone::may_be_partial() {
+        args.push("--filter=blob:none".to_owned());
+    }
+    args.extend(["--", remote, "."].map(str::to_owned));
     git.text(&args)?;
     drop(passing);
     crate::lend(folder, place.helper)?;

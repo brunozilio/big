@@ -128,11 +128,47 @@ pub(crate) fn route(remote: &str) -> Result<Vec<String>> {
     if reachable(remote) { Ok(Vec::new()) } else { Err(refused(remote)) }
 }
 
+fn astray() -> Problem {
+    Problem::Refused("the repository fetches from somewhere other than its origin".into())
+}
+
+fn routes(git: &Git, asked: &[&str]) -> Result<Vec<String>> {
+    let listed = git.maybe(asked).unwrap_or_default();
+    let mut routes = Vec::new();
+    for remote in listed.lines() {
+        routes.extend(route(remote)?);
+    }
+    if routes.is_empty() { Err(refused(&listed)) } else { Ok(routes) }
+}
+
 pub(crate) fn route_of(git: &Git) -> Result<Vec<String>> {
     if !brand::tenants::several() {
         return Ok(Vec::new());
     }
-    route(&git.maybe(&["remote", "get-url", "origin"]).unwrap_or_default())
+    if platform::git::goes_astray(git.dir()) {
+        return Err(astray());
+    }
+    routes(git, &["remote", "get-url", "--all", "origin"])
+}
+
+pub fn reaching(folder: &Path) -> Result<Vec<String>> {
+    route_of(&Git::at(folder))
+}
+
+pub fn pushing(folder: &Path) -> Result<Vec<String>> {
+    if !brand::tenants::several() {
+        return Ok(Vec::new());
+    }
+    let git = Git::at(folder);
+    let mut routes = route_of(&git)?;
+    routes.extend(self::routes(&git, &["remote", "get-url", "--push", "--all", "origin"])?);
+    Ok(routes)
+}
+
+pub fn lazily(folder: &Path) -> Option<Vec<(String, String)>> {
+    let route = routes(&Git::of_shadow(folder), &["remote", "get-url", "--all", "origin"]).ok()?;
+    let settings = route.into_iter().filter(|word| word != "-c");
+    Some(settings.filter_map(|one| one.split_once('=').map(|(key, value)| (key.to_owned(), value.to_owned()))).collect())
 }
 
 fn scp(remote: &str) -> bool {
@@ -188,6 +224,26 @@ mod tests {
         assert!(route_of(&git).is_ok());
         git.text(&["config", "url.https://169.254.169.254/.insteadOf", "https://1.1.1.1/"]).expect("rewritten");
         assert!(route_of(&git).is_err());
+        assert_eq!(lazily(base.path()), None);
+        git.text(&["config", "--unset-all", "url.https://169.254.169.254/.insteadOf"]).expect("plain");
+        assert!(route_of(&git).is_ok() && lazily(base.path()).is_some_and(|settings| !settings.is_empty()));
+        for (key, value) in [
+            ("remote.other.promisor", "true"),
+            ("remote.https://169.254.169.254/x.partialCloneFilter", "blob:none"),
+            ("extensions.partialClone", "https://169.254.169.254/x"),
+            ("http.proxy", "http://169.254.169.254"),
+            ("http.https://1.1.1.1/.proxy", "http://169.254.169.254"),
+            ("remote.origin.proxy", "http://169.254.169.254"),
+        ] {
+            git.text(&["config", key, value]).expect("set");
+            assert!(route_of(&git).is_err(), "{key}");
+            git.text(&["config", "--unset-all", key]).expect("unset");
+        }
+        assert!(reaching(base.path()).is_ok() && pushing(base.path()).is_ok());
+        git.text(&["config", "remote.origin.pushurl", "https://169.254.169.254/a"]).expect("pushed elsewhere");
+        assert!(reaching(base.path()).is_ok() && pushing(base.path()).is_err());
+        git.text(&["remote", "remove", "origin"]).expect("removed");
+        assert!(route_of(&git).is_err(), "without an origin nothing is reached");
         assert!(checked("file:///etc").is_err() && route("/srv/a").is_err());
     }
 

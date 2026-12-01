@@ -228,6 +228,8 @@ stream_idle_seconds = "300"
 undeclared_window = "200000"
 parallel_agents = "4"
 mcp_defer_over = "20"
+memory_file_mb = "16"
+memory_folder_mb = "64"
 
 [messages]
 exchange = "40"

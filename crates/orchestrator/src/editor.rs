@@ -15,8 +15,13 @@ pub struct ItemFolders {
     pub folders: Vec<Folder>,
 }
 
-fn place(item: &WorkItem, checkout: &Checkout, data: &Path, current: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
-    let name = repos::folder(&git::head_of(item, &checkout.id), &checkout.id);
+fn place(
+    (item, owner): (&WorkItem, &str),
+    checkout: &Checkout,
+    data: &Path,
+    current: &dyn Fn(&str) -> bool,
+) -> Option<PathBuf> {
+    let name = repos::folder_of(owner, &git::head_of(item, &checkout.id), &checkout.id);
     if !current(&format!("{WORKTREES}/{name}")) {
         return None;
     }
@@ -30,7 +35,7 @@ fn named(checkout: &Checkout, path: &Path) -> String {
 }
 
 pub(crate) fn found(
-    item: &WorkItem,
+    item: (&WorkItem, &str),
     checkouts: &[Checkout],
     data: &Path,
     current: &dyn Fn(&str) -> bool,
@@ -49,7 +54,8 @@ impl Orchestrator {
     pub fn folders(&self, id: &ItemId) -> Result<Option<ItemFolders>> {
         let Some(item) = self.shared.store.item(id)? else { return Ok(None) };
         let data = &self.shared.config.data;
-        let folders = found(&item, &self.shared.checkouts(&item), data, &|name| {
+        let owner = crate::owners::of(&self.shared.store, &item);
+        let folders = found((&item, &owner), &self.shared.checkouts(&item), data, &|name| {
             crate::places::current(&self.shared, name)
         });
         let workspace = data.join("workspaces").join(git::folder_for(item.id.as_str()));
@@ -88,7 +94,7 @@ mod tests {
         let tree = data.path().join("worktrees").join(repos::folder("big/x", "api"));
         std::fs::create_dir_all(&tree).expect("tree");
         let listed = [checkout("api", "api", Some(local.path())), checkout("web", "", Some(local.path()))];
-        let folders = found(&item(), &listed, data.path(), &|_| true);
+        let folders = found((&item(), "ana"), &listed, data.path(), &|_| true);
         let named = local.path().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         assert_eq!(
             folders,
@@ -102,13 +108,13 @@ mod tests {
         let local = tempfile::tempdir().expect("local");
         std::fs::create_dir_all(data.path().join("worktrees").join(repos::folder("big/x", "api"))).expect("tree");
         let listed = [checkout("api", "api", Some(local.path()))];
-        assert!(found(&item(), &listed, data.path(), &|_| false).is_empty());
+        assert!(found((&item(), "ana"), &listed, data.path(), &|_| false).is_empty());
     }
 
     #[test]
     fn a_repository_without_a_folder_is_left_out() {
         let data = tempfile::tempdir().expect("data");
         let listed = [checkout("api", "api", Some(Path::new("/nowhere/at/all"))), checkout("web", "web", None)];
-        assert!(found(&item(), &listed, data.path(), &|_| true).is_empty());
+        assert!(found((&item(), "ana"), &listed, data.path(), &|_| true).is_empty());
     }
 }

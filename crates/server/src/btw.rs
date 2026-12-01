@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
+use domain::principal::Principal;
 use serde_json::{Value, json};
 
 use crate::error::{ApiError, ApiResult, said};
 use crate::state::{Ctx, Shared};
 
-fn folder(shared: &Shared, body: &Value) -> ApiResult<PathBuf> {
+fn folder(shared: &Shared, person: &Principal, body: &Value) -> ApiResult<PathBuf> {
     let id = body["application"].as_str().filter(|id| !id.is_empty());
     let id = id.ok_or_else(|| {
         ApiError::bad(said(
@@ -17,7 +18,7 @@ fn folder(shared: &Shared, body: &Value) -> ApiResult<PathBuf> {
             "Escolha uma aplicação para perguntar.",
         ))
     })?;
-    let application = shared.backend.store.application(id)?;
+    let application = crate::applications::seen(shared, person, id)?;
     let application = application.ok_or_else(|| {
         ApiError::bad(said(
             "That application no longer exists.",
@@ -38,14 +39,14 @@ fn folder(shared: &Shared, body: &Value) -> ApiResult<PathBuf> {
 
 pub async fn ask(
     State(ctx): State<Ctx>,
-    person: axum::Extension<domain::principal::Principal>,
+    person: axum::Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     let text = body["text"].as_str().map(str::trim).filter(|text| !text.is_empty());
     let text = text
         .ok_or_else(|| ApiError::bad(said("Write the question.", "Escribe la pregunta.", "Escreva a pergunta.")))?
         .to_owned();
-    folder(&ctx, &body)?;
+    folder(&ctx, &person, &body)?;
     let within = crate::items::within(body["application"].as_str());
     let workflow = ctx.backend.orchestrator.aside_workflow(&within).ok_or_else(|| {
         ApiError::bad(said(

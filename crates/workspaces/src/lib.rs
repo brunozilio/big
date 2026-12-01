@@ -16,7 +16,7 @@ pub use lending::{lend, loan};
 pub use look::{Limits, Seen, seen};
 pub use manifest::{Excluded, Kind, Manifest, Part};
 pub use problem::{Problem, Result};
-pub use remote::{checked, reachable, same, without_secrets};
+pub use remote::{checked, lazily, pushing, reachable, reaching, same, without_secrets};
 pub use restore::{Place, Restored, catch_up, clear, restore};
 pub use save::{Kept, manifest, save};
 pub use shadow::dir_like;

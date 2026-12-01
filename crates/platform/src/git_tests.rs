@@ -337,6 +337,24 @@ fn a_partial_clone_that_names_no_program_still_fetches_what_it_lacks() {
 }
 
 #[test]
+fn with_several_people_a_lazy_fetch_reaches_only_the_origin_that_was_checked_again() {
+    only_over("file", |cwd| cwd.ends_with("copy").then(Vec::new));
+    let (good, bad, other) =
+        (tempfile::tempdir().expect("good"), tempfile::tempdir().expect("bad"), tempfile::tempdir().expect("other"));
+    let reads = |copy: &Path| run(copy, &["cat-file", "-p", "HEAD:f"]).status.success();
+    let (_, copy) = cloned(good.path());
+    assert!(reads(&copy), "its origin is allowed");
+    let (_, copy) = cloned(bad.path());
+    let moved = bad.path().join("refused");
+    std::fs::rename(&copy, &moved).expect("moved");
+    assert!(!reads(&moved), "its origin is refused");
+    let (source, copy) = cloned(other.path());
+    setup(&copy, &["config", "remote.hidden.url", &format!("file://{}", source.display())]);
+    setup(&copy, &["config", "remote.hidden.promisor", "true"]);
+    assert!(!reads(&copy), "a second place to fetch from was never checked");
+}
+
+#[test]
 fn a_merge_and_a_helper_of_another_transport_run_nothing_the_repository_names() {
     let root = tempfile::tempdir().expect("root");
     let (source, copy) = cloned(root.path());
