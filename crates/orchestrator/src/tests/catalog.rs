@@ -90,6 +90,9 @@ async fn a_wait_on_the_old_name_wakes_on_the_renamed_event() {
     let waiting =
         |item: &WorkItem| item.pending_effects().any(|request| matches!(request.effect, Effect::WaitEvent { .. }));
     until(&kernel, &id, waiting).await;
+    while kernel.shared.waits.lock().expect("waits").is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     let mut moved = super::restart::event("s1", "fake.status.changed", json!({ "to": "Feito" }));
     moved.aliases = vec!["desk.status.changed".into()];
     assert_eq!(kernel.deliver_event(&moved).expect("deliver"), 1);
