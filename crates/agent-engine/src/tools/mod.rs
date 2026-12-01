@@ -17,6 +17,7 @@ pub mod host;
 pub mod hosted;
 pub mod inbox;
 mod install_texts;
+pub mod kept;
 pub mod names;
 mod outside;
 pub mod peers;

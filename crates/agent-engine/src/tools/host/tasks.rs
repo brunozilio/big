@@ -43,7 +43,15 @@ fn me(workspace: &Workspace) -> String {
         .map_or_else(|| domain::team::LEAD.to_owned(), |me| me.name)
 }
 
-fn on_board<R>(workspace: &Workspace, work: impl FnOnce(&mut Board) -> Result<R, String>) -> Result<R, String> {
+fn on_board<R>(workspace: &Workspace, mut work: impl FnMut(&mut Board) -> Result<R, String>) -> Result<R, String> {
+    if let Some(boards) = &workspace.services.boards {
+        let mut outcome = Err("the task list was not reached".to_owned());
+        let changed = boards.0.change(&workspace.session_id, &mut |board| {
+            outcome = work(board);
+            outcome.as_ref().map(|_| ()).map_err(String::clone)
+        });
+        return changed.and(outcome);
+    }
     match shared(workspace) {
         Some(path) => Document::at(path).try_update(work).map_err(|error| error.to_string())?,
         None => work(kept_here().locked().entry(workspace.session_id.clone()).or_default()),
@@ -90,7 +98,7 @@ fn update(workspace: &Workspace, arguments: &Value) -> Result<Value, String> {
     }
     let change = Change { status, description: asked.description, blocked_by: asked.blocked_by, owner: asked.owner };
     let by = me(workspace);
-    let (task, assigned) = on_board(workspace, |board| board.update(&asked.task_id, change, &by))?;
+    let (task, assigned) = on_board(workspace, |board| board.update(&asked.task_id, change.clone(), &by))?;
     if let Some(assigned) = assigned {
         told(workspace, assigned, &by);
     }

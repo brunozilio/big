@@ -14,6 +14,8 @@ pub struct Setup {
     pub worktree_root: Option<PathBuf>,
     pub context: Option<crate::brief::Brief>,
     pub base_commit: Option<String>,
+    #[serde(skip)]
+    pub kept_folder: Option<crate::tools::kept::HeldFolder>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeState {
@@ -95,6 +97,37 @@ fn owner_folder() -> Result<String, String> {
     Ok(format!("{:x}", Sha256::digest(tag.as_bytes())))
 }
 
+type MemoryFolder = (PathBuf, Option<crate::tools::kept::HeldFolder>);
+
+pub fn agent_key(name: &str) -> String {
+    format!("{}-{:x}", name.replace(':', "--"), Sha256::digest(name.as_bytes()))
+}
+
+fn memory_folder(
+    scope: &str,
+    name: &str,
+    project: &std::path::Path,
+    workspace: &Workspace,
+) -> Result<MemoryFolder, String> {
+    if let Some(folders) = workspace.services.folders.as_ref().filter(|_| scope == "user") {
+        let owner = workspace.owner.as_deref().unwrap_or(domain::principal::LOCAL_USER);
+        let held = folders.0.open(owner, &agent_key(name))?;
+        return Ok((held.dir().to_path_buf(), Some(crate::tools::kept::HeldFolder(held))));
+    }
+    let base = match scope {
+        "user" => {
+            workspace.home.as_deref().ok_or("user home unavailable")?.join(concat!(brand::dir!(), "/agent-memory"))
+        }
+        "project" => project.join(concat!(brand::dir!(), "/agent-memory")),
+        "local" => project.join(concat!(brand::dir!(), "/agent-memory-local")),
+        _ => return Err("invalid memory scope".into()),
+    };
+    let dir = base.join(owner_folder()?).join(agent_key(name));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    platform::make_private_dir(&dir).map_err(|e| e.to_string())?;
+    Ok((dir, None))
+}
+
 fn prepare_as(config: &AgentConfig, name: &str, workspace: &Workspace) -> Result<Setup, String> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "_-:".contains(c)) {
         return Err("agent name must be a filesystem-safe name".into());
@@ -102,18 +135,8 @@ fn prepare_as(config: &AgentConfig, name: &str, workspace: &Workspace) -> Result
     let mut setup = Setup { cwd: workspace.cwd.clone(), ..Default::default() };
     let project = workspace.cwd.ancestors().find(|path| path.join(".git").exists()).unwrap_or(&workspace.cwd);
     if let Some(scope) = &config.memory {
-        let base = match scope.as_str() {
-            "user" => {
-                workspace.home.as_deref().ok_or("user home unavailable")?.join(concat!(brand::dir!(), "/agent-memory"))
-            }
-            "project" => project.join(concat!(brand::dir!(), "/agent-memory")),
-            "local" => project.join(concat!(brand::dir!(), "/agent-memory-local")),
-            _ => return Err("invalid memory scope".into()),
-        };
-        let name_key = format!("{}-{:x}", name.replace(':', "--"), Sha256::digest(name.as_bytes()));
-        let dir = base.join(owner_folder()?).join(name_key);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        platform::make_private_dir(&dir).map_err(|e| e.to_string())?;
+        let (dir, held) = memory_folder(scope, name, project, workspace)?;
+        setup.kept_folder = held;
         let mut bytes = Vec::new();
         let mut options = std::fs::OpenOptions::new();
         options.read(true);

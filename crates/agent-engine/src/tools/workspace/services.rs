@@ -13,6 +13,8 @@ pub struct Services {
     pub artifacts: Option<std::path::PathBuf>,
     pub pointers: Option<ContextPointers>,
     pub history: Option<crate::history::HostHistory>,
+    pub boards: Option<crate::tools::kept::HostBoards>,
+    pub folders: Option<crate::tools::kept::HostFolders>,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
 }
 

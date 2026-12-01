@@ -29,6 +29,9 @@ impl Agent<'_> {
                 "Only the lead starts teammates; ask the lead (SendMessage to team-lead) if you need help.".into()
             );
         }
+        if self.workspace.services.boards.is_some() {
+            return Err("Teammates do not run on a server that keeps its state in a shared database; use a sub-agent.".into());
+        }
         let prompt = input["prompt"].as_str().map(str::trim).filter(|prompt| !prompt.is_empty());
         let prompt = prompt.ok_or("Missing required parameter `prompt`: the teammate's task.")?;
         let kind = input["subagent_type"].as_str().unwrap_or("general-purpose");

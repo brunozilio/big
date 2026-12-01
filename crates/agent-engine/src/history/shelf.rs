@@ -45,6 +45,12 @@ struct Stored {
     updated_ms: u64,
 }
 
+impl std::fmt::Debug for Shelf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shelf").field("kept", &self.kept).finish_non_exhaustive()
+    }
+}
+
 fn session_id(name: &str) -> Option<(&str, bool)> {
     let (stem, log) = if let Some(stem) = name.strip_suffix(TRACE) {
         (stem, true)

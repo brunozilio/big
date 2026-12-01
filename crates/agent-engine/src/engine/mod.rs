@@ -49,6 +49,8 @@ pub struct Engine {
     plugins: crate::plugins::Host,
     pointers: Option<crate::tools::ContextPointers>,
     history: Option<crate::history::HostHistory>,
+    boards: Option<crate::tools::kept::HostBoards>,
+    folders: Option<crate::tools::kept::HostFolders>,
     launch: crate::tools::Launch,
     live: Arc<live::LiveSessions>,
     runtime: Result<tokio::runtime::Handle, String>,
@@ -71,6 +73,8 @@ impl Engine {
             plugins: crate::plugins::Host::default(),
             pointers: None,
             history: None,
+            boards: None,
+            folders: None,
             launch: crate::tools::Launch::default(),
             live: Arc::default(),
             runtime: task::runtime().map_err(|error| error.to_string()),
@@ -99,6 +103,20 @@ impl Engine {
     }
 }
 
+impl Engine {
+    #[must_use]
+    pub fn with_boards(mut self, boards: Arc<dyn crate::tools::kept::Boards>) -> Self {
+        self.boards = Some(crate::tools::kept::HostBoards(boards));
+        self
+    }
+
+    #[must_use]
+    pub fn with_folders(mut self, folders: Arc<dyn crate::tools::kept::AgentFolders>) -> Self {
+        self.folders = Some(crate::tools::kept::HostFolders(folders));
+        self
+    }
+}
+
 impl AgentEngine for Engine {
     fn models(&self) -> Vec<ModelOption> {
         Vec::new()
@@ -114,6 +132,8 @@ impl AgentEngine for Engine {
         workspace.services.launch = self.launch.clone();
         workspace.services.pointers.clone_from(&self.pointers);
         workspace.services.history = self.history.as_ref().map(|history| history.read_by(request));
+        workspace.services.boards.clone_from(&self.boards);
+        workspace.services.folders.clone_from(&self.folders);
         workspace.services.ledger.clone_from(&request.host.ledger);
         let control = Arc::new(
             Control::new(request.policy.permission, workspace.stop.clone()).reviewed_by(request.policy.reviewer),
