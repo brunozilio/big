@@ -97,7 +97,7 @@ export function send(ctx, request: Request): Response {
 export function checked(answer: Response, nowSecond: number = Math.floor(Date.now() / 1000)): Response {
   const kind = classify(answer.status, answer.headers, nowSecond);
   if (kind === undefined) return answer;
-  const body = [...answer.body].slice(0, 500).join("");
+  const body = [...answer.body.slice(0, 1000)].slice(0, 500).join("");
   throw new ActionError(kind, `the service answered ${answer.status}: ${body}`, retryAfterMs(answer.headers, nowSecond));
 }
 

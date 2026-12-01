@@ -14,6 +14,7 @@ pub fn wrapper(entry: &str) -> String {
         r#"import * as provider from {quoted};
 const found = (name) => name.split(".").reduce((value, key) => (value == null ? undefined : value[key]), provider);
 const classed = (error) => {{
+  if (error === null) return {{ class: {{ kind: "permanent" }}, message: "the connector ran out of memory" }};
   if (error && typeof error === "object" && error.class) return {{ class: error.class, message: String(error.message ?? "") }};
   const message = String(error?.message ?? error);
   try {{ const parsed = JSON.parse(message); if (parsed && parsed.class) return parsed; }} catch (_) {{}}

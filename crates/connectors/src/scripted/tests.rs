@@ -71,6 +71,34 @@ async fn an_error_thrown_by_the_script_keeps_its_class() {
     let _ = HttpResponse::new(200, "");
 }
 
+const HEAVY: &str = r#"import { fetchJson, ActionError } from "sdk/connectors/index.ts";
+import { looks, object, read } from "sdk/connectors/contracts.ts";
+export function provider() {
+  const keeps = object([]);
+  return { schema_version: 2, name: "Heavy", capabilities: ["notes"], auth: { kind: "token", fields: [] },
+    actions: [read("notes.get", object([]), keeps, looks()), read("notes.hold", object([]), keeps, looks())] };
+}
+export function call({ action }, ctx) {
+  if (action === "notes.get") return fetchJson(ctx, { method: "GET", url: "https://heavy.test/page" });
+  const held = [];
+  for (;;) held.push(new Array(100000).fill(held.length));
+}
+"#;
+
+#[tokio::test]
+async fn a_huge_error_page_is_told_by_its_start_and_running_out_of_memory_is_said() {
+    let (_folder, provider) = installed("heavy", HEAVY);
+    let provider = provider.unwrap_or_else(|error| panic!("{error}"));
+    let page = "<p>página</p>".repeat(150_000);
+    let http = FakeHttp::new().once(Method::Get, "/page", 404, &page);
+    let refused = provider.call(&http, &creds("at", json!({})), "notes.get", &json!({}), "k").await;
+    let told = refused.map_err(|error| error.message).err().unwrap_or_default();
+    assert!(told.starts_with("the service answered 404: <p>página</p>") && told.len() < 2000, "{told}");
+    let refused = provider.call(&http, &creds("at", json!({})), "notes.hold", &json!({}), "k").await;
+    let told = refused.map_err(|error| error.message).err().unwrap_or_default();
+    assert!(told.to_lowercase().contains("memory"), "{told}");
+}
+
 #[test]
 fn the_presentation_runs_the_script_once_per_language() {
     let (_folder, provider) = installed("spoken", SPOKEN);
