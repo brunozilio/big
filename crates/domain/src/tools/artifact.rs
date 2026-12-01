@@ -27,6 +27,22 @@ pub struct Artifact {
     pub source: String,
     pub published_at: i64,
     pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+impl Artifact {
+    pub fn kept_at(&self) -> Vec<&str> {
+        let revision = self.revision.as_deref().filter(|revision| !revision.is_empty());
+        std::iter::once(self.id.as_str()).chain(revision).chain(std::iter::once(self.name.as_str())).collect()
+    }
+
+    #[must_use]
+    pub fn shown(self) -> Artifact {
+        Artifact { revision: None, owner: None, ..self }
+    }
 }
 
 const TYPES: [(&str, Kind, &str); 13] = [

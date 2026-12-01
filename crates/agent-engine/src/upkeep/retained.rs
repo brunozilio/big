@@ -55,7 +55,7 @@ pub fn records(history: &[Message]) -> String {
 pub fn save_transcript(history: &[Message], dir: &Path) -> Option<PathBuf> {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let path = dir.join(format!("transcript-{at}.txt"));
-    let saved = crate::tools::persisted::write_private(dir, &path, &records(history));
+    let saved = crate::tools::persisted::write_kept(objects::installed().as_ref(), dir, &path, &records(history));
     match saved {
         Ok(()) => Some(path),
         Err(error) => {

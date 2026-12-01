@@ -1,7 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::tools::artifact::{self, Artifact, Kind};
+use objects::{Key, Objects, Put};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -16,10 +17,11 @@ pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, S
     }
 }
 
-fn shelf(reach: &Reach<'_>) -> Result<PathBuf, String> {
-    let kept = reach.workspace.services.artifacts.clone();
-    let found =
-        kept.or_else(|| platform::data_dir(brand::NAME, brand::COMMAND).map(|data| data.join(artifact::FOLDER)));
+const SUPERSEDED_FOR_MS: i64 = 60 * 60 * 1000;
+
+fn shelf(reach: &Reach<'_>) -> Result<Objects, String> {
+    let kept = crate::materials::storage(reach.workspace);
+    let found = kept.or_else(|| platform::data_dir(brand::NAME, brand::COMMAND).map(Objects::folder));
     found.ok_or_else(|| "this user has no data folder to keep artifacts in".to_owned())
 }
 
@@ -59,15 +61,37 @@ fn checked(source: &Path) -> Result<(Kind, Vec<u8>), String> {
     Ok((kind, bytes))
 }
 
-fn store(folder: &Path, published: &Artifact, bytes: &[u8]) -> Result<(), String> {
-    let failed = |error: std::io::Error| format!("the artifact was not kept: {error}");
-    if folder.exists() {
-        std::fs::remove_dir_all(folder).map_err(failed)?;
+fn key(parts: &[&str]) -> Result<Key, String> {
+    Key::of(artifact::FOLDER, parts).map_err(|error| error.to_string())
+}
+
+fn store(objects: &Objects, published: &Artifact, bytes: Vec<u8>) -> Result<(), String> {
+    let failed = |error: objects::Failure| format!("the artifact was not kept: {error}");
+    let content = key(&published.kept_at())?;
+    let meta = key(&[&published.id, artifact::META])?;
+    let text = serde_json::to_vec_pretty(published).map_err(|error| error.to_string())?;
+    objects.now().put(&content, bytes, Put::of(artifact::media_type(&published.name))).map_err(failed)?;
+    objects.now().put(&meta, text, Put::of("application/json")).map_err(failed)?;
+    if let Err(error) = forget_superseded(objects, &meta, &published.id) {
+        tracing::warn!(%error, "earlier versions of an artifact were left behind");
     }
-    std::fs::create_dir_all(folder).map_err(failed)?;
-    std::fs::write(folder.join(&published.name), bytes).map_err(failed)?;
-    let meta = serde_json::to_vec_pretty(published).map_err(|error| error.to_string())?;
-    std::fs::write(folder.join(artifact::META), meta).map_err(failed)
+    Ok(())
+}
+
+fn forget_superseded(objects: &Objects, meta: &Key, id: &str) -> Result<(), String> {
+    let said = |error: objects::Failure| error.to_string();
+    let page = objects.now().list(&format!("{}/{id}/", artifact::FOLDER), None, 1000).map_err(said)?;
+    let text = objects.now().read(meta, artifact::MAX_BYTES).map_err(said)?.unwrap_or_default();
+    let current: Artifact = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    let content = key(&current.kept_at())?;
+    for found in page.objects {
+        let Ok(old) = Key::new(found.key) else { continue };
+        let settled = found.modified > 0 && found.modified < now() - SUPERSEDED_FOR_MS;
+        if old != content && old != *meta && settled {
+            objects.now().delete(&old).map_err(said)?;
+        }
+    }
+    Ok(())
 }
 
 fn publish(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
@@ -87,8 +111,10 @@ fn publish(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
         source: place.real.display().to_string(),
         published_at: now(),
         size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        revision: Some(uuid::Uuid::new_v4().simple().to_string()),
+        owner: reach.workspace.owner.clone(),
     };
-    store(&shelf(reach)?.join(&published.id), &published, &bytes)?;
+    store(&shelf(reach)?, &published, bytes)?;
     Ok(json!({ "id": published.id, "title": published.title, "kind": published.kind, "name": published.name }))
 }
 
@@ -101,7 +127,7 @@ mod tests {
     fn workspace(cwd: &Path, shelf: &Path) -> Workspace {
         let mut workspace = Workspace::new(cwd);
         workspace.session_id = "s-1".into();
-        workspace.services.artifacts = Some(shelf.to_path_buf());
+        workspace.services.objects = Some(Objects::folder(shelf));
         workspace
     }
 
@@ -124,11 +150,50 @@ mod tests {
             (again["id"].clone(), again["title"].clone(), again["kind"].clone()),
             (first["id"].clone(), json!("Q3"), json!("page"))
         );
-        let folder = shelf.path().join(first["id"].as_str().unwrap_or_default());
-        assert_eq!(std::fs::read_to_string(folder.join("q3.html")).expect("kept"), "<p>2</p>");
-        let meta: Artifact =
-            serde_json::from_slice(&std::fs::read(folder.join(artifact::META)).expect("meta")).expect("json");
+        let objects = Objects::folder(shelf.path());
+        let id = first["id"].as_str().unwrap_or_default().to_owned();
+        let read = |parts: &[&str]| {
+            let key = key(parts).expect("key");
+            objects.now().read(&key, 1000).expect("read").expect("kept")
+        };
+        let meta: Artifact = serde_json::from_slice(&read(&[&id, artifact::META])).expect("json");
         assert_eq!((meta.session.as_str(), meta.size, meta.kind), ("s-1", 8, Kind::Page));
+        assert_eq!(read(&meta.kept_at()), b"<p>2</p>");
+    }
+
+    #[test]
+    fn two_servers_replacing_an_artifact_always_leave_one_whole_version() {
+        let place = objects::testing::Place::start();
+        let dirs = [tempfile::tempdir().expect("one"), tempfile::tempdir().expect("two")];
+        let servers: Vec<Objects> = dirs.iter().map(|dir| Objects::remote(dir.path(), place.remote(""))).collect();
+        let published = |text: &str| Artifact {
+            id: "ab".into(),
+            title: text.into(),
+            name: "q3.html".into(),
+            kind: Kind::Page,
+            session: "s-1".into(),
+            source: String::new(),
+            published_at: 0,
+            size: 0,
+            revision: Some(uuid::Uuid::new_v4().simple().to_string()),
+            owner: None,
+        };
+        std::thread::scope(|scope| {
+            for (at, objects) in servers.iter().enumerate() {
+                scope.spawn(move || {
+                    for round in 0..10 {
+                        let text = format!("<p>{at}-{round}</p>");
+                        store(objects, &published(&text), text.clone().into_bytes()).expect("kept");
+                        let meta = key(&["ab", artifact::META]).expect("key");
+                        let meta = objects.now().read(&meta, 10_000).expect("read").expect("meta");
+                        let meta: Artifact = serde_json::from_slice(&meta).expect("json");
+                        let content = key(&meta.kept_at()).expect("key");
+                        let content = objects.now().read(&content, 1000).expect("read").expect("its own content");
+                        assert_eq!(String::from_utf8_lossy(&content), meta.title);
+                    }
+                });
+            }
+        });
     }
 
     #[test]
@@ -146,6 +211,6 @@ mod tests {
 
         assert!(refused.contains("not a kind of file"), "{refused}");
         assert!(fenced.is_err());
-        assert_eq!(std::fs::read_dir(shelf.path()).expect("shelf").count(), 0);
+        assert!(Objects::folder(shelf.path()).now().first("artifacts/").expect("listed").is_none());
     }
 }

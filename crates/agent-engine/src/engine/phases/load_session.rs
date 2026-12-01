@@ -72,6 +72,7 @@ impl Job {
         let history = match loaded {
             Ok(Some(history)) => {
                 let mut history = crate::sessions::repaired(history);
+                crate::materials::bring_back(None, &mut history);
                 crate::upkeep::forget_lost_transcripts(&mut history);
                 history
             }

@@ -2,13 +2,71 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, SystemTime};
 
+use objects::{Key, Objects, Put};
+
 pub const PERSIST_OVER: usize = 30_000;
 const PREVIEW: usize = 2_000;
 
 pub const RESULTS_KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+const FOLDER: &str = concat!(brand::command!(), "-tool-results");
+const SPACE: &str = "tool-results";
+
 fn results_root() -> PathBuf {
-    std::env::temp_dir().join(concat!(brand::command!(), "-tool-results"))
+    std::env::temp_dir().join(FOLDER)
+}
+
+pub fn is_saved(path: &Path) -> bool {
+    key_of(path).is_some()
+}
+
+fn key_of(path: &Path) -> Option<Key> {
+    let parts: Vec<&str> = path.iter().filter_map(|part| part.to_str()).collect();
+    match parts.as_slice() {
+        [.., FOLDER, session, name] => Key::of(SPACE, &[session, name]).ok(),
+        _ => None,
+    }
+}
+
+pub fn named_in(text: &str) -> Vec<PathBuf> {
+    let edge = |letter: char| letter.is_whitespace() || "\"'`<>()[]{}|;,".contains(letter);
+    text.split(edge)
+        .filter(|word| word.contains(FOLDER))
+        .map(|word| PathBuf::from(word.trim_end_matches(['.', ':'])))
+        .filter(|path| path.is_absolute() && is_saved(path))
+        .collect()
+}
+
+pub fn restored(objects: &Objects, path: &Path) -> Option<PathBuf> {
+    let key = key_of(path)?;
+    let mut parts = key.as_str().split('/').skip(1);
+    let dir = results_dir(parts.next()?);
+    let here = dir.join(parts.next()?);
+    if here.exists() {
+        return Some(here);
+    }
+    let brought = std::fs::create_dir_all(&dir)
+        .and_then(|()| platform::make_private_dir(&dir))
+        .map_err(objects::Failure::from)
+        .and_then(|()| objects.now().fetch(&key, &here));
+    match brought {
+        Ok(found) => found.then_some(here),
+        Err(error) => {
+            tracing::warn!(%error, "a saved tool output could not be brought to this server");
+            None
+        }
+    }
+}
+
+pub fn write_kept(objects: Option<&Objects>, dir: &Path, path: &Path, content: &str) -> std::io::Result<()> {
+    write_private(dir, path, content)?;
+    if let Some(objects) = objects.filter(|objects| objects.shared())
+        && let Some(key) = key_of(path)
+        && let Err(error) = objects.now().put(&key, content.as_bytes().to_vec(), Put::of("text/plain"))
+    {
+        tracing::warn!(%error, "a saved tool output stays only on this server");
+    }
+    Ok(())
 }
 
 pub fn results_dir(session_id: &str) -> PathBuf {
@@ -71,12 +129,16 @@ pub fn preview(content: &str, path: &Path) -> String {
 }
 
 pub fn persist(content: &str, dir: &Path, id: &str) -> Option<String> {
+    persist_kept(objects::installed().as_ref(), content, dir, id)
+}
+
+fn persist_kept(objects: Option<&Objects>, content: &str, dir: &Path, id: &str) -> Option<String> {
     if content.len() <= PERSIST_OVER {
         return None;
     }
     let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let path = dir.join(format!("{name}.txt"));
-    let written = write_private(dir, &path, content);
+    let written = write_kept(objects, dir, &path, content);
     match written {
         Ok(()) => Some(preview(content, &path)),
         Err(error) => {
