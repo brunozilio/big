@@ -147,7 +147,7 @@ export function routingApi(wait: Wait, directory: DirectoryState): Pick<Settings
   const current = () => (state ??= { rules: initialRules(), pools: initialPools() })
   const shape = (): AiRouting => {
     const now = current()
-    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(), fields: fields(directory, now.rules), spreads: spreads() }
+    return { rules: structuredClone(now.rules), pools: structuredClone(now.pools), accounts: aiAccounts(), fields: fields(directory, now.rules), spreads: spreads(), version: JSON.stringify(now) }
   }
   return {
     aiRouting: () => wait(shape),
@@ -158,6 +158,7 @@ export function routingApi(wait: Wait, directory: DirectoryState): Pick<Settings
       }),
     saveAiRouting: (change) =>
       wait(() => {
+        if (change.version !== undefined && change.version !== JSON.stringify(current())) throw new ApiError(409, 'overtaken', say('overtaken'))
         const next = checked(structuredClone(change), aiAccounts(), directory)
         state = { rules: next.rules, pools: next.pools }
         return shape()

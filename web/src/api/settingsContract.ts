@@ -222,6 +222,7 @@ export interface ListProblem {
 export interface PermissionList {
   grants: Grant[]
   problem?: ListProblem | null
+  version?: string
 }
 
 export interface Suggested {
@@ -395,11 +396,13 @@ export interface AiRouting {
   accounts: AiAccount[]
   fields: AiField[]
   spreads: AiSpread[]
+  version?: string
 }
 
 export interface AiRoutingChange {
   rules: AiRule[]
   pools: AiPool[]
+  version?: string
 }
 
 export interface LocalModel {
@@ -442,7 +445,7 @@ export interface SettingsApi {
   changeMemory(shelf: Shelf, change: MemoryChange): Promise<MemoryTree>
   moveMemory(from: Shelf, id: number, to: Shelf): Promise<MemoryTree>
   permissions(): Promise<PermissionList>
-  savePermissions(grants: Grant[]): Promise<PermissionList>
+  savePermissions(grants: Grant[], version?: string): Promise<PermissionList>
   revokePermission(grant: Grant): Promise<PermissionList>
   permissionDiscovery(): Promise<Discovery>
   discoverPermissions(): Promise<Discovery>

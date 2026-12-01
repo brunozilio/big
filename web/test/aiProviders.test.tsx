@@ -109,6 +109,18 @@ describe('provedores de IA no modo mock', () => {
     expect(reached).toEqual([])
   })
 
+  test('salvar por cima do que outra pessoa mudou é recusado e descartar mostra o de agora', async () => {
+    const { api, view } = await opened()
+    const now = await api.aiRouting()
+    await api.saveAiRouting({ rules: now.rules.map((r) => ({ ...r, name: `${r.name}!` })), pools: now.pools })
+    fireEvent.change(view.getByLabelText('Nome do pool'), { target: { value: 'Outro nome' } })
+    fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
+    expect((await view.findByRole('alert', {}, wait)).textContent).toContain('Outra pessoa mudou')
+    expect((await api.aiRouting()).pools.map((p) => p.name)).toEqual(now.pools.map((p) => p.name))
+    fireEvent.click(view.getByRole('button', { name: 'Descartar' }))
+    await waitFor(() => expect(view.getByText('Loja planeja com Opus!')).toBeTruthy(), wait)
+  })
+
   test('sem provedor de IA ligado a aba diz que não há nenhum e não quebra', async () => {
     const api = mockApi({ tickMs: 0, delayMs: 0 })
     const none = new Proxy(api, {

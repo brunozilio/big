@@ -6,7 +6,7 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use domain::Language;
 use domain::principal::Principal;
-use domain::routing_rules::{self, AiRule, Choice, Facts, Pool, RoutingBook, Run, Spread, Target, Use};
+use domain::routing_rules::{self, AiRule, Choice, Facts, Pool, RoutingBook, Run, Spread, Target, Upgrade, Use};
 use orchestrator::ai_routing::Catalog;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -218,9 +218,34 @@ fn listing(shared: &Shared, book: &RoutingBook, accounts: &[app::RoutingAccount]
     let seen = seen(shared);
     let shown: Vec<Value> = accounts.iter().map(|account| account_json(&seen, account)).collect();
     Ok(json!({
-        "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared), book)?,
+        "version": version(book), "rules": book.rules, "pools": book.pools, "accounts": shown, "fields": fields_json(&catalog(shared), book)?,
         "spreads": spreads_json(seen.language),
     }))
+}
+
+fn version(book: &RoutingBook) -> String {
+    let text = serde_json::to_string(&(&book.rules, &book.pools)).unwrap_or_default();
+    platform::crypto::hex(&platform::crypto::sha256(text.as_bytes()))
+}
+
+fn overtaken() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "overtaken",
+        said(
+            "Someone else changed these rules. Discard to see them, or save again to replace them.",
+            "Otra persona cambió estas reglas. Descarta para verlas o guarda de nuevo para reemplazarlas.",
+            "Outra pessoa mudou estas regras. Descarte para ver como estão ou salve de novo para substituir.",
+        ),
+    )
+}
+
+fn kept(store: &Store, book: &RoutingBook, seen: Option<&str>, accounts: &[app::RoutingAccount]) -> ApiResult<()> {
+    let Some(seen) = seen else { return Ok(store.set_ai_routing(book)?) };
+    let plain = Upgrade::default();
+    let before = store.ai_routing(&plain)?;
+    let same = version(&stored(store, accounts)?) == seen;
+    if same && store.swap_ai_routing(&plain, book, |now| *now == before)? { Ok(()) } else { Err(overtaken()) }
 }
 
 fn current(shared: &Shared) -> ApiResult<Value> {
@@ -284,6 +309,8 @@ pub struct Body {
     rules: Vec<AiRule>,
     #[serde(default)]
     pools: Vec<Pool>,
+    #[serde(default)]
+    version: Option<String>,
 }
 
 fn tidy_use(entry: Use) -> Option<Use> {
@@ -315,12 +342,13 @@ fn tidy(body: Body) -> RoutingBook {
 }
 
 fn saved(shared: &Shared, person: &Principal, body: Body) -> ApiResult<Value> {
+    let seen = body.version.clone();
     let book = orchestrator::ai_routing::tiers_settled(tidy(body));
     let accounts = shared.backend.client.ai_accounts();
     let ids = accounts.iter().map(|account| account.id.clone()).collect();
     let known = orchestrator::ai_routing::known(&catalog(shared), ids, &book)?;
     routing_rules::validate(&book, &known).map_err(|error| invalid(&error))?;
-    shared.backend.store.set_ai_routing(&book)?;
+    kept(&shared.backend.store, &book, seen.as_deref(), &accounts)?;
     tracing::info!(
         target: "audit", by = %person.user.as_str(), rules = book.rules.len(), pools = book.pools.len(),
         "ai_routing.saved"

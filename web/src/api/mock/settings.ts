@@ -123,7 +123,7 @@ function accessApi(wait: Wait): Pick<SettingsApi, 'permissions' | 'savePermissio
   let browser = initialBrowser()
   return {
     permissions: () => wait(permissions.list),
-    savePermissions: (next) => wait(() => permissions.save(next)),
+    savePermissions: (next, version) => wait(() => permissions.save(next, version)),
     revokePermission: (grant) => wait(() => permissions.revoke(grant)),
     permissionDiscovery: () => wait(() => discovery),
     discoverPermissions: () =>

@@ -1,4 +1,6 @@
+import { ApiError } from '../http'
 import type { Grant, PermissionList } from '../settingsContract'
+import { say } from './say'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -22,10 +24,11 @@ export function initialGrants(now: number): Grant[] {
 
 export function mockPermissions(now: () => number) {
   let grants = initialGrants(now())
-  const live = (): PermissionList => ({ grants: grants.filter((grant) => (grant.expiresAt ?? Infinity) > now()), problem: null })
+  const live = (): PermissionList => ({ grants: grants.filter((grant) => (grant.expiresAt ?? Infinity) > now()), problem: null, version: JSON.stringify(grants) })
   return {
     list: live,
-    save: (next: Grant[]): PermissionList => {
+    save: (next: Grant[], version?: string): PermissionList => {
+      if (version !== undefined && version !== JSON.stringify(grants)) throw new ApiError(409, 'overtaken', say('overtaken'))
       grants = next.map((grant) => (grant.source || grants.some((known) => sameGrant(known, grant)) ? grant : { ...grant, source: { via: 'settings', at: now() } }))
       return structuredClone(live())
     },

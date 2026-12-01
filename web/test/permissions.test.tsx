@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { setApi } from '../src/api'
 import { httpApi } from '../src/api/http'
+import { mockApi } from '../src/api/mock'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import type { Grant } from '../src/api/settingsContract'
 import { PermissionsView, grantOf, ruleOf, withBehavior } from '../src/screens/settings/Permissions'
@@ -81,6 +82,21 @@ describe('aba de permissões', () => {
     await waitFor(() => expect(list.textContent).not.toContain('cargo test'))
     expect(puts).toEqual([[{ kind: 'command', value: 'git status', behavior: 'allow' }, { kind: 'command', value: 'cargo test' }, { kind: 'site', value: 'gov.br' }]])
     expect(list.textContent).toContain('Bash(git status:*)')
+  })
+
+  test('salvar por cima do que outra pessoa mudou é recusado e mostra a lista de agora', async () => {
+    const api = mockApi({ tickMs: 0, delayMs: 0 })
+    setApi(api)
+    const view = render(<TooltipProvider><PermissionsView /></TooltipProvider>)
+    const list = await view.findByRole('list', { name: 'Permissões' })
+    await waitFor(() => expect(list.textContent).toContain('Site(example.org)'))
+    await api.revokePermission({ kind: 'site', value: 'example.org' })
+    const box = view.getByLabelText('Adicionar regra…')
+    fireEvent.change(box, { target: { value: 'Bash(make)' } })
+    fireEvent.submit(box)
+    expect((await view.findByRole('alert')).textContent).toContain('Outra pessoa mudou')
+    await waitFor(() => expect(list.textContent).not.toContain('Site(example.org)'))
+    expect((await api.permissions()).grants.some((grant) => grant.value === 'example.org' || grant.value === 'make')).toBe(false)
   })
 
   test('a concessão aprovada diz quando, a padrão diz Padrão, e revogar tira só ela', async () => {

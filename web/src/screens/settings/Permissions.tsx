@@ -32,7 +32,7 @@ function BehaviorPicker({ value, onChange, name }: { value: Behavior; onChange: 
   return <ChipPicker label={t('settings.perm_behaviorOf', { name })} placeholder={t('settings.perm_changeTo')} value={value} options={options} onChange={onChange} />
 }
 
-type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; grants: Grant[]; problem: ListProblem | null }
+type Loaded = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; grants: Grant[]; problem: ListProblem | null; version?: string }
 
 export function ruleOf(grant: Grant): string {
   if (grant.kind === 'command') return grant.value === '*' ? 'Bash' : `Bash(${grant.value}:*)`
@@ -87,7 +87,7 @@ function usePermissions() {
   const t = useT()
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [error, setError] = useState<string | null>(null)
-  const ready = (answer: PermissionList) => setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null })
+  const ready = (answer: PermissionList) => setLoaded({ state: 'ready', grants: answer.grants, problem: answer.problem ?? null, version: answer.version })
   useEffect(() => {
     let alive = true
     api()
@@ -100,9 +100,13 @@ function usePermissions() {
   }, [])
   const settled = (pending: Promise<PermissionList>) => {
     setError(null)
-    pending.then(ready).catch((failed: unknown) => setError(failed instanceof ApiError && failed.status === 400 ? failed.message : t('settings.perm_saveFailed')))
+    pending.then(ready).catch((failed: unknown) => {
+      const told = failed instanceof ApiError && (failed.status === 400 || failed.status === 409)
+      setError(told ? failed.message : t('settings.perm_saveFailed'))
+      if (told && failed.status === 409) api().permissions().then(ready).catch(() => undefined)
+    })
   }
-  const save = (grants: Grant[]) => settled(api().savePermissions(grants))
+  const save = (grants: Grant[]) => settled(api().savePermissions(grants, loaded.state === 'ready' ? loaded.version : undefined))
   const revoke = (grant: Grant) => settled(api().revokePermission(grant))
   return { loaded, error, save, revoke }
 }

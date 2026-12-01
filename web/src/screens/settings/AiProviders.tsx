@@ -46,7 +46,7 @@ function useRouting() {
 }
 
 function failure(e: unknown, fallback: string): string {
-  return e instanceof ApiError && e.status === 400 ? e.message : fallback
+  return e instanceof ApiError && (e.status === 400 || e.status === 409) ? e.message : fallback
 }
 
 function SaveBar({ dirty, busy, error, onDiscard, onSave }: { dirty: boolean; busy: boolean; error: string | null; onDiscard: () => void; onSave: () => void }) {
@@ -97,12 +97,15 @@ function Routing({ routing, onSaved, onConnect }: { routing: AiRouting; onSaved:
     setBusy(true)
     setError(null)
     api()
-      .saveAiRouting(changeOf(draft))
+      .saveAiRouting({ ...changeOf(draft), version: routing.version })
       .then((next) => {
         onSaved(next)
         setDraft(draftOf(next))
       })
-      .catch((e: unknown) => setError(failure(e, t('routing.saveFailed'))))
+      .catch((e: unknown) => {
+        setError(failure(e, t('routing.saveFailed')))
+        if (e instanceof ApiError && e.status === 409) api().aiRouting().then(onSaved).catch(() => undefined)
+      })
       .finally(() => setBusy(false))
   }
   return (

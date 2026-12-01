@@ -96,6 +96,25 @@ fn field<'a>(listed: &'a Value, key: &str) -> &'a Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_save_over_rules_someone_else_changed_is_refused() {
+    let Rig { world, boss, key, .. } = rig().await;
+    let (_, seen) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
+    let with = |id: &str, version: &Value| {
+        let mut sent = book(vec![rule(id, json!([]), &[&key])]);
+        sent["version"] = version.clone();
+        Some(sent)
+    };
+    let (status, first) = send(&world, &boss, Method::PUT, "/api/ai/routing", with("r-1", &seen["version"])).await;
+    assert_eq!(status, 200, "{first}");
+    let (status, late) = send(&world, &boss, Method::PUT, "/api/ai/routing", with("r-2", &seen["version"])).await;
+    assert_eq!((status, &late["error"]["code"]), (409, &json!("overtaken")));
+    let (_, now) = send(&world, &boss, Method::GET, "/api/ai/routing", None).await;
+    assert_eq!((&now["rules"][0]["id"], &now["version"]), (&json!("r-1"), &first["version"]));
+    let (status, _) = send(&world, &boss, Method::PUT, "/api/ai/routing", with("r-2", &now["version"])).await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn only_an_administrator_reads_and_changes_the_ai_routing() {
     let Rig { world, boss, ana, key, .. } = rig().await;
     let saved = json!({
