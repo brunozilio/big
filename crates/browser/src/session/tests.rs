@@ -10,6 +10,7 @@ fn settings(folder: &std::path::Path) -> Settings {
         pairing: Duration::from_secs(1),
         upload_limit: 1024 * 1024,
         files: folder.join("files"),
+        objects: objects::Objects::folder(folder),
     }
 }
 

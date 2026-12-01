@@ -46,7 +46,7 @@ pub fn export(session: &Session, device: &str, input: &Value) -> Value {
         frames[0].height,
         bytes.len().div_ceil(1024)
     )];
-    match files::keep(&session.settings().files, &filename, &bytes) {
+    match files::keep(&session.settings().objects, &filename, bytes.clone()) {
         Ok(path) => lines.push(format!("Saved to: {}", path.display())),
         Err(message) => lines.push(message),
     }

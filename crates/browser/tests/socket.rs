@@ -67,6 +67,7 @@ async fn an_extension_connects_says_hello_and_answers_the_calls_of_a_session() {
         pairing: Duration::from_secs(1),
         upload_limit: 1024,
         files: folder.path().to_path_buf(),
+        objects: objects::Objects::folder(folder.path()),
     };
     let session = Session::new(hub.clone(), "chat-9", settings, vec![]);
     let asked = json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "tabs_context_mcp", "arguments": {} } });

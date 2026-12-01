@@ -77,7 +77,7 @@ impl Session {
 
     fn forward(&self, device: &str, name: &str, input: &Value, standalone: bool) -> Value {
         let prepared = match name {
-            "file_upload" => files::attach(input, &self.roots, self.settings.upload_limit),
+            "file_upload" => files::attach(input, &self.roots, self.settings.upload_limit, &self.settings.objects),
             "gif_creator" if input["action"] == "export" => return recording::export(self, device, input),
             _ => Ok(input.clone()),
         };
@@ -92,7 +92,7 @@ impl Session {
         match name {
             "find" if answer["isError"] == true => answer,
             "find" => find::answer(input["query"].as_str().unwrap_or_default(), &answer, self.ask.as_ref()),
-            "computer" if input["save_to_disk"] == true => files::save_images(answer, &self.settings.files),
+            "computer" if input["save_to_disk"] == true => files::save_images(answer, &self.settings.objects),
             _ => well_formed(answer),
         }
     }
