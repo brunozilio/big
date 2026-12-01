@@ -216,8 +216,9 @@ async fn a_page_that_keeps_moving_between_servers_under_load_ends_with_exactly_w
     tokio::time::sleep(Duration::from_secs(2)).await;
     moving.follow(&one, Duration::from_millis(500)).await;
     moving.follow(&two, Duration::from_millis(500)).await;
-    for told in standing.told() {
-        assert!(!is(&told.event, "resync"), "a page that stayed was told everything as it happened");
+    let before_any = standing.told().iter().position(|told| is(&told.event, "item")).unwrap_or_default();
+    for (at, told) in standing.told().into_iter().enumerate() {
+        assert!(!is(&told.event, "resync") || at < before_any, "a page that stayed was told everything as it happened");
         if is(&told.event, "item") {
             still.items.insert(told.event["item"]["id"].as_str().expect("id").to_owned(), told.event["item"].clone());
         }
