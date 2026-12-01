@@ -27,10 +27,7 @@ fn goes_on(ctx: &Ctx, spoken: &app::Spoken, session: &str) -> Option<bool> {
 fn begun(ctx: &Ctx, session: &str, said: &[Said]) -> ApiResult<()> {
     let (told, shown) = together(said);
     let from = said.iter().all(|said| said.due.is_some()).then(|| WAKEUP.to_owned());
-    let (model, effort) = match ctx.chats.last_used(session) {
-        Some(used) => used,
-        None => (crate::sessions::chosen_model(ctx, None)?, None),
-    };
+    let (model, effort) = crate::sessions::last_used(ctx, session)?;
     crate::sessions::turn(ctx, session, Turn { text: &shown, marked: Some(&told), model, effort, from })
 }
 
