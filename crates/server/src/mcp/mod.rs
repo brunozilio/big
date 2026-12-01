@@ -14,6 +14,8 @@ pub const SESSION_HEADER: &str = "mcp-session-id";
 const EXTERNAL: &str = "external";
 
 pub use resources::BROWSER;
+pub use session_reads::SHARED as SESSIONS;
+pub use tokens::ready;
 
 type Refusal = (StatusCode, String);
 
@@ -21,6 +23,7 @@ pub(crate) mod connector;
 mod connector_flow;
 mod resources;
 mod session_reads;
+mod tokens;
 mod traced;
 
 pub fn route() -> &'static str {
@@ -69,13 +72,7 @@ pub(crate) fn kept_token(file: &Path) -> std::io::Result<String> {
 }
 
 pub(crate) fn authorized(headers: &HeaderMap, token: &str) -> bool {
-    let given = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(str::trim)
-        .unwrap_or_default();
-    !token.is_empty() && same(given.as_bytes(), token.as_bytes())
+    !token.is_empty() && same(bearer(headers).as_bytes(), token.as_bytes())
 }
 
 fn same(left: &[u8], right: &[u8]) -> bool {
@@ -109,6 +106,11 @@ pub fn answer(endpoint: &dyn McpEndpoint, body: &Value) -> Option<Value> {
 fn refused(status: StatusCode, message: &str) -> Response {
     let body = json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32000, "message": message } });
     (status, axum::Json(body)).into_response()
+}
+
+pub(crate) fn bearer(headers: &HeaderMap) -> &str {
+    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+    given.and_then(|value| value.strip_prefix("Bearer ")).map(str::trim).unwrap_or_default()
 }
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -150,8 +152,7 @@ fn bundle(ctx: &Ctx, headers: &HeaderMap, id: &str) -> Result<McpBundle, Refusal
 }
 
 pub async fn post(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
-    let token = token(&ctx.backend.data).unwrap_or_default();
-    if !authorized(&headers, &token) {
+    if !tokens::opens(&ctx.backend.data, &ctx.backend.store, &headers) {
         let file = token_file(&ctx.backend.data);
         let told = format!("Send Authorization: Bearer <token>; the token is in {}.", file.display());
         return refused(StatusCode::UNAUTHORIZED, &told);
@@ -163,14 +164,31 @@ pub async fn post(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Re
         Ok(id) => id,
         Err(error) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &error),
     };
-    if initializes(&message) && id != EXTERNAL {
-        session_reads::open(&id);
+    if initializes(&message)
+        && id != EXTERNAL
+        && let Err(error) = session_reads::open(&id)
+    {
+        tracing::warn!(%error, "what an MCP session reads could not be kept");
+        return refused(StatusCode::SERVICE_UNAVAILABLE, "The session could not be opened; try again.");
     }
+    let pinned = session_reads::pinned(&id);
     let endpoint = match bundle(&ctx, &headers, &id) {
         Ok(endpoint) => endpoint,
         Err((status, told)) => return refused(status, &told),
     };
-    let replied = tokio::task::spawn_blocking(move || traced::answer(&endpoint, &message)).await.ok().flatten();
+    let session = id.clone();
+    let answered = tokio::task::spawn_blocking(move || {
+        let replied = traced::answer(&endpoint, &message);
+        session_reads::persist(&session, pinned.as_ref()).map(|()| replied)
+    });
+    let replied = match answered.await {
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "what an MCP session read could not be kept, so its answer was withheld");
+            return refused(StatusCode::SERVICE_UNAVAILABLE, "What this session read could not be kept; try again.");
+        }
+        Ok(Ok(replied)) => replied,
+        Err(_) => None,
+    };
     let mut response = match replied {
         Some(reply) => axum::Json(reply).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
@@ -190,6 +208,17 @@ pub async fn ended(headers: HeaderMap) -> StatusCode {
         session_reads::close(id);
     }
     StatusCode::OK
+}
+
+#[cfg(test)]
+pub(crate) use session_reads::{close as close_session, open as open_session};
+
+#[cfg(test)]
+pub(crate) fn find_session(session: &str) -> Option<Vec<domain::label::Read>> {
+    match session_reads::find(Some(session)) {
+        session_reads::Session::Open(reads) => Some(session_reads::held(&reads).clone()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

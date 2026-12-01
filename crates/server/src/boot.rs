@@ -53,7 +53,7 @@ pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
     crate::outbound::attach(redactor);
     let clock: Arc<dyn connectors::Clock> = Arc::new(SystemClock);
     crate::permissions::install(Arc::clone(store), Arc::new(crate::permissions::Wall(Arc::clone(&clock))));
-    crate::scope::load_claimed(store);
+    crate::exposure::share(store);
     crate::directory::ensure_local(store);
     let http = Arc::new(ReqwestHttp::new().map_err(|error| error.message)?);
     let tokens = Arc::new(VaultTokens::new(Arc::clone(&base.services.secrets)));
@@ -102,7 +102,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let services = for_runs(&base, &connectors)
         .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, Arc::clone(&store)));
     crate::browsers::install(&hub, &launch.data, address.port());
-    if let Err(error) = crate::mcp::token(&launch.data) {
+    if let Err(error) = crate::mcp::ready(&launch.data, &store) {
         tracing::warn!(%error, "the token other agents use for the MCP resources could not be written");
     }
     let client = app::Client::builder().services(services.clone()).build().map_err(|error| error.to_string())?;

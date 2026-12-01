@@ -37,6 +37,7 @@ mod directory;
 mod discover;
 mod editor;
 mod error;
+mod exposure;
 mod folders;
 mod headless;
 mod inbox;
@@ -112,3 +113,6 @@ pub use workspaces::HELPER_COMMAND as GIT_CREDENTIAL_COMMAND;
 pub fn serve_page(uri: &axum::http::Uri) -> axum::response::Response {
     page::serve(page::embedded(), uri)
 }
+
+#[cfg(test)]
+mod two_servers;

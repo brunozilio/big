@@ -31,6 +31,7 @@ pub const DEVICES: &str = "/api/browser/devices";
 pub const DEVICE: &str = "/api/browser/devices/{device}";
 
 const CODE_LASTS: Duration = Duration::from_secs(300);
+const CHECKED_EVERY: Duration = Duration::from_secs(10);
 const TOKEN_BYTES: usize = 32;
 const CODE_BYTES: usize = 24;
 
@@ -164,6 +165,7 @@ pub async fn stream(
     Query(sent): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let device = paired(&ctx, &headers)?;
+    let forgotten = Box::pin(forgotten_later(std::sync::Arc::clone(&ctx), headers.clone()));
     let mut hello = json!(sent);
     hello["deviceId"] = json!(device.device);
     if hello["name"].as_str().is_none_or(str::is_empty) {
@@ -171,8 +173,20 @@ pub async fn stream(
     }
     let (info, build) = browser::hello(&hello).ok_or_else(refused)?;
     let told = browser::open(&ctx.backend.browser, info, &build, Some(device.owner))
-        .map(|text| Ok::<Event, Infallible>(Event::default().data(text)));
+        .map(|text| Ok::<Event, Infallible>(Event::default().data(text)))
+        .take_until(forgotten);
     Ok(Sse::new(told).into_response())
+}
+
+async fn forgotten_later(ctx: Ctx, headers: HeaderMap) {
+    loop {
+        tokio::time::sleep(CHECKED_EVERY).await;
+        let (ctx, headers) = (std::sync::Arc::clone(&ctx), headers.clone());
+        let still = tokio::task::spawn_blocking(move || paired(&ctx, &headers).map_err(|error| error.status)).await;
+        if matches!(still, Ok(Err(StatusCode::UNAUTHORIZED))) {
+            return;
+        }
+    }
 }
 
 pub async fn answer(State(ctx): State<Ctx>, headers: HeaderMap, body: String) -> ApiResult<Response> {
