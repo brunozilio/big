@@ -6,12 +6,21 @@ pub const MOST: usize = 256;
 
 static SESSIONS: Mutex<Vec<(String, SessionReads)>> = Mutex::new(Vec::new());
 
+const SHARED: &str = "agent:";
+
+fn opened(session: &str) -> SessionReads {
+    match domain::label::exposure() {
+        Some(exposure) => SessionReads::kept(&format!("{SHARED}{session}"), exposure),
+        None => SessionReads::default(),
+    }
+}
+
 pub fn exposed(session: &str) -> SessionReads {
     let mut kept = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let found = kept.iter().position(|(known, _)| known == session);
     let entry = match found {
         Some(at) => kept.remove(at),
-        None => (session.to_owned(), SessionReads::default()),
+        None => (session.to_owned(), opened(session)),
     };
     let reads = entry.1.clone();
     kept.push(entry);

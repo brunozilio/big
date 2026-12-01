@@ -5,7 +5,7 @@ use domain::audit::code;
 use domain::label::{Held, Levels, Mark, Read, Sink, Trust, envelope};
 use domain::permission::{Layer, Reason, Verdict};
 
-use super::session_reads::{self, Session, held};
+use super::session_reads::{self, Session, Turn, held};
 
 const LOST: &str = "a session this server no longer knows";
 
@@ -54,8 +54,9 @@ pub struct Guarded<'a> {
 
 impl Guarded<'_> {
     pub fn run(&self, call: impl FnOnce() -> Result<Labelled, ActionError>) -> Result<String, String> {
-        let found = session_reads::find(self.session);
         let enforced = self.levels.enforced() || self.levels.pairing_enforced();
+        let turn = if enforced { Turn::taken(self.session)? } else { None };
+        let found = session_reads::find(self.session);
         let reads = match &found {
             Session::Sessionless if enforced => return Err(sessionless(self.asked, self.tool)),
             Session::Open(reads) => Some(reads),
@@ -75,11 +76,26 @@ impl Guarded<'_> {
         }
         let (read, text) = shown(self.levels, call().map_err(|error| error.message)?);
         match (hold.as_mut(), reads) {
-            (Some(guard), _) => kept(guard, read),
+            (Some(guard), _) => {
+                kept(guard, read);
+                withheld(turn.as_ref(), guard, self.tool)?;
+            }
             (None, Some(reads)) => kept(&mut held(reads), read),
             (None, None) => {}
         }
         Ok(text)
+    }
+}
+
+fn withheld(turn: Option<&Turn>, reads: &[Read], tool: &str) -> Result<(), String> {
+    let Some(turn) = turn else { return Ok(()) };
+    match turn.kept(reads) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{tool} ran for too long for this session to know what it read; its answer was withheld.")),
+        Err(error) => {
+            tracing::warn!(%error, tool, "what a session read could not be kept, so the answer was withheld");
+            Err(format!("What {tool} read could not be kept for this session; its answer was withheld."))
+        }
     }
 }
 

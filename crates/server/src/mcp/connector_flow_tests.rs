@@ -49,7 +49,7 @@ fn guarded<'a>(session: Option<&'a str>, spec: &'a ActionSpec, levels: &'a Level
 fn an_external_result_is_wrapped_and_a_confidential_read_stops_the_send_only_when_enforced() {
     for mode in [Mode::Shadow, Mode::Enforce] {
         let (lattice, session) = (levels(mode), format!("s-{}", mode.word()));
-        open(&session);
+        open(&session).expect("open");
         let read = guarded(Some(&session), &reading(), &lattice).run(|| answer(Some("confidential")));
         let shown = read.expect("reading is never refused");
         assert!(shown.starts_with("<external-data source=\"Notes notes.get\""), "{shown}");
@@ -68,7 +68,7 @@ fn an_external_result_is_wrapped_and_a_confidential_read_stops_the_send_only_whe
 
 #[test]
 fn a_closed_or_unknown_session_counts_as_the_most_restricted_only_when_enforced() {
-    open("s-closed");
+    open("s-closed").expect("open");
     close("s-closed");
     for session in ["s-closed", "s-unknown"] {
         let refused = guarded(Some(session), &sending(), &levels(Mode::Enforce)).run(sent);
@@ -87,7 +87,7 @@ fn a_call_without_a_session_is_refused_only_when_enforced() {
 
 #[test]
 fn two_calls_in_one_enforced_session_see_each_other() {
-    open("s-together");
+    open("s-together").expect("open");
     let lattice = levels(Mode::Enforce);
     let (inside, told) = mpsc::channel();
     let sent_anyway = AtomicBool::new(false);
@@ -120,7 +120,7 @@ fn a_send_after_an_external_and_sensitive_read_is_refused_only_when_the_rule_of_
     };
     for (mode, session) in [(Mode::Shadow, "s-two-shadow"), (Mode::Enforce, "s-two-enforce")] {
         let lattice = Levels { two: Pairing { mode: Some(mode), sensitive_from: None }, ..levels(Mode::Shadow) };
-        open(session);
+        open(session).expect("open");
         assert!(guarded(Some(session), &reading(), &lattice).run(secret).is_ok());
         let send = guarded(Some(session), &sending(), &lattice).run(sent);
         match mode {
