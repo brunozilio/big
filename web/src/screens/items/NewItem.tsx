@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '@/api'
-import type { Application, Item, NewGit } from '@/api/contract'
-import { errorText, setItems, useStore } from '@/api/store'
+import type { Application, NewGit, NewItem as Draft } from '@/api/contract'
+import { errorText, useStore } from '@/api/store'
 import { Composer, type ComposerImport } from '@/chat/Composer'
+import type { Mentionable } from '@/chat/mentions'
 import { useRememberedModel, useRememberedTuning } from '@/chat/remembered'
 import { currentLanguage, translate, useT } from '@/i18n'
 import { IconButton } from '@/ui/button'
@@ -140,7 +140,7 @@ function Leading({ picking, onPicking, panel, offers, chosen, onUnchoose, branch
   )
 }
 
-export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void; onAsked?: (it: Item) => void }) {
+export function NewItem({ onStart, mentions }: { onStart: (draft: Draft) => Promise<void>; mentions?: Mentionable[] }) {
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [picking, setPicking] = useState<Picking>(null)
@@ -169,31 +169,20 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
     setBases({})
     setChosen((had) => had.filter((c) => c.offer.spec.scope !== 'repository'))
   }
-  const done = (it: Item) => setItems((items) => (items.some((x) => x.id === it.id) ? items : [it, ...items]))
   const start = (text: string, attachments: string[]) => {
     const chosenModel = model ?? defaultModel
     if ((chosen.length === 0 && !text) || !chosenModel) return
     setBusy(true)
     setError(null)
     const git = baseOffer ? gitOf(bases, places) : undefined
-    api()
-      .createItem({ application: application?.id ?? null, text, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
-      .then((it) => (done(it), reset(), onCreated(it)))
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
-  }
-  const ask = (text: string) => {
-    setBusy(true)
-    setError(null)
-    api()
-      .btw({ text, application: application?.id ?? null, model: model ?? defaultModel })
-      .then((it) => (done(it), onCreated(it), onAsked?.(it)))
+    onStart({ application: application?.id ?? null, text, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
+      .then(reset)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))
   }
   const panel = (offer: Offer) => <PickPanel key={offer.id} offer={offer} application={application} places={places} bases={bases} onPick={pick} onBases={setBases} onClose={() => setPicking(null)} />
   return (
-    <div className="mb-8 space-y-2">
+    <div className="space-y-2">
       <Composer
         autoFocus
         placeholder={t('items.whatToDo')}
@@ -206,7 +195,7 @@ export function NewItem({ onCreated, onAsked }: { onCreated: (it: Item) => void;
         imports={imports}
         leading={<Leading picking={picking} onPicking={setPicking} panel={panel} offers={offers.filter((o) => !hidden.has(o.spec.key))} chosen={chosen} onUnchoose={(offer) => setChosen((had) => had.filter((c) => c.offer.id !== offer.id))} branchNames={branchNames} onClearBases={() => setBases({})} application={application} applications={applications} onApplication={switchTo} onAddApplication={() => navigate('/settings/applications?edit=new')} />}
         onSubmit={(input) => start(input.text, input.attachments)}
-        onBtw={ask}
+        mentions={mentions}
       />
       {error && <p role="alert" className="px-2 text-sm text-danger-fg">{error}</p>}
     </div>

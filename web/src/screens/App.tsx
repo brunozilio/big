@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { retry, useStore } from '@/api/store'
 import { CommandPalette } from '@/app/CommandPalette'
@@ -14,7 +14,6 @@ import { useLanguage, useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { GridSkeleton, ListSkeleton, Skeleton } from '@/ui/display'
-import { ProductMark } from '@/ui/domain'
 import { Icon } from '@/ui/icon'
 import { FadeIn, tween } from '@/ui/motion'
 import { Dialog, Tooltip } from '@/ui/overlay'
@@ -22,16 +21,12 @@ import { Toaster } from '@/ui/toast'
 import { plugins, pluginScreen, type ScreenPlugin } from '@/plugins/registry'
 import { screenPath, SCREENS } from '@/plugins/host'
 import { isIconName } from '@/ui/icon'
-import { ItemsView } from './items/ItemsView'
-import { NewItem } from './items/NewItem'
+import { Talk, type TalkNav } from './talk/Talk'
 
 const loadConnectDialog = () => import('./settings/ConnectDialog')
 const ConnectDialog = lazy(() => loadConnectDialog().then((m) => ({ default: m.ConnectDialog })))
-const ItemPage = lazy(() => import('./items/ItemModal').then((m) => ({ default: m.ItemPage })))
 const Onboarding = lazy(() => import('./onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 const SettingsView = lazy(() => import('./settings/Settings').then((m) => ({ default: m.SettingsView })))
-
-type Page = 'settings' | 'screen' | 'item' | 'items'
 
 export function App() {
   useThemeSync()
@@ -106,24 +101,17 @@ function ScreenButton({ screen, active }: { screen: ScreenPlugin; active: boolea
   )
 }
 
-function Header({ page, screen, onHome, onPalette }: { page: Page; screen: ScreenPlugin | undefined; onHome: () => void; onPalette: () => void }) {
+function Header({ settings, screen, onHome, onPalette }: { settings: boolean; screen: ScreenPlugin | undefined; onHome: () => void; onPalette: () => void }) {
   const t = useT()
   const language = useLanguage()
   const navigate = useNavigate()
-  const settings = page === 'settings'
   const search = t('app.paletteOpen', { keys: hotkeyLabel('k') })
   return (
     <div className="mb-8 flex h-10 items-center gap-3">
-      {settings || screen ? (
-        <FadeIn key="back" className="flex items-center gap-2">
-          <IconButton tooltip={t('app.back')} onClick={onHome}><Icon name="left" size={18} /></IconButton>
-          <h1 className="text-lg font-medium text-fg">{screen ? screen.label(language) : t('app.settings')}</h1>
-        </FadeIn>
-      ) : (
-        <FadeIn key="mark" className="flex">
-          <ProductMark />
-        </FadeIn>
-      )}
+      <FadeIn key="back" className="flex items-center gap-2">
+        <IconButton tooltip={t('app.back')} onClick={onHome}><Icon name="left" size={18} /></IconButton>
+        <h1 className="text-lg font-medium text-fg">{screen ? screen.label(language) : t('app.settings')}</h1>
+      </FadeIn>
       <div className="ml-auto flex items-center gap-2">
         <ConnectionIndicator />
         <Tooltip content={search}>
@@ -160,19 +148,6 @@ function ConnectDialogSkeleton({ onClose }: { onClose: () => void }) {
   )
 }
 
-function useScrollMemory(page: Page) {
-  const root = useRef<HTMLDivElement>(null)
-  const saved = useRef(0)
-  const scroller = () => root.current?.closest('main') ?? null
-  useLayoutEffect(() => {
-    const el = scroller()
-    if (!el) return
-    el.scrollTop = page === 'items' ? saved.current : 0
-    if (page === 'items') saved.current = 0
-  }, [page])
-  return { root, remember: () => { saved.current = scroller()?.scrollTop ?? 0 } }
-}
-
 function useConnectTab(connecting: string | null, tab: string | undefined) {
   const providers = useStore((s) => s.connections?.providers)
   const location = useLocation()
@@ -184,32 +159,33 @@ function useConnectTab(connecting: string | null, tab: string | undefined) {
   return (provider: string) => navigate(`/settings/${connectTab(provider, providers)}?connect=${encodeURIComponent(provider)}`)
 }
 
+function useTalkNav(openPalette: () => void, connect: (provider: string) => void): TalkNav {
+  const navigate = useNavigate()
+  return {
+    home: () => navigate('/'),
+    create: () => navigate('/new'),
+    conversation: (id) => navigate(`/c/${encodeURIComponent(id)}`),
+    item: (id, step) => navigate(itemPath(id, step)),
+    connect,
+    palette: openPalette,
+  }
+}
+
 function DeliveryPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const params = useParams()
   const [search, setSearch] = useSearchParams()
-  const [fresh, setFresh] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
-  const ready = useStore((s) => s.ready)
-  const items = useStore((s) => s.items)
   const settings = location.pathname.startsWith('/settings')
   const screen = location.pathname.startsWith(`${SCREENS}/`) ? pluginScreen(params.screen) : undefined
   const aside = settings || !!screen
   const connecting = settings ? search.get('connect') : null
-  const openId = aside ? null : params.id ?? null
-  const open = openId ? items.find((x) => x.id === openId) ?? null : null
-  const pending = !!openId && !ready
-  const page: Page = settings ? 'settings' : screen ? 'screen' : open || pending ? 'item' : 'items'
-  const { root, remember } = useScrollMemory(page)
   const wanted = useRef(false)
   if (connecting) wanted.current = true
-  const home = () => navigate({ pathname: '/', search: aside ? '' : location.search })
-  const openItem = (id: string, step?: string) => {
-    if (page === 'items') remember()
-    navigate({ pathname: itemPath(id, step), search: location.search })
-  }
+  const home = () => navigate('/')
   const goConnect = useConnectTab(connecting, params.tab)
+  const nav = useTalkNav(() => setPalette(true), goConnect)
   const patchSearch = (patch: (next: URLSearchParams) => void) => setSearch((before) => {
     const next = new URLSearchParams(before)
     patch(next)
@@ -218,11 +194,20 @@ function DeliveryPage() {
   useEffect(() => {
     if (settings) void loadConnectDialog()
   }, [settings])
-  useEscapeBack(page !== 'items', home)
+  useEscapeBack(location.pathname !== '/', home)
   useHotkey('k', () => setPalette((v) => !v))
+  if (!aside) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <LoadState />
+        <div className="min-h-0 flex-1"><Talk route={{ conversation: params.conversation ?? null, item: params.id ?? null, step: params.step ?? null, fresh: location.pathname === '/new' }} nav={nav} /></div>
+        <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      </div>
+    )
+  }
   return (
-    <div ref={root} className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-6 md:px-10">
-      <Header page={page} screen={screen} onHome={home} onPalette={() => setPalette(true)} />
+    <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-6 md:px-10">
+      <Header settings={settings} screen={screen} onHome={home} onPalette={() => setPalette(true)} />
       <LoadState />
       {settings && (
         <FadeIn key="settings">
@@ -238,23 +223,6 @@ function DeliveryPage() {
       {screen && (
         <FadeIn key={`screen-${screen.id}`}>
           <screen.view />
-        </FadeIn>
-      )}
-      {!aside && (
-        <div aria-hidden={page === 'item' || undefined} {...(page === 'item' ? { inert: '' } : {})} className={page === 'item' ? 'invisible h-0 overflow-hidden' : undefined}>
-          <NewItem onCreated={(it) => {
-            setFresh(it.id)
-            setTimeout(() => setFresh(null), 1600)
-          }} onAsked={(it) => openItem(it.id, it.current ?? undefined)} />
-          <ItemsView fresh={fresh} onOpen={(it, step) => openItem(it.id, step)} onConnect={goConnect} />
-        </div>
-      )}
-      {pending && <ListSkeleton />}
-      {open && (
-        <FadeIn key={open.id}>
-          <Suspense fallback={<ListSkeleton />}>
-            <ItemPage it={open} step={params.step ?? null} onStep={(s) => openItem(open.id, s)} onClose={home} onConnect={goConnect} />
-          </Suspense>
         </FadeIn>
       )}
       {wanted.current && (

@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { originOf, shownOrigin } from './refs'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import { answeredLate } from '@/api/http'
 import { mins } from '@/api/clock'
@@ -42,6 +42,15 @@ function useFollowCurrent(it: Item | null, step: string | null, onStep: (s: stri
 }
 
 type DetailProps = { it: Item | null; step: string | null; onStep: (s: string) => void; onClose: () => void; onConnect: (provider: string) => void }
+export interface Talk {
+  on: boolean
+  label: string
+  unread: number
+  open: () => void
+  view: ReactNode
+  members: ReactNode
+}
+
 type OpenProps = DetailProps & { it: Item }
 
 const shownStep = (it: Item, step: string | null) => step ?? it.current ?? it.steps[0]?.id ?? ''
@@ -65,32 +74,33 @@ export function ItemModal({ it, step, onStep, onClose, onConnect }: DetailProps)
   )
 }
 
-export function ItemPage({ it, step, onStep, onClose, onConnect }: DetailProps) {
-  useFollowCurrent(it, step, onStep)
+export function ItemPage({ it, step, onStep, onClose, onConnect, talk }: DetailProps & { talk?: Talk }) {
+  useFollowCurrent(it, talk?.on ? null : step, onStep)
   const t = useT()
   if (!it) return null
   return (
-    <section aria-label={`${originOf(it)?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-[calc(100dvh-176px)] min-h-[520px] flex-col gap-3">
-      <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} page className="min-h-10" />
+    <section aria-label={`${originOf(it)?.key ?? ''} ${titleOf(t, it)}`.trim()} className="flex h-full min-h-0 flex-col gap-3 px-4 pb-4 pt-2 md:px-5">
+      <ItemHeader it={it} step={step} onStep={onStep} onClose={onClose} onConnect={onConnect} page members={talk?.members} className="min-h-12" />
       <div className="min-h-0 flex-1">
-        <ItemDetail it={it} step={shownStep(it, step)} onStep={onStep} page />
+        <ItemDetail it={it} step={shownStep(it, step)} onStep={onStep} page talk={talk} />
       </div>
     </section>
   )
 }
 
-function ItemHeader({ it, step, onStep, onClose, onConnect, page, className }: OpenProps & { page?: boolean; className?: string }) {
+function ItemHeader({ it, step, onStep, onClose, onConnect, page, members, className }: OpenProps & { page?: boolean; members?: ReactNode; className?: string }) {
   const t = useT()
   const title = titleOf(t, it)
   const origin = shownOrigin(it)
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
-      {page && <IconButton tooltip={t('app.back')} onClick={onClose}><Icon name="left" size={18} /></IconButton>}
+      {page && <IconButton tooltip={t('app.back')} onClick={onClose} className="md:hidden"><Icon name="left" size={18} /></IconButton>}
       {origin && <OriginKey origin={origin} />}
-      <span className="min-w-[120px] flex-1 truncate text-lg font-medium tracking-tightish text-fg" title={title}>{title}</span>
+      <span className="min-w-0 flex-1 truncate text-lg sm:min-w-[120px] font-medium tracking-tightish text-fg" title={title}>{title}</span>
       <span className="flex min-w-0 max-w-[60%] items-center justify-end gap-2">
         {it.impediment ? <RowRight it={it} onStep={onStep} onConnect={(p) => { onClose(); onConnect(p) }} /> : <OutputChip output={it.output} />}
       </span>
+      {members}
       <ItemMenu it={it} step={step ?? it.current} onClose={onClose} />
       {!page && <IconButton tooltip={t('items.close')} onClick={onClose}><Icon name="close" size={18} /></IconButton>}
     </div>
@@ -119,14 +129,28 @@ function ItemMenu({ it, step, onClose }: { it: Item; step: string | null; onClos
   )
 }
 
-function StepList({ it, step, onStep, page }: { it: Item; step: string; onStep: (s: string) => void; page?: boolean }) {
+function TalkEntry({ it, talk }: { it: Item; talk: Talk }) {
+  return (
+    <li className="shrink-0 md:mb-1.5 md:shrink">
+      <button aria-current={talk.on ? 'step' : undefined} onClick={talk.open} className={cn('relative flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-control-sm px-2 text-left text-base transition-colors', talk.on ? 'text-fg' : 'text-fg2 hover:bg-hover')}>
+        {talk.on && <motion.span layoutId={`step-sel-${it.id}`} transition={springPop} className="absolute inset-0 rounded-control-sm bg-inset" />}
+        <span className="relative flex size-5 items-center justify-center text-muted"><Icon name="chat" size={17} /></span>
+        <span className="relative flex-1 truncate leading-none">{talk.label}</span>
+        {talk.unread > 0 && <span className="relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-info-solid px-1.5 text-2xs font-semibold tabular-nums text-white">{talk.unread}</span>}
+      </button>
+    </li>
+  )
+}
+
+function StepList({ it, step, onStep, page, talk }: { it: Item; step: string; onStep: (s: string) => void; page?: boolean; talk?: Talk }) {
   const tr = useT()
   return (
     <ul aria-label={tr('items.steps')} className={cn(page ? 'scrollbar-thin flex gap-1 overflow-x-auto pb-1 md:block md:space-y-0.5 md:overflow-visible md:pb-0' : 'space-y-0.5')}>
+      {talk && <TalkEntry it={it} talk={talk} />}
       {it.steps.map((x) => {
         const st = nodeState(it, x)
         const t = Math.round(x.seconds / 60)
-        const active = x.id === step
+        const active = x.id === step && !talk?.on
         const locked = st === 'pending' && !active
         return (
           <li key={x.id} className={cn(page && 'shrink-0 md:shrink')}>
@@ -149,16 +173,16 @@ function StepList({ it, step, onStep, page }: { it: Item; step: string; onStep: 
   )
 }
 
-function ItemDetail({ it, step, onStep, page }: { it: Item; step: string; onStep: (s: string) => void; page?: boolean }) {
-  const list = <StepList it={it} step={step} onStep={onStep} page={page} />
+export function ItemDetail({ it, step, onStep, page, talk }: { it: Item; step: string; onStep: (s: string) => void; page?: boolean; talk?: Talk }) {
+  const list = <StepList it={it} step={step} onStep={onStep} page={page} talk={talk} />
   return (
     <div className={cn('grid h-full gap-3', page ? 'grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-5' : 'grid-cols-[190px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] md:grid-cols-[210px_minmax(0,1fr)]')}>
       <div className={cn('flex min-h-0 min-w-0 flex-col gap-3', page ? 'md:overflow-y-auto' : 'self-start')}>
         {page ? list : <Card variant="inset" className="p-1.5">{list}</Card>}
         <div className={cn(page && 'hidden md:block')}><UsageCard it={it} /></div>
       </div>
-      <div key={step} className="h-full min-h-0 min-w-0">
-        <StepPanel it={it} step={step} />
+      <div key={talk?.on ? 'talk' : step} className="h-full min-h-0 min-w-0">
+        {talk?.on ? talk.view : <StepPanel it={it} step={step} />}
       </div>
     </div>
   )

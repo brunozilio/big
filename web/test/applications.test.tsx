@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
-import { setApi } from '../src/api'
+import { api, setApi } from '../src/api'
 import type { Api, Application, ApplicationDraft, Connections, DirListing, NewItem as NewItemInput } from '../src/api/contract'
 import { setMe } from '../src/api/me'
 import { mockApi } from '../src/api/mock'
@@ -635,7 +635,7 @@ describe('aplicações no composer', () => {
       const location = useLocation()
       return <output data-testid="where">{location.pathname + location.search}</output>
     }
-    const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /><Where /></TooltipProvider></MemoryRouter>)
+    const view = render(<MemoryRouter><TooltipProvider><NewItem onStart={(draft) => api().createItem(draft).then(() => undefined)} /><Where /></TooltipProvider></MemoryRouter>)
     fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
     fireEvent.click(await view.findByRole('menuitem', { name: 'Selecionar aplicação' }))
     fireEvent.click(await within(await view.findByRole('dialog', { name: 'Aplicação' })).findByRole('button', { name: 'Adicionar aplicação' }))
@@ -657,7 +657,7 @@ describe('aplicações no composer', () => {
       await base.createApplication({ name: 'Infra', bindings: { tracker: { connection: 'c-jira', value: 'OPS' } }, repositories: [{ id: '', directory: `${MOCK_HOME}/projetos/infra`, run: [], verify: [] }] })
       await boot(spy)
     })
-    const view = render(<MemoryRouter><TooltipProvider><NewItem onCreated={() => undefined} /></TooltipProvider></MemoryRouter>)
+    const view = render(<MemoryRouter><TooltipProvider><NewItem onStart={(draft) => api().createItem(draft).then(() => undefined)} /></TooltipProvider></MemoryRouter>)
     const openIssues = async () => {
       fireEvent.keyDown(await view.findByRole('button', { name: 'Adicionar' }), { key: 'Enter' })
       fireEvent.click(await view.findByRole('menuitem', { name: /Importar issue do/ }))

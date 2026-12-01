@@ -8,6 +8,7 @@ import { AttachmentStrip, useAttachments } from './Attachments'
 import type { Effort } from '@/api/contract'
 import { DEFAULT_EFFORT, ModelPicker, useModels } from './ModelPicker'
 import { useRememberedModel, useRememberedTuning } from './remembered'
+import { handleOf, Marked, MentionList, piecesOf, useMentions, type Mentionable } from './mentions'
 import { onFirstLine, onLastLine, usePromptHistory } from './promptHistory'
 import { useT } from '@/i18n'
 
@@ -29,6 +30,8 @@ export interface ComposerSubmit {
   model: string | null
   effort: Effort
 }
+
+const FIELD = 'relative block max-h-[260px] min-h-[76px] w-full resize-none bg-transparent px-5 pb-3 pt-[18px] text-lg leading-[26px] text-fg caret-fg outline-none [scrollbar-width:none] placeholder:text-muted disabled:cursor-not-allowed'
 
 const BTW = /^\/btw(?:\s+([\s\S]*))?$/
 
@@ -54,6 +57,7 @@ export function Composer({
   onAside,
   onBtw,
   imports,
+  mentions,
 }: {
   onSubmit: (input: ComposerSubmit) => void
   running?: boolean
@@ -71,6 +75,7 @@ export function Composer({
   onAside?: (text: string) => void
   onBtw?: (question: string) => void
   imports?: ComposerImport[]
+  mentions?: Mentionable[]
 }) {
   const t = useT()
   const [text, setText] = useState('')
@@ -91,9 +96,23 @@ export function Composer({
   const chooseModel = onModel ?? setOwnModel
   const history = usePromptHistory()
   const caretToEnd = useRef(false)
+  const [caret, setCaret] = useState(0)
+  const [scrolled, setScrolled] = useState(0)
+  const placed = useRef<number | null>(null)
+  const mention = useMentions(mentions, text, caret, (next, at) => {
+    placed.current = at
+    setText(next)
+    setCaret(at)
+  })
+  const names = mentions?.map(handleOf) ?? []
+  const colored = names.length > 0 && piecesOf(text, names).some((one) => one.mention)
 
   useLayoutEffect(() => {
     const el = ref.current
+    if (el && placed.current !== null) {
+      el.setSelectionRange(placed.current, placed.current)
+      placed.current = null
+    }
     if (!el || !caretToEnd.current) return
     caretToEnd.current = false
     el.setSelectionRange(text.length, text.length)
@@ -164,6 +183,7 @@ export function Composer({
           ref.current?.focus()
         }} />
       )}
+      {mention.open && <MentionList found={mention.found} at={mention.at} label={t('talk.mentions')} onChoose={mention.choose} />}
       <motion.div
         className={cn('relative z-10 rounded-overlay border border-line bg-surface transition-colors', focused && 'border-line-strong', dragging && 'border-info shadow-[0_0_0_4px_rgb(var(--info)/0.12)]')}
         onDragOver={(e) => {
@@ -182,39 +202,52 @@ export function Composer({
         }}
       >
         <AttachmentStrip items={attachments.items} onRemove={attachments.remove} />
-        <textarea
-          ref={ref}
-          autoFocus={autoFocus}
-          rows={1}
-          value={text}
-          disabled={disabled}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'u') {
-              e.preventDefault()
-              fileInput.current?.click()
-              return
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-              return
-            }
-            browse(e)
-          }}
-          onPaste={(e) => {
-            const pasted = Array.from(e.clipboardData.files)
-            if (pasted.length) {
-              e.preventDefault()
-              attachments.add(pasted)
-            }
-          }}
-          placeholder={placeholder ?? t('chat.placeholder')}
-          aria-label={t('chat.message')}
-          className="relative block max-h-[260px] min-h-[76px] w-full resize-none bg-transparent px-5 pb-3 pt-[18px] text-lg leading-[26px] text-fg caret-fg outline-none [scrollbar-width:none] placeholder:text-muted disabled:cursor-not-allowed"
-        />
+        <div className="relative">
+          {colored && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div style={{ transform: `translateY(${-scrolled}px)` }} className="whitespace-pre-wrap break-words px-5 pb-3 pt-[18px] text-lg leading-[26px] text-fg"><Marked text={text} names={names} /></div>
+            </div>
+          )}
+          <textarea
+            ref={ref}
+            autoFocus={autoFocus}
+            rows={1}
+            value={text}
+            disabled={disabled}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={(e) => {
+              setText(e.target.value)
+              setCaret(e.target.selectionStart)
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop)}
+            onKeyDown={(e) => {
+              if (mention.onKeyDown(e)) return
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'u') {
+                e.preventDefault()
+                fileInput.current?.click()
+                return
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submit()
+                return
+              }
+              browse(e)
+            }}
+            onPaste={(e) => {
+              const pasted = Array.from(e.clipboardData.files)
+              if (pasted.length) {
+                e.preventDefault()
+                attachments.add(pasted)
+              }
+            }}
+            placeholder={placeholder ?? t('chat.placeholder')}
+            aria-label={t('chat.message')}
+            className={cn(FIELD, colored && 'text-transparent')}
+          />
+        </div>
         <input
           ref={fileInput}
           type="file"

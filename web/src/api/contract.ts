@@ -849,6 +849,8 @@ export type LiveEvent =
   | { type: 'session.work'; session: string; work: SessionWork }
   | { type: 'connections' }
   | { type: 'branding'; branding: Branding }
+  | { type: 'conversation'; conversation: Conversation }
+  | { type: 'conversation.message'; message: ConversationMessage }
   | { type: 'resync' }
 
 export type LibraryOrigin = 'shipped' | 'edited' | 'own'
@@ -1025,7 +1027,129 @@ export interface LibraryAsk {
 
 export type LibraryChange = { source: string } | { values: Record<string, LibraryValue>; body: string | null }
 
-export interface Api extends SettingsApi {
+export interface Contact {
+  id: string
+  kind: string
+  name: string
+  about: string | null
+  avatar: AvatarLook | { kind: 'icon'; icon: string; color: string } | null
+  agent: boolean
+  you?: boolean
+}
+
+export interface Member {
+  contact: Contact
+  replies: string | null
+}
+
+export interface TalkRow {
+  label: string
+  value: string
+}
+
+export interface TurnBlock {
+  type: 'turn'
+  events: SessionEvent[]
+  agents: Agent[]
+  live: boolean
+}
+
+export type TalkBlock =
+  | { type: 'text'; text: string }
+  | TurnBlock
+  | { type: 'card'; title: string | null; rows: TalkRow[]; total?: TalkRow }
+  | { type: 'choice'; question: string; options: { value: string; label: string }[]; answer: string | null }
+  | { type: 'notice'; text: string; icon?: string }
+  | { type: 'item'; item: string; title: string }
+
+export interface ConversationMessage {
+  id: string
+  conversation: string
+  author: string
+  at: Iso
+  blocks: TalkBlock[]
+}
+
+export interface Conversation {
+  id: string
+  title: string
+  group: boolean
+  origin: OriginRef | null
+  members: Member[]
+  task: string | null
+  items: string[]
+  last: ConversationMessage | null
+  unread: number
+  muted: boolean
+  pinned: boolean
+  archived: boolean
+  updatedAt: Iso
+}
+
+export interface InboxFilter {
+  key: string
+  label: string
+  conversations: string[]
+}
+
+export interface Inbox {
+  conversations: Conversation[]
+  filters: InboxFilter[]
+}
+
+export interface Thread {
+  conversation: Conversation
+  messages: ConversationMessage[]
+}
+
+export interface ContactSection {
+  key: string
+  label: string
+  contacts: Contact[]
+}
+
+export interface TalkMessage extends NewMessage {
+  mentions: string[]
+}
+
+export interface NewConversation {
+  members: string[]
+  title: string | null
+  first: NewItem | null
+}
+
+export interface ConversationPatch {
+  title?: string
+  muted?: boolean
+  pinned?: boolean
+  archived?: boolean
+}
+
+export interface TalkAnswer {
+  message: string
+  value: string
+}
+
+export interface TurnAnswer {
+  message: string
+  event: string
+  response: AskResponse
+}
+
+export interface ConversationsApi {
+  inbox(): Promise<Inbox>
+  thread(conversation: string): Promise<Thread>
+  contacts(): Promise<ContactSection[]>
+  startConversation(wanted: NewConversation): Promise<Conversation>
+  changeConversation(conversation: string, patch: ConversationPatch): Promise<Conversation>
+  say(conversation: string, message: TalkMessage): Promise<ConversationMessage>
+  answerMessage(conversation: string, answer: TalkAnswer): Promise<ConversationMessage>
+  respondTurn(conversation: string, answer: TurnAnswer): Promise<ConversationMessage>
+  stopReply(conversation: string): Promise<void>
+  readConversation(conversation: string): Promise<void>
+}
+
+export interface Api extends SettingsApi, ConversationsApi {
   items(): Promise<Item[]>
   createItem(input: NewItem): Promise<Item>
   rerun(item: string, step: string | null): Promise<void>
@@ -1107,6 +1231,14 @@ export type FileRef = { path: string; line: number | null; column: number | null
 
 
 export const ROUTES = {
+  inbox: '/api/conversations',
+  conversation: (id: string) => `/api/conversations/${encodeURIComponent(id)}`,
+  say: (id: string) => `/api/conversations/${encodeURIComponent(id)}/messages`,
+  answerMessage: (id: string) => `/api/conversations/${encodeURIComponent(id)}/answer`,
+  respondTurn: (id: string) => `/api/conversations/${encodeURIComponent(id)}/respond`,
+  stopReply: (id: string) => `/api/conversations/${encodeURIComponent(id)}/stop`,
+  readConversation: (id: string) => `/api/conversations/${encodeURIComponent(id)}/read`,
+  contacts: '/api/contacts',
   items: '/api/items',
   rerun: (id: string) => `/api/items/${encodeURIComponent(id)}/rerun`,
   kill: (id: string) => `/api/items/${encodeURIComponent(id)}/kill`,

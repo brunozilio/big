@@ -3,6 +3,11 @@ import { namespace } from './define'
 export default namespace(
   'mock',
   {
+    talkYou: 'Com você',
+    talkRunning: 'Em andamento',
+    talkAgents: 'Agentes',
+    talkGroups: 'Grupos',
+    talkPeople: 'Pessoas',
     yourAccount: 'Sua conta {name}',
     pickIssue: 'Importar issue do {name}',
     pickIssueSearch: 'Buscar issue do {name}',
@@ -343,6 +348,11 @@ export default namespace(
     laneSecrets: 'Checar dados sensíveis',
   },
   {
+    talkYou: 'With you',
+    talkRunning: 'In progress',
+    talkAgents: 'Agents',
+    talkGroups: 'Groups',
+    talkPeople: 'People',
     yourAccount: 'Your {name} account',
     pickIssue: 'Import {name} issue',
     pickIssueSearch: 'Search {name} issues',
@@ -683,6 +693,11 @@ export default namespace(
     laneSecrets: 'Check sensitive data',
   },
   {
+    talkYou: 'Contigo',
+    talkRunning: 'En curso',
+    talkAgents: 'Agentes',
+    talkGroups: 'Grupos',
+    talkPeople: 'Personas',
     yourAccount: 'Tu cuenta de {name}',
     pickIssue: 'Importar incidencia de {name}',
     pickIssueSearch: 'Buscar incidencias de {name}',

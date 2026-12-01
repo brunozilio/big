@@ -7,6 +7,8 @@ import { Terminal } from '@/screens/login/Terminal'
 
 export const routes = [
   { path: '/', element: <App /> },
+  { path: '/new', element: <App /> },
+  { path: '/c/:conversation', element: <App /> },
   { path: '/items/:id', element: <App /> },
   { path: '/items/:id/:step', element: <App /> },
   { path: '/settings', element: <Navigate to="/settings/connections" replace /> },

@@ -4,6 +4,7 @@ import common from './common'
 import app from './app'
 import settings from './settings'
 import items from './items'
+import talk from './talk'
 import chat from './chat'
 import plan from './plan'
 import blocks from './blocks'
@@ -16,7 +17,7 @@ import run from './run'
 import routing from './routing'
 import directory from './directory'
 
-export const NAMESPACES = [common, app, settings, items, chat, plan, blocks, editor, server, mock, mockIdentity, auth, run, routing, directory] as const
+export const NAMESPACES = [common, app, settings, items, talk, chat, plan, blocks, editor, server, mock, mockIdentity, auth, run, routing, directory] as const
 
 type KeysOf<S> = S extends Namespace<infer N, infer T> ? `${N}.${keyof T & string}` : never
 

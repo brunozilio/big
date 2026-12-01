@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '.'
 import { currentLanguage, translate } from '@/i18n'
-import type { Api, Application, Branding, Language, OnboardingState, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
+import type { Api, Conversation, ConversationMessage, Inbox, Thread, Application, Branding, Language, OnboardingState, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
 
 export interface State {
   ready: boolean
@@ -15,9 +15,11 @@ export interface State {
   applications: Application[] | null
   onboarding: OnboardingState | null
   sessions: Record<string, Session>
+  inbox: Inbox | null
+  threads: Record<string, Thread>
 }
 
-const initial = (): State => ({ ready: false, connected: false, error: null, items: [], connections: null, models: null, branding: null, language: null, applications: null, onboarding: null, sessions: {} })
+const initial = (): State => ({ ready: false, connected: false, error: null, items: [], connections: null, models: null, branding: null, language: null, applications: null, onboarding: null, sessions: {}, inbox: null, threads: {} })
 
 let state: State = initial()
 const listeners = new Set<() => void>()
@@ -86,6 +88,12 @@ export function applyLive(e: LiveEvent) {
     case 'session.suggestion':
       set((s) => (s.sessions[e.session] ? { sessions: { ...s.sessions, [e.session]: { ...s.sessions[e.session], suggestion: e.suggestion } } } : {}))
       return
+    case 'conversation':
+      applyConversation(e.conversation)
+      return
+    case 'conversation.message':
+      applyMessage(e.message)
+      return
     case 'connections':
       refreshConnections()
       refreshModels()
@@ -96,6 +104,48 @@ export function applyLive(e: LiveEvent) {
     case 'resync':
       void reload(api())
   }
+}
+
+const newest = (a: Conversation, b: Conversation) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)
+
+function applyConversation(conversation: Conversation) {
+  set((s) => {
+    const thread = s.threads[conversation.id]
+    const threads = thread ? { ...s.threads, [conversation.id]: { ...thread, conversation } } : s.threads
+    if (!s.inbox) return { threads }
+    const rest = s.inbox.conversations.filter((one) => one.id !== conversation.id)
+    return { threads, inbox: { ...s.inbox, conversations: [...rest, conversation].sort(newest) } }
+  })
+  refreshInbox()
+}
+
+function applyMessage(message: ConversationMessage) {
+  set((s) => {
+    const thread = s.threads[message.conversation]
+    if (!thread) return {}
+    const at = thread.messages.findIndex((one) => one.id === message.id)
+    const messages = at < 0 ? [...thread.messages, message] : thread.messages.map((one) => (one.id === message.id ? message : one))
+    return { threads: { ...s.threads, [message.conversation]: { ...thread, messages } } }
+  })
+}
+
+const INBOX_SETTLE_MS = 300
+let inboxTimer: ReturnType<typeof setTimeout> | undefined
+
+export function refreshInbox() {
+  clearTimeout(inboxTimer)
+  inboxTimer = setTimeout(() => void loadInbox(), INBOX_SETTLE_MS)
+}
+
+async function loadInbox() {
+  const inbox = await api().inbox().catch(() => null)
+  if (inbox) set({ inbox: { ...inbox, conversations: [...inbox.conversations].sort(newest) } })
+}
+
+export function useThread(id: string | null): Loaded<Thread> {
+  const data = useStore((s) => (id ? s.threads[id] ?? null : null))
+  const loaded = useLoad(id ? () => api().thread(id).then((thread) => set((s) => ({ threads: { ...s.threads, [id]: thread } }))) : null, [id])
+  return { data, error: loaded.error, loading: loaded.loading && !data }
 }
 
 let asked = 0
@@ -119,6 +169,7 @@ async function reload(a: Api) {
   try {
     const [items, connections, models, branding, applications, onboarding] = await Promise.all([a.items(), a.connections(), a.models(), a.branding(), a.applications().catch(() => []), a.onboarding().catch(() => ({ skipped: false }))])
     set({ items, connections, models, branding, applications, onboarding, ready: true, error: null })
+    await loadInbox()
     const ids = Object.keys(state.sessions)
     const sessions = await Promise.all(ids.map((id) => a.session(id).catch(() => null)))
     set((s) => ({ sessions: { ...s.sessions, ...Object.fromEntries(sessions.filter((x): x is Session => !!x).map((x) => [x.id, x])) } }))

@@ -89,6 +89,14 @@ export function isSession(v: unknown): v is Session {
   return obj(v) && str(v.id) && str(v.title) && str(v.status) && str(v.mode) && str(v.model) && Array.isArray(v.agents) && arr(v.events, isSessionEvent) && strOrNull(v.suggestion)
 }
 
+function isConversation(v: unknown): boolean {
+  return obj(v) && str(v.id) && str(v.title) && Array.isArray(v.members) && Array.isArray(v.items) && str(v.updatedAt)
+}
+
+function isTalkMessage(v: unknown): boolean {
+  return obj(v) && str(v.id) && str(v.conversation) && str(v.author) && Array.isArray(v.blocks)
+}
+
 export function isLiveEvent(v: unknown): v is LiveEvent {
   if (!obj(v) || !str(v.type)) return false
   switch (v.type) {
@@ -106,6 +114,10 @@ export function isLiveEvent(v: unknown): v is LiveEvent {
       return str(v.session) && (v.suggestion === null || str(v.suggestion))
     case 'branding':
       return obj(v.branding) && str(v.branding.name) && (v.branding.language === undefined || ['en', 'es', 'pt-BR'].includes(String(v.branding.language)))
+    case 'conversation':
+      return isConversation(v.conversation)
+    case 'conversation.message':
+      return isTalkMessage(v.message)
     case 'connections':
     case 'resync':
       return true

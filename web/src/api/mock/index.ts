@@ -1,7 +1,7 @@
 import { setClock } from '../clock'
 import { currentLanguage } from '@/i18n'
 import { ApiError } from '../http'
-import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
+import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, NewItem, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { trackerProjects } from './calls'
 import { CODE_REPOS, checkedApplication, discoveredRepository, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
@@ -16,6 +16,7 @@ import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
   type Note, type SimItem, triageFindings } from './sim'
 import type { Triage } from './security'
+import { TalkWorld } from './talk/world'
 import { mockUiModules } from './uiModules'
 import { ASIDE_WORKFLOW, EPOCH, TICK_MS, groupingFor, originOf, ownedElsewhere, stepView, toItem } from './view'
 
@@ -88,7 +89,7 @@ export function mockApi(options: MockOptions = {}): Api {
   const delay = options.delayMs ?? 250
   reset(initialConnections())
   let lastTick = Date.now()
-  setClock(() => EPOCH + store.clock * TICK_MS + Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS))
+  setClock(() => EPOCH + store.clock * TICK_MS + (tickMs > 0 ? Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS) : 0))
   let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: say('styleConcise'), description: say('shortReplies') }] }
   let applications: Application[] = initialApplications()
   const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
@@ -263,25 +264,30 @@ export function mockApi(options: MockOptions = {}): Api {
       else throw new Error(say('noActionAtStep', { action: payload.action, step }))
     })
 
+  const makeItem = (input: NewItem): Item => {
+    const app = applications.find((x) => x.id === input.application)
+    if (input.application && !app) throw new Error(say('appGone'))
+    if (ownedElsewhere(input.workflow, ownOf(input.application))) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
+    const space = app?.bindings?.tracker?.value ?? null
+    const issueKey = input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
+    const pull = input.sources?.find((s) => s.kind === 'pull_request')
+    const text = input.text || (pull && !issueKey ? `${say('stepProposal')} ${pull.subject}` : '')
+    const made = createItem(text, issueKey, input.model, space, input.workflow)
+    made.origin = originOf(input, app)
+    if (app) made.application = { id: app.id, name: app.name }
+    return item(made)
+  }
+
+  const talk = new TalkWorld({ pace: delay === 0 ? 0 : 900, items: () => store.items.map(item), create: makeItem, archive: (id, archived) => archiveItem(findItem(id).id, archived), publish, wait })
+
   return {
+    ...talk.api(),
     ...mockSettings(wait, () => applications),
     items: () => wait(() => {
       start()
       return store.items.map(item)
     }),
-    createItem: (input) => wait(() => {
-      const app = applications.find((x) => x.id === input.application)
-      if (input.application && !app) throw new Error(say('appGone'))
-      if (ownedElsewhere(input.workflow, ownOf(input.application))) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
-      const space = app?.bindings?.tracker?.value ?? null
-      const issueKey = input.sources?.find((s) => s.kind === 'issue')?.subject ?? null
-      const pull = input.sources?.find((s) => s.kind === 'pull_request')
-      const text = input.text || (pull && !issueKey ? `${say('stepProposal')} ${pull.subject}` : '')
-      const made = createItem(text, issueKey, input.model, space, input.workflow)
-      made.origin = originOf(input, app)
-      if (app) made.application = { id: app.id, name: app.name }
-      return item(made)
-    }, 600),
+    createItem: (input) => wait(() => makeItem(input), 600),
     rerun: (id, step) => wait(() => {
       const it = findItem(id)
       const target = step && isStepId(step) ? step : 'develop'
