@@ -49,9 +49,14 @@ fn present(value: Option<&Value>) -> bool {
 
 #[derive(Clone)]
 struct Learned {
-    from: Value,
     token: String,
     settings: Value,
+}
+
+impl std::fmt::Debug for Learned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Learned").field("settings", &self.settings).finish_non_exhaustive()
+    }
 }
 
 fn has(settings: &Value, name: &str) -> bool {
@@ -225,8 +230,8 @@ impl Connectors {
         }
         let Ok(creds) = self.credentials(entry, connection, &settings).await else { return settings };
         let learned = self.learned.lock().unwrap_or_else(PoisonError::into_inner).get(&connection.id).cloned();
-        if let Some(learned) = learned.filter(|it| it.from == settings && it.token == creds.access_token) {
-            return learned.settings;
+        if let Some(learned) = learned.filter(|learned| learned.token == creds.access_token) {
+            return filled(&settings, &learned.settings);
         }
         let metered = Metered { inner: self.http.as_ref(), limiter: &self.limiter, connection: &connection.id };
         let options = entry.provider.accounts(&metered, &creds).await.unwrap_or_default();
@@ -234,9 +239,8 @@ impl Connectors {
         if !chooses.iter().all(|name| has(&only.settings, name)) {
             return settings;
         }
-        let from = settings;
-        let settings = filled(&from, &only.settings);
-        let learned = Learned { from, token: creds.access_token.clone(), settings: settings.clone() };
+        let settings = filled(&settings, &only.settings);
+        let learned = Learned { token: creds.access_token.clone(), settings: settings.clone() };
         self.learned.lock().unwrap_or_else(PoisonError::into_inner).insert(connection.id.clone(), learned);
         if let Some(sink) = &self.sink {
             sink.learned(&connection.id, &settings);

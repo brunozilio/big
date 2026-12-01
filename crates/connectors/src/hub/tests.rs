@@ -308,6 +308,24 @@ async fn a_connection_missing_its_choice_learns_the_only_option_and_keeps_it() {
 }
 
 #[tokio::test]
+async fn what_was_learned_for_an_account_is_not_used_after_signing_in_to_another() {
+    let store = Arc::new(MemoryTokenStore::new());
+    let id = ConnectionId::from("c1");
+    let _ = store.save(&id, &Grant::bearer("tok")).await;
+    let keeper = TokenKeeper::new(store.clone(), Arc::new(FakeHttp::new()), Arc::new(FixedClock::at_second(1_000)));
+    let provider: &'static Picky = Box::leak(Box::new(Picky { sites: Mutex::new(vec![site("s1")]) }));
+    let hub = Connectors::with_providers(&[provider as &'static dyn Provider], Arc::new(FakeHttp::new()), keeper);
+    let mut connection = connection(&["x"]);
+    connection.provider = ProviderKey::from("picky");
+    let (settings, args) = (json!({}), json!({"a": "1"}));
+    let read = || hub.call(&connection, &settings, "x.read", &args, "");
+    assert_eq!(read().await, Ok(json!({ "site": "s1", "project": "P" })));
+    *provider.sites.lock().unwrap_or_else(PoisonError::into_inner) = vec![site("s2")];
+    let _ = store.save(&id, &Grant::bearer("another account, signed in on another server")).await;
+    assert_eq!(read().await, Ok(json!({ "site": "s2", "project": "P" })));
+}
+
+#[tokio::test]
 async fn a_connection_with_several_or_no_options_is_left_to_the_provider() {
     for sites in [vec![], vec![site("s1"), site("s2")]] {
         let (hub, kept, connection) = picky(sites).await;
