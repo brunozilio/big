@@ -263,7 +263,7 @@ fn entry(row: &Row) -> database::Result<(Entry, Cursor)> {
 
 fn group(row: &Row) -> database::Result<(Group, Cursor)> {
     let id: String = row.get(0)?;
-    Ok((Group { id: id.clone(), name: row.get(1)? }, Cursor { key: row.get(2)?, id }))
+    Ok((Group { id: id.clone(), name: row.get(1)?, logo: row.get(3)? }, Cursor { key: row.get(2)?, id }))
 }
 
 impl Store {
@@ -274,14 +274,14 @@ impl Store {
 
     pub fn groups_page(&self, within: GroupsIn<'_>, search: &Search) -> Result<Page<Group>> {
         let (scope, kept) = groups_kept(within);
-        let columns = "d.id, d.name, d.sort_key";
+        let columns = "d.id, d.name, d.sort_key, d.logo_tag";
         let asked = Asked { terms: &GROUP_TERMS, columns, joined: "", kept: &kept, scope: &scope, text: "sort_key" };
         self.read(|conn| Ok(paged(conn, &asked, search, group)?))
     }
 
     pub fn group(&self, id: &str) -> Result<Option<Group>> {
         self.read(|conn| {
-            let row = conn.row("SELECT id, name, sort_key FROM directory_groups WHERE id = ?1", args![id])?;
+            let row = conn.row("SELECT id, name, sort_key, logo_tag FROM directory_groups WHERE id = ?1", args![id])?;
             Ok(row.as_ref().map(group).transpose()?.map(|(found, _)| found))
         })
     }

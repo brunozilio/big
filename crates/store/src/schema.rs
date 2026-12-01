@@ -611,6 +611,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation, \"user\")
     );
 ",
+    "
+    ALTER TABLE directory_groups ADD COLUMN logo_tag TEXT;
+    ALTER TABLE directory_groups ADD COLUMN logo TEXT;
+",
 ];
 
 const READABLE_FROM: usize = 42;

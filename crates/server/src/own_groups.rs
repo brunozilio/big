@@ -41,9 +41,14 @@ pub fn chosen(shared: &Shared, person: &Principal, body: &Value) -> ApiResult<Op
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    let shown = |group: store::groups::Group| json!({ "id": Owner::Group(group.id).key(), "name": group.name });
+    let access = crate::scope::access_of(&ctx, &person)?;
+    let shown = |group: store::groups::Group| {
+        let logo = crate::group_logo::route(&group);
+        let owner = Owner::Group(group.id);
+        json!({ "id": owner.key(), "name": group.name, "logo": logo, "manages": access.can_manage(&owner) })
+    };
     let mut groups: Vec<Value> = groups(&ctx, &person)?.into_iter().map(shown).collect();
     let personal = said("Personal", "Personal", "Pessoal").in_language(ctx.language());
-    groups.push(json!({ "id": person.owner(), "name": personal, "personal": true }));
+    groups.push(json!({ "id": person.owner(), "name": personal, "personal": true, "manages": true }));
     Ok(reply(groups))
 }

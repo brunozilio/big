@@ -6,6 +6,7 @@ import { useShared } from '@/api/me'
 import type { DirectoryGroup, DirectoryPersonDetail } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Card, EmptyState, ListSkeleton } from '@/ui/display'
+import { refreshOwnGroups } from '@/api/store'
 import { SearchInput } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { GroupPane } from './DirectoryGroup'
@@ -84,6 +85,7 @@ function useOps(): Ops & { error: string | null } {
       call
         .then((done) => {
           setVersion((n) => n + 1)
+          refreshOwnGroups()
           setError(null)
           return done
         })

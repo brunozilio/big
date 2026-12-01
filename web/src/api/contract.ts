@@ -846,12 +846,14 @@ export interface OwnGroup {
   id: string
   name: string
   logo?: string | null
+  manages?: boolean
   personal?: boolean
 }
 
 export interface Application {
   id: string
   inGroup?: string | null
+  owner?: string
   name: string
   bindings?: Bindings
   repositories: ApplicationRepository[]
@@ -859,7 +861,7 @@ export interface Application {
   revision?: string
 }
 
-export type ApplicationDraft = Omit<Application, 'id' | 'inGroup'> & { id?: string; owner?: string }
+export type ApplicationDraft = Omit<Application, 'id'> & { id?: string }
 
 export interface DirEntry {
   name: string

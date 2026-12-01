@@ -393,9 +393,11 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let style = shared.backend.store.output_style_for(mine);
     let language = shared.backend.store.language_for(mine).ok();
     let folder = row.folder;
-    let mut more = talk.map(|talk| shared.backend.orchestrator.talk_folders(&talk)).unwrap_or_default();
-    more.retain(|other| *other != folder);
-    let stay = staying(shared, &folder, mine)?;
+    let mut stay = staying(shared, &folder, mine)?;
+    let around = around(shared, talk.as_ref(), &folder)?;
+    if shared.backend.store.shared() {
+        stay.get_or_insert_default().join(around.stay);
+    }
     let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
     let chosen = model.clone();
     let (kernel, talking) = (shared.backend.orchestrator.clone(), session.to_owned());
@@ -416,7 +418,8 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
         owner,
         reach,
         circle,
-        more,
+        more: around.write,
+        read: around.read,
         from,
         stay,
         told,
@@ -425,6 +428,17 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     shared.chats.send(&shared.backend.client, message, notify)?;
     tuned(shared, session, &chosen, effort);
     Ok(())
+}
+
+fn around(
+    shared: &Shared,
+    talk: Option<&domain::workflow::WorkItem>,
+    folder: &std::path::Path,
+) -> ApiResult<orchestrator::Around> {
+    let Some(talk) = talk else { return Ok(orchestrator::Around::default()) };
+    let runtime = tokio::runtime::Handle::try_current().map_err(ApiError::failed)?;
+    let found = runtime.block_on(shared.backend.orchestrator.around(talk, folder));
+    found.map_err(|why| ApiError::busy(said(why.clone(), why.clone(), why)))
 }
 
 pub fn staying(
@@ -470,6 +484,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         reach: crate::scope::viewer_of(shared, crate::scope::session_owner(shared, session).as_deref())?.reach,
         circle: Vec::new(),
         more: Vec::new(),
+        read: Vec::new(),
         from: None,
         stay: None,
         told: None,

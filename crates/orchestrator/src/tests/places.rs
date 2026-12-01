@@ -55,6 +55,8 @@ macro_rules! scenarios {
 }
 
 scenarios!(
+    a_conversation_in_a_group_brings_the_repositories_of_every_application_of_that_group,
+    a_conversation_in_another_server_still_has_the_other_repositories,
     a_dirty_worktree_of_a_server_that_stops_goes_on_in_another,
     what_was_saved_in_the_middle_of_a_step_is_there_after_a_server_dies,
     a_project_without_a_remote_goes_on_in_another_server,
@@ -1049,4 +1051,61 @@ async fn a_missing_repository_folder_stops_the_step_on_a_server_alone_too() {
     let item = until(&kernel, &id, |item| item.is_ended() || item.impediment.is_some()).await;
     assert!(serde_json::to_string(&item).expect("json").contains("não tem pasta nesta máquina"));
     assert_eq!(world.engine.runs(), 0);
+}
+
+async fn a_conversation_in_another_server_still_has_the_other_repositories(cloud: &Cloud) {
+    let input = bound(cloud);
+    let store = cloud.world.store();
+    let mut application = store.applications().expect("applications").remove(0);
+    let mut second = application.repositories[0].clone();
+    second.id = "r2".into();
+    second.directory = "/nowhere/one/workspaces/ana/r2".into();
+    let mut third = second.clone();
+    third.id = "r3".into();
+    third.directory = "/nowhere/one/workspaces/ana/r3".into();
+    third.read_only = true;
+    application.repositories.extend([second, third]);
+    let bare = cloud.world.dir.path().join("remote.git").to_string_lossy().into_owned();
+    for id in ["r2", "r3"] {
+        let source = RepositorySource { owner: "ana".into(), id: id.into(), remote: bare.clone(), resources: false };
+        store.keep_repository_source(&source).expect("source");
+    }
+    store.save_application(&application).expect("application");
+    cloud.world.workflow("agent", &single("agent", "await ctx.agent(\"worker\", \"veja\", { inPlace: true }); return ctx.pass({});"));
+    let a = cloud.server("a").await;
+    let id = a.kernel.create_item("agent", input).expect("item");
+    ended(&a.kernel, &id).await;
+    let item = store.item(&id).expect("read").expect("item");
+    drop(a);
+    std::fs::rename(cloud.data("a"), cloud.world.dir.path().join("gone")).expect("the disk is gone");
+    let b = cloud.server("b").await;
+    let folder = cloud.data("a").join("workspaces/ana/r1");
+    let around = b.kernel.around(&item, &folder).await.expect("entered");
+    assert_eq!(around.write, [cloud.data("b").join("workspaces/ana/r2")]);
+    assert_eq!(around.read, [cloud.data("b").join("workspaces/ana/r3")]);
+    assert!(around.write.iter().chain(&around.read).all(|folder| folder.join(".git").exists()));
+    assert!(b.kernel.shared.places.holds("workspaces/ana/r2"), "held while the conversation works");
+    drop(around);
+    soon(|| (!b.kernel.shared.places.holds("workspaces/ana/r2")).then_some(())).await;
+}
+
+async fn a_conversation_in_a_group_brings_the_repositories_of_every_application_of_that_group(cloud: &Cloud) {
+    let store = cloud.world.store();
+    let bare = remote(cloud).to_string_lossy().into_owned();
+    for id in ["one", "two"] {
+        let repository = Repository { id: format!("r-{id}"), ..Repository::default() };
+        let application =
+            Application { id: id.into(), name: id.into(), repositories: vec![repository], ..Application::default() };
+        store.save_application(&application).expect("application");
+        store.set_owner(store::ownership::APPLICATION, id, "group:shop").expect("owner");
+        let source = RepositorySource { owner: "group:shop".into(), id: format!("r-{id}"), remote: bare.clone(), resources: false };
+        store.keep_repository_source(&source).expect("source");
+    }
+    cloud.world.workflow("agent", &single("agent", "await ctx.agent(\"worker\", \"veja\", { inPlace: true }); return ctx.pass({});"));
+    let a = cloud.server("a").await;
+    let id = a.kernel.create_item("agent", json!({ "title": "t", "owner": "ana", "inGroup": "group:shop" })).expect("item");
+    ended(&a.kernel, &id).await;
+    let session = a.engine.requests().last().expect("ran").session.clone();
+    assert_eq!(session.cwd, cloud.data("a").join("workspaces/group:shop/r-one"));
+    assert_eq!(session.add_dirs, [cloud.data("a").join("workspaces/group:shop/r-two")]);
 }

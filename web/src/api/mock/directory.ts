@@ -9,6 +9,7 @@ type Entry = Pick<DirectoryPersonDetail, 'id' | 'name' | 'email' | 'external' | 
 interface KeptGroup {
   id: string
   name: string
+  logo?: string | null
   people: { person: string; role: GroupRole }[]
   grantsTo: string[]
 }
@@ -137,7 +138,7 @@ function groupsPage(state: DirectoryState, ask: GroupsAsk): DirectoryPage<Direct
 }
 
 function shownGroup(kept: KeptGroup): DirectoryGroup {
-  return { id: kept.id, name: kept.name }
+  return { id: kept.id, name: kept.name, logo: kept.logo ?? null }
 }
 
 function refused(key: 'nameNeeded' | 'personTaken' | 'cannotRemoveSelf' | 'roleFromSso' | 'unknownRole'): ApiError {
@@ -180,7 +181,7 @@ function removeGroup(state: DirectoryState, id: string) {
 
 type PeopleCalls = 'addDirectoryPerson' | 'editDirectoryPerson' | 'removeDirectoryPerson' | 'setPersonPassword' | 'signOutPerson' | 'roles' | 'assignRoles'
 
-type GroupCalls = 'createGroup' | 'renameGroup' | 'removeGroup' | 'setGroupMember' | 'removeGroupMember'
+type GroupCalls = 'createGroup' | 'renameGroup' | 'setGroupLogo' | 'removeGroup' | 'setGroupMember' | 'removeGroupMember'
 
 function peopleCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, PeopleCalls> {
   return {
@@ -238,6 +239,12 @@ function groupCalls(state: DirectoryState, wait: Wait): Pick<SettingsApi, GroupC
       wait(() => {
         const found = groupOf(state, id)
         found.name = named(name)
+        return shownGroup(found)
+      }),
+    setGroupLogo: (id, logo) =>
+      wait(() => {
+        const found = groupOf(state, id)
+        found.logo = logo
         return shownGroup(found)
       }),
     removeGroup: (id) =>

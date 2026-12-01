@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '@/api'
 import type { DirectoryGroup, DirectoryPerson, GroupRole } from '@/api/settingsContract'
 import { useT } from '@/i18n'
 import { Button, IconButton } from '@/ui/button'
 import { Avatar } from '@/ui/display'
 import { Select } from '@/ui/form'
+import { GroupMark } from '@/ui/groupMark'
 import { Icon } from '@/ui/icon'
 import { PagedList, PagedPicker, usePaged } from './directoryPaged'
 import { ConfirmRemove, NameForm, type Ops, personLabel, Section } from './directoryParts'
+import { logoOf } from './groupLogo'
 
 const LIST = 'max-h-96 divide-y rounded-control bg-surface shadow-card'
 
@@ -75,6 +77,29 @@ function Sharing({ group, ops }: { group: DirectoryGroup; ops: Ops }) {
   )
 }
 
+function Logo({ group, ops }: { group: DirectoryGroup; ops: Ops }) {
+  const t = useT()
+  const input = useRef<HTMLInputElement>(null)
+  const choose = (file: File | undefined) => file && void ops.run(logoOf(file).then((logo) => api().setGroupLogo(group.id, logo)))
+  return (
+    <span className="flex items-center gap-0.5">
+      <IconButton tooltip={t('directory.changeLogo')} aria-label={t('directory.changeLogo')} onClick={() => input.current?.click()}><GroupMark of={{ ...group, id: `group:${group.id}` }} /></IconButton>
+      {group.logo && <IconButton size="sm" tooltip={t('directory.removeLogo')} aria-label={t('directory.removeLogo')} onClick={() => void ops.run(api().setGroupLogo(group.id, null))}><Icon name="close" size={13} /></IconButton>}
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        aria-label={t('directory.logo')}
+        onChange={(e) => {
+          choose(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+    </span>
+  )
+}
+
 function Heading({ group, ops }: { group: DirectoryGroup; ops: Ops }) {
   const t = useT()
   const [renaming, setRenaming] = useState(false)
@@ -83,6 +108,7 @@ function Heading({ group, ops }: { group: DirectoryGroup; ops: Ops }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <Logo group={group} ops={ops} />
       <h3 className="min-w-0 flex-1 truncate text-md font-medium text-fg">{group.name}</h3>
       <Button size="sm" variant="ghost" icon={<Icon name="edit" size={13} />} onClick={() => setRenaming(true)}>{t('directory.rename')}</Button>
       <ConfirmRemove name={group.name} onRemove={() => void ops.run(api().removeGroup(group.id)).then((gone) => gone !== null && ops.pick(null))} />

@@ -535,3 +535,53 @@ async fn an_installation_may_let_the_external_directory_people_use_their_passwor
     let (world, _) = with_passwords().await;
     assert_eq!(entered(&world, "ana@example.com").await.0, 200);
 }
+
+const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_logo_of_a_group_is_set_by_an_administrator_and_shown_only_to_its_members() {
+    let world = group_world().await;
+    let (boss, ana, bia) = (administrator(&world, "boss"), signed(&world, "ana"), signed(&world, "bia"));
+    world.store.create_group("a", "A").expect("group");
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Member).expect("member");
+    let path = "/api/admin/directory/groups/a/logo";
+    let (status, _) = send(&world, &ana, Method::PUT, path, Some(json!({ "logo": PNG }))).await;
+    assert_eq!(status, 403);
+    for bad in ["data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64,PHN2Zy8+", "x"] {
+        let (status, told) = send(&world, &boss, Method::PUT, path, Some(json!({ "logo": bad }))).await;
+        assert_eq!(status, 400, "{told}");
+    }
+    let (status, kept) = send(&world, &boss, Method::PUT, path, Some(json!({ "logo": PNG }))).await;
+    assert_eq!(status, 200, "{kept}");
+    let (_, mine) = send(&world, &ana, Method::GET, "/api/me/groups", None).await;
+    let logo = mine[0]["logo"].as_str().expect("logo").to_owned();
+    assert_eq!((kept["logo"].as_str(), &mine[0]["manages"]), (Some(logo.as_str()), &json!(false)));
+    assert_eq!(send(&world, &ana, Method::GET, &logo, None).await.0, 200);
+    assert_eq!(send(&world, &bia, Method::GET, &logo, None).await.0, 404);
+    let (_, gone) = send(&world, &boss, Method::PUT, path, Some(json!({ "logo": null }))).await;
+    assert_eq!(gone["logo"], Value::Null);
+    assert_eq!(send(&world, &ana, Method::GET, &logo, None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_application_moves_only_between_groups_that_whoever_moves_it_leads() {
+    let world = group_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    for group in ["a", "b"] {
+        world.store.create_group(group, group).expect("group");
+        world.store.set_member(group, &UserId("bia".into()), GroupRole::Lead).expect("lead");
+    }
+    world.store.set_member("a", &UserId("ana".into()), GroupRole::Lead).expect("lead");
+    world.store.set_member("b", &UserId("ana".into()), GroupRole::Member).expect("member");
+    let application = store::Application { id: "shop".into(), name: "Loja".into(), ..store::Application::default() };
+    world.store.save_application(&application).expect("application");
+    world.store.set_owner(store::ownership::APPLICATION, "shop", "group:a").expect("owner");
+    let moved = |owner: &str| json!({ "name": "Loja", "repositories": [], "owner": owner });
+    let path = "/api/applications/shop";
+    assert_eq!(send(&world, &ana, Method::PUT, path, Some(moved("group:b"))).await.0, 403, "only a member there");
+    let (status, told) = send(&world, &bia, Method::PUT, path, Some(moved("group:b"))).await;
+    assert_eq!((status, told["inGroup"].as_str()), (200, Some("group:b")), "{told}");
+    assert_eq!(send(&world, &ana, Method::PUT, path, Some(moved("group:a"))).await.0, 403, "only a member here");
+    let (status, told) = send(&world, &ana, Method::PUT, path, Some(json!({ "name": "Nova", "repositories": [] }))).await;
+    assert_eq!((status, told["inGroup"].as_str()), (200, Some("group:b")), "saving keeps the group: {told}");
+}

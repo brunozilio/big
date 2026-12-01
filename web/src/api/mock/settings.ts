@@ -250,8 +250,7 @@ function accountApi(wait: Wait): Pick<SettingsApi, 'authMethods' | 'me' | 'sendC
   }
 }
 
-export function mockSettings(wait: Wait, applications: () => Application[]): SettingsApi {
-  const directory = initialDirectory()
+export function mockSettings(wait: Wait, applications: () => Application[], directory: DirectoryState = initialDirectory()): SettingsApi {
   return {
     ...accountApi(wait),
     ...devicesApi(wait),

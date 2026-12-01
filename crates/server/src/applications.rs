@@ -294,8 +294,22 @@ pub async fn create(
     Ok(reply(shown(&ctx, &application)?))
 }
 
+fn moved_to(shared: &Shared, person: &Principal, owner: &str, wanted: Option<&str>) -> ApiResult<String> {
+    let Some(wanted) = wanted.filter(|wanted| !wanted.is_empty() && *wanted != owner) else {
+        return Ok(owner.to_owned());
+    };
+    if !crate::scope::manages(shared, person.owner(), owner)? {
+        return Err(crate::scope::not_allowed());
+    }
+    if let Some(domain::tenancy::Owner::Group(group)) = domain::tenancy::Owner::parse(wanted) {
+        shared.backend.store.group(&group)?.ok_or_else(crate::groups::unknown_group)?;
+    }
+    crate::scope::chosen_owner(shared, person, Some(wanted))
+}
+
 pub async fn update(
     State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
     UrlPath(id): UrlPath<String>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
@@ -306,14 +320,23 @@ pub async fn update(
     if seen.as_ref().is_some_and(|seen| *seen != kept.revision()) {
         return Err(changed_meanwhile());
     }
+    let wanted = body["owner"].as_str().map(str::to_owned);
     let mut application = parsed(body)?;
     application.id = id;
     let owner = ctx.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
-    let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
+    let next = moved_to(&ctx, &person, &owner, wanted.as_deref())?;
+    if next != owner {
+        crate::workspaces::leaving(&ctx, &owner, &mut application)?;
+    }
+    let application = crate::workspaces::cloned(&ctx, &next, application).await?;
     let known = Known::of(&ctx, &application);
     let application = checked(application, &known)?;
     if !ctx.backend.store.save_application_at(&application, seen.as_deref())? {
         return Err(changed_meanwhile());
+    }
+    if next != owner {
+        ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &next)?;
+        tracing::info!(target: "audit", application = %application.id, from = %owner, to = %next, "applications.moved");
     }
     keep(&ctx, &application);
     Ok(reply(shown(&ctx, &application)?))

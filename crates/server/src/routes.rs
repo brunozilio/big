@@ -23,6 +23,8 @@ fn groups() -> Router<Ctx> {
         .route("/api/ai/locals", get(crate::ai_locals::list))
         .route("/api/ai/locals/{provider}/{key}", delete(crate::ai_locals::remove))
         .route("/api/ai/locals/{provider}/{key}/resume", post(crate::ai_locals::resume))
+        .route("/api/groups/{group}/logo", get(crate::group_logo::get))
+        .route("/api/admin/directory/groups/{group}/logo", put(crate::group_logo::put))
         .route("/api/groups/{group}", patch(crate::groups::rename).delete(crate::groups::remove))
         .route("/api/groups/{group}/members/{user}", put(crate::groups::set_member).delete(crate::groups::remove_member))
         .route("/api/groups/{group}/grants/{to}", put(crate::groups::grant).delete(crate::groups::revoke))

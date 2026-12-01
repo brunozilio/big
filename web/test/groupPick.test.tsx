@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
-import type { NewConversation } from '../src/api/contract'
+import type { Application, NewConversation } from '../src/api/contract'
 import { mockApi } from '../src/api/mock'
-import { boot, chooseGroup, getState, stop } from '../src/api/store'
+import { boot, chooseGroup, getState, refreshOwnGroups, stop } from '../src/api/store'
 import { List } from '../src/screens/talk/List'
+import { ApplicationEditor } from '../src/screens/settings/ApplicationEditor'
 import { TooltipProvider } from '../src/ui/overlay'
 
 async function started() {
@@ -49,5 +50,27 @@ describe('grupo', () => {
     expect(made.inGroup).toBe('group:g-loja')
     const item = await api.createItem({ ...first.first, text: 'Corrigir o botão' })
     expect(item.application?.name).toBe('Checkout')
+  })
+})
+
+describe('logo e aplicação do grupo', () => {
+  test('o logo guardado no grupo aparece na barra lateral', async () => {
+    const api = await started()
+    await api.setGroupLogo('g-loja', 'data:image/png;base64,AA==')
+    act(() => refreshOwnGroups())
+    const view = shown()
+    await waitFor(() => expect(view.container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AA=='))
+  })
+
+  test('a aplicação muda de grupo no editor', async () => {
+    await started()
+    const application = getState().applications?.[0] ?? null
+    const saved: Application[] = []
+    const view = render(<MemoryRouter><TooltipProvider><ApplicationEditor application={application} onSaved={(one) => saved.push(one)} /></TooltipProvider></MemoryRouter>)
+    fireEvent.keyDown(await view.findByRole('combobox', { name: 'Grupo' }), { key: 'Enter' })
+    fireEvent.keyDown(await view.findByRole('option', { name: /Engenharia/ }), { key: 'Enter' })
+    fireEvent.click(view.getByText('Salvar'))
+    await waitFor(() => expect(saved[0]?.inGroup).toBe('group:g-engenharia'))
+    expect(getState().applications?.find((one) => one.id === application?.id)?.inGroup).toBe('group:g-engenharia')
   })
 })

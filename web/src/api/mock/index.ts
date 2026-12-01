@@ -3,7 +3,8 @@ import { currentLanguage } from '@/i18n'
 import { ApiError } from '../http'
 import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, NewItem, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { trackerProjects } from './calls'
-import { OWN_GROUPS } from './groups'
+import { initialDirectory } from './directory'
+import { ownGroups } from './groups'
 import { CODE_REPOS, checkedApplication, discoveredRepository, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
@@ -93,6 +94,7 @@ export function mockApi(options: MockOptions = {}): Api {
   let lastTick = Date.now()
   setClock(() => EPOCH + store.clock * TICK_MS + (tickMs > 0 ? Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS) : 0))
   let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: say('styleConcise'), description: say('shortReplies') }] }
+  const directory = initialDirectory()
   let applications: Application[] = initialApplications()
   const revised = ({ revision: _, ...application }: Application): Application => ({ ...application, revision: JSON.stringify(application) })
   const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
@@ -287,7 +289,7 @@ export function mockApi(options: MockOptions = {}): Api {
 
   return {
     ...talk.api(),
-    ...mockSettings(wait, () => applications),
+    ...mockSettings(wait, () => applications, directory),
     items: () => wait(() => {
       start()
       return store.items.map(item)
@@ -367,7 +369,7 @@ export function mockApi(options: MockOptions = {}): Api {
     }),
     onboarding: () => wait(() => onboarding),
     saveOnboarding: (state) => wait(() => (onboarding = { skipped: state.skipped })),
-    ownGroups: () => wait(() => OWN_GROUPS.map((one) => ({ ...one }))),
+    ownGroups: () => wait(() => ownGroups(directory)),
     applications: () => wait(() => applications.map(revised)),
     createApplication: (draft) => wait(() => {
       const made: Application = { ...checkedApplication(draft, `app-${Date.now()}-${applications.length}`), inGroup: draft.owner ?? 'local' }
@@ -378,7 +380,7 @@ export function mockApi(options: MockOptions = {}): Api {
       const kept = applications.find((x) => x.id === application.id)
       if (!kept) throw new Error(say('noSuchApp'))
       if (application.revision !== undefined && application.revision !== revised(kept).revision) throw new ApiError(409, 'overtaken', say('overtaken'))
-      const saved = checkedApplication(application, application.id)
+      const saved: Application = { ...checkedApplication(application, application.id), inGroup: application.owner ?? kept.inGroup }
       applications = applications.map((x) => (x.id === saved.id ? saved : x))
       return revised(saved)
     }),

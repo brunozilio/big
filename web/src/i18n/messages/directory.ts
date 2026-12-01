@@ -4,6 +4,9 @@ export default namespace(
   'directory',
   {
     title: 'Diretório',
+    logo: 'Logo',
+    changeLogo: 'Trocar logo',
+    removeLogo: 'Remover logo',
     groups: 'Grupos',
     people: 'Pessoas',
     search: 'Buscar',
@@ -56,6 +59,9 @@ export default namespace(
   },
   {
     title: 'Directory',
+    logo: 'Logo',
+    changeLogo: 'Change logo',
+    removeLogo: 'Remove logo',
     groups: 'Groups',
     people: 'People',
     search: 'Search',
@@ -108,6 +114,9 @@ export default namespace(
   },
   {
     title: 'Directorio',
+    logo: 'Logo',
+    changeLogo: 'Cambiar logo',
+    removeLogo: 'Quitar logo',
     groups: 'Grupos',
     people: 'Personas',
     search: 'Buscar',

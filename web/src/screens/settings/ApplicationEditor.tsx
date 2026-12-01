@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { api } from '@/api'
 import type { Application, ApplicationDraft, Bindings, DirListing, RepositoryKind } from '@/api/contract'
-import { errorText } from '@/api/store'
+import { errorText, useStore } from '@/api/store'
 import { Button, IconButton } from '@/ui/button'
 import { Card } from '@/ui/display'
-import { Field, Input } from '@/ui/form'
+import { Field, Input, Select } from '@/ui/form'
+import { GroupMark } from '@/ui/groupMark'
 import { Icon } from '@/ui/icon'
 import { Collapse } from '@/ui/motion'
 import { toast } from '@/ui/toast'
@@ -250,7 +251,22 @@ const EnvList = memo(function EnvList({ value, onChange }: { value: Variable[]; 
   )
 })
 
-const GeneralFields = memo(function GeneralFields({ name, fields, bindings, problem, focus, change }: { name: string; fields: BindingField[]; bindings: Bindings; problem: Problem | null; focus: boolean; change: (change: Change) => void }) {
+function GroupField({ owner, change }: { owner: string | undefined; change: (change: Change) => void }) {
+  const t = useT()
+  const ownGroups = useStore((s) => s.ownGroups)
+  const inGroup = useStore((s) => s.inGroup)
+  const value = owner ?? inGroup ?? ''
+  const current = ownGroups.find((one) => one.id === value)
+  const offered = ownGroups.filter((one) => one.manages || one.id === value)
+  if (!current?.manages || offered.length < 2) return null
+  return (
+    <Field label={t('settings.app_group')}>
+      <Select label={t('settings.app_group')} className="w-full" value={value} options={offered.map((one) => ({ value: one.id, label: one.name, icon: <GroupMark of={one} /> }))} onValueChange={(next) => change({ type: 'owner', owner: next })} />
+    </Field>
+  )
+}
+
+const GeneralFields = memo(function GeneralFields({ name, owner, fields, bindings, problem, focus, change }: { name: string; owner: string | undefined; fields: BindingField[]; bindings: Bindings; problem: Problem | null; focus: boolean; change: (change: Change) => void }) {
   const t = useT()
   const bound = useCallback((next: Bindings) => change({ type: 'bindings', bindings: next }), [change])
   return (
@@ -260,6 +276,7 @@ const GeneralFields = memo(function GeneralFields({ name, fields, bindings, prob
           <Input aria-label={t('settings.app_name')} autoFocus={focus} value={name} placeholder={t('settings.app_namePlaceholder')} onChange={(e) => change({ type: 'name', name: e.target.value })} />
         </Field>
       </div>
+      <GroupField owner={owner} change={change} />
       <BindingFields fields={fields} bindings={bindings} problem={problem?.row ? null : problem?.binding} onChange={bound} />
     </div>
   )
@@ -380,7 +397,7 @@ function Sections({ editing, problem, focus, opening, change, folders }: Section
   return (
     <div className="divide-y">
       <Section id={GENERAL} title={t('settings.app_sectionGeneral')} open={sections.has(GENERAL)} invalid={problem?.section === GENERAL} onToggle={toggleSection}>
-        <GeneralFields name={editing.name} fields={groups[0].fields} bindings={editing.bindings} problem={problem} focus={focus} change={change} />
+        <GeneralFields name={editing.name} owner={editing.owner} fields={groups[0].fields} bindings={editing.bindings} problem={problem} focus={focus} change={change} />
       </Section>
       {groups.slice(1).map((group) => (
         <Section key={group.section} id={sectionKey(group.section ?? '')} title={group.section ?? ''} note={`${boundIn(group, editing.bindings)}/${group.fields.length}`} open={sections.has(sectionKey(group.section ?? ''))} invalid={problem?.section === sectionKey(group.section ?? '')} onToggle={toggleSection}>

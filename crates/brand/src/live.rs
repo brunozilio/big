@@ -33,7 +33,7 @@ const AT_ONCE: &[(&str, &[&str])] = &[
             "sso_scopes",
         ],
     ),
-    ("directory", &["most_page", "page"]),
+    ("directory", &["logo_most_kb", "most_page", "page"]),
     ("log", &["filter", "terminal"]),
     ("messages", &["exchange", "keep_days", "listed", "wakes"]),
     ("server", &["public_url"]),

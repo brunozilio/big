@@ -406,12 +406,12 @@ impl Orchestrator {
         agent.definition.as_deref().and_then(crate::agent::mode_declared)
     }
 
-    pub fn talk_folders(&self, item: &domain::workflow::WorkItem) -> Vec<PathBuf> {
-        if self.shared.config.servers.is_some() {
-            return Vec::new();
-        }
-        let folders = self.shared.consulted(item).into_iter().filter(|checkout| !checkout.read_only);
-        folders.filter_map(|checkout| checkout.directory).filter(|folder| folder.is_dir()).collect()
+    pub async fn around(
+        &self,
+        item: &domain::workflow::WorkItem,
+        folder: &std::path::Path,
+    ) -> std::result::Result<crate::agent::Around, String> {
+        crate::agent::around(&self.shared, item, folder).await.map_err(crate::agent::Failure::text)
     }
 
     pub fn asks(&self) -> Vec<PendingAsk> {

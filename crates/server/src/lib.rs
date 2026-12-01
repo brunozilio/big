@@ -73,6 +73,7 @@ mod orphans;
 mod peers;
 mod news;
 mod people;
+mod group_logo;
 mod groups;
 mod permissions;
 mod pump;

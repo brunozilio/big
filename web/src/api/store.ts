@@ -187,6 +187,13 @@ function settledGroup(ownGroups: OwnGroup[]): string | null {
   return (ownGroups.find((one) => one.id === wanted) ?? ownGroups[0])?.id ?? null
 }
 
+export function refreshOwnGroups() {
+  api()
+    .ownGroups()
+    .then((ownGroups) => set({ ownGroups, inGroup: settledGroup(ownGroups) }))
+    .catch(() => undefined)
+}
+
 export function chooseGroup(id: string) {
   rememberGroup(id)
   set({ inGroup: id })

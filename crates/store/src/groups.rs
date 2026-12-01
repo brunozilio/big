@@ -9,6 +9,7 @@ use crate::{Result, Store};
 pub struct Group {
     pub id: String,
     pub name: String,
+    pub logo: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +81,21 @@ impl Store {
         self.write(|conn| {
             conn.execute("UPDATE directory_groups SET name = ?2 WHERE id = ?1", args![id, name])?;
             Ok(refold_group(conn, id)?)
+        })
+    }
+
+    pub fn set_group_logo(&self, id: &str, logo: Option<(&str, &str)>) -> Result<()> {
+        let (tag, data) = (logo.map(|(tag, _)| tag), logo.map(|(_, data)| data));
+        self.write(|conn| {
+            conn.execute("UPDATE directory_groups SET logo_tag = ?2, logo = ?3 WHERE id = ?1", args![id, tag, data])?;
+            Ok(())
+        })
+    }
+
+    pub fn group_logo(&self, id: &str) -> Result<Option<String>> {
+        self.read(|conn| {
+            let row = conn.row("SELECT logo FROM directory_groups WHERE id = ?1", args![id])?;
+            Ok(row.as_ref().map(|row| row.get::<Option<String>>(0)).transpose()?.flatten())
         })
     }
 

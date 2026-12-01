@@ -32,7 +32,7 @@ export function isUnsaved(id: string): boolean {
 }
 
 function sent(draft: ApplicationDraft, original: Application | null): Promise<Application> {
-  return original ? api().saveApplication({ ...draft, id: original.id, revision: original.revision }) : api().createApplication({ ...draft, owner: getState().inGroup ?? undefined })
+  return original ? api().saveApplication({ ...draft, id: original.id, revision: original.revision }) : api().createApplication({ ...draft, owner: draft.owner ?? getState().inGroup ?? undefined })
 }
 
 async function refreshed(error: unknown) {
@@ -58,7 +58,7 @@ export function saveApplication(draft: ApplicationDraft, original: Application |
 export function saveOptimistically(draft: ApplicationDraft, original: Application | null): Promise<Application> {
   serial += 1
   const id = original?.id ?? `${PENDING}${serial}`
-  const shown: Application = { ...draft, id }
+  const shown: Application = { ...draft, id, inGroup: draft.owner ?? original?.inGroup ?? getState().inGroup }
   mark(id, true)
   setApplications((list) => placed(list, shown))
   return sent(draft, original)

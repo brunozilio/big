@@ -340,16 +340,20 @@ impl Shared {
         crate::places::repository::located(self, &item.input, found)
     }
 
-    pub fn consulted(&self, item: &WorkItem) -> Vec<Checkout> {
+    pub fn consulted(&self, item: &WorkItem) -> Vec<(Value, Checkout)> {
         let group = crate::application::group_of(&item.input);
         let Some(group) = group.filter(|_| crate::application::id_of(&item.input).is_none()) else {
-            return self.checkouts(item);
+            return self.checkouts(item).into_iter().map(|checkout| (item.input.clone(), checkout)).collect();
         };
         let held = crate::application::of_group(&self.store, &group);
-        let found = held
-            .into_iter()
-            .flat_map(|application| repos::of_input(&serde_json::json!({ "application": application })));
-        crate::places::repository::located(self, &item.input, found.filter(|found| !found.id.is_empty()).collect())
+        let found = held.into_iter().flat_map(|application| {
+            let mut input = item.input.clone();
+            input["application"] = serde_json::json!(application);
+            let listed = repos::of_input(&input).into_iter().filter(|found| !found.id.is_empty()).collect();
+            let listed = crate::places::repository::located(self, &input, listed);
+            listed.into_iter().map(move |checkout| (input.clone(), checkout))
+        });
+        found.collect()
     }
 
     pub fn home(&self, input: &Value) -> Option<PathBuf> {

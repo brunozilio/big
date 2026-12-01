@@ -52,6 +52,7 @@ export function settingsHttp(call: Call, text: (path: string) => Promise<string>
     removeDirectoryPerson: (id) => call('DELETE', R.directoryPerson(id)),
     createGroup: (name) => call('POST', R.directoryGroups(), { name }),
     renameGroup: (id, name) => call('PATCH', R.directoryGroup(id), { name }),
+    setGroupLogo: (id, logo) => call('PUT', R.groupLogo(id), { logo }),
     removeGroup: (id) => call('DELETE', R.directoryGroup(id)),
     setGroupMember: (group, person, role) => call('PUT', R.groupPerson(group, person), { role }),
     removeGroupMember: (group, person) => call('DELETE', R.groupPerson(group, person)),

@@ -251,22 +251,48 @@ pub fn in_place(command: &Command) -> bool {
 async fn folders(shared: &Arc<Shared>, item: &ItemId) -> Result<(Vec<Worktree>, Stay), Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
     let checkouts = shared.consulted(&state);
-    if repos::unbound(&checkouts) {
+    if checkouts.iter().all(|(_, checkout)| repos::unbound(std::slice::from_ref(checkout))) {
         let (path, stay) = crate::scripts::scratch(shared, &state).await?;
         return Ok((vec![Worktree { checkout: Checkout::scratch(&path), path, branch: String::new() }], stay));
     }
+    entered(shared, &state, checkouts).await
+}
+
+async fn entered(
+    shared: &Arc<Shared>,
+    item: &WorkItem,
+    checkouts: Vec<(Value, Checkout)>,
+) -> Result<(Vec<Worktree>, Stay), Failure> {
     let (mut found, mut stay) = (Vec::new(), Stay::default());
-    for mut checkout in checkouts {
-        if let Some(ready) = places::repository::ready(shared, &state.input, &checkout).await? {
+    for (input, mut checkout) in checkouts {
+        if let Some(ready) = places::repository::ready(shared, &input, &checkout).await? {
             checkout.directory = Some(ready.folder.clone());
-            let at = At { item: &state, branch: "", base: None, wait: None };
-            let spec = Spec { item: item.as_str().to_owned(), ..repository_alone(shared, &at, &ready) };
+            let at = At { item, branch: "", base: None, wait: None };
+            let spec = Spec { item: item.id.as_str().to_owned(), ..repository_alone(shared, &at, &ready) };
             stay.add(places::enter(shared, spec).await?);
         }
         let Some(path) = checkout.directory.clone().filter(|folder| folder.is_dir()) else { continue };
         found.push(Worktree { checkout, path, branch: String::new() });
     }
     Ok((found, stay))
+}
+
+#[derive(Debug, Default)]
+pub struct Around {
+    pub write: Vec<PathBuf>,
+    pub read: Vec<PathBuf>,
+    pub stay: Stay,
+}
+
+pub(crate) async fn around(shared: &Arc<Shared>, item: &WorkItem, folder: &Path) -> Result<Around, Failure> {
+    let here = places::names::here(&shared.config.data, folder);
+    let standing = |(_, checkout): &(Value, Checkout)| checkout.directory.as_ref() == Some(&here);
+    let (own, others): (Vec<_>, Vec<_>) = shared.consulted(item).into_iter().partition(standing);
+    let (trees, stay) = entered(shared, item, others).await?;
+    let (read, write): (Vec<Worktree>, Vec<Worktree>) = trees.into_iter().partition(|tree| tree.checkout.read_only);
+    let paths = |trees: Vec<Worktree>| trees.into_iter().map(|tree| tree.path);
+    let kept = own.iter().any(|(_, checkout)| checkout.read_only).then_some(here);
+    Ok(Around { write: paths(write).collect(), read: kept.into_iter().chain(paths(read)).collect(), stay })
 }
 
 pub fn branch_of(command: &Command) -> Option<&str> {

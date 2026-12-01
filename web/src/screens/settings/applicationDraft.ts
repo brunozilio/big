@@ -44,6 +44,7 @@ export interface Row {
 
 export interface Editing {
   name: string
+  owner: string | undefined
   bindings: Bindings
   repositories: Row[]
   variables: Variable[]
@@ -63,11 +64,11 @@ function rowOf(value: ApplicationRepository): Row {
 }
 
 export function draftOf(application: Application | null, kind?: string): ApplicationDraft {
-  return application ? structuredClone(application) : { name: '', bindings: {}, repositories: [blankRepository('', kind)], env: {} }
+  return application ? { ...structuredClone(application), owner: application.inGroup ?? undefined } : { name: '', bindings: {}, repositories: [blankRepository('', kind)], env: {} }
 }
 
 export function editingOf(draft: ApplicationDraft): Editing {
-  return { name: draft.name, bindings: draft.bindings ?? {}, repositories: draft.repositories.map((r) => rowOf(structuredClone(r))), variables: Object.entries(draft.env ?? {}) }
+  return { name: draft.name, owner: draft.owner, bindings: draft.bindings ?? {}, repositories: draft.repositories.map((r) => rowOf(structuredClone(r))), variables: Object.entries(draft.env ?? {}) }
 }
 
 function envOf(rows: Variable[], before: Record<string, string>): Record<string, string> {
@@ -81,7 +82,7 @@ function cleanRepository(repository: ApplicationRepository): ApplicationReposito
 }
 
 export function cleanOf(editing: Editing, base: ApplicationDraft): ApplicationDraft {
-  return { ...base, name: editing.name.trim(), bindings: editing.bindings, repositories: editing.repositories.map((r) => cleanRepository(r.value)), env: envOf(editing.variables, base.env ?? {}) }
+  return { ...base, owner: editing.owner, name: editing.name.trim(), bindings: editing.bindings, repositories: editing.repositories.map((r) => cleanRepository(r.value)), env: envOf(editing.variables, base.env ?? {}) }
 }
 
 export function sameDraft(a: ApplicationDraft, b: ApplicationDraft): boolean {
@@ -90,6 +91,7 @@ export function sameDraft(a: ApplicationDraft, b: ApplicationDraft): boolean {
 
 export type Change =
   | { type: 'name'; name: string }
+  | { type: 'owner'; owner: string }
   | { type: 'named'; path: string }
   | { type: 'bindings'; bindings: Bindings }
   | { type: 'variables'; variables: Variable[] }
@@ -111,6 +113,8 @@ export function reduce(state: Editing, change: Change): Editing {
   switch (change.type) {
     case 'name':
       return { ...state, name: change.name }
+    case 'owner':
+      return { ...state, owner: change.owner }
     case 'blank':
       return { ...state, repositories: [...state.repositories, rowOf(blankRepository('', change.kind))] }
     case 'remote': {

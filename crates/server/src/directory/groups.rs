@@ -23,7 +23,7 @@ pub struct Joined {
 }
 
 fn shown(group: &Group) -> Value {
-    json!({ "id": group.id, "name": group.name })
+    json!({ "id": group.id, "name": group.name, "logo": crate::group_logo::route(group) })
 }
 
 fn group_reply(ctx: &Ctx, id: &str) -> ApiResult<Response> {

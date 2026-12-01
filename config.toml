@@ -271,6 +271,7 @@ sharing = "full"
 [directory]
 page = "50"
 most_page = "200"
+logo_most_kb = "64"
 
 [audit]
 level = "info"

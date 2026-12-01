@@ -46,6 +46,7 @@ struct Resumed {
     reach: Vec<String>,
     circle: Vec<String>,
     more: Vec<PathBuf>,
+    read: Vec<PathBuf>,
     told: Option<String>,
 }
 
@@ -64,6 +65,7 @@ impl Resumed {
             reach: self.reach.clone(),
             circle: self.circle.clone(),
             add_dirs: self.more.clone(),
+            read_dirs: self.read.clone(),
             append_system: self.told.clone(),
             ..Headless::default()
         });
@@ -104,6 +106,7 @@ pub struct Message<'a> {
     pub reach: Vec<String>,
     pub circle: Vec<String>,
     pub more: Vec<PathBuf>,
+    pub read: Vec<PathBuf>,
     pub from: Option<String>,
     pub stay: Option<orchestrator::places::Stay>,
     pub told: Option<String>,
@@ -216,6 +219,7 @@ impl Chats {
             reach: message.reach.clone(),
             circle: message.circle.clone(),
             more: message.more.clone(),
+            read: message.read.clone(),
             told: message.told.clone(),
         };
         resumed.session().side(message.text).and_then(app::Run::side_answer).map_err(ApiError::failed)
@@ -247,6 +251,7 @@ impl Chats {
             reach: message.reach.clone(),
             circle: message.circle.clone(),
             more: message.more.clone(),
+            read: message.read.clone(),
             told: message.told.clone(),
         };
         let mut session = resumed.session();

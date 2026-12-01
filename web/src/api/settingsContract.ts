@@ -310,6 +310,7 @@ export interface GroupsAsk extends DirectoryAsk {
 export interface DirectoryGroup {
   id: string
   name: string
+  logo?: string | null
 }
 
 export interface DirectoryPerson {
@@ -471,6 +472,7 @@ export interface SettingsApi {
   removeDirectoryPerson(id: string): Promise<void>
   createGroup(name: string): Promise<DirectoryGroup>
   renameGroup(id: string, name: string): Promise<DirectoryGroup>
+  setGroupLogo(id: string, logo: string | null): Promise<DirectoryGroup>
   removeGroup(id: string): Promise<void>
   setGroupMember(group: string, person: string, role: GroupRole): Promise<void>
   removeGroupMember(group: string, person: string): Promise<void>
@@ -540,6 +542,7 @@ export const SETTINGS_ROUTES = {
   directoryPerson,
   directoryGroups: (ask: GroupsAsk = {}) => `/api/admin/directory/groups${asked(ask)}`,
   directoryGroup,
+  groupLogo: (id: string) => `${directoryGroup(id)}/logo`,
   groupPerson: (id: string, person: string) => `${directoryGroup(id)}/people/${encodeURIComponent(person)}`,
   roles: '/api/admin/roles',
   personRoles: (id: string) => `/api/admin/people/${encodeURIComponent(id)}/roles`,

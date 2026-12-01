@@ -102,6 +102,29 @@ pub fn within_area(shared: &Shared, owner: &str, application: &Application) -> A
     Ok(())
 }
 
+pub fn leaving(shared: &Shared, owner: &str, application: &mut Application) -> ApiResult<()> {
+    if !orchestrator::area::enforced() {
+        return Ok(());
+    }
+    let declared = orchestrator::kinds::fields(shared.language());
+    let remote = declared.into_iter().find(|field| field.kind == orchestrator::kinds::REMOTE).map(|field| field.key);
+    let area = root(shared, owner);
+    for repository in &mut application.repositories {
+        if !Path::new(repository.directory.trim()).starts_with(&area) {
+            continue;
+        }
+        if remote.as_deref().is_none_or(|key| repository.text(key).trim().is_empty()) {
+            return Err(ApiError::bad(said(
+                "Give the address of every repository before moving the application.",
+                "Indica la dirección de cada repositorio antes de mover la aplicación.",
+                "Informe o endereço de cada repositório antes de mover a aplicação.",
+            )));
+        }
+        repository.directory = String::new();
+    }
+    Ok(())
+}
+
 async fn reached(application: &Application, field: &str) -> ApiResult<()> {
     if !orchestrator::area::enforced() {
         return Ok(());
