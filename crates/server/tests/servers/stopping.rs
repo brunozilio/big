@@ -1,0 +1,73 @@
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde_json::json;
+
+use crate::place::{Asked, Place, SOON, Server, long, until};
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn every_server_is_ready_at_once_and_says_nothing_but_whether_it_is_and_how_much_it_does() {
+    let Some(place) = Place::new() else { return };
+    let (one, two) = (Server::start(&place, Asked::default()).await, Server::start(&place, Asked::default()).await);
+    for server in [&one, &two] {
+        assert_eq!(server.get("/livez").await, (200, json!({ "live": true })));
+        let (status, ready) = server.get("/readyz").await;
+        assert_eq!(status, 200, "{ready}");
+        let work = json!({ "chats": 0, "answering": 0, "terminals": 0, "items": 0 });
+        let told = json!({ "ready": true, "database": true, "storage": true, "content": true, "draining": false, "work": work });
+        assert_eq!(ready, told);
+        assert_eq!(server.get("/api/items").await.0, 200, "no server waits for another to leave");
+    }
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    for server in [&one, &two] {
+        assert_eq!(server.get("/readyz").await.0, 200, "nor is one asked to leave by another");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_server_told_to_stop_finishes_what_it_has_refuses_more_and_gives_back_what_it_held() {
+    let Some(place) = Place::new() else { return };
+    let mut one = Server::start(&place, long(20)).await;
+    let two = Server::start(&place, Asked::default()).await;
+    two.known().await;
+    assert_eq!(one.message("comece").await.0, 204);
+    let feed = reqwest::Client::new().get(one.url("/api/live")).send().await.expect("feed");
+    let mut feed = feed.bytes_stream();
+    one.ask_to_stop();
+    until("it is not ready any more", || async { one.get("/readyz").await.0 == 503 }).await;
+    let (_, ready) = one.get("/readyz").await;
+    assert_eq!((&ready["draining"], &ready["work"]["chats"]), (&json!(true), &json!(1)));
+    assert_eq!(one.get("/livez").await.0, 200);
+    let refused = one.sent("/api/items", json!({ "text": "novo" })).await;
+    assert_eq!(refused.status().as_u16(), 503);
+    assert!(refused.headers().contains_key("retry-after"));
+    let ended = async { while feed.next().await.is_some() {} };
+    tokio::time::timeout(Duration::from_secs(5), ended).await.expect("the feed is closed so the page goes elsewhere");
+    assert_eq!(two.message("mais uma coisa").await.0, 204, "what it still answers is reached");
+    one.steered(&["mais uma coisa"]).await;
+    one.stopped().await;
+    assert_eq!(one.prompts(), ["comece"]);
+    let live = "SELECT name FROM claims WHERE until >= FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)";
+    assert!(place.texts(live).iter().all(|name| !name.starts_with("place:")), "{:?}", place.texts(live));
+    let two_id = two.peers.together().expect("together").id.clone();
+    assert_eq!(place.texts("SELECT id FROM server_rows WHERE kind = 'server'"), [two_id]);
+    assert_eq!(two.message("agora aqui").await.0, 204, "the conversation goes on at once elsewhere");
+    two.prompted(&["oi", "agora aqui"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn work_that_does_not_end_in_time_is_stopped_and_released() {
+    let Some(place) = Place::new() else { return };
+    let mut one = Server::start(&place, long(10_000)).await;
+    let two = Server::start(&place, Asked::default()).await;
+    two.known().await;
+    assert_eq!(one.message("sem fim").await.0, 204);
+    one.ask_to_stop();
+    let served = async { one.stopped().await };
+    tokio::time::timeout(SOON * 2, served).await.expect("it stops");
+    assert_eq!(two.message("continue").await.0, 204);
+    two.prompted(&["oi", "continue"]).await;
+}
