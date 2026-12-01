@@ -92,7 +92,7 @@ fn told(stored: &Stored) -> Told {
     told
 }
 
-fn folded(text: &str) -> Vec<char> {
+pub fn folded(text: &str) -> Vec<char> {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {

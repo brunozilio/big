@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-pub use shelf::{Kept, Shelf};
+pub use shelf::{Kept, Shelf, folded};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Place {

@@ -106,6 +106,8 @@ impl Job {
             trace: None,
             agent: self.request.session.agent.as_ref().map(|agent| agent.name.clone()),
             attribution: self.request.host.attribution.clone(),
+            owner: self.request.host.owner.clone(),
+            application: self.request.host.application.clone(),
         }
     }
 }

@@ -74,6 +74,9 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
     if request.host.ledger.is_none() {
         request.host.ledger.clone_from(&services.ledger);
     }
+    if request.host.application.is_none() {
+        request.host.application = services.memories.application_of(&request.session.cwd).map(|found| found.id);
+    }
     let request = services.extensions.brief(request, services.home());
     let context = Context { services };
     let (request, finishes) = crate::features::prepare(&context, run, request);

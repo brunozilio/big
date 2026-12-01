@@ -99,6 +99,13 @@ where
     }
 }
 
+pub fn off_worker<T>(work: impl FnOnce() -> T) -> T {
+    match Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
+        _ => work(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +122,18 @@ mod tests {
             .block_on(async { tokio::spawn(async { std::thread::current().name().map(str::to_owned) }).await })
             .expect("task");
         assert_eq!(name.as_deref(), Some(WORKER_NAME));
+    }
+
+    #[test]
+    fn blocking_work_leaves_the_worker_free_from_anywhere_it_is_asked() {
+        assert_eq!(off_worker(|| 1), 1);
+        let runtime = shared().expect("runtime");
+        let nested = runtime.block_on(async { tokio::spawn(async { off_worker(|| off_worker(|| 2)) }).await });
+        assert_eq!(nested.expect("task"), 2);
+        let inside = runtime.block_on(async { tokio::spawn(async { block_on(async { off_worker(|| 3) }) }).await });
+        assert_eq!(inside.expect("task"), Ok(3));
+        let single = Builder::new_current_thread().build().expect("single");
+        assert_eq!(single.block_on(async { off_worker(|| 4) }), 4);
     }
 
     #[test]

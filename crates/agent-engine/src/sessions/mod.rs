@@ -3,11 +3,10 @@ use std::collections::HashMap;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Mutex;
 
-use domain::legacy::LEGACY_OWNER_TAG;
 use std::path::Path;
 
 use domain::SessionId;
-use sha2::{Digest, Sha256};
+use domain::trace::HistoryStamp;
 
 use crate::checkpoints::Checkpoint;
 use crate::transcript::Message;
@@ -47,6 +46,21 @@ pub trait Sessions: Send + Sync {
     fn length(&self, _cwd: &Path, _id: &SessionId) -> Result<u64, String> {
         Ok(0)
     }
+    fn hold_new(&self, _cwd: &Path, _id: &SessionId) -> Result<Hold, String> {
+        Ok(Hold::none())
+    }
+    fn entries(&self, cwd: &Path, id: &SessionId) -> Result<Vec<Entry>, String> {
+        Ok(self.load_for_checked(cwd, id)?.into_iter().flatten().map(Entry::Message).collect())
+    }
+    fn shown(&self, cwd: &Path, id: &SessionId) -> Result<Vec<Entry>, String> {
+        self.entries(cwd, id)
+    }
+    fn stamp(&self, _cwd: &Path, _id: &SessionId) -> Result<Option<HistoryStamp>, String> {
+        Ok(None)
+    }
+    fn written(&self) -> Written {
+        Written::default()
+    }
     fn load_for_checked(&self, cwd: &Path, id: &SessionId) -> Result<Option<Vec<Message>>, String> {
         Ok(self.load_for(cwd, id))
     }
@@ -67,6 +81,9 @@ pub trait Sessions: Send + Sync {
         crate::checkpoints::put(&mut all, checkpoint);
         self.save_checkpoints(cwd, id, &all)
     }
+    fn checkpoint_count(&self, cwd: &Path, id: &SessionId) -> Result<usize, String> {
+        Ok(self.load_checkpoints(cwd, id)?.len())
+    }
     fn load_snapshot(&self, _cwd: &Path, _id: &SessionId) -> Option<crate::prompt::Snapshot> {
         None
     }
@@ -76,13 +93,6 @@ pub trait Sessions: Send + Sync {
     fn save_snapshot(&self, _cwd: &Path, _id: &SessionId, _snapshot: &crate::prompt::Snapshot) -> Result<(), String> {
         Ok(())
     }
-}
-
-pub fn scoped_id(cwd: &Path, id: &SessionId) -> SessionId {
-    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let scope = (LEGACY_OWNER_TAG, cwd.to_string_lossy(), id);
-    let bytes = serde_json::to_vec(&scope).unwrap_or_else(|_| format!("{scope:?}").into_bytes());
-    SessionId(format!("{:x}", Sha256::digest(bytes)))
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -142,16 +152,18 @@ mod appended;
 mod durable;
 mod file;
 mod hold;
-mod log;
+pub mod log;
+mod place;
 mod records;
 mod repair;
 mod seq;
 mod told;
 
-pub use durable::Written;
+pub use durable::{Digests, Written};
 pub use file::FileSessions;
 pub use hold::{ANSWERING_ELSEWHERE, Hold};
 pub use log::Entry;
+pub use place::{Places, scoped_id};
 pub use records::records;
 pub use repair::{INTERRUPTED, repaired};
 pub use told::{Prompt, Said, Told};
@@ -159,16 +171,6 @@ pub use told::{Prompt, Said, Told};
 #[cfg(test)]
 mod scope_tests {
     use super::*;
-
-    #[test]
-    fn a_session_keeps_the_id_it_was_saved_under() {
-        let dir = std::env::temp_dir();
-        let id = SessionId("s".into());
-        let canonical = dir.canonicalize().unwrap_or_else(|_| dir.clone());
-        let saved = serde_json::to_vec(&("LocalOwner", &canonical, &id)).unwrap_or_default();
-        let expected = SessionId(format!("{:x}", Sha256::digest(saved)));
-        assert_eq!(scoped_id(&dir, &id), expected);
-    }
 
     #[test]
     fn a_session_saved_before_the_owner_was_removed_keeps_its_file_name() {
@@ -179,14 +181,5 @@ mod scope_tests {
         let dir = tempfile::tempdir().expect("dir");
         FileSessions::new(dir.path()).save_for(&cwd, &id, &[]).expect("save");
         assert!(dir.path().join(format!("{KEPT_AS}.jsonl")).is_file());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_folder_whose_name_is_not_utf8_still_has_a_session() {
-        use std::os::unix::ffi::OsStrExt;
-        let odd = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/odd-\xff"));
-        let id = SessionId("s".into());
-        assert_eq!(scoped_id(&odd, &id), scoped_id(&odd, &id));
     }
 }

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use agent_engine::sessions::{FileSessions, records};
+use agent_engine::sessions::{Sessions, records};
 use domain::SessionId;
 use domain::catalog::Listed;
 use domain::trace::{HistoryStamp, Record};
@@ -13,7 +13,7 @@ pub(crate) fn listed(services: &LocalServices) -> Vec<Listed> {
 }
 
 pub(crate) fn history(services: &LocalServices, cwd: &Path, id: &SessionId) -> Result<Vec<Record>, String> {
-    kept_history(&services.sessions, cwd, id)
+    kept_history(services.sessions.as_ref(), cwd, id)
 }
 
 pub(crate) fn history_since(
@@ -22,12 +22,12 @@ pub(crate) fn history_since(
     id: &SessionId,
     known: Option<HistoryStamp>,
 ) -> Result<Since, String> {
-    kept_since(&services.sessions, cwd, id, known)
+    kept_since(services.sessions.as_ref(), cwd, id, known)
 }
 
 type Since = (Option<HistoryStamp>, Option<Vec<Record>>);
 
-fn kept_since(store: &FileSessions, cwd: &Path, id: &SessionId, known: Option<HistoryStamp>) -> Result<Since, String> {
+fn kept_since(store: &dyn Sessions, cwd: &Path, id: &SessionId, known: Option<HistoryStamp>) -> Result<Since, String> {
     let stamp = store.stamp(cwd, id)?;
     if stamp.is_some() && stamp == known {
         return Ok((stamp, None));
@@ -35,8 +35,8 @@ fn kept_since(store: &FileSessions, cwd: &Path, id: &SessionId, known: Option<Hi
     Ok((stamp, Some(kept_history(store, cwd, id)?)))
 }
 
-fn kept_history(store: &FileSessions, cwd: &Path, id: &SessionId) -> Result<Vec<Record>, String> {
-    let told = records(store.entries(cwd, id)?);
+fn kept_history(store: &dyn Sessions, cwd: &Path, id: &SessionId) -> Result<Vec<Record>, String> {
+    let told = records(store.shown(cwd, id)?);
     Ok(told
         .into_iter()
         .filter(|record| matches!(record, Record::Prompted { .. } | Record::Shown { .. } | Record::Event { .. }))

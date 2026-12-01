@@ -2,6 +2,8 @@ use agent_engine::sessions::{Entry, Sessions};
 use domain::trace::runs::SpanKind;
 use domain::{EngineEvent, ToolCall};
 
+use agent_engine::sessions::FileSessions;
+
 use super::*;
 
 #[test]

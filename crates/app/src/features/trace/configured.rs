@@ -1,18 +1,18 @@
 use std::sync::Arc;
 
-use agent_engine::sessions::FileSessions;
+use agent_engine::sessions::Sessions;
 use domain::redact::Redactor;
 use domain::trace::capture::{Keys, Sharing};
 
 use super::export::{Content, Exporter, Otlp, Policy, Secrets, Traced};
 
-pub(crate) fn exporter(sessions: &Arc<FileSessions>, secrets: &Redactor) -> Option<Exporter> {
+pub(crate) fn exporter(sessions: &Arc<dyn Sessions>, secrets: &Redactor) -> Option<Exporter> {
     if Sharing::read(brand::traces::SHARING.get()) == Sharing::Disabled {
         return None;
     }
     let otlp = Otlp::from(brand::traces::OTLP_ENDPOINT.get(), brand::traces::OTLP_HEADERS.get())?;
     let store = Arc::clone(sessions);
-    let traced: Traced = Arc::new(move |cwd, id| super::traced(&store, cwd, id));
+    let traced: Traced = Arc::new(move |cwd, id| super::traced(store.as_ref(), cwd, id));
     let exporter = Exporter::start(otlp, traced, Arc::new(agent_engine::model::http::NetHttp))?;
     exporter.capturing(policy(secrets));
     Some(exporter)

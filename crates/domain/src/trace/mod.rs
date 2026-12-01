@@ -52,6 +52,10 @@ pub struct RunInfo {
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "crate::origin::Attribution::is_unset")]
     pub attribution: crate::origin::Attribution,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use domain::{EngineEvent, EngineProblem, SessionCommand, SessionId};
+use platform::sync::Locked;
 
 use crate::engine::MAX_OUTPUT;
 use crate::engine::job::Job;
@@ -24,6 +25,9 @@ impl Job {
         let stored = self.stored_or_new()?;
         let forked = self.request.session.fork && command.is_none();
         let session = if forked { LoadedSession { id: new_id(), ..stored } } else { stored };
+        if command.is_none() && (forked || self.request.session.resume.is_none()) {
+            self.hold_the_new_session(&session.id)?;
+        }
         match command {
             Some(chore) if chore.is_chore() => Err(self.chore(chore, &session.history)),
             Some(SessionCommand::Rewind(index)) => Err(self.rewind(session, index)),
@@ -45,6 +49,15 @@ impl Job {
         let held =
             answering.map(|id| self.sessions.hold(&self.request.session.cwd, id)).transpose().map_err(Stop::failed)?;
         self.hold(held);
+        Ok(())
+    }
+
+    fn hold_the_new_session(&mut self, id: &SessionId) -> Result<(), Stop> {
+        let new = self.sessions.hold_new(&self.request.session.cwd, id).map_err(Stop::failed)?;
+        if new.held() {
+            let before = self.held.locked().take();
+            self.hold(Some(crate::sessions::Hold::until_dropped((before, new))));
+        }
         Ok(())
     }
 

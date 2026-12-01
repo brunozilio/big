@@ -20,12 +20,22 @@ impl Drop for Held {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct Hold(Option<Held>);
+#[derive(Default)]
+pub struct Hold(Option<Box<dyn Send + Sync>>);
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Hold").field(&self.held()).finish()
+    }
+}
 
 impl Hold {
     pub fn none() -> Self {
         Self(None)
+    }
+
+    pub fn until_dropped(guard: impl Send + Sync + 'static) -> Self {
+        Self(Some(Box::new(guard)))
     }
 
     pub fn held(&self) -> bool {
@@ -46,7 +56,7 @@ pub(super) fn take(path: &Path) -> Result<Hold, String> {
             .map_err(|error| error.to_string())?;
         match file.try_lock() {
             Ok(()) if platform::is_file_at(&file, path) => {
-                return Ok(Hold(Some(Held { file, path: path.to_owned() })));
+                return Ok(Hold::until_dropped(Held { file, path: path.to_owned() }));
             }
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(ANSWERING_ELSEWHERE.to_owned()),

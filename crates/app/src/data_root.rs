@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use agent_engine::sessions::FileSessions;
+use agent_engine::sessions::{FileSessions, Sessions};
 
 use crate::catalog::{InMemorySessionCatalog, SessionCatalog, SqliteSessionCatalog};
 use crate::db::Db;
@@ -204,7 +204,7 @@ impl DataRoot {
     }
 
     pub(crate) fn stores_on(&self, given: Option<database::Database>) -> Stores {
-        let sessions = Arc::new(FileSessions::new(self.sessions()));
+        let sessions: Arc<dyn Sessions> = Arc::new(FileSessions::new(self.sessions()));
         let (db, database) = self.db(given);
         let (catalog, memories): (Arc<dyn SessionCatalog>, Memories) = match db {
             Some(db) => (Arc::new(SqliteSessionCatalog::new(db.clone())), Memories::kept_in(db)),
@@ -248,7 +248,7 @@ pub(crate) struct Stores {
     pub database: Degraded,
     pub providers: Arc<dyn ProviderStore>,
     pub secrets: Arc<dyn SecretStore>,
-    pub sessions: Arc<FileSessions>,
+    pub sessions: Arc<dyn Sessions>,
 }
 
 #[cfg(test)]

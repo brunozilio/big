@@ -11,6 +11,7 @@ use platform::sync::Locked;
 use super::appended::{self, Parsed};
 use super::durable::{self, Counted, Digests, Persisted, Tail, Written};
 use super::log::{self, Entry};
+use super::place::scoped_as_written;
 use super::{Hold, Sessions, scoped_id, seq};
 use crate::checkpoints::{self, Checkpoint};
 use crate::transcript::Message;
@@ -43,39 +44,11 @@ impl FileSessions {
         }
     }
 
-    pub fn written(&self) -> Written {
-        self.counted.so_far()
-    }
-
-    pub fn entries(&self, cwd: &Path, id: &SessionId) -> Result<Vec<Entry>, String> {
-        let id = scoped_id(cwd, id);
-        self.write_traced(&id)?;
-        let kept = self.parsed.locked().remove(&id.0);
-        match appended::read(&self.path(&id, CONVERSATION)?, kept)? {
-            Some(reread) => {
-                self.set_aside(&id, &reread.skipped);
-                let mut parsed = self.parsed.locked();
-                if parsed.len() >= PARSED_AT_MOST {
-                    parsed.clear();
-                }
-                parsed.insert(id.0.clone(), reread.parsed);
-                Ok(reread.entries)
-            }
-            None => Ok(self.before_the_log(&id)?.into_iter().flatten().map(Entry::Message).collect()),
-        }
-    }
-
-    pub fn stamp(&self, cwd: &Path, id: &SessionId) -> Result<Option<HistoryStamp>, String> {
-        let id = scoped_id(cwd, id);
-        self.write_traced(&id)?;
-        for extension in [CONVERSATION, BEFORE_THE_LOG] {
-            match std::fs::metadata(self.path(&id, extension)?) {
-                Ok(metadata) => return Ok(Some(stamp_of(&metadata))),
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("the saved conversation could not be read: {error}")),
-            }
-        }
-        Ok(None)
+    fn key(&self, cwd: &Path, id: &SessionId) -> SessionId {
+        let current = scoped_id(cwd, id);
+        let written = scoped_as_written(cwd, id);
+        let here = |id: &SessionId| [CONVERSATION, BEFORE_THE_LOG].iter().any(|kind| self.path(id, kind).is_ok_and(|path| path.exists()));
+        if written != current && !here(&current) && here(&written) { written } else { current }
     }
 
     fn path(&self, id: &SessionId, extension: &str) -> Result<PathBuf, String> {
@@ -239,8 +212,42 @@ fn read(path: &PathBuf) -> Result<Option<String>, String> {
 }
 
 impl Sessions for FileSessions {
+    fn written(&self) -> Written {
+        self.counted.so_far()
+    }
+
+    fn entries(&self, cwd: &Path, id: &SessionId) -> Result<Vec<Entry>, String> {
+        let id = self.key(cwd, id);
+        self.write_traced(&id)?;
+        let kept = self.parsed.locked().remove(&id.0);
+        match appended::read(&self.path(&id, CONVERSATION)?, kept)? {
+            Some(reread) => {
+                self.set_aside(&id, &reread.skipped);
+                let mut parsed = self.parsed.locked();
+                if parsed.len() >= PARSED_AT_MOST {
+                    parsed.clear();
+                }
+                parsed.insert(id.0.clone(), reread.parsed);
+                Ok(reread.entries)
+            }
+            None => Ok(self.before_the_log(&id)?.into_iter().flatten().map(Entry::Message).collect()),
+        }
+    }
+
+    fn stamp(&self, cwd: &Path, id: &SessionId) -> Result<Option<HistoryStamp>, String> {
+        let id = self.key(cwd, id);
+        self.write_traced(&id)?;
+        for extension in [CONVERSATION, BEFORE_THE_LOG] {
+            match std::fs::metadata(self.path(&id, extension)?) {
+                Ok(metadata) => return Ok(Some(stamp_of(&metadata))),
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("the saved conversation could not be read: {error}")),
+            }
+        }
+        Ok(None)
+    }
     fn load_worktree(&self, cwd: &Path, id: &SessionId) -> Result<Option<crate::agent_runtime::WorktreeState>, String> {
-        self.read_json(format!("worktree-{}.json", scoped_id(cwd, id).0))
+        self.read_json(format!("worktree-{}.json", self.key(cwd, id).0))
     }
     fn save_worktree(
         &self,
@@ -248,23 +255,23 @@ impl Sessions for FileSessions {
         id: &SessionId,
         state: &crate::agent_runtime::WorktreeState,
     ) -> Result<(), String> {
-        self.write_json(format!("worktree-{}.json", scoped_id(cwd, id).0), state)
+        self.write_json(format!("worktree-{}.json", self.key(cwd, id).0), state)
     }
     fn forget_worktree(&self, cwd: &Path, id: &SessionId) -> Result<(), String> {
-        let path = self.dir.join(format!("worktree-{}.json", scoped_id(cwd, id).0));
+        let path = self.dir.join(format!("worktree-{}.json", self.key(cwd, id).0));
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
             _ => Ok(()),
         }
     }
     fn load_checkpoints(&self, cwd: &Path, id: &SessionId) -> Result<Vec<Checkpoint>, String> {
-        Ok(self.read_json(format!("checkpoints-{}.json", scoped_id(cwd, id).0))?.unwrap_or_default())
+        Ok(self.read_json(format!("checkpoints-{}.json", self.key(cwd, id).0))?.unwrap_or_default())
     }
     fn save_checkpoints(&self, cwd: &Path, id: &SessionId, all: &[Checkpoint]) -> Result<(), String> {
-        self.write_json(format!("checkpoints-{}.json", scoped_id(cwd, id).0), &all)
+        self.write_json(format!("checkpoints-{}.json", self.key(cwd, id).0), &all)
     }
     fn add_checkpoint(&self, cwd: &Path, id: &SessionId, checkpoint: Checkpoint) -> Result<(), String> {
-        self.side_file(format!("checkpoints-{}.json", scoped_id(cwd, id).0))
+        self.side_file(format!("checkpoints-{}.json", self.key(cwd, id).0))
             .update(|all: &mut Vec<Checkpoint>| checkpoints::put(all, checkpoint))
             .map_err(|error| error.to_string())
     }
@@ -272,16 +279,16 @@ impl Sessions for FileSessions {
         std::mem::take(&mut *self.notices.locked())
     }
     fn load_snapshot(&self, cwd: &Path, id: &SessionId) -> Option<crate::prompt::Snapshot> {
-        self.read_json(format!("snapshot-{}.json", scoped_id(cwd, id).0)).ok().flatten()
+        self.read_json(format!("snapshot-{}.json", self.key(cwd, id).0)).ok().flatten()
     }
     fn save_snapshot(&self, cwd: &Path, id: &SessionId, snapshot: &crate::prompt::Snapshot) -> Result<(), String> {
-        self.write_json(format!("snapshot-{}.json", scoped_id(cwd, id).0), snapshot)
+        self.write_json(format!("snapshot-{}.json", self.key(cwd, id).0), snapshot)
     }
     fn load_for(&self, cwd: &Path, id: &SessionId) -> Option<Vec<Message>> {
         self.load_for_checked(cwd, id).ok().flatten()
     }
     fn load_for_checked(&self, cwd: &Path, id: &SessionId) -> Result<Option<Vec<Message>>, String> {
-        self.conversation(&scoped_id(cwd, id))
+        self.conversation(&self.key(cwd, id))
     }
     fn load(&self, id: &SessionId) -> Option<Vec<Message>> {
         self.conversation(id).ok().flatten()
@@ -290,10 +297,10 @@ impl Sessions for FileSessions {
         self.keep(id, history, false)
     }
     fn save_compacted(&self, cwd: &Path, id: &SessionId, history: &[Message]) -> Result<(), String> {
-        self.keep(&scoped_id(cwd, id), history, true)
+        self.keep(&self.key(cwd, id), history, true)
     }
     fn record(&self, cwd: &Path, id: &SessionId, entry: &Entry) -> Result<(), String> {
-        let id = scoped_id(cwd, id);
+        let id = self.key(cwd, id);
         if !entry.is_conversation() {
             return self.trace(&id, entry);
         }
@@ -301,16 +308,16 @@ impl Sessions for FileSessions {
         self.append(&id, std::slice::from_ref(entry), Tail::Unknown).map(|_| ())
     }
     fn flush_trace(&self, cwd: &Path, id: &SessionId) {
-        self.flushed(&scoped_id(cwd, id));
+        self.flushed(&self.key(cwd, id));
     }
     fn end_trace(&self, cwd: &Path, id: &SessionId) {
-        self.flushed(&scoped_id(cwd, id));
+        self.flushed(&self.key(cwd, id));
     }
     fn hold(&self, cwd: &Path, id: &SessionId) -> Result<Hold, String> {
-        super::hold::take(&self.path(&scoped_id(cwd, id), "lock")?)
+        super::hold::take(&self.path(&self.key(cwd, id), "lock")?)
     }
     fn length(&self, cwd: &Path, id: &SessionId) -> Result<u64, String> {
-        let id = scoped_id(cwd, id);
+        let id = self.key(cwd, id);
         self.write_traced(&id)?;
         Ok(durable::length(&self.path(&id, CONVERSATION)?).map_err(|e| e.to_string())?.unwrap_or(0))
     }

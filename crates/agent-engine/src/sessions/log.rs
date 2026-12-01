@@ -38,12 +38,26 @@ pub enum Entry {
 }
 
 impl Entry {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Entry::Message(_) => "message",
+            Entry::Truncated { .. } | Entry::Amended { .. } => "truncated",
+            Entry::Restarted => RESTARTED,
+            Entry::Event { .. } => "event",
+            Entry::Prompted { .. } => "prompted",
+            Entry::Shown(_) => "shown",
+            Entry::Called { .. } => "called",
+            Entry::Opened { .. } => "opened",
+        }
+    }
+
     pub fn is_conversation(&self) -> bool {
         matches!(self, Entry::Message(_) | Entry::Truncated { .. } | Entry::Amended { .. } | Entry::Restarted)
     }
 }
 
-const CONVERSATION: [&str; 3] = ["message", "truncated", "restarted"];
+pub const RESTARTED: &str = "restarted";
+const CONVERSATION: [&str; 3] = ["message", "truncated", RESTARTED];
 const KIND_FIRST: &str = "{\"kind\":\"";
 
 const TRACE_FIRST: &str = "{\"type\":\"trace\",";
@@ -65,7 +79,7 @@ impl Head {
     }
 }
 
-pub(super) fn changes(kept: &[Message], history: &[Message]) -> Vec<Entry> {
+pub fn changes(kept: &[Message], history: &[Message]) -> Vec<Entry> {
     let same = kept.iter().zip(history).take_while(|(kept, said)| kept == said).count();
     let added = || history[same..].iter().cloned().map(Entry::Message);
     if same == kept.len() {
@@ -80,28 +94,36 @@ pub(super) fn changes(kept: &[Message], history: &[Message]) -> Vec<Entry> {
     std::iter::once(Entry::Amended { keep: same }).chain(added()).collect()
 }
 
-pub(super) fn restarted(history: &[Message]) -> Vec<Entry> {
+pub fn restarted(history: &[Message]) -> Vec<Entry> {
     std::iter::once(Entry::Restarted).chain(history.iter().cloned().map(Entry::Message)).collect()
 }
 
-pub(super) fn conversation(entries: impl IntoIterator<Item = Entry>) -> Vec<Message> {
+pub fn conversation(entries: impl IntoIterator<Item = Entry>) -> Vec<Message> {
     let mut history = Vec::new();
     for entry in entries {
-        match entry {
-            Entry::Message(message) => history.push(message),
-            Entry::Truncated { keep } | Entry::Amended { keep } => history.truncate(keep),
-            Entry::Restarted => history.clear(),
-            Entry::Event { .. }
-            | Entry::Prompted { .. }
-            | Entry::Shown(_)
-            | Entry::Called { .. }
-            | Entry::Opened { .. } => {}
-        }
+        follow(&mut history, entry);
     }
     history
 }
 
-pub(super) fn encoded(entry: &Entry, seq: u64) -> Result<String, String> {
+pub fn follow(history: &mut Vec<Message>, entry: Entry) {
+    match entry {
+        Entry::Message(message) => history.push(message),
+        Entry::Truncated { keep } | Entry::Amended { keep } => history.truncate(keep),
+        Entry::Restarted => history.clear(),
+        Entry::Event { .. } | Entry::Prompted { .. } | Entry::Shown(_) | Entry::Called { .. } | Entry::Opened { .. } => {}
+    }
+}
+
+pub fn encoded(entry: &Entry, seq: u64) -> Result<String, String> {
+    Ok(numbered(&unnumbered(entry)?, seq))
+}
+
+pub fn numbered(body: &str, seq: u64) -> String {
+    format!("{body},\"seq\":{seq}}}\n")
+}
+
+pub fn unnumbered(entry: &Entry) -> Result<String, String> {
     let mut line = match entry {
         Entry::Amended { keep } => format!("{{\"kind\":\"truncated\",\"keep\":{keep},\"amended\":true}}"),
         other => serde_json::to_string(other).map_err(|error| error.to_string())?,
@@ -109,14 +131,13 @@ pub(super) fn encoded(entry: &Entry, seq: u64) -> Result<String, String> {
     if line.pop() != Some('}') {
         return Err("a session entry is not a JSON object".into());
     }
-    line.push_str(&format!(",\"seq\":{seq}}}\n"));
     match line.strip_prefix('{') {
         Some(rest) if !entry.is_conversation() => Ok(format!("{TRACE_FIRST}{rest}")),
         _ => Ok(line),
     }
 }
 
-fn decoded(line: &str) -> Result<Entry, serde_json::Error> {
+pub fn decoded(line: &str) -> Result<Entry, serde_json::Error> {
     let head: Head = serde_json::from_str(line)?;
     Ok(match serde_json::from_str(line)? {
         Entry::Truncated { keep } if head.amended => Entry::Amended { keep },
@@ -134,7 +155,7 @@ fn is_trace_line(line: &str) -> bool {
         || kind_at_the_start(line).is_some_and(|kind| !CONVERSATION.contains(&kind))
 }
 
-pub(super) fn written(text: &str) -> &str {
+pub fn written(text: &str) -> &str {
     if text.is_empty() || text.ends_with('\n') {
         return text;
     }
@@ -147,13 +168,13 @@ pub(super) fn written(text: &str) -> &str {
 }
 
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct Resumed {
-    pub(super) history: Vec<Message>,
-    pub(super) last_seq: u64,
-    pub(super) skipped: Vec<String>,
+pub struct Resumed {
+    pub history: Vec<Message>,
+    pub last_seq: u64,
+    pub skipped: Vec<String>,
 }
 
-pub(super) fn resume(text: &str) -> Resumed {
+pub fn resume(text: &str) -> Resumed {
     let lines: Vec<&str> = written(text).lines().filter(|line| !line.trim().is_empty()).collect();
     let mut since_restart = Vec::new();
     let mut skipped = Vec::new();
@@ -176,7 +197,7 @@ pub(super) fn resume(text: &str) -> Resumed {
             continue;
         }
         since_restart.push(*line);
-        if head.kind == "restarted" {
+        if head.kind == RESTARTED {
             break;
         }
     }
@@ -194,7 +215,7 @@ pub(super) fn resume(text: &str) -> Resumed {
     Resumed { history: conversation(entries), last_seq, skipped }
 }
 
-pub(super) fn lines(text: &str) -> (Vec<Entry>, Vec<String>) {
+pub fn lines(text: &str) -> (Vec<Entry>, Vec<String>) {
     let (mut read, mut skipped) = (Vec::new(), Vec::new());
     for line in written(text).lines().filter(|line| !line.trim().is_empty()) {
         match decoded(line) {

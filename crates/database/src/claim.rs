@@ -81,6 +81,12 @@ impl Claim {
         Ok(held.unwrap_or(0) > 0)
     }
 
+    pub fn holder_of(conn: &mut dyn Conn, name: &str) -> Result<Option<String>> {
+        prepare(conn)?;
+        let now = now_ms(conn)?;
+        conn.one("SELECT holder FROM claims WHERE name = ?1 AND until >= ?2", args![name, now])
+    }
+
     pub fn release(&self, db: &Database) -> Result<()> {
         db.write(|conn| {
             prepare(conn)?;

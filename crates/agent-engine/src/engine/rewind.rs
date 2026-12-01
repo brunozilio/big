@@ -17,7 +17,7 @@ impl Job {
         history: &[Message],
         workspace: &Workspace,
     ) -> Checkpoint {
-        let kept = self.sessions.load_checkpoints(&self.request.session.cwd, session).map(|all| all.len()).unwrap_or(0);
+        let kept = self.sessions.checkpoint_count(&self.request.session.cwd, session).unwrap_or(0);
         self.gate.emit(EngineEvent::Checkpoint(u32::try_from(kept).unwrap_or(u32::MAX)));
         let checkpoint = Checkpoint::open(&self.request.prompt.text, history);
         if let Some(files) = &workspace.services.files {

@@ -20,6 +20,7 @@ mod secrets;
 mod services;
 mod sessions;
 mod settings;
+mod shared;
 
 pub use agent_engine::meter::estimate as estimated_cost;
 pub use llm_providers::day_at;

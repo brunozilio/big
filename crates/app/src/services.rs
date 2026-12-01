@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_engine::AgentEngine;
-use agent_engine::sessions::FileSessions;
+use agent_engine::sessions::Sessions;
 use domain::redact::Redactor;
 
 use crate::data_root::DataRoot;
@@ -69,7 +69,7 @@ pub struct LocalServices {
     pub catalog: Arc<dyn crate::SessionCatalog>,
     pub memories: crate::features::memory::Memories,
     pub database: crate::Degraded,
-    pub sessions: Arc<FileSessions>,
+    pub sessions: Arc<dyn Sessions>,
     pub extensions: Extensions,
     pub providers: ModelProviders,
     pub homes: Arc<dyn crate::Homes>,

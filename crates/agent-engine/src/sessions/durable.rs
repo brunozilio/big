@@ -21,13 +21,13 @@ impl Persisted {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Digests {
-    pub(super) start: Option<u64>,
-    pub(super) whole: u64,
+pub struct Digests {
+    pub start: Option<u64>,
+    pub whole: u64,
 }
 
 impl Digests {
-    pub(super) fn of(history: &[Message], start: usize) -> Self {
+    pub fn of(history: &[Message], start: usize) -> Self {
         let mut hashed = Hashed { hasher: DefaultHasher::new(), pending: Vec::with_capacity(FED_AT) };
         let mut at_start = (start == 0).then(|| hashed.so_far());
         for (index, message) in history.iter().enumerate() {

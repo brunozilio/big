@@ -95,11 +95,11 @@ impl Checkpoint {
             && self.joined_after == other.joined_after
     }
 
-    fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.files.values().flatten().map(String::len).sum()
     }
 
-    fn drop_files(&mut self) {
+    pub fn drop_files(&mut self) {
         self.files = BTreeMap::new();
         self.left = BTreeMap::new();
         self.not_kept = BTreeMap::new();
@@ -115,6 +115,18 @@ impl Checkpoint {
     }
 }
 
+pub fn unpacked(text: &str) -> Result<Vec<u8>, String> {
+    STANDARD.decode(text).map_err(|error| error.to_string())
+}
+
+pub fn packed(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
+}
+
+pub fn digest_of(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 pub fn cap(checkpoints: &mut [Checkpoint]) {
     cap_at(checkpoints, KEPT_AT_MOST, KEPT_BYTES_AT_MOST);
 }
@@ -128,21 +140,20 @@ pub fn put(checkpoints: &mut Vec<Checkpoint>, checkpoint: Checkpoint) {
 }
 
 fn cap_at(checkpoints: &mut [Checkpoint], kept_at_most: usize, bytes_at_most: usize) {
-    let mut kept = 0;
-    let mut bytes = 0;
-    for checkpoint in checkpoints.iter_mut().rev() {
-        if checkpoint.files_dropped {
-            continue;
-        }
-        bytes += checkpoint.bytes();
-        let newest = kept == 0;
-        if newest || (kept < kept_at_most && bytes <= bytes_at_most) {
-            kept += 1;
-        } else {
-            kept = kept_at_most;
-            checkpoint.drop_files();
-        }
+    let sizes: Vec<usize> = checkpoints.iter().rev().filter(|it| !it.files_dropped).map(Checkpoint::bytes).collect();
+    let whole = newest_kept(&sizes, kept_at_most, bytes_at_most);
+    for checkpoint in checkpoints.iter_mut().rev().filter(|it| !it.files_dropped).skip(whole) {
+        checkpoint.drop_files();
     }
+}
+
+pub fn newest_kept(sizes: &[usize], kept_at_most: usize, bytes_at_most: usize) -> usize {
+    let mut bytes = 0;
+    let fits = |(at, size): (usize, &usize)| {
+        bytes += size;
+        at == 0 || (at < kept_at_most && bytes <= bytes_at_most)
+    };
+    sizes.iter().enumerate().map(fits).take_while(|fits| *fits).count()
 }
 
 fn hash(history: &[Message]) -> String {

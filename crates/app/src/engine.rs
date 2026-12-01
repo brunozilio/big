@@ -9,7 +9,7 @@ use platform::sync::Locked;
 
 use agent_engine::model::pooled::{Account, Pooled, Serves};
 use agent_engine::model::{ModelApi, ModelError};
-use agent_engine::sessions::FileSessions;
+use agent_engine::sessions::Sessions;
 use agent_engine::{ApiSource, Engine};
 use domain::credentials::{OtherProvider, PoolAccount};
 
@@ -123,7 +123,7 @@ pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<OtherP
 }
 
 pub fn build(
-    sessions: Arc<FileSessions>,
+    sessions: Arc<dyn Sessions>,
     catalog: Arc<dyn crate::catalog::SessionCatalog>,
     root: &crate::data_root::DataRoot,
 ) -> Engine {

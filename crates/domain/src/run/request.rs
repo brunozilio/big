@@ -106,6 +106,8 @@ pub struct HostContext {
     #[serde(skip)]
     pub owner: Option<String>,
     #[serde(skip)]
+    pub application: Option<String>,
+    #[serde(skip)]
     pub reads: Vec<crate::label::Read>,
     #[serde(skip)]
     pub ledger: Option<crate::workflow::ledger::HostLedger>,

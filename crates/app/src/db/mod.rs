@@ -92,11 +92,19 @@ impl Db {
         Ok(())
     }
 
+    pub fn shared(&self) -> bool {
+        self.kept.database.shared()
+    }
+
+    pub(crate) fn database(&self) -> &Database {
+        &self.kept.database
+    }
+
     pub(crate) fn read<R: Send>(
         &self,
         query: impl FnOnce(&mut dyn Conn) -> database::Result<R> + Send,
     ) -> Result<R, Error> {
-        let snapshot = self.kept.database.read(|conn| {
+        let snapshot = self.away(|| self.kept.database.read(|conn| {
             let begin = match conn.dialect() {
                 Dialect::Sqlite => "BEGIN",
                 Dialect::Postgres => "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
@@ -106,7 +114,7 @@ impl Db {
             let ended = conn.batch(if answer.is_ok() { "COMMIT" } else { "ROLLBACK" });
             let answer = answer?;
             ended.map(|()| answer)
-        });
+        }));
         snapshot.map_err(|source| self.error(source))
     }
 
@@ -114,7 +122,18 @@ impl Db {
         &self,
         change: impl FnOnce(&mut dyn Conn) -> database::Result<R> + Send,
     ) -> Result<R, Error> {
-        self.kept.database.write(change).map_err(|source| self.error(source))
+        self.away(|| self.kept.database.write(change)).map_err(|source| self.error(source))
+    }
+
+    pub(crate) fn transact<R: Send>(
+        &self,
+        change: impl FnOnce(&mut dyn Conn) -> database::Result<R> + Send,
+    ) -> Result<R, Error> {
+        self.away(|| self.kept.database.transact(change)).map_err(|source| self.error(source))
+    }
+
+    fn away<R>(&self, work: impl FnOnce() -> R) -> R {
+        if self.shared() { platform::runtime::off_worker(work) } else { work() }
     }
 
     fn error(&self, source: database::Error) -> Error {
