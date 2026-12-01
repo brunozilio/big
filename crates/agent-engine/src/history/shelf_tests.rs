@@ -61,7 +61,10 @@ fn the_catalog_names_a_session_and_the_folder_filter_keeps_only_its_sessions() {
     let dir = tempfile::tempdir().expect("dir");
     write(dir.path(), &format!("{ONE}.jsonl"), &[opened("/work/api"), said("User", "deploy plan")].concat());
     write(dir.path(), &format!("{TWO}.jsonl"), &[opened("/work/web"), said("User", "deploy plan")].concat());
-    let shelf = shelf_of(dir.path()).named(ONE.into(), Some("Deploy".into()), "/work/api".into());
+    let shelf = shelf_of(dir.path()).named(
+        ONE.into(),
+        Named { session: "s".into(), title: Some("Deploy".into()), cwd: "/work/api".into() },
+    );
     let query = Query { cwd: Some("/work/api".into()), ..everything("deploy") };
     let hits = shelf.search(&query);
     assert_eq!(hits.iter().map(|hit| hit.session.session.as_str()).collect::<Vec<_>>(), vec![ONE]);

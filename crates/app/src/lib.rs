@@ -40,6 +40,7 @@ pub use domain::provider::{ModelProvider, ProviderSummary};
 pub use domain::{
     AgentAsk, AskId, AskKind, Decision, Effort, EngineEvent, ModelOption as Model, PermissionMode, SessionId,
 };
+pub use features::history::Readers;
 pub use features::memory::{ApplicationOf, ApplicationRef, MemoryShelf, Viewer};
 pub use handler::local::LocalBackend;
 pub(crate) use homes::{Homes, OwnerHome};

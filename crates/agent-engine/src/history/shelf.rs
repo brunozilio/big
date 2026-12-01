@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use super::{Hit, Query, Read, Session, Turn};
@@ -21,14 +22,18 @@ pub struct Kept {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Named {
+    pub session: String,
     pub title: Option<String>,
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, Default)]
+pub type Sees = Arc<dyn Fn(Option<&str>, &Told) -> bool + Send + Sync>;
+
+#[derive(Clone, Default)]
 pub struct Shelf {
     kept: Vec<Kept>,
     named: HashMap<String, Named>,
+    sees: Option<Sees>,
 }
 
 #[derive(Debug, Clone)]
@@ -148,12 +153,23 @@ fn role(user: bool) -> &'static str {
 
 impl Shelf {
     pub fn new(kept: Vec<Kept>) -> Self {
-        Self { kept, named: HashMap::new() }
+        Self { kept, named: HashMap::new(), sees: None }
     }
 
-    pub fn named(mut self, id: String, title: Option<String>, cwd: String) -> Self {
-        self.named.insert(id, Named { title, cwd });
+    pub fn named(mut self, id: String, named: Named) -> Self {
+        self.named.insert(id, named);
         self
+    }
+
+    #[must_use]
+    pub fn seen_by(mut self, sees: Sees) -> Self {
+        self.sees = Some(sees);
+        self
+    }
+
+    fn visible(&self, stored: &Stored, told: &Told) -> bool {
+        let session = self.named.get(&stored.id).map(|named| named.session.as_str());
+        self.sees.as_ref().is_none_or(|sees| sees(session, told))
     }
 
     fn stored(&self) -> Vec<Stored> {
@@ -180,6 +196,9 @@ impl Shelf {
         let cwd = query.cwd.clone().filter(|cwd| !cwd.is_empty());
         self.stored().into_iter().filter(move |stored| stored.updated_ms >= since).filter_map(move |stored| {
             let told = told(&stored);
+            if !self.visible(&stored, &told) {
+                return None;
+            }
             let session = self.session(&stored, &told);
             let inside = cwd.as_ref().is_none_or(|cwd| session.cwd.as_ref().is_some_and(|at| at.starts_with(cwd)));
             inside.then_some((session, told))
@@ -191,13 +210,13 @@ impl Shelf {
     }
 
     pub fn search(&self, query: &Query) -> Vec<Hit> {
-        let words: Vec<Vec<char>> = query.text.split_whitespace().map(folded).collect();
+        let words = words_of(&query.text);
         if words.is_empty() {
             return Vec::new();
         }
         let mut hits = Vec::new();
         for (session, told) in self.matching(query) {
-            hits.extend(hits_in(&session, &told, &words).into_iter().take(HITS_PER_SESSION));
+            hits.extend(hits_in(&session, &told, &words));
             if hits.len() >= query.limit.max(1) {
                 break;
             }
@@ -211,33 +230,49 @@ impl Shelf {
         if wanted.len() < 8 {
             return Err("give the session id, or at least its first 8 characters".into());
         }
-        let found: Vec<Stored> = self.stored().into_iter().filter(|stored| stored.id.starts_with(wanted)).collect();
-        let [stored] = found.as_slice() else {
+        let found: Vec<(Stored, Told)> = self
+            .stored()
+            .into_iter()
+            .filter(|stored| stored.id.starts_with(wanted))
+            .map(|stored| {
+                let told = told(&stored);
+                (stored, told)
+            })
+            .filter(|(stored, told)| self.visible(stored, told))
+            .collect();
+        let [(stored, told)] = found.as_slice() else {
             return Err(if found.is_empty() {
                 format!("no saved session starts with {wanted}")
             } else {
                 format!("{} sessions start with {wanted}; give more of the id", found.len())
             });
         };
-        let told = told(stored);
-        let turns: Vec<(bool, String)> = if told.turns.is_empty() {
-            told.prompts.iter().map(|prompt| (true, prompt.text.clone())).collect()
-        } else {
-            told.turns.iter().map(|said| (said.user, said.text.clone())).collect()
-        };
-        let total = turns.len();
-        let shown = turns
-            .into_iter()
-            .enumerate()
-            .skip(from)
-            .take(count.clamp(1, READ_AT_MOST))
-            .map(|(turn, (user, text))| Turn { turn, role: role(user), text: clipped(&text) })
-            .collect();
-        Ok(Read { session: self.session(stored, &told), total, turns: shown })
+        Ok(read_of(self.session(stored, told), told, from, count))
     }
 }
 
-fn hits_in(session: &Session, told: &Told, words: &[Vec<char>]) -> Vec<Hit> {
+pub fn words_of(text: &str) -> Vec<Vec<char>> {
+    text.split_whitespace().map(folded).collect()
+}
+
+pub fn read_of(session: Session, told: &Told, from: usize, count: usize) -> Read {
+    let turns: Vec<(bool, &str)> = if told.turns.is_empty() {
+        told.prompts.iter().map(|prompt| (true, prompt.text.as_str())).collect()
+    } else {
+        told.turns.iter().map(|said| (said.user, said.text.as_str())).collect()
+    };
+    let total = turns.len();
+    let shown = turns
+        .into_iter()
+        .enumerate()
+        .skip(from)
+        .take(count.clamp(1, READ_AT_MOST))
+        .map(|(turn, (user, text))| Turn { turn, role: role(user), text: clipped(text) })
+        .collect();
+    Read { session, total, turns: shown }
+}
+
+pub fn hits_in(session: &Session, told: &Told, words: &[Vec<char>]) -> Vec<Hit> {
     let hit = |user: bool, at_ms: Option<u64>, turn: Option<usize>, excerpt: String| Hit {
         session: session.clone(),
         role: role(user),
@@ -259,6 +294,7 @@ fn hits_in(session: &Session, told: &Told, words: &[Vec<char>]) -> Vec<Hit> {
         let Some(shown) = excerpt(&said.text, words) else { continue };
         hits.push(hit(said.user, None, Some(turn), shown));
     }
+    hits.truncate(HITS_PER_SESSION);
     hits
 }
 

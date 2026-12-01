@@ -11,22 +11,22 @@ const READ: usize = 20;
 
 pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
     let history = reach.workspace.services.history.as_ref().ok_or("this run keeps no history to look into")?;
-    let history = &history.0;
+    let (history, reader) = (&history.kept, &history.reader);
     match name {
-        "places" => Ok(shown(&history.places())),
-        "sessions" => Ok(shown(&history.sessions(&query(arguments)))),
+        "places" => Ok(shown(&history.places(reader))),
+        "sessions" => history.sessions(reader, &query(arguments)).map(|found| shown(&found)),
         "search" => {
             let query = query(arguments);
             if query.text.trim().is_empty() {
                 return Err("say what to search for in `text`".into());
             }
-            Ok(shown(&history.search(&query)))
+            history.search(reader, &query).map(|found| shown(&found))
         }
         "read" => {
             let session = arguments.get("session").and_then(Value::as_str).ok_or("session must be a session id")?;
             let from = whole(arguments, "from").unwrap_or(0);
             let count = whole(arguments, "count").unwrap_or(READ);
-            history.read(session, from, count).map(|read| shown(&read))
+            history.read(reader, session, from, count).map(|read| shown(&read))
         }
         other => Err(format!("ctx.{SPACE}.{other} is not a function")),
     }
@@ -58,7 +58,7 @@ mod tests {
 
     use super::super::Fence;
     use super::*;
-    use crate::history::{History, HostHistory, Place, Read, Session};
+    use crate::history::{History, HostHistory, Place, Read, Reader, Session};
     use crate::tools::Workspace;
 
     struct Kept;
@@ -68,19 +68,19 @@ mod tests {
     }
 
     impl History for Kept {
-        fn places(&self) -> Vec<Place> {
+        fn places(&self, _: &Reader) -> Vec<Place> {
             vec![Place::new("sessions", "/nowhere-at-all".into(), "conversations")]
         }
-        fn sessions(&self, query: &Query) -> Vec<Session> {
-            vec![Session {
+        fn sessions(&self, _: &Reader, query: &Query) -> Result<Vec<Session>, String> {
+            Ok(vec![Session {
                 title: Some(format!("{}:{}", query.limit, query.cwd.clone().unwrap_or_default())),
                 ..listed()
-            }]
+            }])
         }
-        fn search(&self, _query: &Query) -> Vec<crate::history::Hit> {
-            Vec::new()
+        fn search(&self, _: &Reader, _query: &Query) -> Result<Vec<crate::history::Hit>, String> {
+            Ok(Vec::new())
         }
-        fn read(&self, session: &str, from: usize, count: usize) -> Result<Read, String> {
+        fn read(&self, _: &Reader, session: &str, from: usize, count: usize) -> Result<Read, String> {
             Ok(Read {
                 session: Session { title: Some(format!("{session}:{from}:{count}")), ..listed() },
                 total: 0,
@@ -97,7 +97,7 @@ mod tests {
     fn the_history_primitives_reach_what_the_host_keeps() {
         let mut workspace = Workspace::new(std::env::temp_dir());
         assert!(asked(&workspace, "places", Value::Null).is_err(), "no history without a host that keeps one");
-        workspace.services.history = Some(HostHistory(Arc::new(Kept)));
+        workspace.services.history = Some(HostHistory::new(Arc::new(Kept)));
         let places = asked(&workspace, "places", Value::Null).expect("places");
         assert_eq!(places[0]["name"], "sessions");
         assert_eq!(places[0]["exists"], false);

@@ -124,18 +124,17 @@ pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<OtherP
 
 pub fn build(
     sessions: Arc<dyn Sessions>,
-    catalog: Arc<dyn crate::catalog::SessionCatalog>,
+    history: Arc<dyn agent_engine::history::History>,
     root: &crate::data_root::DataRoot,
 ) -> Engine {
     let apis = ProviderApis::new(Arc::new(NetHttp));
     let pointers = crate::features::pointers::ContentPointers { homes: Arc::new(crate::OwnerHome::system()) };
-    let history = crate::features::history::KeptHistory::new(root.clone(), catalog);
     crate::plugin_layers::settle(root);
     llm_providers::scripted::keep_data(root.provider_plugins());
     Engine::new(Arc::new(apis), sessions)
         .with_plugin_data(root.agent_plugins())
         .with_pointers(Arc::new(pointers))
-        .with_history(Arc::new(history))
+        .with_history(history)
 }
 
 #[cfg(test)]

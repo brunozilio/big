@@ -94,7 +94,7 @@ impl Engine {
     }
 
     pub fn with_history(mut self, history: Arc<dyn crate::history::History>) -> Self {
-        self.history = Some(crate::history::HostHistory(history));
+        self.history = Some(crate::history::HostHistory::new(history));
         self
     }
 }
@@ -113,7 +113,7 @@ impl AgentEngine for Engine {
         let mut workspace = Workspace::for_request(request);
         workspace.services.launch = self.launch.clone();
         workspace.services.pointers.clone_from(&self.pointers);
-        workspace.services.history.clone_from(&self.history);
+        workspace.services.history = self.history.as_ref().map(|history| history.read_by(request));
         workspace.services.ledger.clone_from(&request.host.ledger);
         let control = Arc::new(
             Control::new(request.policy.permission, workspace.stop.clone()).reviewed_by(request.policy.reviewer),

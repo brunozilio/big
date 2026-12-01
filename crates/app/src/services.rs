@@ -78,6 +78,7 @@ pub struct LocalServices {
     pub connected_mcp: ConnectedMcp,
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
+    pub(crate) readers: crate::features::history::ReadBy,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
 }
 
@@ -103,7 +104,7 @@ impl LocalServices {
     fn detected(database: Option<database::Database>, redactor: Option<Arc<Redactor>>) -> Self {
         let root = DataRoot::system();
         let stores = root.stores_on(database);
-        let mut engine = crate::engine::build(Arc::clone(&stores.sessions), Arc::clone(&stores.catalog), &root);
+        let mut engine = crate::engine::build(Arc::clone(&stores.sessions), Arc::clone(&stores.history), &root);
         if let Some(redactor) = &redactor {
             engine = engine.with_redactor(Arc::clone(redactor));
         }
@@ -155,6 +156,7 @@ impl LocalServices {
             connected_mcp: ConnectedMcp::default(),
             browser_mcp: BrowserMcp::default(),
             ledger: None,
+            readers: stores.readers,
         }
     }
 
@@ -165,6 +167,11 @@ impl LocalServices {
 
     pub fn with_applications(mut self, applications: crate::features::memory::ApplicationOf) -> Self {
         self.memories = self.memories.with_applications(applications);
+        self
+    }
+
+    pub fn with_readers(self, readers: Arc<dyn crate::Readers>) -> Self {
+        self.readers.install(readers);
         self
     }
 

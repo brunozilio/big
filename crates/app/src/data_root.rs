@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use agent_engine::history::History;
 use agent_engine::sessions::{FileSessions, Sessions};
 
 use crate::catalog::{InMemorySessionCatalog, SessionCatalog, SqliteSessionCatalog};
 use crate::db::Db;
 use crate::degraded::Degraded;
+use crate::features::history::{KeptHistory, ReadBy};
 use crate::features::memory::Memories;
 use crate::providers::{FileProviderStore, InMemoryProviderStore, ProviderStore};
 use crate::secrets::{InMemorySecretStore, SecretStore};
@@ -210,8 +212,13 @@ impl DataRoot {
             Some(db) => (Arc::new(SqliteSessionCatalog::new(db.clone())), Memories::kept_in(db)),
             None => (Arc::new(InMemorySessionCatalog::default()), Memories::only_in_the_process()),
         };
+        let readers = ReadBy::default();
+        let history: Arc<dyn History> =
+            Arc::new(KeptHistory::new(self.clone(), Arc::clone(&catalog), readers.clone()));
         if self.keeps_nothing() {
             return Stores {
+                history,
+                readers,
                 settings: Arc::new(InMemorySettingsStore::default()),
                 catalog,
                 memories,
@@ -226,6 +233,8 @@ impl DataRoot {
             _ => crate::secrets::secrets_in(self.secrets().as_deref()),
         };
         Stores {
+            history,
+            readers,
             settings: Arc::new(FileSettingsStore::new(self.users())),
             catalog,
             memories,
@@ -249,6 +258,8 @@ pub(crate) struct Stores {
     pub providers: Arc<dyn ProviderStore>,
     pub secrets: Arc<dyn SecretStore>,
     pub sessions: Arc<dyn Sessions>,
+    pub history: Arc<dyn History>,
+    pub readers: ReadBy,
 }
 
 #[cfg(test)]

@@ -6,6 +6,8 @@ pub struct Told {
     pub turns: Vec<Said>,
     pub prompts: Vec<Prompt>,
     pub cwd: Option<String>,
+    pub owner: Option<String>,
+    pub application: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,8 +30,14 @@ impl Told {
                 Entry::Prompted { at_ms, prompt } => {
                     self.prompts.push(Prompt { at_ms: *at_ms, text: prompt.clone() });
                 }
-                Entry::Opened { run, .. } if self.cwd.is_none() && !run.cwd.is_empty() => {
-                    self.cwd = Some(run.cwd.clone());
+                Entry::Opened { run, .. } => {
+                    if self.owner.is_none() {
+                        self.owner = Some(run.owner.clone().unwrap_or_default());
+                        self.application.clone_from(&run.application);
+                    }
+                    if self.cwd.is_none() && !run.cwd.is_empty() {
+                        self.cwd = Some(run.cwd.clone());
+                    }
                 }
                 _ => {}
             }
