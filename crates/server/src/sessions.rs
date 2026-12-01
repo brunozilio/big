@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use app::SessionId;
-use axum::{Extension, Json};
 use axum::extract::{Path, State};
 use axum::response::Response;
+use axum::{Extension, Json};
 use domain::AgentAsk;
 use domain::principal::Principal;
 use futures_util::StreamExt;
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use store::ServerRow;
 
 use crate::chats::{Message, Notify};
+use crate::conversations::{Said, last};
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::marks::now_ms;
 use crate::session_view::{self, Shown};
@@ -65,6 +66,23 @@ fn kept_shown(shared: &Shared, session: &str, folder: &std::path::Path) -> ApiRe
         shared.watched.keep_read(session, stamp, Arc::clone(&shown));
     }
     Ok(shown)
+}
+
+pub(crate) fn last_said(shared: &Shared, session: &str, folder: &std::path::Path, asked: &str) -> Option<Said> {
+    if let Some(said) = shared.watched.with(session, |shown| last(shown, asked)) {
+        return said;
+    }
+    let kept = shared.watched.said(session);
+    let known = kept.as_ref().map(|(stamp, _)| *stamp);
+    let found = shared.backend.client.history_since(&SessionId(session.to_owned()), folder, known);
+    let (stamp, records) =
+        found.inspect_err(|error| tracing::warn!(%error, session, "a conversation could not be read")).ok()?;
+    let Some(records) = records else { return kept.and_then(|(_, said)| said) };
+    let said = last(&Shown::of(&records), asked);
+    if let Some(stamp) = stamp {
+        shared.watched.keep_said(session, stamp, said.clone());
+    }
+    said
 }
 
 pub(crate) fn kernel_asks(shared: &Shared, session: &str) -> Vec<AgentAsk> {
@@ -202,12 +220,14 @@ fn rendered(shared: &Shared, session: &str, row: &Row, shown: &Shown) -> ApiResu
             }
             let events = session_view::events(shown, &pending);
             let status = session_view::status(&shown.transcript, !pending.is_empty());
-            let orphaned = status == "running" && !shared.backend.orchestrator.runs_session(session).unwrap_or(true)
+            let orphaned = status == "running"
+                && !shared.backend.orchestrator.runs_session(session).unwrap_or(true)
                 && !runs_elsewhere(shared, session);
             (events, if orphaned { "idle" } else { status }, shown.mode.clone(), shown.model.clone())
         }
     };
     let mut events = with_answered(shared, session, events)?;
+    crate::conversations::by_person(shared, session, &mut events);
     let agents = agents(shared, session)?;
     let jobs = session_view::Jobs::of(&shown.transcript, live_jobs(shared, session));
     jobs.mark(&mut events);
@@ -323,7 +343,9 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
     if let Some(post) = shared.backend.orchestrator.post() {
         post.heard_from_person(session);
     }
-    if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text).map_err(ApiError::failed)? {
+    if shared.chats.steer(session, &text)?
+        || shared.backend.orchestrator.steer(session, &text).map_err(ApiError::failed)?
+    {
         return Ok(());
     }
     let model = chosen_model(shared, body["model"].as_str())?;
@@ -376,7 +398,23 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let by = agent.as_ref().map_or_else(|| "agent".to_owned(), |agent| agent.name.clone());
     let offer: crate::chats::Offer = Arc::new(move |client| kernel.offer_steering(client, &talking, &by));
     let message = Message {
-        session, folder, text, marked, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
+        session,
+        folder,
+        text,
+        marked,
+        model,
+        effort,
+        agent,
+        mode,
+        style,
+        language,
+        shown,
+        owner,
+        reach,
+        circle,
+        from,
+        stay,
+        told,
         offer: Some(offer),
     };
     shared.chats.send(&shared.backend.client, message, notify)?;

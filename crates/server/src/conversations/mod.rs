@@ -1,10 +1,12 @@
 mod desk;
 mod people;
+mod said;
 mod start;
 mod view;
 
 pub use desk::{ConversationDesk, install};
 pub use people::{contacts, talker};
+pub use said::{Said, by_person, last};
 pub use start::start;
 
 use axum::extract::{Path, State};

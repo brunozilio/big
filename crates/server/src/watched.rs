@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use app::EngineEvent;
 use domain::trace::HistoryStamp;
 
+use crate::conversations::Said;
 use crate::marks::now_ms;
 use crate::session_view::Shown;
 
@@ -22,6 +23,7 @@ struct Watching {
 pub struct Watched {
     runs: Mutex<HashMap<String, Watching>>,
     read: Mutex<HashMap<String, (HistoryStamp, Arc<Shown>)>>,
+    said: Mutex<HashMap<String, (HistoryStamp, Option<Said>)>>,
 }
 
 impl std::fmt::Debug for Watched {
@@ -74,6 +76,14 @@ impl Watched {
             read.clear();
         }
         read.insert(session.to_owned(), (stamp, shown));
+    }
+
+    pub fn said(&self, session: &str) -> Option<(HistoryStamp, Option<Said>)> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner).get(session).cloned()
+    }
+
+    pub fn keep_said(&self, session: &str, stamp: HistoryStamp, said: Option<Said>) {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner).insert(session.to_owned(), (stamp, said));
     }
 
     pub fn with<R>(&self, session: &str, read: impl FnOnce(&Shown) -> R) -> Option<R> {

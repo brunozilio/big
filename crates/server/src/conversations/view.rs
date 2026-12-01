@@ -7,7 +7,8 @@ use orchestrator::ItemSummary;
 use serde_json::{Value, json};
 use store::ConversationMarks;
 
-use crate::error::{ApiResult, Spoken, said};
+use super::said::{Said, asked_of};
+use crate::error::{ApiError, ApiResult, Spoken, said};
 use crate::marks::iso;
 use crate::state::Shared;
 
@@ -27,10 +28,12 @@ const SECTIONS: [Section; 4] = [
 #[derive(Debug, Clone, Default)]
 pub struct Standing {
     pub at: i64,
-    pub asked: bool,
+    pub waits: bool,
     pub live: bool,
     pub group: &'static str,
     pub session: Option<String>,
+    pub asked: Option<String>,
+    pub said: Option<Said>,
     pub within: Option<String>,
     pub agent: Option<Value>,
 }
@@ -53,16 +56,38 @@ fn talked(shared: &Shared, item: &WorkItem) -> Option<Value> {
 fn standing(shared: &Shared, summary: &ItemSummary, item: Option<&WorkItem>) -> Standing {
     let session = item.and_then(|item| orchestrator::talk_sessions(item).pop());
     let live = summary.live || session.as_deref().is_some_and(|session| shared.chats.running(session));
-    let asked = summary.asks > 0 || session.as_deref().is_some_and(|session| shared.chats.pending(session).is_some());
+    let waits = summary.asks > 0 || session.as_deref().is_some_and(|session| shared.chats.pending(session).is_some());
     Standing {
         at: summary.updated_at,
-        asked,
+        waits,
         live,
         group: crate::item_view::group(summary.group),
         within: item.and_then(|item| item.input["conversation"].as_str().map(str::to_owned)),
         agent: item.and_then(|item| talked(shared, item)),
+        asked: item.map(|item| asked_of(item).to_owned()),
+        said: None,
         session,
     }
+}
+
+fn heard(
+    shared: &Shared,
+    person: &Principal,
+    standing: &mut HashMap<String, Standing>,
+    items: &HashMap<String, WorkItem>,
+) -> ApiResult<()> {
+    let rows = shared.backend.client.sessions().map_err(ApiError::failed)?;
+    let folders: HashMap<String, std::path::PathBuf> = rows.into_iter().map(|row| (row.session.0, row.cwd)).collect();
+    for (id, standing) in standing {
+        let Some(item) = items.get(id).filter(|item| item.input["creator"] == person.owner()) else { continue };
+        let within = json!({ "application": item.input["application"] });
+        let Some(session) = standing.session.as_deref() else { continue };
+        let Some(folder) = folders.get(session) else { continue };
+        if shared.backend.orchestrator.aside(&item.workflow, &within) {
+            standing.said = crate::sessions::last_said(shared, session, folder, asked_of(item));
+        }
+    }
+    Ok(())
 }
 
 impl Shown {
@@ -75,11 +100,9 @@ impl Shown {
             let standing = standing(shared, summary, items.get(&id));
             (id, standing)
         });
-        Ok(Shown {
-            you: you(person),
-            standing: standing.collect(),
-            marks: shared.backend.store.conversation_marks(&person.user)?,
-        })
+        let mut standing: HashMap<String, Standing> = standing.collect();
+        heard(shared, person, &mut standing, &items)?;
+        Ok(Shown { you: you(person), standing, marks: shared.backend.store.conversation_marks(&person.user)? })
     }
 
     fn of(&self, item: &Value) -> Standing {
@@ -95,7 +118,7 @@ impl Shown {
         let id = super::of_item(item["id"].as_str().unwrap_or_default());
         let opened: Vec<&str> =
             self.opened(&id).into_iter().filter_map(|id| self.standing.get(id)).map(|found| found.group).collect();
-        if standing.asked || opened.contains(&"you") {
+        if standing.waits || opened.contains(&"you") {
             "you"
         } else if standing.live || opened.contains(&"running") {
             "running"
@@ -136,23 +159,41 @@ impl Shown {
         let marks = self.marks.get(&id).copied().unwrap_or_default();
         let standing = self.of(item);
         let aside = item["aside"] == true;
-        let unread = self.section(item) == "you" && standing.at > marks.read;
+        let at = standing.said.as_ref().map_or(standing.at, |said| standing.at.max(said.at));
+        let answered = standing.said.as_ref().is_some_and(|said| said.by_agent && said.at > marks.read);
+        let unread = answered || (self.section(item) == "you" && at > marks.read);
         let worker = standing.agent.clone().unwrap_or_else(|| worker(item));
         let (task, items) =
             if aside { (Value::Null, json!(self.opened(&id))) } else { (item["id"].clone(), json!([item["id"]])) };
-        let last = json!({
-            "id": format!("{id}-first"), "conversation": id, "at": item["createdAt"],
-            "author": if aside { self.you["id"].clone() } else { worker["id"].clone() },
-            "blocks": [if aside { json!({ "type": "text", "text": item["title"] }) } else { json!({ "type": "item", "item": item["id"], "title": item["title"] }) }],
-        });
+        let last = if aside { self.spoken(&id, item, &standing, &worker) } else { opening(&id, item, &worker) };
         json!({
             "id": id, "title": item["title"], "group": false, "origin": item["origin"], "task": task, "items": items,
             "session": if aside { json!(standing.session) } else { Value::Null }, "says": false,
             "members": [member(&self.you), member(&worker)], "last": last, "unread": i64::from(unread),
             "muted": marks.muted, "pinned": marks.pinned, "archived": !item["archivedAt"].is_null(),
-            "updatedAt": iso(standing.at),
+            "updatedAt": iso(at),
         })
     }
+
+    fn spoken(&self, id: &str, item: &Value, standing: &Standing, worker: &Value) -> Value {
+        let asked = standing.asked.as_deref().map_or_else(|| item["title"].clone(), |asked| json!(asked));
+        let (at, author, text) = match &standing.said {
+            Some(said) => (json!(iso(said.at)), if said.by_agent { worker } else { &self.you }, json!(said.text)),
+            None => (item["createdAt"].clone(), &self.you, asked),
+        };
+        let name = if standing.said.is_some() { "last" } else { "first" };
+        json!({
+            "id": format!("{id}-{name}"), "conversation": id, "at": at, "author": author["id"],
+            "blocks": [{ "type": "text", "text": text }],
+        })
+    }
+}
+
+fn opening(id: &str, item: &Value, worker: &Value) -> Value {
+    json!({
+        "id": format!("{id}-first"), "conversation": id, "at": item["createdAt"], "author": worker["id"],
+        "blocks": [{ "type": "item", "item": item["id"], "title": item["title"] }],
+    })
 }
 
 fn member(contact: &Value) -> Value {
@@ -193,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_task_goes_by_its_group_and_a_conversation_by_what_its_agent_is_doing() {
-        let asked = Standing { asked: true, live: true, ..Standing::default() };
+        let asked = Standing { waits: true, live: true, ..Standing::default() };
         let live = Standing { live: true, ..Standing::default() };
         let shown = shown(&[("2", asked), ("3", live), ("4", Standing::default())], 0);
         let items = [
@@ -218,6 +259,22 @@ mod tests {
             shown(&[("1", moved)], read).conversation(&item("1", group, false))["unread"].clone()
         };
         assert_eq!([unread("you", 0), unread("you", 50), unread("running", 0)], [json!(1), json!(0), json!(0)]);
+    }
+
+    #[test]
+    fn a_conversation_shows_what_was_said_last_and_is_unread_until_the_answer_is_read() {
+        let said = |by_agent| Some(Said { at: 90, by_agent, text: "Olá".into() });
+        let talk = |by_agent, read| {
+            let talk = Standing { at: 50, said: said(by_agent), ..Standing::default() };
+            shown(&[("1", talk)], read).conversation(&item("1", "running", true))
+        };
+        let answered = talk(true, 60);
+        assert_eq!((&answered["unread"], &answered["updatedAt"]), (&json!(1), &json!(iso(90))));
+        assert_eq!((&answered["last"]["author"], &answered["last"]["blocks"][0]["text"]), (&json!("w"), &json!("Olá")));
+        assert_eq!([&talk(true, 90)["unread"], &talk(false, 0)["unread"]], [&json!(0), &json!(0)]);
+        let begun = Standing { asked: Some("Uma pergunta inteira".into()), ..Standing::default() };
+        let begun = shown(&[("1", begun)], 0).conversation(&item("1", "running", true));
+        assert_eq!(begun["last"]["blocks"][0]["text"], "Uma pergunta inteira");
     }
 
     #[test]

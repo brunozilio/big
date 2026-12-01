@@ -251,6 +251,10 @@ fn published(entry: &Entry) -> Option<Value> {
     }))
 }
 
+pub fn you() -> Value {
+    json!({ "id": "you", "name": "Você", "avatar": null, "you": true })
+}
+
 fn plan(text: &str, resolution: &str) -> Value {
     json!({ "type": "plan", "text": text, "resolution": resolution })
 }
@@ -258,7 +262,7 @@ fn plan(text: &str, resolution: &str) -> Value {
 fn single(entry: &Entry, attached: usize) -> Option<Value> {
     let event = match entry {
         Entry::User(text) => json!({
-            "type": "user", "author": { "id": "you", "name": "Você", "avatar": null, "you": true },
+            "type": "user", "author": you(),
             "text": text, "attachments": attached,
         }),
         Entry::Sent { from, text } => json!({
