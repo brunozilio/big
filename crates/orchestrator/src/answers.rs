@@ -112,7 +112,7 @@ impl Orchestrator {
             crate::deadlines::receipt(&self.shared, id, &key, answer.by)?;
         }
         let mut found = Place::Nowhere;
-        self.shared.append_if(id, |state| {
+        let kept = self.shared.append_if(id, |state| {
             found = place(state, answer);
             match &found {
                 Place::Open(key) => {
@@ -127,6 +127,9 @@ impl Orchestrator {
                 Place::Gone | Place::Nowhere => None,
             }
         })?;
+        if !kept && matches!(found, Place::Open(_) | Place::Keep(_)) {
+            found = Place::Gone;
+        }
         let (item, step) = (id.to_string(), answer.step.to_owned());
         match found {
             Place::Open(key) => {
