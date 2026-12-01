@@ -72,6 +72,8 @@ impl Agent<'_> {
 impl Agent<'_> {
     pub(in crate::agent) fn to_session(&self, input: &Value, conversations: &Conversations) -> bool {
         let to = input["to"].as_str().map(str::trim).unwrap_or_default();
-        self.depth == 0 && !conversations.has(to) && crate::tools::peers::open().iter().any(|peer| peer.name == to)
+        let client = self.workspace.credentials.client;
+        let listed = || crate::tools::peers::visible(client).iter().any(|peer| peer.name == to);
+        self.depth == 0 && !conversations.has(to) && listed()
     }
 }

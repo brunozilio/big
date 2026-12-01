@@ -40,7 +40,7 @@ pub fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())
 }
 
-fn computer() -> String {
+pub fn computer() -> String {
     let told = platform::command("hostname").output().map(|output| output.stdout).unwrap_or_default();
     let name = String::from_utf8_lossy(&told);
     let name = name.trim().trim_end_matches(".local");

@@ -1,4 +1,5 @@
 pub mod api;
+pub mod lent;
 pub mod link;
 pub mod login;
 pub mod local;
@@ -19,6 +20,14 @@ pub struct Known {
     pub chosen: Option<String>,
     #[serde(default)]
     pub servers: Vec<Server>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lent: Vec<Folder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub server: String,
+    pub folder: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +58,18 @@ impl Known {
 
     pub fn remove(&mut self, url: &str) {
         self.servers.retain(|server| server.url != url);
+        self.lent.retain(|lent| lent.server != url);
         self.chosen = self.chosen.take().filter(|chosen| chosen != url);
+    }
+
+    pub fn lends(&self, server: &str, folder: &str) -> bool {
+        self.lent.iter().any(|lent| lent.server == server && lent.folder == folder)
+    }
+
+    pub fn lend(&mut self, server: &str, folder: &str) {
+        if !self.lends(server, folder) {
+            self.lent.push(Folder { server: server.to_owned(), folder: folder.to_owned() });
+        }
     }
 
     pub fn found(&self, wanted: &str) -> Result<String, String> {
@@ -135,6 +155,8 @@ mod tests {
         assert_eq!(read.found("big.acme.com").as_deref(), Ok("https://big.acme.com"));
         assert_eq!(read.found("https://big.acme.com/").as_deref(), Ok("https://big.acme.com"));
         assert!(read.found("other.com").is_err());
+        read.lend("https://big.acme.com", "/repo");
+        assert!(read.lends("https://big.acme.com", "/repo") && !read.lends("https://big.acme.com", "/other"));
         read.remove("https://big.acme.com");
         assert_eq!(read, Known::default());
     }

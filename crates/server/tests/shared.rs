@@ -659,6 +659,62 @@ async fn signing_out_with_a_token_ends_only_that_device() {
     assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
 }
 
+fn artifact(world: &World, id: &str, session: &str) {
+    let meta = json!({
+        "id": id, "title": "Vendas", "name": "a.csv", "kind": "text", "session": session, "source": "/w/a.csv",
+        "publishedAt": 1, "size": 3, "revision": "r1", "owner": "ana",
+    });
+    let objects = objects::Objects::folder(world.dir.path().join("data"));
+    for (name, bytes) in [("meta.json", meta.to_string()), ("r1/a.csv", "a,b".to_owned())] {
+        let key = objects::Key::new(format!("artifacts/{id}/{name}")).expect("key");
+        objects.now().put(&key, bytes.into_bytes(), objects::Put::of("text/csv")).expect("put");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_who_sees_the_session_opens_what_it_published() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    world.store.set_owner(store::ownership::SESSION, "s-bia", "bia").expect("owner");
+    artifact(&world, "ab12", "s-unknown");
+    artifact(&world, "cd34", "s-bia");
+    for (id, owner, other) in [("ab12", &ana, &bia), ("cd34", &bia, &ana)] {
+        for path in [format!("/api/artifacts/{id}"), format!("/api/artifacts/{id}/content")] {
+            let (status, _) = send(&world, Some(other), Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            let (status, body) = send(&world, Some(owner), Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+            assert!(body["owner"].is_null() && body["revision"].is_null(), "kept inside: {body}");
+        }
+    }
+    let (status, _) = send(&world, None, Method::GET, "/api/artifacts/ab12/content", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_else_s_attachment_does_not_go_into_an_item() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let objects = objects::Objects::folder(world.dir.path().join("data"));
+    let key = objects::Key::new("attachments/ab12/nota.txt").expect("key");
+    objects.now().put(&key, b"oi".to_vec(), objects::Put::of("text/plain")).expect("put");
+    world.store.attachment_uploaded("ab12", "ana").expect("uploaded");
+    for (cookie, carried) in [(&bia, json!([])), (&ana, json!(["object://attachments/ab12/nota.txt"]))] {
+        let made = json!({ "text": "Corrigir", "issue": null, "model": "auto", "attachments": ["ab12"] });
+        let (status, item) = send(&world, Some(cookie), Method::POST, "/api/items", Some(made)).await;
+        assert_eq!(status, StatusCode::OK, "{item}");
+        let id = domain::workflow::ItemId::from(item["id"].as_str().expect("id"));
+        let kept = world.handle.item(&id).expect("item").expect("kept");
+        assert_eq!(kept.input["attachments"], carried);
+    }
+    assert!(world.store.unused_attachments().expect("unused").is_empty());
+    let page = "/api/attachments/ab12";
+    assert_eq!(send(&world, Some(&ana), Method::GET, page, None).await.0, StatusCode::OK);
+    assert_eq!(send(&world, Some(&bia), Method::GET, page, None).await.0, StatusCode::NOT_FOUND);
+    world.store.share_attachment("ab12", "bia").expect("shared");
+    assert_eq!(send(&world, Some(&bia), Method::GET, page, None).await.0, StatusCode::OK);
+}
+
 async fn device_of(world: &World, person: &str) -> String {
     let cookie = signed(world, person);
     let (secret, code) = asked_by_a_terminal(world).await;
@@ -755,4 +811,119 @@ async fn a_terminal_runs_a_workflow_in_the_cloud_and_nobody_else_follows_or_canc
     assert!(told.contains("item_ended") && told.contains("pela nuvem"), "{told}");
     let item = world.handle.item(&domain::workflow::ItemId::from(id.as_str())).expect("read").expect("item");
     assert_eq!((item.input["creator"].as_str(), item.input["model"].as_str()), (Some("ana"), Some("m1")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_teammate_s_process_uses_the_same_storage_under_the_same_rule() {
+    let world = shared_world().await;
+    let data = world.dir.path().join("data");
+    let key = objects::Key::new("attachments/ab12/nota.txt").expect("key");
+    let lead = server::storage::guarded(objects::Objects::folder(&data), &world.store);
+    lead.put(&key, b"oi".to_vec(), objects::Put::of("text/plain")).await.expect("put");
+    world.store.attachment_uploaded("ab12", "ana").expect("uploaded");
+    let mine = tokio::task::spawn_blocking(move || {
+        let mine = server::storage::for_process(&data).expect("storage");
+        let seen = |owner| mine.allows(&key, owner);
+        assert!(seen(Some("ana")) && !seen(Some("bia")) && !seen(None));
+        mine.now().read(&key, 10).expect("read")
+    });
+    assert_eq!(mine.await.expect("process").as_deref(), Some(b"oi".as_slice()));
+    assert!(objects::installed().is_some(), "what the engine of that process uses");
+}
+
+fn lent() -> Value {
+    json!({ "computer": {
+        "name": "mac da ana", "folder": "/Users/ana/loja", "os": "macos", "shell": "zsh",
+        "repository": true, "instructions": "Use tabs.",
+    } })
+}
+
+async fn heard(world: &World, token: &str, id: &str, done: impl Fn(&app::ServerEvent) -> bool) -> Vec<app::ServerEvent> {
+    use futures_util::StreamExt;
+    let request = Request::builder().uri(format!("/api/terminal/{id}/events")).header("host", "127.0.0.1:7999");
+    let request = request.header("authorization", format!("Bearer {token}")).body(Body::empty()).expect("request");
+    let response = world.router.clone().oneshot(request).await.expect("response");
+    let mut body = response.into_body().into_data_stream();
+    let mut found: Vec<app::ServerEvent> = Vec::new();
+    while !found.iter().any(&done) {
+        let soon = std::time::Duration::from_secs(30);
+        let chunk = tokio::time::timeout(soon, body.next()).await.expect("in time").expect("a chunk").expect("bytes");
+        let text = String::from_utf8_lossy(&chunk).into_owned();
+        let data = text.lines().filter_map(|line| line.strip_prefix("data:"));
+        found.extend(data.filter_map(|data| serde_json::from_str(data.trim()).ok()));
+    }
+    found
+}
+
+async fn submitted(world: &World, token: &str, id: &str, resume: Option<&str>) -> StatusCode {
+    let mut request = domain::PromptRequest::plain("/x".into(), "arrume a loja", app::Model::new("m1", "Modelo Um"));
+    request.session.resume = resume.map(|session| app::SessionId(session.into()));
+    let command = app::ClientCommand::SubmitPrompt { run: domain::RunId::new(), request };
+    let body = serde_json::to_value(app::Envelope { id: app::RequestId(1), payload: command }).expect("json");
+    sent_by(world, token, Method::POST, &format!("/api/terminal/{id}/commands"), body).await.0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lent_folder_is_worked_on_through_the_terminal_that_lent_it() {
+    let world = shared_world().await;
+    let (ana, bia) = (device_of(&world, "ana").await, device_of(&world, "bia").await);
+    let (status, opened) = sent_by(&world, &ana, Method::POST, "/api/terminal", lent()).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let id = opened["id"].as_str().expect("id").to_owned();
+    assert_eq!(submitted(&world, &ana, &id, None).await, StatusCode::ACCEPTED);
+    heard(&world, &ana, &id, |event| matches!(event, app::ServerEvent::Run { event, .. } if event.is_terminal())).await;
+    let request = world.engine.requests().pop().expect("a request");
+    let told = request.session.append_system.clone().unwrap_or_default();
+    assert!(told.contains("/Users/ana/loja") && told.contains("Use tabs."), "{told}");
+    let computer = request.host.credentials.computer.clone().expect("the computer");
+    let asked = std::thread::spawn(move || {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        computer.0.run("Read", &json!({ "file_path": "a.txt" }), &stop)
+    });
+    let called = heard(&world, &ana, &id, |event| matches!(event, app::ServerEvent::Call { .. })).await;
+    let call = called.iter().find_map(|event| match event {
+        app::ServerEvent::Call { call, tool, input } => Some((*call, tool.clone(), input.clone())),
+        _ => None,
+    });
+    let (call, tool, input) = call.expect("a call");
+    assert_eq!((tool.as_str(), input["file_path"].as_str()), ("Read", Some("a.txt")));
+    let path = format!("/api/terminal/{id}/calls/{call}");
+    let answer = json!({ "content": "um", "is_error": false, "images": [] });
+    let (status, _) = sent_by(&world, &bia, Method::POST, &path, answer.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "nobody else answers for this computer");
+    sent_by(&world, &ana, Method::POST, &path, answer).await;
+    let answered = tokio::task::spawn_blocking(move || asked.join().expect("answered")).await.expect("joined");
+    assert_eq!(answered["content"], "um");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_of_a_lent_folder_goes_on_only_where_that_folder_is() {
+    let world = shared_world().await;
+    let ana = device_of(&world, "ana").await;
+    let (_, opened) = sent_by(&world, &ana, Method::POST, "/api/terminal", lent()).await;
+    let id = opened["id"].as_str().expect("id").to_owned();
+    submitted(&world, &ana, &id, None).await;
+    let kept = || world.store.recorded_owner(store::ownership::COMPUTER, support::SESSION).expect("read");
+    for _ in 0..200 {
+        if kept().is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(kept().as_deref(), Some("mac da ana: /Users/ana/loja"));
+    let message = json!({ "text": "e agora?" });
+    let path = format!("/api/sessions/{}/messages", support::SESSION);
+    let (status, refused) = sent_by(&world, &ana, Method::POST, &path, message).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(refused.to_string().contains("/Users/ana/loja"), "{refused}");
+    let (_, elsewhere) = sent_by(&world, &ana, Method::POST, "/api/terminal", json!({})).await;
+    let elsewhere = elsewhere["id"].as_str().expect("id").to_owned();
+    assert_eq!(submitted(&world, &ana, &elsewhere, Some(support::SESSION)).await, StatusCode::CONFLICT);
+    let (_, again) = sent_by(&world, &ana, Method::POST, "/api/terminal", lent()).await;
+    let again = again["id"].as_str().expect("id").to_owned();
+    assert_eq!(submitted(&world, &ana, &again, Some(support::SESSION)).await, StatusCode::ACCEPTED);
+    let mut root = lent();
+    root["computer"]["folder"] = json!("/");
+    let (status, _) = sent_by(&world, &ana, Method::POST, "/api/terminal", root).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

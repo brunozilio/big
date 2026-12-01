@@ -15,6 +15,8 @@ pub enum ServerEvent {
     Run { run: RunId, event: EngineEvent },
     Reply { id: RequestId, reply: Reply },
     Unsolicited(Unsolicited),
+    Call { call: u64, tool: String, input: serde_json::Value },
+    CallStopped { call: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +121,8 @@ mod tests {
     #[test]
     fn every_server_event_round_trips() {
         let mut events = vec![
+            ServerEvent::Call { call: 1, tool: "Read".into(), input: serde_json::json!({ "file_path": "a" }) },
+            ServerEvent::CallStopped { call: 1 },
             ServerEvent::Run { run: RunId::new(), event: EngineEvent::TextDelta("hi".into()) },
             ServerEvent::Run { run: RunId::new(), event: EngineEvent::Cancelled },
             ServerEvent::Unsolicited(Unsolicited::MemoryApplied(MemoryApplied {

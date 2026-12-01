@@ -1,6 +1,7 @@
 mod ai_rules;
 mod applications;
 mod archive;
+mod attachments;
 mod audit;
 mod audit_chain;
 mod audit_delivery;

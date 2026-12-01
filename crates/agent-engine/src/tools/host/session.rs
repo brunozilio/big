@@ -19,8 +19,11 @@ pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, S
     }
 }
 
-fn client(reach: &Reach<'_>, arguments: &Value) -> u64 {
-    arguments.get("to").and_then(Value::as_u64).unwrap_or(reach.workspace.credentials.client)
+fn client(reach: &Reach<'_>, arguments: &Value) -> Result<u64, String> {
+    let me = reach.workspace.credentials.client;
+    let wanted = arguments.get("to").and_then(Value::as_u64).unwrap_or(me);
+    let known = wanted == me || peers::visible(me).iter().any(|peer| peer.client == wanted);
+    if known { Ok(wanted) } else { Err(format!("no session {wanted}")) }
 }
 
 fn schedule(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
@@ -33,7 +36,7 @@ fn schedule(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
 
 fn listed_peers(reach: &Reach<'_>) -> Value {
     let me = reach.workspace.credentials.client;
-    let listed: Vec<Value> = peers::open()
+    let listed: Vec<Value> = peers::visible(me)
         .into_iter()
         .map(|peer| {
             json!({
@@ -49,12 +52,12 @@ fn listed_peers(reach: &Reach<'_>) -> Value {
 
 fn push(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let notice = Notice::new(text(arguments, "source")?, text(arguments, "text")?);
-    inbox::push(client(reach, arguments), notice);
+    inbox::push(client(reach, arguments)?, notice);
     Ok(Value::Null)
 }
 
 fn withdraw(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
-    inbox::withdraw(client(reach, arguments), text(arguments, "source")?);
+    inbox::withdraw(client(reach, arguments)?, text(arguments, "source")?);
     Ok(Value::Null)
 }
 
@@ -101,8 +104,13 @@ mod tests {
 
     #[test]
     fn the_session_primitives_reach_the_peers_the_inbox_and_the_schedule() {
-        peers::register(9501, Path::new("/work/api"));
-        peers::register(9502, Path::new("/work/web"));
+        for (client, folder, owner) in
+            [(9501, "/work/api", "owner-c"), (9502, "/work/web", "owner-c"), (9503, "/work/far", "owner-d")]
+        {
+            let circle = [owner.to_owned()];
+            let joining = peers::Joining { cwd: Path::new(folder), owner: Some(owner), circle: &circle };
+            peers::register(client, &joining);
+        }
         let mut workspace = Workspace::new("/work/api");
         workspace.credentials.client = 9501;
         let reach = reach_of(&workspace);
@@ -113,6 +121,9 @@ mod tests {
         call(&reach, "inbox.push", &json!({ "to": 9502, "source": "session api-9501", "text": "hi" })).expect("push");
         call(&reach, "inbox.push", &json!({ "to": 9502, "source": "gone", "text": "x" })).expect("push");
         call(&reach, "inbox.withdraw", &json!({ "to": 9502, "source": "gone" })).expect("withdraw");
+        let far = json!({ "to": 9503, "source": "session api-9501", "text": "hi" });
+        assert!(call(&reach, "inbox.push", &far).is_err(), "a session out of reach is not written to");
+        assert!(listed.as_array().is_some_and(|all| all.iter().all(|peer| peer["client"] != 9503)), "{listed}");
         assert_eq!(inbox::take(9502), [Notice::new("session api-9501", "hi")]);
         let scheduled = call(&reach, "schedule", &json!({ "prompt": "wake", "after": 90 })).expect("schedule");
         assert!(scheduled["id"].as_str().is_some_and(|id| id.starts_with("wakeup_")), "{scheduled}");
@@ -123,7 +134,7 @@ mod tests {
             call(&fenced, "schedule", &json!({ "prompt": "wake", "after": 90 })).is_err_and(|e| e.contains("Schedule"))
         );
         schedules::forget_client(9501);
-        for client in [9501, 9502] {
+        for client in [9501, 9502, 9503] {
             peers::forget(client);
         }
         assert!(call(&reach, "teleport", &Value::Null).is_err());

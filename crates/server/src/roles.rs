@@ -183,17 +183,21 @@ pub fn standing_from(roles: &Roles, listed_admin: bool, kept: &[String]) -> Stan
 }
 
 pub fn standing(shared: &Shared, person: &Principal) -> Standing {
+    standing_in(&shared.backend.store, person)
+}
+
+pub fn standing_in(store: &store::Store, person: &Principal) -> Standing {
     if !crate::scope::shared_mode() {
         return Standing { roles: roles().held(true, &[]), grants: Grants::everything() };
     }
-    let kept = match shared.backend.store.roles_of(&person.user) {
+    let kept = match store.roles_of(&person.user) {
         Ok(held) => held.into_iter().map(|held| held.role).collect(),
         Err(error) => {
             tracing::warn!(%error, "the roles of a person could not be read");
             Vec::new()
         }
     };
-    standing_from(roles(), crate::scope::listed_admin(&shared.backend.store, &person.email), &kept)
+    standing_from(roles(), crate::scope::listed_admin(store, &person.email), &kept)
 }
 
 #[cfg(test)]

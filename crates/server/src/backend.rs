@@ -14,16 +14,11 @@ pub struct Backend {
     pub engine: Option<Arc<app::KeyedEngine>>,
     pub data: PathBuf,
     pub browser: browser::Hub,
+    pub objects: objects::Objects,
 }
 
 impl std::fmt::Debug for Backend {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Backend").field("data", &self.data).finish_non_exhaustive()
-    }
-}
-
-impl Backend {
-    pub fn attachments(&self) -> PathBuf {
-        self.data.join("attachments")
     }
 }

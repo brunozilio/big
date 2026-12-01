@@ -69,13 +69,13 @@ impl Effect {
             | Self::Cancel { own: true }
             | Self::Spawn(SpawnKind::Agent | SpawnKind::Watch)
             | Self::Declared(Declared::Edits)
+            | Self::Session { .. }
             | Self::Memory(_) => false,
             Self::Exec(_)
             | Self::Net { .. }
             | Self::Fetch { .. }
             | Self::Spawn(SpawnKind::BackgroundShell | SpawnKind::Schedule)
             | Self::Cancel { own: false }
-            | Self::Session { .. }
             | Self::Resource { .. }
             | Self::Remote { .. }
             | Self::Install { .. }

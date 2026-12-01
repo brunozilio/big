@@ -328,13 +328,9 @@ pub struct Who<'a> {
 async fn call(who: Who<'_>, gated: &Gated<'_>, command: &Command, key: &str) -> Result<Value, Failure> {
     let shared = gated.shared;
     let mut call = command.call();
-    let store = crate::kept::store(&shared.config.data);
-    let mut args = std::mem::take(&mut call.args);
-    call.args = blocking(move || {
-        crate::kept::expand(&store, &mut args);
-        args
-    })
-    .await?;
+    let objects = shared.config.objects.clone();
+    let (mut args, owner) = (std::mem::take(&mut call.args), who.owner.to_owned());
+    call.args = blocking(move || crate::kept::expand(&objects, &owner, &mut args).map(|()| args)).await??;
     if command.optional && call.connection.is_none() {
         match connection_of(shared, who.owner, who.space, &call) {
             Err(Failure::Blocked(_)) => return Ok(Value::Null),
@@ -386,9 +382,13 @@ async fn exec(shared: &Shared, item: &WorkItem, command: &Command) -> Result<Val
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let mut answer = json!({ "code": output.status.code().unwrap_or(-1), "output": format!("{stdout}{stderr}"), "stdout": stdout, "stderr": stderr });
     if command.args["keep"].is_array() {
-        let (store, wanted) = (crate::kept::store(&shared.config.data), command.args["keep"].clone());
-        let kept = blocking(move || crate::kept::keep(&store, &worktree, &wanted)).await?;
-        answer["kept"] = json!(kept);
+        let (objects, wanted) = (shared.config.objects.clone(), command.args["keep"].clone());
+        let keeping = blocking(move || crate::kept::keep(&objects, &worktree, &wanted)).await?;
+        crate::kept::owned(&shared.store, &crate::owners::of(&shared.store, item), &keeping.kept);
+        answer["kept"] = json!(keeping.kept);
+        if !keeping.failed.is_empty() {
+            answer["keepFailed"] = json!(keeping.failed);
+        }
     }
     Ok(answer)
 }

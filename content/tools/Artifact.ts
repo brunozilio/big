@@ -1,5 +1,6 @@
 export const spec = {
   name: "Artifact",
+  away: "off",
   input: {
     "additionalProperties": false,
     "properties": {

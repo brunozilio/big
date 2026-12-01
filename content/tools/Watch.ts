@@ -1,5 +1,6 @@
 export const spec = {
   name: "Watch",
+  away: "off",
   deferred: true,
   input: {
     "additionalProperties": false,

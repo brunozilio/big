@@ -12,6 +12,7 @@ function zshNote(shell?: string) {
 
 export const spec = {
   name: "Bash",
+  away: "there",
   kind: "command",
   keptWhole: true,
   clearable: true,

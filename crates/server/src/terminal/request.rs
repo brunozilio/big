@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use app::{ClientCommand, SessionId};
 use domain::memory::MemoryBrief;
 use domain::principal::Principal;
@@ -25,6 +27,14 @@ fn answering() -> ApiError {
         "This conversation is still answering on the screen.",
         "Esta conversación todavía está respondiendo en la pantalla.",
         "Esta conversa ainda está respondendo na tela.",
+    ))
+}
+
+fn another_place() -> ApiError {
+    ApiError::busy(said(
+        "This conversation works in another folder.",
+        "Esta conversación trabaja en otra carpeta.",
+        "Esta conversa trabalha em outra pasta.",
     ))
 }
 
@@ -58,7 +68,7 @@ pub fn visible(shared: &Shared, person: &Principal, session: &SessionId) -> ApiR
     if scope::may_see(shared, person, &owner)? { Ok(found) } else { Err(no_session()) }
 }
 
-fn prompt(shared: &Shared, person: &Principal, line: &Line, sent: PromptRequest) -> ApiResult<PromptRequest> {
+fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptRequest) -> ApiResult<PromptRequest> {
     let model = model(shared, &sent.session.model.id)?;
     let mut made = PromptRequest::plain(line.folder.clone(), String::new(), model);
     made.prompt = sent.prompt;
@@ -69,6 +79,9 @@ fn prompt(shared: &Shared, person: &Principal, line: &Line, sent: PromptRequest)
     made.session.read_dirs.clone_from(&line.read);
     if let Some(session) = sent.session.resume {
         made.session.cwd = visible(shared, person, &session)?;
+        if !super::conversations::same_place(shared, line, &session.0)? {
+            return Err(another_place());
+        }
         if shared.chats.running(&session.0) {
             return Err(answering());
         }
@@ -80,14 +93,19 @@ fn prompt(shared: &Shared, person: &Principal, line: &Line, sent: PromptRequest)
     let owner = person.owner();
     made.session.output_style = shared.backend.store.output_style_for(owner);
     made.session.language = shared.backend.store.language_for(owner).ok();
+    if let Some(lent) = &line.lent {
+        made.session.append_system = Some(lent.told());
+        made.host.credentials.computer = super::computer::of(line);
+    }
     made.policy.permission = sent.policy.permission;
     made.host.memory = sent.host.memory.map(|_| MemoryBrief::new(None));
     made.host.owner = Some(owner.to_owned());
+    made.host.circle = shared.backend.store.circle_of(owner)?;
     made.host.reach = scope::viewer_of(shared, Some(owner))?.reach;
     Ok(made)
 }
 
-pub fn admitted(shared: &Shared, person: &Principal, line: &Line, command: ClientCommand) -> ApiResult<ClientCommand> {
+pub fn admitted(shared: &Shared, person: &Principal, line: &Arc<Line>, command: ClientCommand) -> ApiResult<ClientCommand> {
     Ok(match command {
         ClientCommand::SubmitPrompt { run, request } => {
             ClientCommand::SubmitPrompt { run, request: prompt(shared, person, line, request)? }

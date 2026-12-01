@@ -24,19 +24,26 @@ pub(crate) struct Base {
     pub store: Arc<Store>,
     pub services: app::LocalServices,
     pub redactor: Arc<Redactor>,
+    pub objects: objects::Objects,
+}
+
+pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) -> Result<Arc<Store>, String> {
+    let every = brand::store::SNAPSHOT_EVERY.trim().parse().unwrap_or(0);
+    if !crate::database_runtime::configured_database() {
+        return Store::open(&data.join("app.db"), every).map(Arc::new).map_err(|error| error.to_string());
+    }
+    let database = crate::database_runtime::connect(providers, "store")?;
+    Store::with_database(database, every).map(Arc::new).map_err(|error| error.to_string())
 }
 
 pub(crate) fn base(data: &Path) -> Result<Base, String> {
-    let every = brand::store::SNAPSHOT_EVERY.trim().parse().unwrap_or(0);
     let external = crate::database_runtime::configured_database();
     let providers = connectors::providers::all();
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
-    let store = if external {
-        let opened = crate::database_runtime::connect(&providers, "store")?;
-        Arc::new(Store::with_database(opened, every).map_err(|error| error.to_string())?)
-    } else {
-        Arc::new(Store::open(&data.join("app.db"), every).map_err(|error| error.to_string())?)
-    };
+    let objects = crate::storage::configured(data, &providers)?;
+    let store = store(data, &providers)?;
+    let objects = crate::storage::guarded(objects, &store);
+    objects::install(objects.clone());
     confined(data, &store)?;
     let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
     let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;
@@ -47,7 +54,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
         crate::browser_logic::keep_key_in(Arc::new(crate::vault::VaultKey(Arc::clone(&services.secrets))));
     }
     let services = services.with_readers(Arc::new(crate::readers::StoredReaders(Arc::clone(&store))));
-    Ok(Base { store, services, redactor })
+    Ok(Base { store, services, redactor, objects })
 }
 
 fn brought_from_this_machine(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
@@ -113,14 +120,17 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let connectors = wired(&base).await?;
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
     let hub = browser::Hub::new();
+    let objects = base.objects.clone();
+    crate::storage::settle(&objects);
+    crate::storage::keep_clean(&objects, &base.store);
     connectors::browser::install(Arc::new(crate::connector_browser::Browsers::new(
         hub.clone(),
         Arc::clone(&base.store),
-        browser::Settings::configured(&launch.data),
+        browser::Settings::configured(&launch.data, objects.clone()),
     )));
     let store = Arc::clone(&base.store);
     let services = for_runs(&base, &connectors)
-        .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, Arc::clone(&store)));
+        .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, &objects, Arc::clone(&store)));
     crate::browsers::install(&hub, &launch.data, address.port());
     if let Err(error) = crate::mcp::ready(&launch.data, &store) {
         tracing::warn!(%error, "the token other agents use for the MCP resources could not be written");
@@ -132,6 +142,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let engine = Arc::new(app::KeyedEngine::new(services.clone()).watched(crate::cli::watcher()));
     let config = Config::new(Arc::clone(&store), Arc::clone(&connectors), engine.clone(), launch.data.clone())
         .in_repo(launch.repo.clone())
+        .with_objects(objects.clone())
         .with_server(format!("http://127.0.0.1:{}", address.port()));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
     if coordinated {
@@ -153,6 +164,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         engine: Some(engine),
         data: launch.data,
         browser: hub,
+        objects,
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;
     drop(handle);

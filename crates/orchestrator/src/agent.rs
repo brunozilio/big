@@ -333,6 +333,8 @@ impl AgentEffect<'_> {
         let identity = crate::owners::agent_identity(&self.shared.store, &item_owner, &name)
             .map_err(|error| Failure::permanent(error.to_string()))?;
         request.host.reach = self.shared.store.reach_of(&identity).map_err(|error| Failure::permanent(error.to_string()))?;
+        request.host.circle =
+            self.shared.store.circle_of(&identity).map_err(|error| Failure::permanent(error.to_string()))?;
         request.host.owner = Some(identity);
         request.host.reads = domain::label::reads(&state);
         request.host.attribution = crate::spend::attribution(self.item, &self.key.step, self.command);
@@ -575,7 +577,7 @@ impl AgentEffect<'_> {
     async fn woken(&self, client: u64, collected: &Collected) -> Option<String> {
         loop {
             self.teammates_asked(client, collected);
-            match clients::waiting(client, schedules::now()) {
+            match clients::settled(client, schedules::now()) {
                 Waiting::Idle => return None,
                 Waiting::Due(prompt) => return Some(prompt),
                 Waiting::Later(_) => tokio::time::sleep(WAKE_POLL).await,

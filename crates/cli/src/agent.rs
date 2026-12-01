@@ -2,9 +2,10 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use app::here::Here;
 use app::{EngineEvent, Model, PermissionMode};
 
-use crate::servers::{self, Api, Where};
+use crate::servers::{self, Api, Known, Where};
 use crate::servers::link::{Place, Wanted};
 use crate::trace::{Style, Trace};
 use crate::tui;
@@ -29,6 +30,8 @@ pub struct Args {
     mode: Option<PermissionMode>,
     #[arg(short = 'C', long, help = "The folder the agent works in (default: this one)")]
     cwd: Option<PathBuf>,
+    #[arg(long, help = "Work in this computer's folder, with the conversation and the accounts on the server")]
+    local: bool,
     #[arg(long, value_name = "ID", help = "Go on with an earlier conversation (see /resume)")]
     resume: Option<String>,
     #[arg(long, help = "The application to work on, by name or id, when the agent runs on a server")]
@@ -56,8 +59,9 @@ pub fn run(args: Args, place: &Where, data: &Path) -> Result<ExitCode, String> {
     let runtime = crate::servers::login::runtime()?;
     let api = servers::reach(place, data)?;
     let wanted = wanted(&args, &api)?;
-    let (link, place, line) = servers::link::open(&api, &wanted, &runtime)?;
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let here = lent(&args, &api, data, terminal)?;
+    let (link, place, line) = servers::link::open(&api, &wanted, here, &runtime)?;
     let ended = if on_screen(&args, terminal) {
         chat(args, link, place, &runtime)
     } else {
@@ -75,16 +79,46 @@ pub fn run(args: Args, place: &Where, data: &Path) -> Result<ExitCode, String> {
 
 fn wanted(args: &Args, api: &Api) -> Result<Wanted, String> {
     if !api.here {
-        if args.cwd.is_some() {
-            return Err("-C is a folder of this computer; with a server, choose an application (--application)".to_owned());
+        if args.cwd.is_some() && !args.local {
+            return Err("-C is a folder of this computer; with a server, use --local or an application (--application)".to_owned());
         }
-        return Ok(Wanted { folder: None, application: args.application.clone() });
+        let computer = args.local.then(servers::login::computer);
+        return Ok(Wanted { folder: None, application: args.application.clone(), computer });
+    }
+    if args.local {
+        return Err("--local is for a server in the cloud; here the agent already works in this folder".to_owned());
     }
     if args.application.is_some() {
         return Err("--application is for a server; on this computer the agent works in this folder (or -C)".to_owned());
     }
     let folder = folder(args.cwd.clone())?;
-    Ok(Wanted { folder: Some(folder.to_string_lossy().into_owned()), application: None })
+    Ok(Wanted { folder: Some(folder.to_string_lossy().into_owned()), application: None, computer: None })
+}
+
+fn lent(args: &Args, api: &Api, data: &Path, terminal: bool) -> Result<Option<Here>, String> {
+    if !args.local {
+        return Ok(None);
+    }
+    let folder = folder(args.cwd.clone())?;
+    let shown = folder.display().to_string();
+    if folder.parent().is_none() || std::env::home_dir().is_some_and(|home| home == folder) {
+        return Err(format!("{shown} is too much to lend; go to the folder of the project"));
+    }
+    let mut known = Known::read(data);
+    if !known.lends(&api.base, &shown) {
+        if !terminal {
+            return Err(format!("{shown} was never lent to {}; run this once in a terminal to allow it", api.base));
+        }
+        println!("The agent on {} will read and change the files of {shown} and run commands there.", api.base);
+        println!("In plan and ask mode this computer asks you before anything changes; in auto it does not.");
+        let answer = crate::ask::read_line("Lend this folder? [y/N] ").unwrap_or_default();
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes" | "s" | "sim") {
+            return Err("nothing was lent".to_owned());
+        }
+        known.lend(&api.base, &shown);
+        known.write(data)?;
+    }
+    Here::at(&folder).map(Some)
 }
 
 fn on_screen(args: &Args, terminal: bool) -> bool {

@@ -1,16 +1,16 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const ALLOWED: [(&str, &[&str]); 18] = [
+const ALLOWED: [(&str, &[&str]); 19] = [
     (
         "orchestrator",
-        &["domain", "store", "connectors", "script", "content", "agent-engine", "platform", "brand", "sync"],
+        &["domain", "store", "connectors", "script", "content", "agent-engine", "platform", "brand", "sync", "objects"],
     ),
     ("sync", &["domain", "store", "connectors", "brand"]),
-    ("connectors", &["domain", "brand", "platform", "content", "script"]),
+    ("connectors", &["domain", "brand", "platform", "content", "script", "objects"]),
     ("cli", &["platform", "brand", "app", "server", "domain", "content"]),
-    ("app", &["platform", "brand", "domain", "llm-providers", "agent-engine", "database"]),
-    ("agent-engine", &["script", "content", "brand", "domain", "platform", "processes", "llm-providers"]),
+    ("app", &["platform", "brand", "domain", "llm-providers", "agent-engine", "database", "objects"]),
+    ("agent-engine", &["script", "content", "brand", "domain", "platform", "processes", "llm-providers", "objects"]),
     ("llm-providers", &["brand", "domain", "platform", "content", "script", "processes"]),
     ("domain", &["brand"]),
     ("store", &["domain", "database"]),
@@ -18,9 +18,23 @@ const ALLOWED: [(&str, &[&str]); 18] = [
     ("content", &["brand", "script"]),
     (
         "server",
-        &["app", "brand", "domain", "orchestrator", "connectors", "store", "sync", "page", "browser", "platform", "database"],
+        &[
+            "app",
+            "brand",
+            "domain",
+            "orchestrator",
+            "connectors",
+            "store",
+            "sync",
+            "page",
+            "browser",
+            "platform",
+            "database",
+            "objects",
+        ],
     ),
-    ("browser", &["brand", "domain"]),
+    ("browser", &["brand", "domain", "objects"]),
+    ("objects", &["platform"]),
     ("page", &[]),
     ("database", &[]),
     ("platform", &[]),

@@ -17,6 +17,7 @@ pub mod hooks;
 pub mod intercept;
 pub mod labels;
 pub mod limits;
+pub mod materials;
 pub mod mcp;
 pub mod plugins;
 pub use plugins::NetFetch;

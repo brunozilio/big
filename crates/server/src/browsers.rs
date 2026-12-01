@@ -41,10 +41,10 @@ pub fn install(hub: &browser::Hub, data: &Path, port: u16) {
     }
 }
 
-pub fn for_runs(hub: &browser::Hub, data: &Path, store: Arc<Store>) -> app::BrowserMcp {
+pub fn for_runs(hub: &browser::Hub, data: &Path, objects: &objects::Objects, store: Arc<Store>) -> app::BrowserMcp {
     let hub = hub.clone();
-    let settings = browser::Settings::configured(data);
-    let shared = [data.join("attachments"), settings.files.clone()];
+    let settings = browser::Settings::configured(data, objects.clone());
+    let shared = settings.shared();
     app::BrowserMcp::new(move |session, mut roots, ask| {
         if !enabled(&store) {
             return None;

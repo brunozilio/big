@@ -45,6 +45,10 @@ pub fn run(mut args: Args) -> Result<ExitCode, String> {
     let spec = spec.ok_or("a teammate is started by its lead, with a --spec file naming its team and name")?;
     let me = Me { team: app::team::Team::named(&home, &spec.team), name: spec.name.clone() };
     let (lead, leader) = (spec.lead_pid, spec.lead.clone().unwrap_or_else(|| LEAD.to_owned()));
+    let owner = spec.owner.clone();
+    if let Some(data) = platform::data_dir(brand::NAME, brand::COMMAND) {
+        server::storage::for_process(&data)?;
+    }
     let teammate = domain::team::TeammateOf { team: spec.team, name: spec.name };
     let cwd = match args.cwd.take() {
         Some(dir) => dir,
@@ -59,7 +63,7 @@ pub fn run(mut args: Args) -> Result<ExitCode, String> {
         session.set_permission(mode);
     }
     let headless =
-        app::Headless { append_system: args.instructions.take(), teammate: Some(teammate), ..Default::default() };
+        app::Headless { append_system: args.instructions.take(), teammate: Some(teammate), owner, ..Default::default() };
     session.set_headless(headless);
     let (team, name) = (me.team.clone(), me.name.clone());
     let asker = Mailbox::new(me.clone()).led_by(lead);
@@ -314,6 +318,7 @@ mod tests {
             instructions: "# Team coordination".into(),
             lead_pid: None,
             lead: Some("planner".into()),
+            owner: Some("ana".into()),
         };
         std::fs::write(&path, serde_json::to_string(&spec).expect("json")).expect("write");
         let cli = crate::Cli::parse_from([brand::COMMAND, "teammate", "--spec", &path.display().to_string()]);

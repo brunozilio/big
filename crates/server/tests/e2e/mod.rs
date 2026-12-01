@@ -290,6 +290,7 @@ impl Hub {
             .with_sync_config(sync_config());
         config.repo = Some(self.repo());
         let handle = Orchestrator::start(config).expect("start");
+        let objects = objects::Objects::folder(&data);
         let backend = server::Backend {
             orchestrator: (*handle).clone(),
             store: Arc::clone(&store),
@@ -298,6 +299,7 @@ impl Hub {
             engine: Some(keyed),
             data,
             browser: browser::Hub::new(),
+            objects,
         };
         let (router, _) = server::app(backend, &[], 7998);
         Server { handle, router, store }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use super::bridge::{Answers, Script, invoke};
 use super::host::{Local, Online};
@@ -20,25 +20,10 @@ pub struct ScriptedSecrets {
     pub sessions: Arc<McpSessions>,
 }
 
-impl ScriptedSecrets {
-    fn environment(&self) -> Result<Value, ActionError> {
-        if self.script.kind(ENVIRONMENT) != "function" {
-            return Ok(json!({}));
-        }
-        let names = self.script.invoke_here(ENVIRONMENT, &json!({}), Arc::new(Local))?;
-        let names: Vec<String> = serde_json::from_value(names).map_err(ActionError::decode)?;
-        let found: Map<String, Value> = names
-            .into_iter()
-            .filter_map(|name| platform::environment::var(&name).map(|value| (name, Value::String(value))))
-            .collect();
-        Ok(Value::Object(found))
-    }
-}
-
 #[async_trait]
 impl SecretSource for ScriptedSecrets {
     async fn secret(&self, http: &dyn Http, reference: &str) -> Result<String, ActionError> {
-        let input = json!({ "reference": reference, "environment": self.environment()? });
+        let input = json!({ "reference": reference, "environment": super::objects::environment(&self.script, ENVIRONMENT)? });
         let online = Online::pooled(&self.script, http, Arc::clone(&self.sessions), &input)?;
         let answers: Arc<dyn Answers> = Arc::new(Local);
         let value = invoke(&self.script, answers, &online, READ, input).await?;

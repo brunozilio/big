@@ -41,8 +41,8 @@ impl Session {
         LocalMcp::new(spec::server_name(), Arc::new(self))
     }
 
-    pub(crate) fn settings(&self) -> &Settings {
-        &self.settings
+    pub(crate) fn kept(&self) -> files::Kept<'_> {
+        files::Kept { objects: &self.settings.objects, session: &self.key, owner: self.hub.owner_of(&self.key) }
     }
 
     fn call(&self, name: &str, input: &Value) -> Result<Value, RpcError> {
@@ -77,7 +77,7 @@ impl Session {
 
     fn forward(&self, device: &str, name: &str, input: &Value, standalone: bool) -> Value {
         let prepared = match name {
-            "file_upload" => files::attach(input, &self.roots, self.settings.upload_limit),
+            "file_upload" => files::attach(input, &self.roots, self.settings.upload_limit, &self.kept()),
             "gif_creator" if input["action"] == "export" => return recording::export(self, device, input),
             _ => Ok(input.clone()),
         };
@@ -92,7 +92,7 @@ impl Session {
         match name {
             "find" if answer["isError"] == true => answer,
             "find" => find::answer(input["query"].as_str().unwrap_or_default(), &answer, self.ask.as_ref()),
-            "computer" if input["save_to_disk"] == true => files::save_images(answer, &self.settings.files),
+            "computer" if input["save_to_disk"] == true => files::save_images(answer, &self.kept()),
             _ => well_formed(answer),
         }
     }

@@ -201,6 +201,8 @@ pub struct TeammateSpec {
     pub lead_pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 pub const ASK_PREFIX: &str = "teammate-ask:";

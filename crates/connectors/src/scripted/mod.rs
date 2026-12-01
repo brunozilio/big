@@ -3,6 +3,7 @@ mod host;
 mod identity;
 mod labels;
 mod polled;
+mod objects;
 mod secrets;
 mod sessions;
 mod sign_in;
@@ -24,6 +25,7 @@ use host::{Kept, Online};
 use identity::{Declared as DeclaredIdentity, NamedDevice};
 use labels::Labels;
 use polled::ScriptedEvents;
+use objects::ScriptedObjects;
 use secrets::ScriptedSecrets;
 use sessions::McpSessions;
 pub use sign_in::ScriptedSignIn;
@@ -37,7 +39,7 @@ use crate::error::ActionError;
 use crate::http::Http;
 use crate::oauth::{DeviceApp, Loopback, Stepped};
 use crate::ownership::Credential;
-use crate::provider::{AccountOption, Credentials, EventSource, Provider, SecretSource};
+use crate::provider::{AccountOption, Credentials, EventSource, ObjectSource, Provider, SecretSource};
 
 pub const FOLDER: &str = "connectors/";
 pub const ENTRY: &str = "index.ts";
@@ -83,6 +85,7 @@ pub struct ScriptedProvider {
     requires: domain::data_policy::Requires,
     events: Option<ScriptedEvents>,
     secrets: Option<ScriptedSecrets>,
+    objects: Option<ScriptedObjects>,
     answers: Arc<dyn Answers>,
     sessions: Arc<McpSessions>,
     shown: Mutex<Vec<(String, Language, Value)>>,
@@ -213,6 +216,7 @@ impl ScriptedProvider {
         });
         let secrets = (script.kind(secrets::READ) == "function")
             .then(|| ScriptedSecrets { script: script.clone(), sessions: Arc::clone(&sessions) });
+        let objects = ScriptedObjects::of(&script, &sessions);
         let holder = holder_of(&declared.auth);
         let mut provider = ScriptedProvider {
             entry: entry.to_owned(),
@@ -225,6 +229,7 @@ impl ScriptedProvider {
             requires: declared.requires,
             events,
             secrets,
+            objects,
             answers,
             sessions,
             shown: Mutex::default(),
@@ -383,6 +388,10 @@ impl Provider for ScriptedProvider {
 
     fn secrets(&self) -> Option<&dyn SecretSource> {
         self.secrets.as_ref().map(|secrets| secrets as &dyn SecretSource)
+    }
+
+    fn objects(&self) -> Option<&dyn ObjectSource> {
+        self.objects.as_ref().map(|objects| objects as &dyn ObjectSource)
     }
 
     fn catalog(&self, language: Language) -> Vec<EventSpec> {

@@ -132,11 +132,10 @@ async fn accounts_are_not_managed_through_the_terminal_and_an_unknown_model_is_r
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_conversation_of_the_terminal_is_listed_on_the_screen_and_to_go_on_with() {
+async fn a_conversation_of_the_terminal_is_an_item_like_the_others_and_is_listed_to_go_on_with() {
     let world = World::new().await;
     let token = token(&world).await;
     let id = opened(&world, &token).await["id"].as_str().expect("id").to_owned();
-    assert_eq!(world.get("/api/terminal/conversations").await, json!([]));
     let request = PromptRequest::plain("/x".into(), "corrija o login", Model::new("m1", "Modelo Um"));
     asked(&world, &token, &id, ClientCommand::SubmitPrompt { run: RunId::new(), request }).await;
     events(&world, &token, &id, ended).await;
@@ -146,7 +145,18 @@ async fn a_conversation_of_the_terminal_is_listed_on_the_screen_and_to_go_on_wit
     let told = events(&world, &token, &id, listed).await;
     let Some(ServerEvent::Reply { reply: app::Reply::Sessions(rows), .. }) = told.last() else { panic!("{told:?}") };
     assert_eq!(rows.iter().map(|row| row.session.0.as_str()).collect::<Vec<_>>(), [support::SESSION]);
-    let shown = world.get("/api/terminal/conversations").await;
-    assert_eq!(shown[0]["id"], support::SESSION, "{shown}");
-    assert!(shown[0]["title"].as_str().is_some_and(|title| !title.is_empty()), "{shown}");
+    let item = world.until("the conversation as an item", |item| item["title"] == "corrija o login").await;
+    assert_eq!((item["aside"].as_bool(), item["owner"].as_str()), (Some(true), Some("local")), "{item}");
+    let item = item["id"].as_str().expect("id").to_owned();
+    let shows = |item: &Value| item["steps"][0]["state"] == "waiting_human";
+    let step = world.until("its chat", shows).await["steps"][0]["id"].as_str().expect("step").to_owned();
+    let view = world.get(&format!("/api/items/{item}/steps/{step}")).await;
+    assert!(view.to_string().contains(support::SESSION), "{view}");
+    let request = PromptRequest::plain("/x".into(), "e agora os testes", Model::new("m1", "Modelo Um"));
+    let mut request = request;
+    request.session.resume = Some(app::SessionId(support::SESSION.into()));
+    asked(&world, &token, &id, ClientCommand::SubmitPrompt { run: RunId::new(), request }).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let items = world.get("/api/items").await;
+    assert_eq!(items.as_array().map(Vec::len), Some(1), "one conversation is one item: {items}");
 }

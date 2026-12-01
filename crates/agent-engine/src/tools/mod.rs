@@ -12,6 +12,7 @@ pub mod clients;
 pub mod conditional;
 pub mod context_pointers;
 pub mod contract;
+pub mod elsewhere;
 pub(crate) mod hard_floor;
 pub mod host;
 pub mod hosted;

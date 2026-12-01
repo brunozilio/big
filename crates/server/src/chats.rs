@@ -11,6 +11,8 @@ use crate::error::{ApiError, ApiResult, said};
 use crate::marks::now_ms;
 use crate::session_view::{self, Shown};
 
+const IDLE: Duration = Duration::from_secs(1800);
+const RETRY: Duration = Duration::from_secs(60);
 const NOTIFY_GAP: Duration = Duration::from_millis(300);
 
 pub type Notify = Arc<dyn Fn(&str) + Send + Sync>;
@@ -20,8 +22,25 @@ struct Going {
     shown: Shown,
 }
 
+struct Held {
+    client: Client,
+    model: app::Model,
+    effort: Option<app::Effort>,
+    used: Instant,
+    retry: Option<Instant>,
+}
+
+#[derive(Debug)]
+pub struct Woken {
+    pub session: String,
+    pub notices: Vec<domain::inbox::Notice>,
+    pub model: app::Model,
+    pub effort: Option<app::Effort>,
+}
+
 #[derive(Clone, Default)]
 pub struct Chats {
+    held: Arc<Mutex<HashMap<String, Held>>>,
     runs: Arc<Mutex<HashMap<String, Going>>>,
     suggestions: Arc<Mutex<HashMap<String, String>>>,
 }
@@ -37,6 +56,7 @@ struct Resumed {
     language: Option<domain::Language>,
     owner: Option<String>,
     reach: Vec<String>,
+    circle: Vec<String>,
 }
 
 impl Resumed {
@@ -52,6 +72,7 @@ impl Resumed {
             language: self.language,
             owner: self.owner.clone(),
             reach: self.reach.clone(),
+            circle: self.circle.clone(),
             ..Headless::default()
         });
         session
@@ -62,6 +83,7 @@ struct Started<'a> {
     run: app::Run,
     early: Vec<EngineEvent>,
     text: &'a str,
+    from: Option<String>,
     shown: Shown,
 }
 
@@ -85,11 +107,70 @@ pub struct Message<'a> {
     pub shown: Shown,
     pub owner: Option<String>,
     pub reach: Vec<String>,
+    pub circle: Vec<String>,
+    pub from: Option<String>,
 }
 
 impl Chats {
     fn locked(&self) -> MutexGuard<'_, HashMap<String, Going>> {
         self.runs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn all_held(&self) -> MutexGuard<'_, HashMap<String, Held>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn client(&self, session: &str) -> Option<Client> {
+        self.all_held().get(session).map(|held| held.client.clone())
+    }
+
+    fn client_for(&self, base: &Client, message: &Message<'_>) -> ApiResult<Client> {
+        let mut all = self.all_held();
+        let client = match all.get(message.session) {
+            Some(held) => held.client.clone(),
+            None => base.sibling().map_err(ApiError::failed)?,
+        };
+        let (model, effort) = (message.model.clone(), message.effort);
+        let held = Held { client: client.clone(), model, effort, used: Instant::now(), retry: None };
+        all.insert(message.session.to_owned(), held);
+        Ok(client)
+    }
+
+    pub fn woken(&self) -> Vec<Woken> {
+        let running: Vec<String> = self.locked().keys().cloned().collect();
+        let mut woken = Vec::new();
+        for (session, held) in self.all_held().iter() {
+            let later = held.retry.is_some_and(|at| at > Instant::now());
+            if later || running.contains(session) {
+                continue;
+            }
+            let notices = held.client.messaged();
+            if !notices.is_empty() {
+                let (model, effort) = (held.model.clone(), held.effort);
+                woken.push(Woken { session: session.clone(), notices, model, effort });
+            }
+        }
+        woken
+    }
+
+    pub fn not_woken(&self, woken: Woken) {
+        if let Some(held) = self.all_held().get_mut(&woken.session) {
+            held.client.put_back(woken.notices);
+            held.retry = Some(Instant::now() + RETRY);
+        }
+    }
+
+    pub fn release_idle(&self) {
+        let running: Vec<String> = self.locked().keys().cloned().collect();
+        let mut released = Vec::new();
+        self.all_held().retain(|session, held| {
+            let kept = running.contains(session) || held.used.elapsed() < IDLE || !held.client.resting();
+            if !kept {
+                released.push(held.client.clone());
+            }
+            kept
+        });
+        drop(released);
     }
 
     pub fn running(&self, session: &str) -> bool {
@@ -121,6 +202,7 @@ impl Chats {
             language: message.language,
             owner: message.owner.clone(),
             reach: message.reach.clone(),
+            circle: message.circle.clone(),
         };
         resumed.session().side(message.text).and_then(app::Run::side_answer).map_err(ApiError::failed)
     }
@@ -139,7 +221,7 @@ impl Chats {
         }
         self.suggestions.lock().unwrap_or_else(PoisonError::into_inner).remove(message.session);
         let resumed = Resumed {
-            client: client.clone(),
+            client: self.client_for(client, &message)?,
             folder: message.folder.clone(),
             model: message.model.clone(),
             agent: message.agent.clone(),
@@ -149,21 +231,26 @@ impl Chats {
             language: message.language,
             owner: message.owner.clone(),
             reach: message.reach.clone(),
+            circle: message.circle.clone(),
         };
         let mut session = resumed.session();
         if let Some(effort) = message.effort {
             session = session.effort(effort);
         }
-        let run = session.send(message.text).map_err(ApiError::failed)?;
-        let started = Started { run, early: Vec::new(), text: message.text, shown: message.shown };
+        let run = session.send_from(message.text, message.from.as_deref()).map_err(ApiError::failed)?;
+        let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown };
         self.track(started, resumed, notify)
     }
 
     fn track(&self, started: Started<'_>, resumed: Resumed, notify: Notify) -> ApiResult<()> {
-        let Started { run, early, text, mut shown } = started;
+        let Started { run, early, text, from, mut shown } = started;
         let session = resumed.session.clone();
         shown.model = resumed.model.id.clone();
-        shown.transcript.push(Entry::User(text.to_owned()));
+        let text = text.to_owned();
+        shown.transcript.push(match from {
+            Some(from) => Entry::Sent { from, text },
+            None => Entry::User(text),
+        });
         shown.transcript.begin();
         for event in &early {
             shown.transcript.apply(event);
@@ -196,6 +283,9 @@ impl Chats {
                 notify(session);
                 told = Instant::now();
             }
+        }
+        if let Some(held) = self.all_held().get_mut(session) {
+            held.used = Instant::now();
         }
         self.locked().remove(session);
         notify(session);

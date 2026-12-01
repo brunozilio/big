@@ -2,6 +2,7 @@ const SHOWN = 30000;
 
 export const spec = {
   name: "BashOutput",
+  away: "there",
   kind: "command",
   clearable: true,
   input: {

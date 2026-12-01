@@ -401,10 +401,8 @@ fn input(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Value>
             "Descreva o item ou escolha de onde ele começa.",
         )));
     }
-    let files = crate::attachments::paths(&shared.backend.attachments(), &body["attachments"]);
-    let files: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
     let mut input =
-        json!({ "title": title(text, origin), "text": text, "attachments": files, "sources": origin.sources });
+        json!({ "title": title(text, origin), "text": text, "attachments": [], "sources": origin.sources });
     if !text.is_empty() {
         input["description"] = json!(text);
     }
@@ -449,6 +447,10 @@ pub async fn created(ctx: &Ctx, person: &Principal, body: &Value) -> ApiResult<I
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
     let workflow = workflow(ctx, body, &origin, &input)?;
+    let (shared, asking, ids) = (std::sync::Arc::clone(ctx), person.clone(), body["attachments"].clone());
+    let reader = orchestrator::owners::workflow_identity(&ctx.backend.store, &workflow, person.owner())?;
+    let files = crate::sessions::blocking(move || crate::attachments::referred(&shared, &asking, &ids, &reader)).await?;
+    input["attachments"] = json!(files);
     let shared = std::sync::Arc::clone(ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;

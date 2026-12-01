@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use domain::output::{Saving, clean};
 use serde_json::{Value, json};
@@ -51,11 +50,11 @@ fn saving(workspace: &Workspace, arguments: &Value) -> Result<Value, String> {
 }
 
 fn kept_whole(text: &str, workspace: &Workspace) -> Option<PathBuf> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
     let dir = crate::tools::persisted::results_dir(&workspace.session_id);
-    let name = format!("bash-{}-{}.txt", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let name = format!("bash-{}.txt", uuid::Uuid::new_v4().simple());
     let path = dir.join(name);
-    match crate::tools::persisted::write_private(&dir, &path, &workspace.policy.redacted(text)) {
+    let objects = crate::materials::storage(workspace);
+    match crate::tools::persisted::write_kept(objects.as_ref(), &dir, &path, &workspace.policy.redacted(text)) {
         Ok(()) => Some(path),
         Err(error) => {
             tracing::warn!(%error, "could not keep a command's whole output");

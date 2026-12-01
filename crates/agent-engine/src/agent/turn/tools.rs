@@ -84,9 +84,11 @@ impl Agent<'_> {
         self.control
             .take_steered()
             .into_iter()
-            .map(|text| {
+            .flat_map(|text| {
                 (self.emit)(EngineEvent::Steered(text.clone()));
-                Block::Text(format!("The user sent this message while you were working:\n{text}"))
+                let attached = crate::materials::arrived(self.workspace, &text).map(Block::Reminder);
+                let told = Block::Text(format!("The user sent this message while you were working:\n{text}"));
+                std::iter::once(told).chain(attached)
             })
             .collect()
     }

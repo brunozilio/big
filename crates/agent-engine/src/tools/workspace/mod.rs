@@ -155,6 +155,9 @@ impl Workspace {
     }
 
     pub fn resolve(&self, path: &str) -> PathBuf {
+        if let Some(here) = crate::materials::local(self, path) {
+            return here;
+        }
         let path = Path::new(path);
         if path.is_absolute() { path.to_path_buf() } else { self.cwd.join(path) }
     }

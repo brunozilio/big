@@ -102,6 +102,15 @@ password_field = "password"
 password_blocked = ""
 connections = "8"
 
+[storage]
+connector = ""
+place = ""
+prefix = ""
+blocked = ""
+cache_days = "7"
+orphan_days = "30"
+loose_days = "30"
+
 [browser]
 call_seconds = "150"
 switch_seconds = "120"
@@ -185,6 +194,7 @@ stream_idle_seconds = "300"
 undeclared_window = "200000"
 parallel_agents = "4"
 mcp_defer_over = "20"
+session_messages = "40"
 
 [terminal]
 theme = "auto"

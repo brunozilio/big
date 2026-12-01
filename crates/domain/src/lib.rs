@@ -19,7 +19,7 @@ pub mod tools;
 pub mod trace;
 pub mod workflow;
 
-pub use identity::{account_pool, credentials, ids, legacy, provider, provider_book};
+pub use identity::{account_pool, computer, credentials, ids, legacy, provider, provider_book};
 pub use knowledge::{learning, memory};
 pub use models::{billing, data_policy, fallback, model, model_roles, origin, routing, routing_rules, small_model, spend};
 pub use run::{

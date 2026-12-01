@@ -22,7 +22,7 @@ fn opened() -> Opened {
     let ended = Arc::new(AtomicBool::new(false));
     let told = Arc::clone(&ended);
     let places = (PathBuf::from("/work"), Vec::new(), Vec::new());
-    let line = Line::open("u-ana".into(), places, (backend.expect("backend"), woken), Box::new(|_, _, _| {}), move || {
+    let line = Line::open(("u-ana".into(), None, None), places, (backend.expect("backend"), woken), Box::new(|_, _, _| {}), move || {
         told.store(true, Ordering::SeqCst);
     });
     Opened { line: line.expect("line"), ended }
@@ -92,4 +92,19 @@ async fn a_line_nobody_follows_is_abandoned_later_when_it_works_than_when_it_is_
     opened.line.kept().running.clear();
     opened.line.kept().alone_since = past(IDLE + TICK);
     assert!(!opened.line.abandoned(), "someone follows it");
+}
+
+#[tokio::test]
+async fn a_call_to_the_computer_waits_for_its_answer_and_ends_with_the_line() {
+    let opened = opened();
+    let (call, answered) = opened.line.call("Read", &serde_json::json!({}));
+    assert!(!opened.line.answered(call + 1, Value::Null), "only a call that waits takes an answer");
+    assert!(opened.line.answered(call, serde_json::json!("one")));
+    assert_eq!(answered.recv_timeout(SOON).ok(), Some(serde_json::json!("one")));
+    assert!(!opened.line.answered(call, Value::Null), "and takes it once");
+    let (_, cut) = opened.line.call("Read", &serde_json::json!({}));
+    opened.line.close();
+    assert!(cut.recv_timeout(SOON).is_err());
+    let (_, late) = opened.line.call("Read", &serde_json::json!({}));
+    assert!(late.recv_timeout(SOON).is_err(), "a closed line takes no call");
 }

@@ -44,6 +44,7 @@ dependencies = [
  "jiff",
  "jsonschema",
  "llm-providers",
+ "objects",
  "platform",
  "processes",
  "regex",
@@ -208,6 +209,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "llm-providers",
+ "objects",
  "platform",
  "reqwest",
  "rusqlite",
@@ -657,7 +659,9 @@ dependencies = [
  "brand",
  "domain",
  "futures-util",
+ "getrandom 0.3.4",
  "gif",
+ "objects",
  "png",
  "serde",
  "serde_json",
@@ -976,6 +980,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "jsonschema",
+ "objects",
  "platform",
  "reqwest",
  "ring",
@@ -2978,6 +2983,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "objects"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "getrandom 0.3.4",
+ "jiff",
+ "objects",
+ "platform",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3035,6 +3062,7 @@ dependencies = [
  "content",
  "domain",
  "jiff",
+ "objects",
  "platform",
  "script",
  "serde",
@@ -4742,6 +4770,7 @@ dependencies = [
  "http-body-util",
  "jiff",
  "lettre",
+ "objects",
  "orchestrator",
  "page",
  "platform",
