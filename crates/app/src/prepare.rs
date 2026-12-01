@@ -15,7 +15,6 @@ pub(crate) struct Prepared {
 }
 
 pub(crate) struct Ending {
-    client: u64,
     finishes: Mutex<Vec<Finish>>,
     outcome: Mutex<RunOutcome>,
     exported: Option<Watch>,
@@ -38,10 +37,6 @@ impl Ending {
         let finishes = std::mem::take(&mut *self.finishes.locked());
         finishes.into_iter().filter_map(|finish| finish(&outcome)).collect()
     }
-
-    pub fn client(&self) -> u64 {
-        self.client
-    }
 }
 
 fn as_before(providers: &crate::providers::ModelProviders, request: &mut PromptRequest) {
@@ -57,7 +52,9 @@ fn as_before(providers: &crate::providers::ModelProviders, request: &mut PromptR
 }
 
 pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request: &PromptRequest) -> Prepared {
-    agent_engine::tools::peers::register(client, &request.session.cwd);
+    if client != 0 && request.session.command.is_none() {
+        agent_engine::tools::peers::register(client, &agent_engine::tools::peers::Joining::of(request));
+    }
     let providers = &services.providers;
     let mut request = request.clone();
     let applied = crate::routing::apply(providers, &mut request);
@@ -85,6 +82,6 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
         .as_ref()
         .map(|exporter| exporter.watch(&request.session.cwd, request.session.resume.as_ref()));
     let learning = crate::features::memory::lesson::Learning::of(services, &request);
-    let ending = Ending { client, finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, learning };
+    let ending = Ending { finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, learning };
     Prepared { request, ending }
 }

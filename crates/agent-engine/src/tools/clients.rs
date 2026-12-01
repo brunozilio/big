@@ -54,6 +54,30 @@ pub fn waiting(client: u64, now: i64) -> Waiting {
     }
 }
 
+pub fn settled(client: u64, now: i64) -> Waiting {
+    match waiting(client, now) {
+        Waiting::Idle => {
+            super::peers::leave(client);
+            waiting(client, now)
+        }
+        other => other,
+    }
+}
+
+pub fn messaged(client: u64) -> Vec<domain::inbox::Notice> {
+    super::inbox::take_where(client, domain::inbox::Notice::from_session)
+}
+
+pub fn resting(client: u64) -> bool {
+    let working = super::builtin::shell::shells::list(client).into_iter().any(|(_, _, running)| running);
+    let asked = !super::builtin::schedules::list(client).is_empty();
+    !working
+        && !asked
+        && !super::inbox::holds(client)
+        && super::watch::list(client).is_empty()
+        && !crate::team::lead_inbox::teammates_working(client)
+}
+
 #[cfg(test)]
 mod tests {
     use domain::inbox::Notice;
@@ -110,5 +134,28 @@ mod tests {
         crate::tools::inbox::push(client, Notice::new("teammate tester", "oi"));
         release(client);
         assert_eq!(waiting(client, 100), Waiting::Idle);
+    }
+
+    #[test]
+    fn a_message_that_arrives_as_the_session_ends_is_still_read_and_later_ones_are_refused() {
+        use crate::tools::peers;
+        let (me, other) = (fresh(), fresh());
+        let circle = ["owner-e".to_owned()];
+        let joining = peers::Joining { cwd: std::path::Path::new("/work/x"), owner: Some("owner-e"), circle: &circle };
+        let (mine, _) = (peers::register(me, &joining), peers::register(other, &joining));
+        peers::send(other, &mine, "one more").expect("sent");
+        let Waiting::Due(text) = settled(me, 0) else { panic!("the message is due") };
+        assert!(text.contains("one more"), "{text}");
+        assert_eq!(settled(me, 0), Waiting::Idle);
+        assert!(peers::send(other, &mine, "late").is_err(), "the sender is told it left");
+        peers::register(me, &joining);
+        assert!(resting(me));
+        peers::send(other, &mine, "back?").expect("sent");
+        crate::tools::inbox::push(me, Notice::new("monitor bash_1", "ready"));
+        assert!(!resting(me));
+        assert_eq!(messaged(me).iter().map(|notice| notice.text.as_str()).collect::<Vec<_>>(), ["back?"]);
+        assert!(messaged(me).is_empty());
+        release(me);
+        release(other);
     }
 }

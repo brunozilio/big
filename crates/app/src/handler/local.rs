@@ -28,6 +28,10 @@ impl LocalBackend {
         let (event_tx, events) = crossbeam_channel::unbounded();
         Ok(Self { workers: Workers::start(services, Outbox::new(event_tx, wake))?, events })
     }
+
+    pub(crate) fn client(&self) -> u64 {
+        self.workers.handler.client()
+    }
 }
 
 impl Backend for LocalBackend {

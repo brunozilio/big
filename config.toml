@@ -194,6 +194,7 @@ stream_idle_seconds = "300"
 undeclared_window = "200000"
 parallel_agents = "4"
 mcp_defer_over = "20"
+session_messages = "40"
 
 [terminal]
 theme = "auto"

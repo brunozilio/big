@@ -27,6 +27,10 @@ pub fn take_where(client: u64, wanted: impl Fn(&Notice) -> bool) -> Vec<Notice> 
     taken
 }
 
+pub fn holds(client: u64) -> bool {
+    lock().get(&client).is_some_and(|notices| !notices.is_empty())
+}
+
 pub fn withdraw(client: u64, source: &str) {
     if let Some(notices) = lock().get_mut(&client) {
         notices.retain(|notice| notice.source != source);

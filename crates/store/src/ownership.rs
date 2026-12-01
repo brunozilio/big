@@ -89,16 +89,24 @@ impl Store {
         Ok(keys)
     }
 
+    pub fn circle_of(&self, owner: &str) -> Result<Vec<String>> {
+        let mut keys = vec![owner.to_owned()];
+        keys.extend(self.own_keys(owner)?.into_iter().filter(|key| key != owner));
+        Ok(keys)
+    }
+
+    fn own_keys(&self, owner: &str) -> Result<Vec<String>> {
+        if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
+            return Ok(self.service_owner(owner)?.into_iter().collect());
+        }
+        let mut own = vec![owner.to_owned()];
+        let groups = self.memberships_of(&UserId(owner.to_owned()))?;
+        own.extend(groups.into_iter().map(|held| Owner::Group(held.group).key()));
+        Ok(own)
+    }
+
     fn visible_owners(&self, owner: &str) -> Result<Vec<String>> {
-        let mut keys = if matches!(Owner::parse(owner), Some(Owner::Service(_))) {
-            self.service_owner(owner)?.into_iter().collect()
-        } else {
-            let mut own = vec![owner.to_owned()];
-            own.extend(
-                self.memberships_of(&UserId(owner.to_owned()))?.into_iter().map(|held| Owner::Group(held.group).key()),
-            );
-            own
-        };
+        let mut keys = self.own_keys(owner)?;
         let mut granted = Vec::new();
         for key in &keys {
             granted.extend(self.grantors_of(key)?);
@@ -189,5 +197,19 @@ mod tests {
         assert!(visible.contains(&"ana-board".to_owned()) && visible.contains(&"group-board".to_owned()));
         let bia: Vec<String> = store.connections_of("bia").expect("bia").into_iter().map(|record| record.id).collect();
         assert_eq!(bia, vec!["bia-board".to_owned()]);
+    }
+
+    #[test]
+    fn a_circle_holds_the_groups_one_belongs_to_and_not_the_ones_that_granted_access() {
+        let store = Store::in_memory(100).expect("store");
+        let ana = UserId("ana".into());
+        store.create_group("a", "A").expect("a");
+        store.create_group("b", "B").expect("b");
+        store.set_member("a", &ana, GroupRole::Member).expect("member");
+        store.grant("group:b", "group:a").expect("b grants a");
+        store.set_service_owner("service:agent:dev", "group:a").expect("account");
+        assert_eq!(store.circle_of("ana").expect("ana"), ["ana", "group:a"]);
+        assert_eq!(store.circle_of("service:agent:dev").expect("dev"), ["service:agent:dev", "group:a"]);
+        assert!(store.reach_of("ana").expect("reach").contains(&"group:b".to_owned()));
     }
 }

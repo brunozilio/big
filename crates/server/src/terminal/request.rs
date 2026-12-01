@@ -100,6 +100,7 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
     made.policy.permission = sent.policy.permission;
     made.host.memory = sent.host.memory.map(|_| MemoryBrief::new(None));
     made.host.owner = Some(owner.to_owned());
+    made.host.circle = shared.backend.store.circle_of(owner)?;
     made.host.reach = scope::viewer_of(shared, Some(owner))?.reach;
     Ok(made)
 }

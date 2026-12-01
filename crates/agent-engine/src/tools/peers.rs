@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use platform::sync::Locked;
 
 use domain::inbox::Notice;
+use domain::tenancy::Owner;
 use serde_json::Value;
 
 use super::{Outcome, Tool, Workspace};
@@ -15,32 +16,95 @@ pub struct Peer {
     pub client: u64,
     pub name: String,
     pub cwd: PathBuf,
+    owner: String,
+    circle: Vec<String>,
 }
 
-fn lock() -> std::sync::MutexGuard<'static, BTreeMap<u64, Peer>> {
-    static ALL: OnceLock<Mutex<BTreeMap<u64, Peer>>> = OnceLock::new();
+impl Peer {
+    fn reaches(&self, other: &Peer) -> bool {
+        let shared = matches!(Owner::parse(&other.owner), Some(Owner::Service(_)));
+        self.client == other.client
+            || self.owner == other.owner
+            || self.circle.contains(&other.owner)
+            || (shared && other.circle.iter().any(|key| self.circle.contains(key)))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Joining<'a> {
+    pub cwd: &'a Path,
+    pub owner: Option<&'a str>,
+    pub circle: &'a [String],
+}
+
+impl<'a> Joining<'a> {
+    pub fn of(request: &'a domain::PromptRequest) -> Self {
+        Self { cwd: &request.session.cwd, owner: request.host.owner.as_deref(), circle: &request.host.circle }
+    }
+}
+
+#[derive(Default)]
+struct Open {
+    peers: BTreeMap<u64, Peer>,
+    answerable: HashSet<(u64, u64)>,
+    exchanged: HashMap<(u64, u64), usize>,
+}
+
+impl Open {
+    fn visible(&self, client: u64) -> Vec<&Peer> {
+        let Some(me) = self.peers.get(&client) else { return Vec::new() };
+        let seen = |peer: &&Peer| me.reaches(peer) || self.answerable.contains(&(client, peer.client));
+        self.peers.values().filter(seen).collect()
+    }
+
+    fn counted(&mut self, from: u64, to: u64, most: usize) -> Result<(), PeerError> {
+        let sent = self.exchanged.entry((from.min(to), from.max(to))).or_default();
+        if *sent >= most {
+            return Err(PeerError::TooMany { most });
+        }
+        *sent += 1;
+        self.answerable.insert((to, from));
+        Ok(())
+    }
+}
+
+fn lock() -> std::sync::MutexGuard<'static, Open> {
+    static ALL: OnceLock<Mutex<Open>> = OnceLock::new();
     ALL.get_or_init(Mutex::default).locked()
 }
 
-pub fn register(client: u64, cwd: &Path) -> String {
-    let mut all = lock();
-    if let Some(peer) = all.get_mut(&client) {
-        peer.cwd = cwd.to_path_buf();
+pub fn register(client: u64, joining: &Joining<'_>) -> String {
+    let mut open = lock();
+    let owner = joining.owner.unwrap_or(domain::principal::LOCAL_USER).to_owned();
+    let (cwd, circle) = (joining.cwd.to_path_buf(), joining.circle.to_vec());
+    if let Some(peer) = open.peers.get_mut(&client) {
+        (peer.cwd, peer.owner, peer.circle) = (cwd, owner, circle);
         return peer.name.clone();
     }
     let folder = cwd.file_name().map_or_else(|| "session".to_owned(), |name| name.to_string_lossy().into_owned());
     let folder: String = folder.chars().filter(|c| c.is_alphanumeric() || "-_.".contains(*c)).collect();
     let name = format!("{}-{client}", if folder.is_empty() { "session" } else { &folder });
-    all.insert(client, Peer { client, name: name.clone(), cwd: cwd.to_path_buf() });
+    open.peers.insert(client, Peer { client, name: name.clone(), cwd, owner, circle });
     name
 }
 
-pub fn forget(client: u64) {
-    lock().remove(&client);
+pub fn leave(client: u64) {
+    lock().peers.remove(&client);
 }
 
-pub fn open() -> Vec<Peer> {
-    lock().values().cloned().collect()
+pub fn forget(client: u64) {
+    let mut open = lock();
+    open.peers.remove(&client);
+    open.answerable.retain(|(one, other)| *one != client && *other != client);
+    open.exchanged.retain(|(one, other), _| *one != client && *other != client);
+}
+
+pub fn heard_from_user(client: u64) {
+    lock().exchanged.retain(|(one, other), _| *one != client && *other != client);
+}
+
+pub fn visible(client: u64) -> Vec<Peer> {
+    lock().visible(client).into_iter().cloned().collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -49,20 +113,32 @@ pub enum PeerError {
     NoSuchSession { to: String, open: Vec<String> },
     #[error("That is this session.")]
     ThisSession,
+    #[error(
+        "These two sessions already exchanged {most} messages since the user last wrote. Stop messaging it and \
+         tell the user what is still open."
+    )]
+    TooMany { most: usize },
 }
 
 pub fn send(client: u64, to: &str, message: &str) -> Result<String, PeerError> {
-    let sessions = open();
-    let from = sessions.iter().find(|peer| peer.client == client).map_or("another session", |peer| &peer.name);
-    let target = sessions.iter().find(|peer| peer.name == to).ok_or_else(|| PeerError::NoSuchSession {
-        to: to.to_owned(),
-        open: sessions.iter().filter(|p| p.client != client).map(|p| p.name.clone()).collect(),
-    })?;
-    if target.client == client {
+    sent_within(client, to, message, crate::limits::session_messages())
+}
+
+fn sent_within(client: u64, to: &str, message: &str, most: usize) -> Result<String, PeerError> {
+    let mut open = lock();
+    let sessions = open.visible(client);
+    let from = sessions.iter().find(|peer| peer.client == client).map(|peer| peer.name.clone());
+    let target = sessions.iter().find(|peer| peer.name == to).map(|peer| (peer.client, peer.name.clone()));
+    let (Some(from), Some((target, name))) = (from, target) else {
+        let others = sessions.iter().filter(|peer| peer.client != client).map(|peer| peer.name.clone()).collect();
+        return Err(PeerError::NoSuchSession { to: to.to_owned(), open: others });
+    };
+    if target == client {
         return Err(PeerError::ThisSession);
     }
-    super::inbox::push(target.client, Notice::new(format!("session {from}"), message));
-    Ok(target.name.clone())
+    open.counted(client, target, most)?;
+    super::inbox::push(target, Notice::new(format!("{}{from}", domain::inbox::SESSION_SOURCE), message));
+    Ok(name)
 }
 
 #[derive(Debug)]
@@ -94,41 +170,5 @@ impl Tool for SessionMessage {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn open_sessions_message_each_other() {
-        let me = register(9401, Path::new("/work/api"));
-        let other = register(9402, Path::new("/work/web"));
-        assert_eq!((me.as_str(), other.as_str()), ("api-9401", "web-9402"));
-        assert_eq!(register(9401, Path::new("/work/api2")), "api-9401", "the name stays");
-
-        assert_eq!(send(9401, "web-9402", "is the API up?"), Ok("web-9402".into()));
-        assert_eq!(super::super::inbox::take(9402), [Notice::new("session api-9401", "is the API up?")]);
-        let gone = send(9401, "gone-9403", "hi").expect_err("a session that is not open is out of reach");
-        assert!(gone.to_string().starts_with("No session gone-9403. Open now: "), "{gone}");
-        assert!(gone.to_string().contains("web-9402") && !gone.to_string().contains("api-9401"), "{gone}");
-        assert_eq!(send(9401, "api-9401", "me"), Err(PeerError::ThisSession));
-        assert_eq!(PeerError::ThisSession.to_string(), "That is this session.");
-        let alone = PeerError::NoSuchSession { to: "web-1".into(), open: Vec::new() };
-        assert_eq!(alone.to_string(), "No session web-1. Open now: none");
-        assert!(open().iter().any(|peer| peer.client == 9402));
-        let mut workspace = Workspace::new("/work/api");
-        workspace.credentials.client = 9401;
-        let effects = SessionMessage.effects(&json!({"to": "web-9402", "message": "deploy?"}), &workspace);
-        assert_eq!(
-            effects,
-            [super::super::Effect::Session { to: "web-9402".into() }],
-            "another session may run unasked"
-        );
-        assert!(effects[0].acts(), "so this asks");
-        let sent = SessionMessage.run(&json!({"to": "web-9402", "message": "deploy?"}), &workspace);
-        assert!(!sent.is_error, "{sent:?}");
-        assert_eq!(super::super::inbox::take(9402)[0].text, "deploy?");
-        for client in [9401, 9402] {
-            forget(client);
-        }
-    }
-}
+#[path = "peers_tests.rs"]
+mod tests;

@@ -97,6 +97,8 @@ pub fn watched(shared: &Shared, session: &str, event: &app::EngineEvent) {
     }
 }
 
+const WAKE_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub fn view(shared: &Shared, session: &str) -> ApiResult<Value> {
     let started = std::time::Instant::now();
     let row = row(shared, session)?;
@@ -147,14 +149,17 @@ fn live_jobs(shared: &Shared, session: &str) -> Option<Vec<app::BackgroundJob>> 
     if orchestrator.runs_session(session).unwrap_or(false) {
         return None;
     }
-    shared.backend.client.background_jobs().ok()
+    shared.chats.client(session).map_or_else(|| Some(Vec::new()), |client| client.background_jobs().ok())
 }
 
 fn stop_live_job(shared: &Shared, session: &str, job: &str) -> ApiResult<()> {
     match shared.backend.orchestrator.stop_background(session, job) {
         Some(true) => Ok(()),
         Some(false) => Err(ApiError::failed(format!("no background job {job} is running"))),
-        None => shared.backend.client.stop_background(job).map_err(ApiError::failed),
+        None => match shared.chats.client(session) {
+            Some(client) => client.stop_background(job).map_err(ApiError::failed),
+            None => Err(ApiError::failed(format!("no background job {job} is running"))),
+        },
     }
 }
 
@@ -230,6 +235,21 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
     if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
         return Ok(());
     }
+    let model = chosen_model(shared, body["model"].as_str())?;
+    let effort = crate::models::tuning(body)?;
+    turn(ctx, session, Turn { text: &text, model, effort, from: None })
+}
+
+struct Turn<'a> {
+    text: &'a str,
+    model: app::Model,
+    effort: Option<app::Effort>,
+    from: Option<String>,
+}
+
+fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
+    let shared = ctx.as_ref();
+    let Turn { text, model, effort, from } = asked;
     let row = row(shared, session)?;
     let shown = shown(shared, session, &row.folder)?;
     if !shared.chats.running(session) && session_view::status(&shown.transcript, false) == "running" {
@@ -239,20 +259,53 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
             "O agente ainda está trabalhando nesta sessão.",
         )));
     }
-    let model = chosen_model(shared, body["model"].as_str())?;
-    let effort = crate::models::tuning(body)?;
     let nudged = Arc::clone(ctx);
     let notify: Notify = Arc::new(move |session: &str| nudged.follow(session));
     let agent = shared.backend.orchestrator.session_agent(session)?;
     let mode = session_view::free_mode(agent.as_ref(), &shown);
     let owner = crate::scope::session_owner(shared, session);
     let reach = crate::scope::viewer_of(shared, owner.as_deref())?.reach;
+    let circle = circle(shared, owner.as_deref())?;
     let mine = owner.as_deref().unwrap_or(domain::principal::LOCAL_USER);
     let style = shared.backend.store.output_style_for(mine);
     let language = shared.backend.store.language_for(mine).ok();
-    let message =
-        Message { session, folder: row.folder, text: &text, model, effort, agent, mode, style, language, shown, owner, reach };
+    let folder = row.folder;
+    let message = Message {
+        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from,
+    };
     shared.chats.send(&shared.backend.client, message, notify)
+}
+
+fn circle(shared: &Shared, owner: Option<&str>) -> ApiResult<Vec<String>> {
+    Ok(owner.map(|owner| shared.backend.store.circle_of(owner)).transpose()?.unwrap_or_default())
+}
+
+fn wake(ctx: &Ctx, woken: crate::chats::Woken) {
+    let text = domain::inbox::as_message(&woken.notices);
+    let from = woken.notices.first().map(|notice| notice.source.clone());
+    let asked = Turn { text: &text, model: woken.model.clone(), effort: woken.effort, from };
+    let waiting = !kernel_asks(ctx, &woken.session).is_empty();
+    let begun = if waiting { Ok(false) } else { turn(ctx, &woken.session, asked).map(|()| true) };
+    if let Err(error) = &begun {
+        tracing::warn!(session = %woken.session, error = %error.message, "a message could not wake its conversation");
+    }
+    if !begun.unwrap_or(false) {
+        ctx.chats.not_woken(woken);
+    }
+}
+
+pub async fn wake_loop(ctx: Ctx) {
+    loop {
+        tokio::time::sleep(WAKE_POLL).await;
+        let looked = Arc::clone(&ctx);
+        let done = tokio::task::spawn_blocking(move || {
+            looked.chats.woken().into_iter().for_each(|woken| wake(&looked, woken));
+            looked.chats.release_idle();
+        });
+        if let Err(error) = done.await {
+            tracing::error!(%error, "the conversations could not be looked at for messages");
+        }
+    }
 }
 
 fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
@@ -278,6 +331,8 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         shown: Shown::default(),
         owner: crate::scope::session_owner(shared, session),
         reach: crate::scope::viewer_of(shared, crate::scope::session_owner(shared, session).as_deref())?.reach,
+        circle: Vec::new(),
+        from: None,
     };
     let answer = crate::chats::Chats::side(&shared.backend.client, &message)?;
     Ok(json!({ "answer": answer }))

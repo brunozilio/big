@@ -62,6 +62,7 @@ impl Link {
 pub struct Client {
     link: Link,
     services: LocalServices,
+    id: u64,
 }
 
 impl std::ops::Deref for Client {
@@ -87,7 +88,20 @@ impl Client {
             let _ = wake_tx.try_send(());
         });
         let backend = LocalBackend::new(services.clone(), wake).map_err(|error| Error::Backend(error.to_string()))?;
-        Ok(Self { link: Link::over(Box::new(backend), woken), services })
+        let id = backend.client();
+        Ok(Self { link: Link::over(Box::new(backend), woken), services, id })
+    }
+
+    pub fn messaged(&self) -> Vec<domain::inbox::Notice> {
+        agent_engine::tools::clients::messaged(self.id)
+    }
+
+    pub fn put_back(&self, notices: Vec<domain::inbox::Notice>) {
+        notices.into_iter().for_each(|notice| agent_engine::tools::inbox::push(self.id, notice));
+    }
+
+    pub fn resting(&self) -> bool {
+        agent_engine::tools::clients::resting(self.id)
     }
 
     pub fn link(&self) -> Link {

@@ -57,9 +57,6 @@ impl EventSink for Listed {
         for finished in self.ending.observe(&event) {
             tracing::debug!(%run, ?finished, "an agent run finished its features");
         }
-        if event.is_terminal() {
-            agent_engine::tools::peers::forget(self.ending.client());
-        }
         if let Some(watcher) = &self.watcher {
             watcher(run, &event);
         }

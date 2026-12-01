@@ -1025,3 +1025,42 @@ async fn git_asks_the_code_connection_for_the_credential_of_a_clone() {
     let sent = world.provider.calls.lock().expect("calls").clone();
     assert!(sent.iter().any(|(action, args)| action == "code.git_credentials" && args["url"] == "https://code.test/acme/web"));
 }
+
+async fn asked(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -> domain::PromptRequest {
+    for _ in 0..500 {
+        if let Some(found) = world.engine.requests().into_iter().find(|request| wanted(request)) {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the request never reached the agent");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_wakes_the_idle_conversation_it_was_sent_to() {
+    use agent_engine::tools::peers;
+    let world = World::new().await;
+    let item = json!({ "text": "x", "issue": null, "model": "auto", "attachments": [] });
+    world.send(Method::POST, "/api/items", Some(item)).await;
+    world.until("the agent ran", |item| item["group"] == "you").await;
+    let body = json!({ "text": "continue", "model": null, "attachments": [] });
+    let sent = world.send(Method::POST, &format!("/api/sessions/{SESSION}/messages"), Some(body)).await;
+    assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
+    let chat = asked(&world, |request| request.prompt.text == "continue").await.host.credentials.client;
+    let step = world.engine.requests().iter().map(|request| request.host.credentials.client).find(|id| *id != chat);
+    assert!(step.is_some(), "the conversation has a client of its own");
+
+    let other = agent_engine::tools::clients::fresh();
+    let circle = [domain::principal::LOCAL_USER.to_owned()];
+    let joining = peers::Joining { cwd: std::path::Path::new("/work/reset"), owner: None, circle: &circle };
+    peers::register(other, &joining);
+    let name = peers::visible(other).into_iter().find(|peer| peer.client == chat).expect("listed while idle").name;
+    peers::send(other, &name, "qual branch do login?").expect("sent");
+
+    let woken = asked(&world, |request| request.prompt.text.contains("qual branch do login?")).await;
+    assert_eq!(woken.session.resume.as_ref().map(|session| session.0.as_str()), Some(SESSION));
+    assert_eq!(woken.host.credentials.client, chat);
+    let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a session");
+    assert!(from.starts_with("session reset-"), "{from}");
+    agent_engine::tools::clients::release(other);
+}

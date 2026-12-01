@@ -29,6 +29,10 @@ impl Notice {
         self.source.strip_prefix(BACKGROUND_SOURCE)
     }
 
+    pub fn from_session(&self) -> bool {
+        self.source.starts_with(SESSION_SOURCE)
+    }
+
     pub fn meta(&self, key: &str) -> Option<&str> {
         self.meta.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str())
     }
@@ -36,6 +40,7 @@ impl Notice {
 
 const CHANNEL_SOURCE: &str = "channel ";
 pub const BACKGROUND_SOURCE: &str = "background ";
+pub const SESSION_SOURCE: &str = "session ";
 const TEAMMATE_SOURCE: &str = "teammate ";
 
 pub fn teammate_notice(mail: &crate::team::Mail) -> Notice {
