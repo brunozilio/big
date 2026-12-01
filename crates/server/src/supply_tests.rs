@@ -10,8 +10,9 @@ fn packed(folder: &Path, text: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&tree).expect("tree");
     std::fs::write(tree.join("a.ts"), text).expect("text");
     let archive = folder.join(format!("{text}.tar.gz"));
-    let ran = std::process::Command::new("tar").args(["-czf"]).arg(&archive).arg("-C").arg(folder.join(text)).arg(".");
-    assert!(ran.status().expect("tar").success());
+    let mut tar = std::process::Command::new("tar");
+    let ran = tar.arg("-czf").arg(&archive).arg("-C").arg(folder.join(text)).arg(".").status();
+    assert!(ran.expect("tar").success());
     archive
 }
 
@@ -25,7 +26,7 @@ fn published(objects: &Objects, folder: &Path, text: &str) {
 #[test]
 fn a_server_installs_before_it_starts_and_takes_later_what_another_publishes() {
     let place = Place::start();
-    let (one, two, work) = [0, 1, 2].map(|_| tempfile::tempdir().expect("folder")).into();
+    let [one, two, work] = [0, 1, 2].map(|_| tempfile::tempdir().expect("folder"));
     let remote = Objects::remote(one.path(), place.remote("app"));
     assert!(!first(one.path(), &Objects::folder(one.path())).expect("a folder installs nothing").changed);
     published(&remote, work.path(), "v1");
@@ -38,7 +39,9 @@ fn a_server_installs_before_it_starts_and_takes_later_what_another_publishes() {
 
     published(&Objects::remote(two.path(), place.remote("app")), work.path(), "v2");
     let reloads = AtomicUsize::new(0);
-    let reload = || drop(reloads.fetch_add(1, Ordering::SeqCst));
+    let reload = || {
+        reloads.fetch_add(1, Ordering::SeqCst);
+    };
     supply.turn(&reload).expect("taken");
     supply.turn(&reload).expect("nothing new");
     assert_eq!((text().as_str(), reloads.load(Ordering::SeqCst)), ("v2", 1));

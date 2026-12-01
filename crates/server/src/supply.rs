@@ -140,6 +140,15 @@ impl Supply {
         Ok(())
     }
 
+    pub fn taken(&self, data: &Path) {
+        let relinked = || {
+            orchestrator::linked::relink(&data.join(crate::reload::LINKS_FOLDER));
+        };
+        if let Err(error) = self.turn(&relinked) {
+            tracing::error!(%error, "this server did not take the shared content before its turn; what it has stays");
+        }
+    }
+
     pub fn keep(self: &Arc<Self>, store: &Arc<Store>, backend: Backend) -> Result<Option<Keeping>, String> {
         if !self.shared() {
             return Ok(None);
@@ -147,7 +156,7 @@ impl Supply {
         let (sender, woken_by) = mpsc::channel();
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
         let asked = Arc::clone(&self.wake);
-        content::generation::asked_by(Arc::new(move || woken(&asked)));
+        packages::asked_by(Arc::new(move || woken(&asked)));
         let heard = Arc::clone(&self.wake);
         let hear: Arc<dyn Fn(database::Heard) + Send + Sync> = Arc::new(move |_| woken(&heard));
         let listener = store.database().listen(packages::CHANNEL, hear).map_err(|error| error.to_string())?;
