@@ -1,0 +1,18 @@
+[package]
+name = "screens"
+description = "The live screens agents use: which ones are open in each conversation, who is watching and the last frame of each, for any source that can show one."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+brand.workspace = true
+serde = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["sync", "rt", "macros", "time"] }
+
+[lints]
+workspace = true

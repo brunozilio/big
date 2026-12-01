@@ -1,8 +1,8 @@
 import { at, appPath, toLogin } from './base'
-import { isLiveEvent } from './guards'
+import { isLiveEvent, isScreenEvent } from './guards'
 import { settingsHttp } from './settingsHttp'
 import { currentLanguage, translate } from '@/i18n'
-import { ROUTES, type Api, type LiveEvent, type UiModule, type UiModuleRef } from './contract'
+import { ROUTES, type Api, type LiveEvent, type ScreenEvent, type UiModule, type UiModuleRef } from './contract'
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -149,6 +149,17 @@ export function followLive(open: (url: string) => LiveSource, onEvent: (e: LiveE
   }
 }
 
+export function followScreen(open: (url: string) => LiveSource, path: string, onEvent: (event: ScreenEvent) => void): () => void {
+  const source = open(at(path))
+  source.onmessage = (e) => {
+    const parsed = safeJson(e.data)
+    if (!isScreenEvent(parsed)) return
+    if (parsed.ended) source.close()
+    onEvent(parsed)
+  }
+  return () => source.close()
+}
+
 export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), open: (url: string) => LiveSource = (url) => new EventSource(url) as unknown as LiveSource): Api {
   const call = <T>(method: string, path: string, body?: unknown) => request<T>(method, path, body, fetcher)
   return {
@@ -227,6 +238,8 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
       }
       return (await res.json()) as { id: string; name: string; size: number }
     },
+    watchScreen: (session, screen, onEvent) => followScreen(open, ROUTES.screen(session, screen), onEvent),
+    focusScreen: (session, screen) => call('POST', ROUTES.focusScreen(session, screen), {}),
     live: (onEvent, onState) => followLive(open, onEvent, onState),
   }
 }

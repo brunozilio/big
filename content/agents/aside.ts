@@ -14,6 +14,7 @@ export const spec = {
     "WebFetch",
     "WebSearch",
     "Skill",
+    "OpenTask",
     "AskUserQuestion",
     "ExitPlanMode",
     "TaskOutput",

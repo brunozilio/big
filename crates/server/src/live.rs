@@ -137,6 +137,10 @@ impl Live {
         self.publish(&json!({ "type": "session.work", "session": session, "work": work }));
     }
 
+    pub fn session_screens(&self, session: &str, screens: &[screens::Screen]) {
+        self.publish(&json!({ "type": "session.screens", "session": session, "screens": screens }));
+    }
+
     pub fn session_status(&self, session: &str, status: &str) {
         self.publish(&json!({ "type": "session.status", "session": session, "status": status }));
     }

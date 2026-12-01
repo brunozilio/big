@@ -63,7 +63,10 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
         }
     }));
     crate::browser_devices::scope(&ctx);
+    crate::screens_view::install(&ctx);
+    tokio::spawn(crate::screens_view::sweep_loop(Arc::clone(&ctx)));
     crate::ai_routing::install(&ctx);
+    crate::conversations::install(&ctx);
     tokio::spawn(crate::ai_routing::usage_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::orchestrator_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::health_loop(Arc::clone(&ctx)));

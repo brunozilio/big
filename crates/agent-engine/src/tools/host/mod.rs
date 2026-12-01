@@ -20,6 +20,7 @@ mod schema;
 mod search;
 mod session;
 pub(crate) mod tasks;
+mod desk;
 mod worklog;
 
 use serde_json::Value;
@@ -61,6 +62,7 @@ const SPACES: &[(&str, Space)] = &[
     (session::SPACE, session::call),
     (history::SPACE, history::call),
     (worklog::SPACE, worklog::call),
+    (desk::SPACE, desk::call),
     (schema::SPACE, schema::call),
     (tasks::SPACE, tasks::call),
     (observer::SPACE, observer::call),

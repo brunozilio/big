@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
-import type { FileRef, Session, SessionEvent } from '@/api/contract'
+import type { FileRef, LiveScreen, Session, SessionEvent } from '@/api/contract'
 import { errorText, useSession, useStore } from '@/api/store'
 import { toast } from '@/ui/toast'
 import { OpenFileContext } from '@/ui/chatMarkdown'
@@ -13,6 +13,7 @@ import { AskBlock, PermissionBlock, type Respond } from './actionBlocks'
 import { ArtifactCard } from './ArtifactCard'
 import { BackgroundWork, hasWork } from './BackgroundWork'
 import { JobsContext } from './jobs'
+import { LiveScreens } from './LiveScreen'
 import { Composer, type ComposerSubmit } from './Composer'
 import { useRememberedModel } from './remembered'
 import { PlanBlock } from './PlanCard'
@@ -42,6 +43,7 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, tr
 const settled = { initial: false as const, animate: enter.animate }
 const never = () => false
 const NEAR = 120
+const NO_SCREENS: LiveScreen[] = []
 
 const Work = memo(BackgroundWork)
 const Answers = memo(SideAnswers)
@@ -160,6 +162,7 @@ function Chat({ session, composer, dock, below, hidePlans }: { session: Session;
         <div ref={scroll.scroller} onScroll={scroll.onScroll} className="scrollbar-thin relative min-h-0 flex-1 overflow-y-auto">
           <div ref={scroll.content} role="log" aria-live="polite" aria-label={t('plan.messages')} className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-8 sm:px-8">
             <Transcript events={session.events} running={running} respond={respond} hidePlans={hidePlans} historical={historical} />
+            <LiveScreens session={id} screens={session.screens ?? NO_SCREENS} />
             {hasWork(session.work) && <Work work={session.work} />}
             {below}
             <Answers asked={side.asked} onDismiss={dismiss} />

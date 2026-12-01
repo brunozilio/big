@@ -4,7 +4,7 @@ pub const ROUTE: &str = "/api/browser/logic.js";
 
 const AGENT: &str = include_str!("../logic/agent.js");
 
-const MODULES: [(&str, &str); 14] = [
+const MODULES: [(&str, &str); 15] = [
     ("results", include_str!("../logic/results.js")),
     ("cdp", include_str!("../logic/cdp.js")),
     ("keys", include_str!("../logic/keys.js")),
@@ -18,6 +18,7 @@ const MODULES: [(&str, &str); 14] = [
     ("capture", include_str!("../logic/capture.js")),
     ("intercept", include_str!("../logic/intercept.js")),
     ("shortcuts", include_str!("../logic/shortcuts.js")),
+    ("screen", include_str!("../logic/screen.js")),
     ("main", include_str!("../logic/main.js")),
 ];
 

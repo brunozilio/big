@@ -4,9 +4,10 @@ use agent_engine::ApiSource;
 use agent_engine::model::{BlockingTurn, TurnRequest};
 use agent_engine::transcript::Message;
 use domain::model_roles::Feature;
-use domain::{Effort, PromptRequest, RunId};
+use domain::{Effort, EngineEvent, PromptRequest, RunId};
 
-use crate::BrowserAsk;
+use crate::services::LocalServices;
+use crate::{BrowserAsk, BrowserMcp};
 use crate::engine::ProviderApis;
 use crate::features::context::{Context, Finish};
 
@@ -21,6 +22,27 @@ pub fn prepare(context: &Context<'_>, run: RunId, request: PromptRequest) -> (Pr
         request.host.credentials.mcp.push(server);
     }
     (request, None)
+}
+
+pub(crate) struct Naming {
+    browser: BrowserMcp,
+    key: String,
+}
+
+impl Naming {
+    pub fn of(services: &LocalServices, run: RunId, request: &PromptRequest) -> Option<Self> {
+        let first = request.session.resume.is_none();
+        first.then(|| Self { browser: services.browser_mcp.clone(), key: run.to_string() })
+    }
+
+    pub fn observe(&self, event: &EngineEvent) {
+        if let EngineEvent::SessionStarted(session) = event {
+            self.browser.named(&self.key, Some(&session.0));
+        }
+        if event.is_terminal() {
+            self.browser.named(&self.key, None);
+        }
+    }
 }
 
 fn apis() -> &'static ProviderApis {
@@ -65,7 +87,6 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::BrowserMcp;
     use crate::features::context::testing;
 
     fn request() -> PromptRequest {
@@ -89,6 +110,26 @@ mod tests {
         assert_eq!(prepared.host.credentials.mcp.iter().map(|mcp| mcp.name.as_str()).collect::<Vec<_>>(), ["browser"]);
         let asked = asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         assert_eq!(asked, [("conversation".to_owned(), vec![request.session.cwd.clone()])]);
+    }
+
+    #[test]
+    fn a_first_run_tells_the_browser_which_conversation_it_opened() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let told = Arc::clone(&seen);
+        let browser = BrowserMcp::new(|_, _, _| None).naming(move |key, conversation| {
+            let mut told = told.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            told.push((key.to_owned(), conversation.map(str::to_owned)));
+        });
+        let services = testing::services(None).with_browser_mcp(browser);
+        let run = RunId::new();
+        let mut first = request();
+        let naming = Naming::of(&services, run, &first).expect("a first run");
+        naming.observe(&EngineEvent::SessionStarted(domain::SessionId("opened".into())));
+        naming.observe(&EngineEvent::Cancelled);
+        let seen = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        assert_eq!(seen, [(run.to_string(), Some("opened".to_owned())), (run.to_string(), None)]);
+        first.session.resume = Some(domain::SessionId("kept".into()));
+        assert!(Naming::of(&services, run, &first).is_none());
     }
 
     #[test]

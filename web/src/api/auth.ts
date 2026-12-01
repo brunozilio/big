@@ -2,9 +2,9 @@ import { api } from '.'
 import { at } from './base'
 import { ApiError } from './http'
 import { SETTINGS_ROUTES } from './settingsContract'
-import type { AuthMethods, DeviceInfo, DeviceRequest, Me, PasskeyInfo, SignedPerson } from './settingsContract'
+import type { AuthMethods, DeviceInfo, DevicePairing, DeviceRequest, Me, PasskeyInfo, SignedPerson } from './settingsContract'
 
-export type { AuthMethod, AuthMethods, AuthMode, DeviceInfo, DeviceRequest, Me, PasskeyInfo } from './settingsContract'
+export type { AuthMethod, AuthMethods, AuthMode, DeviceInfo, DevicePairing, DeviceRequest, Me, PasskeyInfo } from './settingsContract'
 
 export function isSignedOut(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
@@ -130,6 +130,14 @@ export function devices(): Promise<DeviceInfo[]> {
 
 export function removeDevice(id: string): Promise<void> {
   return api().removeDevice(id)
+}
+
+export function pairDevice(): Promise<DevicePairing> {
+  return api().pairDevice()
+}
+
+export function unpairDevice(): Promise<void> {
+  return api().unpairDevice()
 }
 
 export function deviceRequest(code: string): Promise<DeviceRequest> {

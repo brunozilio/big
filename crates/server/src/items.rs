@@ -441,11 +441,23 @@ fn chosen<'a>(applications: &'a [Application], body: &Value) -> ApiResult<Option
 }
 
 pub async fn created(ctx: &Ctx, person: &Principal, body: &Value) -> ApiResult<ItemId> {
+    created_within(ctx, person, body, None).await
+}
+
+pub async fn created_within(
+    ctx: &Ctx,
+    person: &Principal,
+    body: &Value,
+    conversation: Option<&str>,
+) -> ApiResult<ItemId> {
     let applications = crate::applications::all(ctx, person.owner()).await?;
     let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
     origin.resolve(ctx, &applications).await?;
     let mut input = input(ctx, body, &origin)?;
     input["creator"] = json!(person.owner());
+    if let Some(conversation) = conversation {
+        input["conversation"] = json!(conversation);
+    }
     if input.get("language").is_none_or(Value::is_null) {
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }

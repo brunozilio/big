@@ -74,6 +74,7 @@ mod reload;
 mod roles;
 mod routes;
 mod scope;
+mod screens_view;
 mod served;
 mod server;
 mod session_view;
@@ -114,6 +115,7 @@ pub use page::{Asset, embedded};
 pub use scope::{admins as admins_now, configured_admins};
 pub use server::{app, bind, serve};
 pub use vault::VaultTokens;
+pub use conversations::ConversationDesk;
 pub use worklog::StoredWorklog;
 pub use workspaces::HELPER_COMMAND as GIT_CREDENTIAL_COMMAND;
 

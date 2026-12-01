@@ -136,6 +136,7 @@ fn rendered(shared: &Shared, session: &str, row: &Row, shown: &Shown) -> ApiResu
     Ok(json!({
         "id": session, "title": title, "status": status, "mode": mode, "model": model, "agents": agents,
         "events": events, "work": work, "suggestion": shared.chats.suggestion(session),
+        "screens": shared.backend.screens.of(session),
     }))
 }
 

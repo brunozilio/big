@@ -110,6 +110,16 @@ impl Store {
         })
     }
 
+    pub fn forget_device_requests(&self, user: &UserId, kind: &str) -> Result<()> {
+        self.write(|conn| {
+            conn.execute(
+                "DELETE FROM auth_device_requests WHERE \"user\" = ?1 AND kind = ?2",
+                args![user.as_str(), kind],
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn device_request(&self, code: &str, now: i64) -> Result<Option<DeviceRequest>> {
         self.read(|conn| {
             let sql = format!("SELECT {REQUEST_COLUMNS} FROM auth_device_requests WHERE code = ?1 AND expires > ?2");

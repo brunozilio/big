@@ -107,6 +107,7 @@ pub(crate) fn for_runs(base: &Base, connectors: &Arc<Connectors>) -> app::LocalS
         .clone()
         .with_applications(crate::memories::applications(Arc::clone(store)))
         .with_connected_mcp(connected)
+        .with_desk(Arc::new(crate::conversations::ConversationDesk))
         .with_ledger(Arc::new(crate::worklog::StoredWorklog::configured(Arc::clone(store), Arc::clone(&base.redactor))))
 }
 
@@ -120,6 +121,8 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let connectors = wired(&base).await?;
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
     let hub = browser::Hub::new();
+    let screens = screens::Screens::new();
+    hub.showing(screens.clone());
     let objects = base.objects.clone();
     crate::storage::settle(&objects);
     crate::storage::keep_clean(&objects, &base.store);
@@ -164,6 +167,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         engine: Some(engine),
         data: launch.data,
         browser: hub,
+        screens,
         objects,
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;

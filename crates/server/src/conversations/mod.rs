@@ -1,7 +1,9 @@
+mod desk;
 mod people;
 mod start;
 mod view;
 
+pub use desk::{ConversationDesk, install};
 pub use people::{contacts, talker};
 pub use start::start;
 

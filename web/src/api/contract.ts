@@ -378,7 +378,34 @@ export interface Session {
   agents: Agent[]
   events: SessionEvent[]
   work?: SessionWork
+  screens?: LiveScreen[]
   suggestion: string | null
+}
+
+export interface LiveScreen {
+  id: string
+  kind: string
+}
+
+export interface ScreenFrame {
+  data: string
+  mime: string
+  width: number
+  height: number
+}
+
+export interface ScreenPointer {
+  x: number
+  y: number
+  count: number
+}
+
+export interface ScreenEvent {
+  frame?: ScreenFrame
+  title?: string
+  place?: string
+  pointer?: ScreenPointer
+  ended?: boolean
 }
 
 export interface SessionTask {
@@ -846,6 +873,7 @@ export type LiveEvent =
   | { type: 'session.event.removed'; session: string; id: string }
   | { type: 'session.status'; session: string; status: SessionStatus }
   | { type: 'session.suggestion'; session: string; suggestion: string | null }
+  | { type: 'session.screens'; session: string; screens: LiveScreen[] }
   | { type: 'session.work'; session: string; work: SessionWork }
   | { type: 'connections' }
   | { type: 'branding'; branding: Branding }
@@ -1207,6 +1235,8 @@ export interface Api extends SettingsApi, ConversationsApi {
   actLibrary(path: string, action: string): Promise<LibraryItem>
   assistLibrary(path: string, draft: LibraryDraft, messages: LibraryTurn[], ask?: LibraryAsk): Promise<LibraryAssist>
   upload(file: File): Promise<{ id: string; name: string; size: number }>
+  watchScreen(session: string, screen: string, onEvent: (event: ScreenEvent) => void): () => void
+  focusScreen(session: string, screen: string): Promise<void>
   live(onEvent: (event: LiveEvent) => void, onState: (connected: boolean) => void): () => void
 }
 
@@ -1288,5 +1318,7 @@ export const ROUTES = {
   attachments: '/api/attachments',
   attachment: (id: string) => `/api/attachments/${encodeURIComponent(id)}`,
   artifactContent: (id: string, download = false) => `/api/artifacts/${encodeURIComponent(id)}/content${download ? '?download=1' : ''}`,
+  screen: (id: string, screen: string) => `/api/sessions/${encodeURIComponent(id)}/screens/${encodeURIComponent(screen)}`,
+  focusScreen: (id: string, screen: string) => `/api/sessions/${encodeURIComponent(id)}/screens/${encodeURIComponent(screen)}/focus`,
   live: '/api/live',
 } as const

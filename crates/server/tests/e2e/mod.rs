@@ -299,6 +299,7 @@ impl Hub {
             engine: Some(keyed),
             data,
             browser: browser::Hub::new(),
+            screens: screens::Screens::new(),
             objects,
         };
         let (router, _) = server::app(backend, &[], 7998);

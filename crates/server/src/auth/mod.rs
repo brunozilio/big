@@ -33,6 +33,7 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/auth/device/request", post(device::request))
         .route("/api/auth/device", post(device::exchange))
         .route("/api/account/devices", get(device::list))
+        .route("/api/account/device-code", post(device::pair).delete(device::unpair))
         .route("/api/account/devices/{id}", delete(device::revoke))
         .route("/api/account/device-requests/{code}", get(device::asked).post(device::decide))
         .route("/api/auth/email", post(email::start))

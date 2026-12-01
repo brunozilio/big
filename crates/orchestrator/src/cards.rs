@@ -54,6 +54,17 @@ fn session_of(progress: &Value, outcome: Option<&EffectOutcome>) -> Option<Strin
     done.or_else(|| progress["session"].as_str()).map(str::to_owned)
 }
 
+pub fn talk_sessions(item: &WorkItem) -> Vec<String> {
+    let begun = item.input["session"].as_str().filter(|session| !session.is_empty()).map(str::to_owned);
+    let mut found: Vec<String> = begun.into_iter().collect();
+    for entry in item.effects.values() {
+        let Effect::AgentRun { .. } = &entry.request.effect else { continue };
+        let session = session_of(&entry.progress, entry.outcome.as_ref());
+        found.extend(session.filter(|session| !found.contains(session)));
+    }
+    found
+}
+
 pub fn agent_by_session(items: &[WorkItem]) -> std::collections::HashMap<String, String> {
     let mut found = std::collections::HashMap::new();
     for entry in items.iter().flat_map(|item| item.effects.values()) {

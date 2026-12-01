@@ -72,6 +72,8 @@ fn api() -> Router<Ctx> {
         .route("/api/sessions/{id}/jobs/{job}/stop", post(sessions::stop_job))
         .route("/api/sessions/{id}/side", post(sessions::side))
         .route("/api/sessions/{id}/open", post(crate::editor::open))
+        .route("/api/sessions/{id}/screens/{screen}", get(crate::screens_view::watch))
+        .route("/api/sessions/{id}/screens/{screen}/focus", post(crate::screens_view::focus))
         .route("/api/btw", post(crate::btw::ask))
         .route("/api/inbox", get(crate::inbox::list))
         .route("/api/inbox/respond", post(crate::inbox::respond))

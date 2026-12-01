@@ -16,6 +16,7 @@ pub struct Session {
     settings: Settings,
     roots: Vec<PathBuf>,
     ask: Option<Ask>,
+    shown: bool,
 }
 
 impl std::fmt::Debug for Session {
@@ -29,11 +30,16 @@ impl std::fmt::Debug for Session {
 
 impl Session {
     pub fn new(hub: Hub, key: impl Into<String>, settings: Settings, roots: Vec<PathBuf>) -> Self {
-        Self { hub, key: key.into(), settings, roots, ask: None }
+        Self { hub, key: key.into(), settings, roots, ask: None, shown: false }
     }
 
     pub fn asking(mut self, ask: Option<Ask>) -> Self {
         self.ask = ask;
+        self
+    }
+
+    pub fn shown(mut self) -> Self {
+        self.shown = true;
         self
     }
 
@@ -98,6 +104,9 @@ impl Session {
     }
 
     pub(crate) fn ask(&self, device: &str, tool: &str, input: &Value, standalone: bool) -> Result<Value, String> {
+        if self.shown {
+            self.hub.used_by(&self.key, device);
+        }
         let sites = approved_sites(tool, input);
         let message = json!({ "type": "call", "session": self.key, "tool": tool, "input": input, "standalone": standalone, "sites": sites });
         let mut answer = self.hub.call(device, message, self.settings.call)?;

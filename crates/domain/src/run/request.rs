@@ -113,6 +113,8 @@ pub struct HostContext {
     pub reads: Vec<crate::label::Read>,
     #[serde(skip)]
     pub ledger: Option<crate::workflow::ledger::HostLedger>,
+    #[serde(skip)]
+    pub desk: Option<crate::workflow::desk::HostDesk>,
     #[serde(default, skip_serializing_if = "crate::origin::Attribution::is_unset")]
     pub attribution: crate::origin::Attribution,
 }

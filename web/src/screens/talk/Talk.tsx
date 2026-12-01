@@ -1,6 +1,6 @@
-import { lazy, Suspense, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, type CSSProperties } from 'react'
 import type { Conversation, Item } from '@/api/contract'
-import { useStore } from '@/api/store'
+import { refreshInbox, useStore } from '@/api/store'
 import { useT } from '@/i18n'
 import { IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
@@ -64,10 +64,18 @@ function Task({ it, conversation, talking, step, nav }: { it: Item; conversation
   )
 }
 
+const BEGIN_POLL_MS = 1000
+
 function SessionPane({ conversation, onConnect }: { conversation: Conversation; onConnect: (provider: string) => void }) {
   const items = useStore((s) => s.items)
   const opened = items.filter((it) => conversation.items.includes(it.id))
   useRead(conversation)
+  const begun = !!conversation.session
+  useEffect(() => {
+    if (begun) return
+    const asking = setInterval(refreshInbox, BEGIN_POLL_MS)
+    return () => clearInterval(asking)
+  }, [begun])
   if (!conversation.session) return <div className="flex h-full items-center justify-center"><Spinner /></div>
   const cards = opened.length > 0 ? <div className="space-y-2">{opened.map((it) => <TaskCard key={it.id} it={it} last={false} onConnect={onConnect} />)}</div> : undefined
   return <ChatView sessionId={conversation.session} composer below={cards} />

@@ -121,6 +121,14 @@ logic_signature_file = ""
 logic_key_file = ""
 files_folder = "browser-files"
 
+[screens]
+idle_seconds = "45"
+width = "960"
+height = "720"
+quality = "60"
+frames_per_second = "15"
+in_flight = "4"
+
 [mcp_channel]
 capability = "channel"
 method = "notifications/channel"

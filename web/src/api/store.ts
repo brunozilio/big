@@ -84,6 +84,9 @@ export function applyLive(e: LiveEvent) {
     case 'session.work':
       set((s) => (s.sessions[e.session] ? { sessions: { ...s.sessions, [e.session]: { ...s.sessions[e.session], work: e.work } } } : {}))
       return
+    case 'session.screens':
+      set((s) => (s.sessions[e.session] ? { sessions: { ...s.sessions, [e.session]: { ...s.sessions[e.session], screens: e.screens } } } : {}))
+      return
     case 'session.status':
       refreshInbox()
       applyStatus(e.session, e.status)

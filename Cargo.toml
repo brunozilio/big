@@ -28,6 +28,7 @@ store = { path = "crates/store" }
 orchestrator = { path = "crates/orchestrator" }
 sync = { path = "crates/sync" }
 browser = { path = "crates/browser" }
+screens = { path = "crates/screens" }
 objects = { path = "crates/objects" }
 
 serde = { version = "1", features = ["derive"] }

@@ -1,4 +1,4 @@
-mod browser;
+pub(crate) mod browser;
 pub mod context;
 pub(crate) mod history;
 pub(crate) mod memory;

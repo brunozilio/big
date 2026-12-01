@@ -3,6 +3,7 @@ mod binding;
 mod business_hours;
 mod deadlines;
 mod deliverable;
+pub mod desk;
 mod event;
 pub mod ledger;
 mod item;

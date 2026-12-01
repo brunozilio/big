@@ -44,15 +44,14 @@ pub struct Shown {
 
 fn talked(shared: &Shared, item: &WorkItem) -> Option<Value> {
     let orchestrator = &shared.backend.orchestrator;
-    let session = orchestrator::sessions_of(item).last().map(|found| found.session.clone());
+    let session = orchestrator::talk_sessions(item).pop();
     let chosen = item.input["agent"].as_str().map(str::to_owned);
     let name = chosen.or_else(|| orchestrator.session_agents(&session?).ok()?.first().map(|card| card.id.clone()))?;
     orchestrator.talker(&name).map(|found| super::people::agent(&found))
 }
 
 fn standing(shared: &Shared, summary: &ItemSummary, item: Option<&WorkItem>) -> Standing {
-    let sessions = item.map(orchestrator::sessions_of).unwrap_or_default();
-    let session = sessions.last().map(|found| found.session.clone());
+    let session = item.and_then(|item| orchestrator::talk_sessions(item).pop());
     let live = summary.live || session.as_deref().is_some_and(|session| shared.chats.running(session));
     let asked = summary.asks > 0 || session.as_deref().is_some_and(|session| shared.chats.pending(session).is_some());
     Standing {
@@ -204,8 +203,11 @@ mod tests {
             item("4", "you", true),
             item("5", "you", false),
         ];
-        let found: Vec<Value> =
-            shown.sections(&items, Language::En).into_iter().map(|section| section["conversations"].clone()).collect();
+        let found: Vec<Value> = shown
+            .sections(&items, Language::English)
+            .into_iter()
+            .map(|section| section["conversations"].clone())
+            .collect();
         assert_eq!(found, [json!(["t-2", "t-5"]), json!(["t-3"]), json!(["t-4"]), json!(["t-1"])]);
     }
 

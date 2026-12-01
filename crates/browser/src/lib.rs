@@ -6,6 +6,7 @@ mod find;
 mod hub;
 mod logic;
 mod recording;
+mod screen;
 mod session;
 mod socket;
 mod spec;

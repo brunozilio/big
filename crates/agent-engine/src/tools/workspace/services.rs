@@ -17,6 +17,7 @@ pub struct Services {
     pub boards: Option<crate::tools::kept::HostBoards>,
     pub folders: Option<crate::tools::kept::HostFolders>,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
+    pub desk: Option<domain::workflow::desk::HostDesk>,
 }
 
 #[derive(Debug, Clone, Default)]
