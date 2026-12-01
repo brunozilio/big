@@ -1,0 +1,33 @@
+[package]
+name = "objects"
+description = "Where files that outlive a server are kept: a folder, or a remote place a connector describes."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+platform.workspace = true
+async-trait = "0.1"
+bytes = "1"
+futures-util.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "fs", "io-util", "net"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+objects = { path = ".", features = ["test-support"] }
+
+[lints]
+workspace = true

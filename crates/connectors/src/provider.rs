@@ -100,6 +100,17 @@ pub trait SecretSource: Send + Sync + std::fmt::Debug {
 }
 
 #[async_trait]
+pub trait ObjectSource: Send + Sync + std::fmt::Debug {
+    async fn request(&self, http: &dyn Http, asked: &objects::Asked) -> Result<objects::Request, ActionError>;
+
+    fn listed(&self, asked: &objects::Asked, body: &str) -> Result<objects::Page, ActionError>;
+
+    fn failed(&self, _asked: &objects::Asked, status: u16, body: &str) -> objects::Failure {
+        objects::Failure::of_status(status, body)
+    }
+}
+
+#[async_trait]
 pub trait Provider: Send + Sync + std::fmt::Debug {
     fn descriptor(&self) -> ProviderDescriptor;
 
@@ -127,6 +138,10 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
     }
 
     fn secrets(&self) -> Option<&dyn SecretSource> {
+        None
+    }
+
+    fn objects(&self) -> Option<&dyn ObjectSource> {
         None
     }
 

@@ -102,6 +102,14 @@ password_field = "password"
 password_blocked = ""
 connections = "8"
 
+[storage]
+connector = ""
+place = ""
+prefix = ""
+blocked = ""
+cache_days = "7"
+orphan_days = "30"
+
 [browser]
 call_seconds = "150"
 switch_seconds = "120"

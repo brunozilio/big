@@ -48,5 +48,5 @@ pub use oauth::{
     Polled, Proceeded, RegisteredClient, Started, Stepped, TokenKeeper, TokenStore,
 };
 pub use provider::{
-    AccountOption, Args, Credentials, EventBatch, EventSource, ExternalEvent, Provider, SecretSource, SettingsSink,
+    AccountOption, Args, Credentials, EventBatch, EventSource, ExternalEvent, ObjectSource, Provider, SecretSource, SettingsSink,
 };

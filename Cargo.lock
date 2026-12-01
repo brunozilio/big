@@ -976,6 +976,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "jsonschema",
+ "objects",
  "platform",
  "reqwest",
  "ring",
@@ -2975,6 +2976,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "objects"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "getrandom 0.3.4",
+ "jiff",
+ "objects",
+ "platform",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

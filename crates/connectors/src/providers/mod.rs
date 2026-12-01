@@ -44,6 +44,10 @@ impl Provider for Shared {
         self.0.secrets()
     }
 
+    fn objects(&self) -> Option<&dyn crate::provider::ObjectSource> {
+        self.0.objects()
+    }
+
     fn catalog(&self, language: domain::Language) -> Vec<crate::catalog::EventSpec> {
         self.0.catalog(language)
     }

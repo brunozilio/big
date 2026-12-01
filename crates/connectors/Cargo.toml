@@ -11,6 +11,7 @@ domain.workspace = true
 brand.workspace = true
 platform.workspace = true
 content.workspace = true
+objects.workspace = true
 script.workspace = true
 tracing.workspace = true
 serde.workspace = true
