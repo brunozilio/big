@@ -91,8 +91,19 @@ pub fn chosen(data: &Path, chosen: Chosen<'_>, providers: &[Arc<dyn Provider>]) 
     Ok(Objects::remote(data, remote))
 }
 
+const NOT_CHOSEN: &str = "the shared database in [database] needs a storage every server reaches: set connector and \
+                          place in the [storage] section of config.toml; without it attachments, artifacts and saved \
+                          work would stay only on this server's disk";
+
+pub fn among_servers(shared: bool, chosen: Chosen<'_>) -> Result<(), String> {
+    let missing = shared && (chosen.connector.trim().is_empty() || chosen.place.trim().is_empty());
+    if missing { Err(NOT_CHOSEN.to_owned()) } else { Ok(()) }
+}
+
 pub fn configured(data: &Path, providers: &[Arc<dyn Provider>]) -> Result<Objects, String> {
-    chosen(data, Chosen::configured(), providers)
+    let configured = Chosen::configured();
+    among_servers(crate::database_runtime::configured_database(), configured)?;
+    chosen(data, configured, providers)
 }
 
 pub fn guarded(objects: Objects, store: &Arc<store::Store>) -> Objects {
@@ -191,5 +202,24 @@ pub fn clean(objects: &Objects, store: &store::Store, holder: &str) {
         if removed > 0 {
             tracing::info!(removed, "files whose conversation is gone were removed");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named<'a>(connector: &'a str, place: &'a str) -> Chosen<'a> {
+        Chosen { connector, place, prefix: "", blocked: "" }
+    }
+
+    #[test]
+    fn a_shared_database_without_a_storage_is_refused_and_the_keys_to_fill_are_named() {
+        for missing in [named("", ""), named("objects", " "), named(" ", "bucket")] {
+            let why = among_servers(true, missing).expect_err("refused");
+            assert!(["[storage]", "connector", "place", "config.toml"].iter().all(|key| why.contains(key)), "{why}");
+        }
+        assert_eq!(among_servers(true, named("objects", "bucket")), Ok(()));
+        assert_eq!(among_servers(false, named("", "")), Ok(()), "a server of its own keeps its files on its disk");
     }
 }

@@ -28,6 +28,11 @@ pub trait RunHandle: Send {
 
     fn steer(&mut self, _text: String) {}
 
+    fn tell(&mut self, text: String) -> Result<(), String> {
+        self.steer(text);
+        Ok(())
+    }
+
     fn unsteer(&mut self) {}
 
     fn background(&mut self) {}
@@ -42,6 +47,10 @@ pub trait AgentEngine: Send + Sync {
         request: &PromptRequest,
         sink: Arc<dyn EventSink>,
     ) -> Result<Box<dyn RunHandle>, EngineError>;
+
+    fn unheard(&self, _session: &str) -> Vec<domain::said::Said> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

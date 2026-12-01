@@ -11,6 +11,14 @@ pub struct Waking {
     pub session: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Going {
+    Free,
+    Waiting,
+    Busy,
+    Ended,
+}
+
 fn idle(item: &WorkItem) -> bool {
     item.running_agents().is_empty() && item.impediment.is_none() && item.waiting_human()
 }
@@ -43,6 +51,23 @@ impl Post {
     pub fn released(&self, holder: &str) {
         if let Err(error) = self.store.release_messages(holder) {
             tracing::warn!(%error, "messages could not be given back; they come back by themselves");
+        }
+    }
+
+    pub fn going(&self, session: &str) -> Going {
+        let address = self.address_of(session);
+        if address.starts_with(SESSION) {
+            return Going::Free;
+        }
+        match self.store.item(&ItemId::from(address.as_str())) {
+            Ok(Some(item)) if item.is_ended() => Going::Ended,
+            Ok(Some(item)) if idle(&item) => Going::Waiting,
+            Ok(Some(_)) => Going::Busy,
+            Ok(None) => Going::Ended,
+            Err(error) => {
+                tracing::warn!(%error, "the task of a conversation could not be read");
+                Going::Busy
+            }
         }
     }
 

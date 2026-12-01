@@ -15,6 +15,8 @@ use crate::handler::outbox::{Outbox, Replies};
 use crate::handler::runs::{Reach, RunTable};
 use crate::services::LocalServices;
 
+const ENDED: &str = "the agent just finished; send the message again";
+
 #[derive(Debug)]
 pub struct CommandHandler {
     services: LocalServices,
@@ -75,6 +77,11 @@ impl CommandHandler {
             ClientCommand::SteerRun { run, text } => {
                 let reach = self.runs.control(run, |handle| handle.steer(text));
                 Self::reached("steer_run", run, reach)
+            }
+            ClientCommand::TellRun { run, text } => {
+                let mut told = Err(ENDED.to_owned());
+                self.runs.control(run, |handle| told = handle.tell(text));
+                Reply::done_or(told)
             }
             ClientCommand::ListModels => {
                 providers.discover_models(self.services.engine.models(), replies);

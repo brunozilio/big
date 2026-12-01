@@ -23,7 +23,12 @@ fn schedule(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     reach.fence.spawns(crate::tools::SpawnKind::Schedule)?;
     let prompt = text(arguments, "prompt")?;
     let after = arguments.get("after").and_then(Value::as_i64).ok_or("after must be a whole number of seconds")?;
-    let scheduled = schedules::add(reach.workspace.credentials.client, prompt, schedules::now() + after)?;
+    let (workspace, at) = (reach.workspace, schedules::now() + after);
+    let client = workspace.credentials.client;
+    let scheduled = match &workspace.services.spoken {
+        Some(spoken) => schedules::add_kept(client, (spoken, &workspace.session_id), prompt, at)?,
+        None => schedules::add(client, prompt, at)?,
+    };
     Ok(json!({ "id": scheduled.id, "at": scheduled.next, "local": schedules::local_minute(scheduled.next) }))
 }
 

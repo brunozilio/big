@@ -50,7 +50,10 @@ fn agent_memory(shared: &Shared, agent: &str, folder: &Path) -> Result<(), Strin
     if done(&shared.db, &name)? {
         return Ok(());
     }
-    let files = crate::shared::folders::files_in(folder);
+    let crate::shared::folders::Found { files, left } = crate::shared::folders::files_in(folder, |_| false);
+    for path in left {
+        tracing::warn!(agent, path, "a file of an agent's memory was not brought: too big, too many or unreadable");
+    }
     once(&shared.db, &name, |conn| {
         for (path, body) in &files {
             conn.execute(

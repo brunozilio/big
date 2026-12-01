@@ -47,7 +47,6 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
         watched: crate::watched::Watched::default(),
         flows,
         followed: Mutex::new(HashMap::new()),
-        answered: Mutex::new(HashMap::new()),
         nudge,
         port,
         relayed: Mutex::default(),

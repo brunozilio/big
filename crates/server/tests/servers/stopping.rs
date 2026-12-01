@@ -15,7 +15,7 @@ async fn every_server_is_ready_at_once_and_says_nothing_but_whether_it_is_and_ho
         let (status, ready) = server.get("/readyz").await;
         assert_eq!(status, 200, "{ready}");
         let work = json!({ "chats": 0, "answering": 0, "terminals": 0, "items": 0 });
-        let told = json!({ "ready": true, "database": true, "storage": true, "content": true, "content_behind": false, "draining": false, "work": work });
+        let told = json!({ "ready": true, "database": true, "storage": true, "secrets": true, "content": true, "content_behind": false, "draining": false, "work": work });
         assert_eq!(ready, told);
         assert_eq!(server.get("/api/items").await.0, 200, "no server waits for another to leave");
     }
@@ -91,4 +91,13 @@ async fn work_that_does_not_end_in_time_is_stopped_and_released() {
     tokio::time::timeout(SOON * 2, served).await.expect("it stops");
     assert_eq!(two.message("continue").await.0, 204);
     two.prompted(&["oi", "continue"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_server_of_a_shared_database_that_keeps_its_files_on_its_own_disk_is_not_ready() {
+    let Some(place) = Place::new() else { return };
+    let one = Server::start(&place, Asked { own_disk: true, ..Asked::default() }).await;
+    assert_eq!(one.get("/readyz").await.0, 503);
+    assert_eq!(one.get("/livez").await.0, 200);
 }

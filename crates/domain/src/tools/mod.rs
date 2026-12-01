@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod mcp_config;
 pub mod mcp_oauth;
 pub mod output;
+pub mod said;
 pub mod schedule;
 pub mod site;
 pub mod skill;

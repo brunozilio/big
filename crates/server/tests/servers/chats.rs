@@ -242,3 +242,41 @@ async fn a_terminal_follows_and_commands_its_line_from_any_server_and_only_with_
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_message_no_agent_heard_wakes_its_conversation_once_on_a_server_that_is_up() {
+    let Some(place) = Place::new() else { return };
+    let (mut one, two) = two(&place, long(200)).await;
+    let three = Server::start(&place, Asked::default()).await;
+    two.known().await;
+    assert_eq!(one.message("comece").await.0, 204);
+    until("it runs", || async { one.session().await["status"] == "running" }).await;
+    place.run("INSERT INTO session_said (id, session, seq, text, at) VALUES ('m1', 's-work', 1, 'ainda a tempo?', 9999999999999)");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(two.prompts().len() + three.prompts().len(), 1, "nobody takes it while its agent works");
+    one.kill();
+    let woken = || async { two.prompts().len() + three.prompts().len() == 2 };
+    until("a server that is up goes on with it", woken).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(woken().await, "{:?} {:?}", two.prompts(), three.prompts());
+    let asked: Vec<domain::PromptRequest> = [&two, &three].iter().flat_map(|server| server.engine.requests()).collect();
+    let told = asked.iter().find(|asked| asked.prompt.text.contains("message=\"m1\"")).expect("told");
+    assert_eq!(told.prompt.shown.as_ref().map(|shown| shown.text.as_str()), Some("ainda a tempo?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_message_left_when_the_person_stops_the_conversation_waits_for_the_next_one() {
+    let Some(place) = Place::new() else { return };
+    let one = Server::start(&place, long(60)).await;
+    one.known().await;
+    assert_eq!(one.message("comece").await.0, 204);
+    until("it runs", || async { one.session().await["status"] == "running" }).await;
+    place.run("INSERT INTO session_said (id, session, seq, text, at) VALUES ('m1', 's-work', 1, 'depois', 9999999999999)");
+    assert_eq!(one.post("/api/sessions/s-work/stop", json!({})).await.0, 204);
+    until("it stopped", || async { one.session().await["status"] != "running" }).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(one.prompts(), ["oi", "comece"]);
+    assert_eq!(place.texts("SELECT text FROM session_said"), ["depois"], "and nothing is lost");
+}

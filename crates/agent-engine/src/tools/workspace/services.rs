@@ -16,6 +16,7 @@ pub struct Services {
     pub history: Option<crate::history::HostHistory>,
     pub boards: Option<crate::tools::kept::HostBoards>,
     pub folders: Option<crate::tools::kept::HostFolders>,
+    pub spoken: Option<crate::tools::kept::HostSpoken>,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
     pub mail: Option<crate::tools::mail::Mailbox>,
 }

@@ -2,12 +2,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, SystemTime};
 
-use objects::{Key, Objects, Put};
+use objects::{Failure, Key, Objects, Put};
 
 pub const PERSIST_OVER: usize = 30_000;
 const PREVIEW: usize = 2_000;
 
 pub const RESULTS_KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+const PUT_TRIES: usize = 3;
+const PUT_AGAIN: Duration = Duration::from_millis(500);
+const NOT_KEPT: &str = "[The whole output was too large to stay here and could not be saved anywhere: what is missing \
+                        above is lost. Run it again, narrower, if you need the rest.]";
 
 const FOLDER: &str = concat!(brand::command!(), "-tool-results");
 pub const SPACE: &str = "tool-results";
@@ -66,11 +71,28 @@ pub fn write_kept(objects: Option<&Objects>, dir: &Path, path: &Path, content: &
     write_private(dir, path, content)?;
     if let Some(objects) = objects.filter(|objects| objects.shared())
         && let Some(key) = key_of(path)
-        && let Err(error) = objects.now().put(&key, content.as_bytes().to_vec(), Put::of("text/plain"))
     {
-        tracing::warn!(%error, "a saved tool output stays only on this server");
+        return put(objects, &key, content).map_err(|error| {
+            let _ = std::fs::remove_file(path);
+            std::io::Error::other(error)
+        });
     }
     Ok(())
+}
+
+fn put(objects: &Objects, key: &Key, content: &str) -> objects::Result<()> {
+    let mut tries = 1;
+    loop {
+        match objects.now().put(key, content.as_bytes().to_vec(), Put::of("text/plain")) {
+            Ok(_) => return Ok(()),
+            Err(Failure::Transient(why)) if tries < PUT_TRIES => {
+                tracing::debug!(why, "a tool output was not kept yet; it is tried again");
+                tries += 1;
+                std::thread::sleep(PUT_AGAIN);
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 pub fn results_dir(session_id: &str) -> PathBuf {
@@ -147,7 +169,7 @@ fn persist_kept(objects: Option<&Objects>, content: &str, dir: &Path, id: &str) 
         Ok(()) => Some(preview(content, &path)),
         Err(error) => {
             tracing::warn!(%error, "could not save a large tool output");
-            Some(super::clip(content, PERSIST_OVER))
+            Some(format!("{}\n{NOT_KEPT}", super::clip(content, PERSIST_OVER)))
         }
     }
 }
@@ -195,6 +217,35 @@ mod tests {
         let linked_root = root.path().join("linked-root");
         std::os::unix::fs::symlink(elsewhere.path(), &linked_root).expect("link");
         assert_eq!(forget_results_older_than(&linked_root, long_after, RESULTS_KEPT_FOR), 0);
+    }
+
+    fn kept_by(place: &objects::testing::Place, dir: &Path) -> Objects {
+        Objects::remote(dir.join("data"), place.remote("").retrying(1, Duration::from_millis(1)))
+    }
+
+    #[test]
+    fn an_output_the_storage_refuses_for_a_moment_is_kept_all_the_same() {
+        let (place, dir) = (objects::testing::Place::start(), tempfile::tempdir().expect("dir"));
+        let folder = results_dir(&format!("s-{}", uuid::Uuid::new_v4()));
+        place.refuse(&[503]);
+        let content = "x".repeat(PERSIST_OVER + 1);
+        let shown = persist_kept(Some(&kept_by(&place, dir.path())), &content, &folder, "call_1").expect("persisted");
+        assert!(shown.contains("Full output saved to"), "{shown}");
+        assert_eq!(place.keys().len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_output_that_would_be_only_on_this_disk_says_so_instead_of_naming_a_file_that_goes_away() {
+        let (place, dir) = (objects::testing::Place::start(), tempfile::tempdir().expect("dir"));
+        let folder = results_dir(&format!("s-{}", uuid::Uuid::new_v4()));
+        place.refuse(&[503; 50]);
+        let content = format!("START{}", "x".repeat(PERSIST_OVER + 1));
+        let shown = persist_kept(Some(&kept_by(&place, dir.path())), &content, &folder, "call_1").expect("persisted");
+        assert!(shown.starts_with("START") && shown.ends_with(NOT_KEPT), "{shown}");
+        assert!(!shown.contains(&folder.display().to_string()) && !folder.join("call_1.txt").exists());
+        assert!(place.keys().is_empty());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

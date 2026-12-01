@@ -45,10 +45,9 @@ impl Steering {
         self.owners().get(session).copied()
     }
 
-    pub fn steer(&self, session: &str, text: &str) -> bool {
-        let Some(run) = self.held().get(session).cloned() else { return false };
-        run.lock().unwrap_or_else(PoisonError::into_inner).steer(text.to_owned());
-        true
+    pub fn steer(&self, session: &str, text: &str) -> Result<bool, String> {
+        let Some(run) = self.held().get(session).cloned() else { return Ok(false) };
+        run.lock().unwrap_or_else(PoisonError::into_inner).tell(text.to_owned()).map(|()| true)
     }
 }
 
@@ -80,12 +79,12 @@ mod tests {
     fn a_message_reaches_the_run_of_its_session_only_while_it_runs() {
         let steering = Steering::default();
         let (run, heard) = run();
-        assert!(!steering.steer("s1", "before"));
+        assert_eq!(steering.steer("s1", "before"), Ok(false));
         steering.follow("s1", &run);
-        assert!(steering.steer("s1", "also the tests"));
-        assert!(!steering.steer("s2", "elsewhere"));
+        assert_eq!(steering.steer("s1", "also the tests"), Ok(true));
+        assert_eq!(steering.steer("s2", "elsewhere"), Ok(false));
         steering.release(&run);
-        assert!(!steering.steer("s1", "after"));
+        assert_eq!(steering.steer("s1", "after"), Ok(false));
         assert_eq!(*heard.lock().expect("heard"), ["also the tests"]);
     }
 

@@ -279,6 +279,22 @@ async fn a_teammate_message_after_the_turn_wakes_the_agent_in_the_same_session_b
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_arrived_as_the_agent_ended_is_heard_once_before_the_step_ends() {
+    let world = World::new();
+    world.workflow("team", TEAM);
+    let said = domain::said::Said::now("e os testes?");
+    world.engine.state.unheard.lock().expect("lock").push(said.clone());
+    let kernel = world.start().await;
+    let id = kernel.create_item("team", json!({ "title": "x" })).expect("item");
+    ended(&kernel, &id).await;
+    let heard: Vec<_> = world.engine.requests().into_iter().filter(|asked| asked.prompt.text.contains("e os testes?")).collect();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(said.shown_in([heard[0].prompt.text.clone()]));
+    assert_eq!(heard[0].prompt.shown.as_ref().map(|shown| shown.text.as_str()), Some("e os testes?"));
+    assert_eq!(heard[0].session.resume, Some(domain::SessionId("s1".into())));
+}
+
 const ASKING_TEAM: &str = r#"
 import { workflow } from "sdk";
 

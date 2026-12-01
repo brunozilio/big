@@ -100,6 +100,14 @@ impl Client {
         self.services.answering()
     }
 
+    pub fn spoken(&self) -> Option<&Arc<crate::Spoken>> {
+        self.services.spoken.as_ref()
+    }
+
+    pub fn keeps_secrets(&self) -> bool {
+        self.services.secrets.unkept().is_none()
+    }
+
     pub fn link(&self) -> Link {
         self.link.clone()
     }

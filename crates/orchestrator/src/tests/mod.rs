@@ -221,6 +221,7 @@ pub struct EngineState {
     pub live: std::sync::atomic::AtomicUsize,
     pub write: Mutex<Option<String>>,
     pub answers: Mutex<Vec<(AskId, Decision)>>,
+    pub unheard: Mutex<Vec<domain::said::Said>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -287,6 +288,10 @@ fn commit_file(cwd: &Path, name: &str) {
 impl AgentEngine for FakeEngine {
     fn models(&self) -> Vec<ModelOption> {
         Vec::new()
+    }
+
+    fn unheard(&self, session: &str) -> Vec<domain::said::Said> {
+        if session == "s1" { self.state.unheard.lock().expect("lock").clone() } else { Vec::new() }
     }
 
     fn start(

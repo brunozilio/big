@@ -34,6 +34,7 @@ impl Job {
 
     pub(super) fn phases(&mut self, workspace: Workspace) -> Result<Stop, Stop> {
         let session = self.load_session()?;
+        self.recover(&session, &workspace);
         let brief = self.brief()?;
         let equipped = self.equip(&brief, workspace)?;
         let governed = self.apply_policy(equipped, &brief, &session.id)?;

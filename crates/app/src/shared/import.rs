@@ -22,20 +22,23 @@ const WAIT: Duration = Duration::from_secs(600);
 
 pub type OwnerOf<'a> = dyn Fn(&str) -> Option<String> + Sync + 'a;
 
-pub const TABLES: [&str; 15] = [
+pub const TABLES: [&str; 18] = [
     "agent_files",
     "claims",
     "imported_files",
     "kept_documents",
+    "learned_edits",
     "memories",
     "memory_books",
     "memory_undo_points",
     "schema_version",
     "sealed_secrets",
+    "session_answers",
     "session_checkpoints",
     "session_contents",
     "session_entries",
     "session_logs",
+    "session_said",
     "sessions",
     "tallies",
 ];

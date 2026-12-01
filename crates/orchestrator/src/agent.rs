@@ -538,10 +538,12 @@ impl AgentEffect<'_> {
         let mut collected = self.bounded(request).await?;
         let mut next = request.clone();
         let holder = uuid::Uuid::new_v4().to_string();
+        let client = request.host.credentials.client;
+        let mut told = Vec::new();
         while !collected.approved
-            && let Some((prompt, letters)) = self.woken(request.host.credentials.client, &collected, &holder).await
+            && let Some((prompt, letters)) = self.woken(client, &collected, &holder, &mut told).await
         {
-            next.prompt = Prompt::typed(prompt);
+            next.prompt = prompt;
             next.session.resume = collected.session.clone().map(SessionId).or(next.session.resume);
             if let Some(session) = &next.session.resume
                 && let Err(error) = crate::mail::exposed(&session.0, &letters)
@@ -748,22 +750,41 @@ impl AgentEffect<'_> {
         blocking(move || post.taken(item.as_str(), &holder)).await.unwrap_or_default()
     }
 
+    async fn unheard(&self, collected: &Collected, before: &mut Vec<String>) -> Option<Prompt> {
+        let session = collected.session.clone()?;
+        let engine = Arc::clone(&self.shared.config.engine);
+        let mut said = blocking(move || engine.unheard(&session)).await.unwrap_or_default();
+        said.retain(|said| !before.contains(&said.id));
+        before.extend(said.iter().map(|said| said.id.clone()));
+        if said.is_empty() {
+            return None;
+        }
+        let (told, shown) = domain::said::together(&said);
+        let mut prompt = Prompt::typed(told);
+        prompt.shown = Some(domain::request::Shown { text: shown, attached: Vec::new(), from: None });
+        Some(prompt)
+    }
+
     async fn woken(
         &self,
         client: u64,
         collected: &Collected,
         holder: &str,
-    ) -> Option<(String, Vec<domain::mail::Letter>)> {
+        told: &mut Vec<String>,
+    ) -> Option<(Prompt, Vec<domain::mail::Letter>)> {
         loop {
             self.teammates_asked(client, collected);
+            if let Some(prompt) = self.unheard(collected, told).await {
+                return Some((prompt, Vec::new()));
+            }
             let letters = self.letters(holder).await;
             if !letters.is_empty() {
                 let notices: Vec<domain::inbox::Notice> = letters.iter().map(domain::mail::Letter::notice).collect();
-                return Some((domain::inbox::as_message(&notices), letters));
+                return Some((Prompt::typed(domain::inbox::as_message(&notices)), letters));
             }
             match clients::waiting(client, schedules::now()) {
                 Waiting::Idle => return None,
-                Waiting::Due(prompt) => return Some((prompt, Vec::new())),
+                Waiting::Due(prompt) => return Some((Prompt::typed(prompt), Vec::new())),
                 Waiting::Later(_) => tokio::time::sleep(WAKE_POLL).await,
             }
         }

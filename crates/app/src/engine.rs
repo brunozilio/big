@@ -134,6 +134,10 @@ pub(crate) fn build(stores: &crate::data_root::Stores, root: &crate::data_root::
         .with_plugin_data(root.agent_plugins())
         .with_pointers(Arc::new(pointers))
         .with_history(Arc::clone(&stores.history));
+    let engine = match &stores.spoken {
+        Some(spoken) => engine.with_spoken(Arc::clone(spoken) as Arc<dyn agent_engine::tools::kept::Spoken>),
+        None => engine,
+    };
     match &stores.shared {
         Some(shared) => engine
             .with_boards(Arc::new(crate::shared::boards::DbBoards::on(shared)))

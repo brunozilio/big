@@ -120,6 +120,16 @@ impl Session {
         self.start(request)
     }
 
+    pub fn send_told(&self, shown: &str, told: &str, from: Option<&str>) -> Result<Run, Error> {
+        let mut request = self.conversation(told);
+        request.prompt.shown = Some(domain::request::Shown {
+            text: shown.to_owned(),
+            attached: Vec::new(),
+            from: from.map(str::to_owned),
+        });
+        self.start(request)
+    }
+
     pub fn compact_on(&self, focus: &str) -> Result<Run, Error> {
         self.session_command(domain::SessionCommand::Compact, focus)
     }

@@ -70,6 +70,10 @@ impl AgentEngine for KeyedEngine {
         if known.is_empty() { self.services.engine.models() } else { known }
     }
 
+    fn unheard(&self, session: &str) -> Vec<domain::said::Said> {
+        self.services.engine.unheard(session)
+    }
+
     fn start(
         &self,
         run: RunId,

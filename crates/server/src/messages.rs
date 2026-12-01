@@ -31,10 +31,10 @@ fn begun(ctx: &Ctx, waking: &Waking, letters: &[Letter]) -> ApiResult<()> {
         None => (crate::sessions::chosen_model(ctx, None)?, None),
     };
     orchestrator::mail::exposed(session, letters).map_err(ApiError::failed)?;
-    crate::sessions::turn(ctx, session, Turn { text: &text, model, effort, from })
+    crate::sessions::turn(ctx, session, Turn { text: &text, marked: None, model, effort, from })
 }
 
-fn busy(ctx: &Ctx, session: &str) -> bool {
+pub(crate) fn busy(ctx: &Ctx, session: &str) -> bool {
     ctx.chats.running(session)
         || crate::sessions::kept_away(ctx, session)
         || !crate::sessions::kernel_asks(ctx, session).is_empty()
@@ -73,6 +73,7 @@ fn look(ctx: &Ctx, later: &mut Later) {
         return;
     }
     ctx.chats.release_idle();
+    crate::unheard::wake(ctx);
     let Some(post) = ctx.backend.orchestrator.post().cloned() else { return };
     later.retain(|_, at| *at > Instant::now());
     for waking in post.to_wake() {

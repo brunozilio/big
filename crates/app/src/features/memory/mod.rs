@@ -1,4 +1,5 @@
 mod gate;
+pub(crate) mod learned;
 pub(crate) mod lesson;
 pub mod mcp;
 mod purge;
@@ -19,7 +20,7 @@ use crate::api::memory::{MemoryApplied, MemoryListing};
 use domain::memory::scorecard::RunOutcome;
 use domain::{
     Author, Forgotten, Memory, MemoryBook, MemoryBrief, MemoryEdit, MemoryId, MemoryScope, PromptRequest, Provenance,
-    RunId,
+    RunId, SessionId,
 };
 use domain::label::Reads;
 use domain::redact::Redactor;
@@ -172,9 +173,21 @@ impl Memories {
     pub fn edit(&self, project: &Path, edits: &[MemoryEdit], by: Provenance) -> Result<MemoryListing, String> {
         let shelves = self.shelves(project);
         self.set_undo_point(project, None);
+        for (shelf, edits) in &self.grouped(&shelves, project, edits) {
+            self.apply(shelf, edits, &by)?;
+        }
+        Ok(self.load(project))
+    }
+
+    fn grouped(
+        &self,
+        shelves: &Shelves,
+        project: &Path,
+        edits: &[MemoryEdit],
+    ) -> Vec<(MemoryShelf, Vec<MemoryEdit>)> {
         let mut grouped: Vec<(MemoryShelf, Vec<MemoryEdit>)> = Vec::new();
         for edit in edits {
-            let (scope, edit) = edit.clone().routed();
+            let (scope, edit) = edit.redacted(&self.redactor).routed();
             let remembers = matches!(edit, MemoryEdit::Remember { .. });
             let fallback = || remembers.then(|| MemoryShelf::Repository(project.to_path_buf()));
             let Some(shelf) = shelves.of(scope).or_else(fallback) else { continue };
@@ -183,10 +196,7 @@ impl Memories {
                 None => grouped.push((shelf, vec![edit])),
             }
         }
-        for (shelf, edits) in &grouped {
-            self.apply(shelf, edits, &by)?;
-        }
-        Ok(self.load(project))
+        grouped
     }
 
     pub fn edit_shelf(
@@ -254,22 +264,25 @@ impl Memories {
         request: &PromptRequest,
         outcome: &RunOutcome,
         reads: &Reads,
+        session: Option<&SessionId>,
     ) -> Option<Result<MemoryApplied, String>> {
         let brief = request.host.memory.as_ref()?;
         self.keep_score(request, brief.held_out, outcome);
-        let completed = outcome.completed;
-        let json = completed.then(|| std::fs::read_to_string(&brief.output).ok()).flatten();
+        let edits = if outcome.completed { self.to_apply(request, session) } else { Vec::new() };
         let _ = std::fs::remove_file(&brief.output);
-        let edits = json.and_then(|json| domain::memory::parse_memory_edits(&json)).unwrap_or_default();
+        if !outcome.completed {
+            return None;
+        }
         let surface = gate::surface_of(request);
         let edits = gate::Gate { memories: self, project: &request.session.cwd, surface, stage: "finish" }.kept(edits);
         if edits.is_empty() {
+            self.forget_learned(session);
             return None;
         }
         let lineage = reading::lineage(Some(reads));
         let by = Provenance { author: Author::Agent, now: now(), origin: brief.origin.clone(), lineage, owner: request.host.owner.clone() };
         let before = self.load(&request.session.cwd).memories;
-        let applied = self.edit(&request.session.cwd, &edits, by);
+        let applied = self.apply_learned(&request.session.cwd, &edits, &by, session);
         Some(applied.map(|listing| applied_since(&before, listing)))
     }
 }

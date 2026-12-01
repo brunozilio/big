@@ -116,6 +116,11 @@ impl RunControl {
         self.dispatcher.send(ClientCommand::CancelRun { run: self.id })
     }
 
+    pub fn tell(&self, text: &str) -> Result<(), Error> {
+        let command = ClientCommand::TellRun { run: self.id, text: text.to_owned() };
+        self.dispatcher.call(command, |reply| matches!(reply, Reply::Done).then_some(Ok(())))
+    }
+
     pub fn steer(&self, text: &str) -> Result<(), Error> {
         self.dispatcher.send(ClientCommand::SteerRun { run: self.id, text: text.to_owned() })
     }

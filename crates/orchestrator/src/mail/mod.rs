@@ -21,7 +21,7 @@ use crate::agent::Failure;
 use crate::api::Orchestrator;
 use crate::shared::Shared;
 use declared::{Declared, FILES, fewest, files, values};
-pub use waking::{Waking, exposed};
+pub use waking::{Going, Waking, exposed};
 
 pub const RECEIVED: &str = "message.received";
 pub const SEND: &str = "items.message";

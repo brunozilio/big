@@ -92,6 +92,7 @@ pub struct LocalServices {
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
     pub mail: Option<domain::mail::HostMail>,
+    pub spoken: Option<Arc<crate::Spoken>>,
     pub(crate) shared: Option<crate::shared::Shared>,
     pub(crate) readers: crate::features::history::ReadBy,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
@@ -212,6 +213,7 @@ impl LocalServices {
             ledger: None,
             mail: None,
             readers: stores.readers,
+            spoken: stores.spoken,
             shared: stores.shared,
         }
     }
@@ -264,6 +266,7 @@ impl LocalServices {
             providers: self.providers.with_store(stores.providers).with_secrets(Arc::clone(&stores.secrets)),
             mcp_auth: self.mcp_auth.with_secrets(Arc::clone(&stores.secrets)),
             secrets: stores.secrets,
+            spoken: stores.spoken,
             ..self
         }
     }

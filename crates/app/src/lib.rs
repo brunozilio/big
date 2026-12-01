@@ -19,6 +19,7 @@ mod providers;
 mod routing;
 mod secrets;
 mod services;
+mod spoken;
 mod sessions;
 mod settings;
 mod shared;
@@ -60,6 +61,7 @@ pub mod team {
 }
 pub use shared::SESSION as SESSION_CLAIM;
 pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
+pub use spoken::Spoken;
 pub use settings::{SettingsError, SettingsStore};
 
 pub fn keeps_locals(provider: ModelProvider) -> bool {

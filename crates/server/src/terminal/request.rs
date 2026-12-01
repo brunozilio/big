@@ -127,6 +127,7 @@ pub fn admitted(shared: &Shared, person: &Principal, line: &Arc<Line>, command: 
         ClientCommand::CancelRun { .. }
         | ClientCommand::AnswerAsk { .. }
         | ClientCommand::SteerRun { .. }
+        | ClientCommand::TellRun { .. }
         | ClientCommand::ListModels
         | ClientCommand::CancelRequest { .. }
         | ClientCommand::BackgroundJobs

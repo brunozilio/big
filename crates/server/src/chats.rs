@@ -91,6 +91,7 @@ pub struct Message<'a> {
     pub session: &'a str,
     pub folder: PathBuf,
     pub text: &'a str,
+    pub marked: Option<&'a str>,
     pub model: app::Model,
     pub effort: Option<app::Effort>,
     pub agent: Option<domain::MainAgentSpec>,
@@ -231,7 +232,12 @@ impl Chats {
         if let Some(effort) = message.effort {
             session = session.effort(effort);
         }
-        let run = session.send_from(message.text, message.from.as_deref()).map_err(ApiError::failed)?;
+        let from = message.from.as_deref();
+        let run = match message.marked {
+            Some(marked) => session.send_told(message.text, marked, from),
+            None => session.send_from(message.text, from),
+        };
+        let run = run.map_err(ApiError::failed)?;
         let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown, stay: message.stay };
         self.track(started, resumed, notify)
     }
@@ -321,9 +327,9 @@ impl Chats {
     }
 
     pub fn steer(&self, session: &str, text: &str) -> ApiResult<bool> {
-        let runs = self.locked();
-        match runs.get(session) {
-            Some(going) => going.control.steer(text).map(|()| true).map_err(ApiError::failed),
+        let control = self.locked().get(session).map(|going| going.control.clone());
+        match control {
+            Some(control) => control.tell(text).map(|()| true).map_err(ApiError::failed),
             None => Ok(false),
         }
     }

@@ -5,7 +5,7 @@ use domain::{EngineEvent, PromptRequest, RunId};
 use platform::sync::Locked;
 
 use crate::api::Unsolicited;
-use crate::features::context::{Context, Finish};
+use crate::features::context::{Context, Ended, Finish};
 use crate::features::trace::export::Watch;
 use crate::services::LocalServices;
 
@@ -18,6 +18,7 @@ pub(crate) struct Ending {
     finishes: Mutex<Vec<Finish>>,
     outcome: Mutex<RunOutcome>,
     exported: Option<Watch>,
+    keeping: Option<crate::features::memory::learned::Keeping>,
     learning: Option<crate::features::memory::lesson::Learning>,
     naming: Option<crate::features::browser::Naming>,
 }
@@ -28,6 +29,9 @@ impl Ending {
             exported.observe(event);
         }
         self.outcome.locked().observe(event);
+        if let Some(keeping) = &self.keeping {
+            keeping.observe(event);
+        }
         if let Some(learning) = &self.learning {
             learning.observe(event);
         }
@@ -39,7 +43,9 @@ impl Ending {
         }
         let outcome = *self.outcome.locked();
         let finishes = std::mem::take(&mut *self.finishes.locked());
-        finishes.into_iter().filter_map(|finish| finish(&outcome)).collect()
+        let session = self.keeping.as_ref().and_then(crate::features::memory::learned::Keeping::session);
+        let ended = Ended { outcome: &outcome, session: session.as_ref() };
+        finishes.into_iter().filter_map(|finish| finish(ended)).collect()
     }
 }
 
@@ -85,8 +91,9 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
         .exporter
         .as_ref()
         .map(|exporter| exporter.watch(&request.session.cwd, request.session.resume.as_ref()));
+    let keeping = crate::features::memory::learned::Keeping::of(services, &request);
     let learning = crate::features::memory::lesson::Learning::of(services, &request);
     let naming = crate::features::browser::Naming::of(services, run, &request);
-    let ending = Ending { finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, learning, naming };
+    let ending = Ending { finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, keeping, learning, naming };
     Prepared { request, ending }
 }

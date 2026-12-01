@@ -51,6 +51,7 @@ pub struct Engine {
     history: Option<crate::history::HostHistory>,
     boards: Option<crate::tools::kept::HostBoards>,
     folders: Option<crate::tools::kept::HostFolders>,
+    spoken: Option<crate::tools::kept::HostSpoken>,
     launch: crate::tools::Launch,
     live: Arc<live::LiveSessions>,
     runtime: Result<tokio::runtime::Handle, String>,
@@ -75,6 +76,7 @@ impl Engine {
             history: None,
             boards: None,
             folders: None,
+            spoken: None,
             launch: crate::tools::Launch::default(),
             live: Arc::default(),
             runtime: task::runtime().map_err(|error| error.to_string()),
@@ -117,7 +119,29 @@ impl Engine {
     }
 }
 
+impl Engine {
+    #[must_use]
+    pub fn with_spoken(mut self, spoken: Arc<dyn crate::tools::kept::Spoken>) -> Self {
+        self.spoken = Some(crate::tools::kept::HostSpoken(spoken));
+        self
+    }
+
+    fn spoken_in(&self, request: &PromptRequest) -> Option<crate::tools::kept::HostSpoken> {
+        let talks = request.session.command.is_none() && request.session.teammate.is_none();
+        self.spoken.clone().filter(|_| talks && request.host.mail.is_some())
+    }
+}
+
 impl AgentEngine for Engine {
+    fn unheard(&self, session: &str) -> Vec<domain::said::Said> {
+        let Some(spoken) = &self.spoken else { return Vec::new() };
+        let waiting = spoken.0.waiting(session).unwrap_or_else(|error| {
+            tracing::warn!(%error, "the messages a conversation did not hear could not be read");
+            Vec::new()
+        });
+        waiting.into_iter().filter(|said| said.due.is_none()).collect()
+    }
+
     fn models(&self) -> Vec<ModelOption> {
         Vec::new()
     }
@@ -135,10 +159,15 @@ impl AgentEngine for Engine {
         workspace.services.boards.clone_from(&self.boards);
         workspace.services.folders.clone_from(&self.folders);
         workspace.services.ledger.clone_from(&request.host.ledger);
+        workspace.services.spoken = self.spoken_in(request);
         workspace.services.mail = crate::tools::mail::Mailbox::of(request);
         let control = Arc::new(
             Control::new(request.policy.permission, workspace.stop.clone()).reviewed_by(request.policy.reviewer),
         );
+        let resumed = request.session.resume.as_ref().filter(|_| !request.session.fork);
+        if let Some((spoken, session)) = workspace.services.spoken.clone().zip(resumed) {
+            control.steered().kept_by(spoken, &session.0);
+        }
         let detach = Arc::clone(&workspace.detach);
         let gate = RunGate::new(run, sink);
         let job = Job {
@@ -186,8 +215,12 @@ impl RunHandle for Handle {
         self.control.steer(text);
     }
 
+    fn tell(&mut self, text: String) -> Result<(), String> {
+        self.control.steered().tell(text)
+    }
+
     fn unsteer(&mut self) {
-        self.gate.emit(EngineEvent::Unsteered(self.control.take_steered()));
+        self.gate.emit(EngineEvent::Unsteered(self.control.steered().taken_back()));
     }
 
     fn background(&mut self) {

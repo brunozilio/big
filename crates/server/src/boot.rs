@@ -54,6 +54,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
         crate::database_runtime::counted(store.database(), apps);
     }
     let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;
+    sealed_among_servers(external, services.secrets.unkept())?;
     if external {
         brought_from_this_machine(data, &store, &services)?;
     }
@@ -62,6 +63,14 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
     }
     let services = services.with_readers(Arc::new(crate::readers::StoredReaders(Arc::clone(&store))));
     Ok(Base { store, services, redactor, objects, supply })
+}
+
+fn sealed_among_servers(shared: bool, unkept: Option<String>) -> Result<(), String> {
+    let Some(reason) = unkept.filter(|_| shared) else { return Ok(()) };
+    Err(format!(
+        "the secrets of the shared database cannot be opened: {reason}; every server needs the same key file, named by \
+         key_file in the [secrets] section of config.toml"
+    ))
 }
 
 fn brought_from_this_machine(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
@@ -122,6 +131,7 @@ pub(crate) fn for_runs(base: &Base, connectors: &Arc<Connectors>) -> app::LocalS
 }
 
 const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+const AUDIT_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn gathered(base: &Base, listening: SocketAddr, timing: crate::peers::Timing) -> Result<crate::peers::Peers, String> {
     if brand::coordination::ENABLED.trim().eq_ignore_ascii_case("true") {
@@ -205,6 +215,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let _ = tokio::time::timeout(ENDS_WITHIN, handle.stopped()).await;
     drop(handle);
     leaving.leave();
+    let _ = tokio::task::spawn_blocking(|| crate::trail::finish(AUDIT_WITHIN)).await;
     served.map_err(|error| error.to_string())
 }
 
@@ -221,6 +232,15 @@ fn confined(_data: &Path, _store: &Arc<Store>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_database_whose_secrets_cannot_be_opened_is_refused_and_a_server_of_its_own_is_not() {
+        let unkept = Some("the secrets key file /run/key cannot be read".to_owned());
+        let why = sealed_among_servers(true, unkept.clone()).expect_err("refused");
+        assert!(["[secrets]", "key_file", "config.toml"].iter().all(|key| why.contains(key)), "{why}");
+        assert_eq!(sealed_among_servers(false, unkept), Ok(()));
+        assert_eq!(sealed_among_servers(true, None), Ok(()));
+    }
 
     struct Homeless;
 

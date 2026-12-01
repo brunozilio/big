@@ -74,6 +74,53 @@ fn the_writer_keeps_the_captured_events_and_tells_what_was_dropped() {
     assert_eq!(store.verify_audit().expect("verify").broken, None);
 }
 
+fn writer_on(store: &Arc<Store>, queue: Queue) -> (Arc<Queue>, Writing) {
+    let queue = Arc::new(queue);
+    let receiver = queue.take_receiver().expect("receiver");
+    let writer = Writer {
+        store: Arc::clone(store),
+        redactor: Arc::default(),
+        queue: Arc::clone(&queue),
+        retention: None,
+        sinks: Vec::new(),
+        max_lag: None,
+    };
+    (queue, writer.start(receiver).expect("started"))
+}
+
+fn blocked(queue: &Queue, count: usize) {
+    let (_, got) = captured_with(count, || {
+        for _ in 0..count {
+            tracing::warn!(target: "audit", agent = "dev", "policy.blocked");
+        }
+    });
+    got.into_iter().for_each(|captured| queue.offer(captured));
+}
+
+#[test]
+fn what_was_captured_before_the_server_ends_is_written_before_it_ends() {
+    let store = Arc::new(Store::in_memory(0).expect("store"));
+    let (queue, writing) = writer_on(&store, Queue::new(5_000));
+    blocked(&queue, 1_000);
+    assert!(writing.finish(Duration::from_secs(20)));
+    let kept = store.audit(&AuditFilter::default(), AuditPage::After(0), 5_000).expect("kept");
+    assert_eq!(kept.len(), 1_000);
+    assert!(queue.take_receiver().is_some(), "another writer can go on");
+}
+
+#[test]
+fn a_database_that_does_not_answer_never_keeps_the_server_from_ending() {
+    let dir = tempfile::tempdir().expect("dir");
+    let store = Arc::new(Store::open(&dir.path().join("app.db"), 0).expect("store"));
+    let other = database::Database::sqlite(&dir.path().join("app.db")).expect("other");
+    other.write(|conn| conn.batch("DROP TABLE audit_trail")).expect("dropped");
+    let (queue, writing) = writer_on(&store, Queue::new(10));
+    blocked(&queue, 1);
+    let began = std::time::Instant::now();
+    assert!(!writing.finish(Duration::from_millis(300)));
+    assert!(began.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn the_settings_keep_the_trail_unless_a_retention_is_declared() {
     let kept = Settings::read("", "a b,c", "x", "");

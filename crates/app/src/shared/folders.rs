@@ -50,6 +50,7 @@ impl AgentFolders for DbFolders {
             agent: agent.to_owned(),
             dir,
             known: Mutex::default(),
+            left: Mutex::default(),
         });
         folder.filled()?;
         saved_now_and_then(Arc::downgrade(&folder));
@@ -69,6 +70,7 @@ struct Folder {
     agent: String,
     dir: PathBuf,
     known: Mutex<BTreeMap<String, Known>>,
+    left: Mutex<BTreeSet<String>>,
 }
 
 fn saved_now_and_then(folder: Weak<Folder>) {
@@ -104,29 +106,54 @@ fn merged(base: &[u8], theirs: &[u8], ours: &[u8]) -> Vec<u8> {
     text.into_bytes()
 }
 
-pub(crate) fn files_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut found = BTreeMap::new();
+fn paths_in(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let listed = std::fs::read_dir(&folder).inspect_err(|error| {
+            tracing::warn!(%error, path = %folder.display(), "a folder of an agent's memory could not be read");
+        });
+        for entry in listed.into_iter().flatten().flatten() {
             let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
-                folders.push(entry.path());
-                continue;
-            }
-            let small = entry.metadata().is_ok_and(|meta| meta.len() <= FILE_AT_MOST);
             let path = entry.path();
-            let name = path.strip_prefix(dir).ok().and_then(Path::to_str).map(str::to_owned);
-            let Some(name) = name.filter(|_| kind.is_file() && small && found.len() < FILES_AT_MOST) else {
-                tracing::warn!(path = %path.display(), "a file of an agent's memory was not kept");
-                continue;
-            };
-            if let Ok(body) = std::fs::read(&path) {
-                found.insert(name, body);
+            if kind.is_dir() {
+                folders.push(path);
+            } else if let Some(name) = path.strip_prefix(dir).ok().and_then(Path::to_str) {
+                found.push((name.to_owned(), path.clone()));
             }
         }
     }
+    found.sort();
     found
+}
+
+fn small(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= FILE_AT_MOST)
+}
+
+pub(crate) struct Found {
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub left: BTreeSet<String>,
+}
+
+pub(crate) fn files_in(dir: &Path, first: impl Fn(&str) -> bool) -> Found {
+    let (known, new): (Vec<_>, Vec<_>) = paths_in(dir).into_iter().partition(|(name, _)| first(name));
+    let mut found = Found { files: BTreeMap::new(), left: BTreeSet::new() };
+    for (name, path) in known.into_iter().chain(new) {
+        let fits = found.files.len() < FILES_AT_MOST && small(&path);
+        match fits.then(|| std::fs::read(&path)) {
+            Some(Ok(body)) => drop(found.files.insert(name, body)),
+            Some(Err(_)) | None => drop(found.left.insert(name)),
+        }
+    }
+    found
+}
+
+fn absent(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.is_dir(),
+        Err(error) => matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
+    }
 }
 
 impl Folder {
@@ -156,19 +183,35 @@ impl Folder {
         platform::private_file::replace(&file, body).map_err(|error| error.to_string())
     }
 
+    fn told(&self, left: &BTreeSet<String>) {
+        let mut before = self.left.locked();
+        for path in left.difference(&before) {
+            tracing::warn!(
+                agent = self.agent,
+                path,
+                "a file of an agent's memory is too big, too many or unreadable; what was kept of it stays as it was"
+            );
+        }
+        before.clone_from(left);
+    }
+
     fn saved(&self) {
         if !self.dir.is_dir() {
             return;
         }
-        let here = files_in(&self.dir);
         let mut known = self.known.locked();
-        let gone: Vec<String> = known.keys().filter(|path| !here.contains_key(*path)).cloned().collect();
+        let Found { files, left } = files_in(&self.dir, |path| known.contains_key(path));
+        self.told(&left);
+        let gone: Vec<String> = known.keys().filter(|path| absent(&self.dir.join(path))).cloned().collect();
+        if !self.dir.is_dir() {
+            return;
+        }
         for path in gone {
             if self.forgotten(&path, known.get(&path)) {
                 known.remove(&path);
             }
         }
-        for (path, body) in here {
+        for (path, body) in files {
             if known.get(&path).is_some_and(|kept| kept.body == body) {
                 continue;
             }
@@ -305,6 +348,45 @@ mod tests {
         assert_eq!(read(&one.open("ana", "reviewer").expect("c"), "MEMORY.md"), "base\nfrom a\nfrom b\n");
     }
 
+    #[cfg(unix)]
+    fn a_file_that_is_there_but_could_not_be_kept_stays_as_it_was_kept(place: &Place) {
+        use std::os::unix::fs::PermissionsExt;
+        let folders = folders(place);
+        let folder = folders.open("ana", "reviewer").expect("opened");
+        let dir = folder.dir().to_path_buf();
+        std::fs::create_dir(dir.join("shut")).expect("dir");
+        for name in ["big.md", "unreadable.md", "shut/inside.md", "gone.md"] {
+            std::fs::write(dir.join(name), format!("first of {name}")).expect("write");
+        }
+        drop(folder);
+
+        let folder = folders.open("ana", "reviewer").expect("opened");
+        let dir = folder.dir().to_path_buf();
+        std::fs::write(dir.join("big.md"), "x".repeat(usize::try_from(FILE_AT_MOST).expect("size") + 1)).expect("write");
+        std::fs::remove_file(dir.join("gone.md")).expect("removed");
+        for (name, mode) in [("unreadable.md", 0o000), ("shut", 0o000)] {
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(mode)).expect("mode");
+        }
+        for at in 0..FILES_AT_MOST {
+            std::fs::write(dir.join(format!("a{at}.md")), "new").expect("write");
+        }
+        drop(folder);
+
+        let again = folders.open("ana", "reviewer").expect("opened");
+        for name in ["big.md", "unreadable.md", "shut/inside.md"] {
+            assert_eq!(read(&again, name), format!("first of {name}"));
+        }
+        assert!(!again.dir().join("gone.md").exists(), "a file that is gone is forgotten");
+        let _ = std::fs::set_permissions(dir.join("shut"), std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn not_kept_is_not_gone() {
+        a_file_that_is_there_but_could_not_be_kept_stays_as_it_was_kept(&Place::file());
+    }
+
     #[test]
     fn learned() {
         what_an_agent_learns_is_read_on_another_server_by_the_same_person(&Place::file());
@@ -320,6 +402,9 @@ mod tests {
         assert!(plain("MEMORY.md") && plain("a/b.md"));
         assert!(!plain("../x") && !plain("/etc/x") && !plain("") && !plain("a/../b"));
     }
+
+    #[cfg(unix)]
+    on_postgres!(not_kept_is_not_gone_on_postgres => a_file_that_is_there_but_could_not_be_kept_stays_as_it_was_kept);
 
     on_postgres!(
         learned_on_postgres => what_an_agent_learns_is_read_on_another_server_by_the_same_person,

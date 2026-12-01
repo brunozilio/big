@@ -11,6 +11,7 @@ use platform::Stop;
 use platform::sync::Locked;
 
 use crate::model::CancellationToken;
+use crate::steered::{Heard, Steered};
 
 use domain::permission::Remembered;
 
@@ -38,7 +39,7 @@ pub struct Control {
     reviewer: Reviewer,
     remembered: Mutex<Remembered>,
     asks: Asks,
-    steered: Arc<Mutex<Vec<String>>>,
+    steered: Arc<Steered>,
     spawned: AtomicUsize,
     children: Mutex<Vec<Weak<Control>>>,
 }
@@ -82,7 +83,7 @@ impl Control {
         &self,
         ceiling: Option<PermissionMode>,
         no_prompts: bool,
-        steered: Arc<Mutex<Vec<String>>>,
+        steered: Arc<Steered>,
     ) -> Arc<Self> {
         let mut children = self.children.locked();
         let child = Arc::new(Self {
@@ -158,11 +159,15 @@ impl Control {
     }
 
     pub fn steer(&self, text: String) {
-        self.steered.locked().push(text);
+        self.steered.pass(text);
     }
 
-    pub fn take_steered(&self) -> Vec<String> {
-        std::mem::take(&mut *self.steered.locked())
+    pub fn steered(&self) -> &Steered {
+        &self.steered
+    }
+
+    pub fn take_steered(&self) -> Vec<Heard> {
+        if self.is_stopped() { Vec::new() } else { self.steered.take() }
     }
 
     pub fn open(&self, id: AskId) -> Awaited {
@@ -325,7 +330,7 @@ mod child_policy_tests {
         let sub_agent = run.child();
         handle.steer("also the tests".into());
         assert!(sub_agent.take_steered().is_empty());
-        assert_eq!(run.take_steered(), ["also the tests"]);
+        assert_eq!(run.take_steered(), [Heard::Passing("also the tests".into())]);
         assert!(handle.take_steered().is_empty());
 
         let id = AskId("a".into());

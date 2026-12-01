@@ -47,7 +47,6 @@ pub struct Shared {
     pub watched: crate::watched::Watched,
     pub flows: Flows,
     pub followed: Mutex<HashMap<String, Followed>>,
-    pub answered: Mutex<HashMap<String, Vec<Value>>>,
     pub nudge: mpsc::UnboundedSender<String>,
     pub port: u16,
     pub relayed: Mutex<std::collections::HashSet<u16>>,

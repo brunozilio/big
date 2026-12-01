@@ -5,7 +5,7 @@ mod queue;
 mod versioned;
 mod writer;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use domain::redact::Redactor;
@@ -16,7 +16,7 @@ use tracing_subscriber::registry::LookupSpan;
 
 pub use capture::{Capture, Captured, TARGET};
 pub use queue::Queue;
-pub use writer::Writer;
+pub use writer::{Writer, Writing};
 
 const DAY: u64 = 24 * 3600;
 
@@ -89,10 +89,17 @@ pub fn attach(store: Arc<Store>, redactor: Arc<Redactor>) {
     let queue = Arc::clone(queue());
     let Some(receiver) = queue.take_receiver() else { return };
     let writer = Writer { store, redactor, queue, retention: settings().retention, sinks: settings().sinks.clone(), max_lag: settings().max_lag };
-    let started = std::thread::Builder::new().name("audit-trail".to_owned()).spawn(move || writer.run(&receiver));
-    if let Err(error) = started {
-        tracing::warn!(%error, "the audit trail writer did not start");
+    match writer.start(receiver) {
+        Ok(writing) => *WRITING.lock().unwrap_or_else(PoisonError::into_inner) = Some(writing),
+        Err(error) => tracing::warn!(%error, "the audit trail writer did not start"),
     }
+}
+
+static WRITING: Mutex<Option<Writing>> = Mutex::new(None);
+
+pub fn finish(within: Duration) -> bool {
+    let writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner).take();
+    writing.is_none_or(|writing| writing.finish(within))
 }
 
 pub fn deliver(store: &Arc<Store>, connectors: &Arc<connectors::Connectors>) -> Result<(), String> {

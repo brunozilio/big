@@ -61,7 +61,7 @@ async fn database(ctx: &Ctx) -> bool {
 
 async fn storage(ctx: &Ctx) -> bool {
     if !ctx.backend.objects.shared() {
-        return true;
+        return !ctx.backend.store.shared();
     }
     if let Some(fine) = known(&ctx.ready.storage, |fine| if fine { STORAGE_EVERY } else { STORAGE_AGAIN }) {
         return fine;
@@ -80,8 +80,9 @@ fn known_here(ctx: &Ctx, headers: &HeaderMap, database: bool) -> bool {
 async fn checks(ctx: &Ctx) -> (bool, Value) {
     let (database, storage) = tokio::join!(database(ctx), storage(ctx));
     let (content, draining) = (connectors::content_installed(), ctx.drain.began());
-    let ready = database && storage && content && !draining;
-    let told = json!({ "ready": ready, "database": database, "storage": storage, "content": content, "content_behind": crate::supply::behind().is_some(), "draining": draining });
+    let secrets = !ctx.backend.store.shared() || ctx.backend.client.keeps_secrets();
+    let ready = database && storage && content && secrets && !draining;
+    let told = json!({ "ready": ready, "database": database, "storage": storage, "secrets": secrets, "content": content, "content_behind": crate::supply::behind().is_some(), "draining": draining });
     (ready, told)
 }
 

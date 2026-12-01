@@ -80,7 +80,9 @@ fn title_of(row: &Row, shown: &Shown) -> String {
 
 fn with_answered(shared: &Shared, session: &str, mut events: Vec<Value>) -> ApiResult<Vec<Value>> {
     let mut answered = shared.backend.orchestrator.answered(session)?;
-    answered.extend(held(&shared.answered).get(session).cloned().unwrap_or_default());
+    if let Some(spoken) = shared.backend.client.spoken() {
+        answered.extend(spoken.answered(session).map_err(ApiError::failed)?);
+    }
     session_view::merge_answered(&mut events, answered);
     Ok(events)
 }
@@ -301,16 +303,17 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
     if let Some(post) = shared.backend.orchestrator.post() {
         post.heard_from_person(session);
     }
-    if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
+    if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text).map_err(ApiError::failed)? {
         return Ok(());
     }
     let model = chosen_model(shared, body["model"].as_str())?;
     let effort = crate::models::tuning(body)?;
-    turn(ctx, session, Turn { text: &text, model, effort, from: None })
+    turn(ctx, session, Turn { text: &text, marked: None, model, effort, from: None })
 }
 
 pub(crate) struct Turn<'a> {
     pub text: &'a str,
+    pub marked: Option<&'a str>,
     pub model: app::Model,
     pub effort: Option<app::Effort>,
     pub from: Option<String>,
@@ -318,7 +321,7 @@ pub(crate) struct Turn<'a> {
 
 pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let shared = ctx.as_ref();
-    let Turn { text, model, effort, from } = asked;
+    let Turn { text, marked, model, effort, from } = asked;
     if let Some(together) = shared.backend.peers.together()
         && let crate::peers::At::There(_) = together.settled(session)?
     {
@@ -349,7 +352,7 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let stay = staying(shared, &folder, mine)?;
     let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
     let message = Message {
-        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
+        session, folder, text, marked, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
     };
     shared.chats.send(&shared.backend.client, message, notify)
 }
@@ -385,6 +388,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         session,
         folder: row.folder,
         text: &text,
+        marked: None,
         model,
         effort: None,
         agent,
@@ -452,7 +456,11 @@ pub(crate) fn answer_now(shared: &Shared, session: &str, event: &str, response: 
         Some(_) => shared.backend.orchestrator.answer_ask_with(&ask.id, &decision, resolved.clone())?,
         None => {
             shared.chats.answer(session, event, decision)?;
-            held(&shared.answered).entry(session.to_owned()).or_default().push(resolved.clone());
+            if let Some(spoken) = shared.backend.client.spoken()
+                && let Err(error) = spoken.keep_answer(session, event, &resolved)
+            {
+                tracing::warn!(%error, session, "an answer is not kept to be shown later");
+            }
         }
     }
     shared.live.session_event(session, resolved);
@@ -473,8 +481,15 @@ pub async fn respond(State(ctx): State<Ctx>, Path(id): Path<String>, Json(body):
 }
 
 pub async fn stop(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult<Response> {
-    let id = valid(&id)?;
-    if ctx.chats.stop(id)? {
+    let id = valid(&id)?.to_owned();
+    let shared = Arc::clone(&ctx);
+    let stopped = blocking(move || {
+        if let Some(spoken) = shared.backend.client.spoken().filter(|_| shared.chats.running(&id)) {
+            spoken.rests(&id).map_err(ApiError::failed)?;
+        }
+        shared.chats.stop(&id)
+    });
+    if stopped.await? {
         return Ok(done());
     }
     Err(ApiError::busy(said(

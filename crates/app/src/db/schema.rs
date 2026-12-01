@@ -139,8 +139,39 @@ CREATE TABLE imported_files (
 );
 ";
 
+const SAID_AND_LEARNED: &str = "
+CREATE TABLE session_said (
+    id TEXT PRIMARY KEY NOT NULL,
+    session TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    wakeup INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL,
+    due INTEGER NOT NULL DEFAULT 0,
+    wakes INTEGER NOT NULL DEFAULT 1,
+    tried INTEGER NOT NULL DEFAULT 0,
+    again INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+);
+CREATE INDEX session_said_by_session ON session_said (session, seq);
+
+CREATE TABLE session_answers (
+    session TEXT NOT NULL,
+    id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (session, id)
+);
+
+CREATE TABLE learned_edits (
+    session TEXT PRIMARY KEY NOT NULL,
+    edits TEXT NOT NULL,
+    reads TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+";
+
 pub(super) const MIGRATIONS: &[&str] =
-    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE];
+    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE, SAID_AND_LEARNED];
 
 #[cfg(test)]
 mod tests {
@@ -148,7 +179,7 @@ mod tests {
 
     const PUBLISHED: &[u64] = &[
         0x3952_518d_4f81_a884, 0x0f5b_9087_3602_8deb, 0xfe2c_403d_c259_e9fd, 0xc7c2_aca4_fed1_220d,
-        0x6a9d_b803_3051_24a6,
+        0x6a9d_b803_3051_24a6, 0x5ab2_cffa_5b99_7020,
     ];
 
     #[test]

@@ -22,6 +22,7 @@ pub const SOON: Duration = Duration::from_secs(30);
 pub struct Place {
     url: String,
     schema: String,
+    storage: objects::testing::Place,
 }
 
 fn run(url: &str, sql: &str) {
@@ -34,7 +35,7 @@ impl Place {
         let url = platform::environment::var("DATABASE_TEST_URL").filter(|url| !url.is_empty())?;
         let schema = format!("s_{}", uuid::Uuid::new_v4().simple());
         run(&url, &format!("CREATE SCHEMA {schema}"));
-        Some(Place { url, schema })
+        Some(Place { url, schema, storage: objects::testing::Place::start() })
     }
 
     pub fn database(&self, scope: &str) -> Database {
@@ -63,11 +64,12 @@ pub struct Asked {
     pub delay: Duration,
     pub reachable: bool,
     pub lease: Duration,
+    pub own_disk: bool,
 }
 
 impl Default for Asked {
     fn default() -> Self {
-        Asked { script: support::script(), delay: Duration::ZERO, reachable: true, lease: Duration::from_secs(4) }
+        Asked { script: support::script(), delay: Duration::ZERO, reachable: true, lease: Duration::from_secs(4), own_disk: false }
     }
 }
 
@@ -142,7 +144,11 @@ async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) 
     let builtin: orchestrator::Builtin = Arc::new(content::builtin_text);
     let listed = content::builtin_files("").into_iter().map(|(path, _)| path.to_owned()).collect();
     let resources = orchestrator::Resources::new(Some(repo.join(brand::DIR)), None, builtin).listing(listed);
-    let objects = server::storage::guarded(objects::Objects::folder(&data), &store);
+    let objects = match asked.own_disk {
+        true => objects::Objects::folder(&data),
+        false => objects::Objects::remote(&data, place.storage.remote("")),
+    };
+    let objects = server::storage::guarded(objects, &store);
     let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
         .with_objects(objects.clone())
         .with_resources(resources)
