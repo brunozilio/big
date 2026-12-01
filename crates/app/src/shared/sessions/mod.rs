@@ -216,7 +216,7 @@ impl DbSessions {
     }
 
     fn held(&self, named: &Named) -> Result<agent_engine::sessions::Hold, String> {
-        let held = self.claims.take(&claim_of(&named.session)).map_err(failed)?;
+        let held = self.claims.left(&claim_of(&named.session)).map_err(failed)?;
         let held = held.ok_or_else(|| ANSWERING_ELSEWHERE.to_owned())?;
         self.holding.locked().insert(named.session.clone(), held.claim.clone());
         self.persisted.locked().remove(&named.session);

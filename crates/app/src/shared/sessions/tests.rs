@@ -110,6 +110,33 @@ fn a_hold_that_is_renewed_outlives_its_term(place: &Place) {
     assert!(two.hold(&cwd(), &id).is_ok());
 }
 
+fn a_hold_of_a_server_that_died_is_taken_when_its_presence_lapses(place: &Place) {
+    let shared = Shared::on(place.open(), Path::new(DATA));
+    let (one, two) = (DbSessions::on(&shared), server(place, DATA));
+    let id = id();
+    let held = one.hold(&cwd(), &id).expect("held");
+    one.save_for(&cwd(), &id, &said(&["a"])).expect("saved");
+    let present = || Claim::serving(shared.db.database(), shared.claims.server(), 1_500).expect("present");
+    present();
+    let alive = std::sync::atomic::AtomicBool::new(true);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while alive.load(Ordering::SeqCst) {
+                present();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let refused = two.hold(&cwd(), &id).map(|_| ());
+        assert_eq!(refused, Err(ANSWERING_ELSEWHERE.to_owned()), "a server that stands keeps its conversation");
+        alive.store(false, Ordering::SeqCst);
+    });
+    let since = Instant::now();
+    let taken = two.hold(&cwd(), &id).expect("taken");
+    assert!(since.elapsed() < Duration::from_secs(10), "long before the claim itself lapses");
+    assert!(one.save_for(&cwd(), &id, &said(&["a", "late"])).is_err(), "what is left of the other is refused");
+    drop((taken, held));
+}
+
 fn a_hold_another_server_took_or_that_lapsed_is_told_once(place: &Place) {
     let mut shared = Shared::on(place.open(), Path::new(DATA));
     shared.claims = Claims::lasting(shared.db.clone(), 2_000, Duration::from_millis(100));
@@ -345,6 +372,7 @@ on_both!(
     fencing, fencing_on_postgres => one_answer_at_a_time_across_servers_and_a_lapsed_holder_writes_nothing,
     renewed, renewed_on_postgres => a_hold_that_is_renewed_outlives_its_term,
     loss_told, loss_told_on_postgres => a_hold_another_server_took_or_that_lapsed_is_told_once,
+    died, died_on_postgres => a_hold_of_a_server_that_died_is_taken_when_its_presence_lapses,
     lapse_told, lapse_told_on_postgres => a_hold_that_cannot_be_renewed_is_told_before_it_lapses,
     held_from_the_first_run, held_from_the_first_run_on_postgres => a_new_session_is_held_from_its_first_run,
     double_hold, double_hold_on_postgres => two_servers_asking_at_once_get_one_hold,

@@ -58,7 +58,8 @@ fn forgotten(together: &Together) {
     let claims = CLAIMED.iter().try_for_each(|prefix| {
         Claim::forget(together.store.database(), prefix, FORGOTTEN_MS).map(drop).map_err(|error| error.to_string())
     });
-    if let Err(error) = rows.and(claims) {
+    let servers = Claim::forget_servers(together.store.database(), FORGOTTEN_MS).map(drop).map_err(|error| error.to_string());
+    if let Err(error) = rows.and(claims).and(servers) {
         tracing::warn!(%error, "what lapsed was not cleared");
     }
 }

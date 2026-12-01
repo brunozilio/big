@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_engine::sessions::Loss;
-use database::Claim;
+use database::{Behind, Claim};
 use platform::sync::Locked;
 
 use crate::db::Db;
@@ -92,6 +92,30 @@ impl Claims {
         inner.held.locked().insert(id, Standing { claim: claim.clone(), since: asked, loss: loss.clone() });
         self.renewing()?;
         Ok(Some(Held { claim, loss, id, claims: self.clone() }))
+    }
+
+    pub(crate) fn left(&self, name: &str) -> Result<Option<Held>, String> {
+        let mut known = None;
+        loop {
+            if let Some(held) = self.take(name)? {
+                return Ok(Some(held));
+            }
+            let behind = self.0.db.write(|conn| Claim::behind(conn, name)).map_err(|error| error.to_string())?;
+            match behind {
+                Behind::Freed => continue,
+                Behind::Unknown => return Ok(None),
+                Behind::Serving(until) if known.is_some_and(|before| until > before) => return Ok(None),
+                Behind::Serving(until) => known = Some(until),
+            }
+            if self.ours(name) {
+                return Ok(None);
+            }
+            platform::runtime::off_worker(|| std::thread::sleep(ASKED_AGAIN));
+        }
+    }
+
+    fn ours(&self, name: &str) -> bool {
+        self.0.held.locked().values().any(|held| held.claim.name == name)
     }
 
     pub(crate) fn within(&self, name: &str, wait: Duration) -> Result<Option<Held>, String> {

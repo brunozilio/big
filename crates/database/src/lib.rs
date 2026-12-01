@@ -12,7 +12,7 @@ mod wire;
 
 use std::path::Path;
 
-pub use claim::{Claim, Held, now_ms};
+pub use claim::{Behind, Claim, Held, now_ms};
 pub use copy::{Copied, copy_into};
 pub use limits::Limits;
 pub use listen::{Heard, Listener, tell};

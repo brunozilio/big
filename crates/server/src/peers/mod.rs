@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, Method};
+use database::Claim;
 use domain::principal::Principal;
 use serde_json::{Value, json};
 use store::{ServerRow, Store};
@@ -218,6 +219,8 @@ impl Together {
         let leaving = self.leaving.load(Ordering::SeqCst);
         let body = json!({ "address": address, "node": self.store.node(), "leaving": leaving }).to_string();
         let row = ServerRow { id: self.id.clone(), holder: self.id.clone(), body };
+        let serving = Claim::serving(self.store.database(), &self.id, self.timing.lease_ms());
+        serving.map_err(|error| error.to_string())?;
         self.store.put_server_row(SERVER, &row, self.timing.lease_ms()).map_err(|error| error.to_string())
     }
 
