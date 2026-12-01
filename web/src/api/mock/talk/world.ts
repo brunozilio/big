@@ -25,6 +25,11 @@ const wanted = (said: string): string[] => {
   return CLEAR.test(said) && CODE.test(said) ? [said] : []
 }
 
+const asking = ({ messages }: Held): boolean =>
+  messages.some((one) => one.blocks.some((block) => (block.type === 'choice' && block.answer === null) || (block.type === 'turn' && block.events.some((event) => (event.type === 'permission' && event.resolution === 'pending') || (event.type === 'ask' && !event.answers)))))
+
+const answering = ({ messages }: Held): boolean => messages.some((one) => one.blocks.some((block) => block.type === 'turn' && block.live))
+
 export class TalkWorld {
   private held: Held[] = seeded()
   private signs = new Map<string, string>()
@@ -179,18 +184,17 @@ export class TalkWorld {
     this.sync()
     const all = this.held.map((one) => one.conversation)
     const items = this.host.items()
-    const ids = (fits: (one: Conversation) => boolean) => all.filter(fits).map((one) => one.id)
-    const inGroup = (group: Item['group']) => ids((one) => one.items.some((id) => items.find((item) => item.id === id)?.group === group))
-    const origins = [...new Set(all.flatMap((one) => (one.origin?.name ? [one.origin.name] : [])))]
+    const status = (one: Conversation): Item['group'] | 'talk' => {
+      const groups = one.items.flatMap((id) => items.find((item) => item.id === id)?.group ?? [])
+      if (groups.includes('you') || asking(this.find(one.id))) return 'you'
+      if (groups.includes('running') || answering(this.find(one.id))) return 'running'
+      return one.task ? 'delivered' : 'talk'
+    }
+    const placed = new Map(all.map((one) => [one.id, status(one)]))
+    const section = (key: Item['group'] | 'talk', label: string, glyph: string) => ({ key, label, glyph, conversations: all.filter((one) => placed.get(one.id) === key).map((one) => one.id) })
     return {
       conversations: all,
-      filters: [
-        { key: 'you', label: say('talkYou'), conversations: inGroup('you') },
-        { key: 'running', label: say('talkRunning'), conversations: inGroup('running') },
-        { key: 'agents', label: say('talkAgents'), conversations: ids((one) => !one.group && !one.task) },
-        { key: 'groups', label: say('talkGroups'), conversations: ids((one) => one.group) },
-        ...origins.map((name) => ({ key: `origin-${name}`, label: name, conversations: ids((one) => one.origin?.name === name) })),
-      ],
+      sections: [section('you', say('talkYou'), 'in_review'), section('running', say('talkRunning'), 'in_progress'), section('talk', say('talkTalks'), 'todo'), section('delivered', say('talkDelivered'), 'done')],
     }
   }
 

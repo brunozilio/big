@@ -1,10 +1,7 @@
-import type { Conversation, Inbox, Item, TalkBlock } from '@/api/contract'
+import type { Conversation, Inbox, InboxSection, Item, TalkBlock } from '@/api/contract'
 import { fold } from '@/app/palette'
 
-export const ALL = 'all'
-
 export interface View {
-  filter: string
   query: string
   archived: boolean
 }
@@ -13,15 +10,42 @@ export function ownItem(conversation: Conversation, items: Item[]): Item | undef
   return conversation.task ? items.find((one) => one.id === conversation.task) : undefined
 }
 
-export function shown(inbox: Inbox, { filter, query, archived }: View): Conversation[] {
-  const chosen = inbox.filters.find((one) => one.key === filter)
+export function shown(inbox: Inbox, { query, archived }: View): Conversation[] {
   const words = fold(query).split(/\s+/).filter(Boolean)
   return inbox.conversations.filter((one) => {
     if (one.archived !== archived) return false
-    if (chosen && !chosen.conversations.includes(one.id)) return false
     const text = fold([one.title, one.origin?.key, ...one.members.map((m) => m.contact.name)].filter(Boolean).join(' '))
     return words.every((word) => text.includes(word))
   })
+}
+
+export interface Grouped {
+  section: InboxSection
+  rows: Conversation[]
+}
+
+export function grouped(inbox: Inbox, view: View): Grouped[] {
+  const rows = shown(inbox, view)
+  return inbox.sections.map((section) => ({ section, rows: rows.filter((one) => section.conversations.includes(one.id)) })).filter((one) => one.rows.length > 0)
+}
+
+const CLOSED = 'talk.closed'
+
+export function closedSections(): string[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(CLOSED) ?? '[]')
+    return Array.isArray(found) ? found.filter((one): one is string => typeof one === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function keepClosed(closed: string[]) {
+  try {
+    localStorage.setItem(CLOSED, JSON.stringify(closed))
+  } catch {
+    return
+  }
 }
 
 export function preview(blocks: TalkBlock[]): string {

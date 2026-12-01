@@ -1086,15 +1086,16 @@ export interface Conversation {
   updatedAt: Iso
 }
 
-export interface InboxFilter {
+export interface InboxSection {
   key: string
   label: string
+  glyph: string
   conversations: string[]
 }
 
 export interface Inbox {
   conversations: Conversation[]
-  filters: InboxFilter[]
+  sections: InboxSection[]
 }
 
 export interface Thread {

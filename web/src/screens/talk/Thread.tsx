@@ -69,7 +69,7 @@ function MessageRow({ message, author, same, group, last, task, names, onConnect
   )
 }
 
-function usePinned(count: number, sign: unknown, id: string) {
+function usePinned(count: number, sign: unknown, id: string, ready: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -80,7 +80,7 @@ function usePinned(count: number, sign: unknown, id: string) {
   useLayoutEffect(() => {
     pinned.current = true
     end()
-  }, [id])
+  }, [id, ready])
   useEffect(end, [count, sign])
   useEffect(() => {
     const el = content.current
@@ -88,7 +88,7 @@ function usePinned(count: number, sign: unknown, id: string) {
     const observer = new ResizeObserver(end)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [ready])
   const onScroll = () => {
     const el = scroller.current
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR
@@ -156,7 +156,7 @@ export function Thread({ id, onConnect }: { id: string; onConnect: (provider: st
   const { data, error } = useThread(id)
   const all = useMentionables()
   const unread = useStore((s) => s.inbox?.conversations.find((one) => one.id === id)?.unread ?? 0)
-  const pin = usePinned(data?.messages.length ?? 0, data?.messages[data.messages.length - 1], id)
+  const pin = usePinned(data?.messages.length ?? 0, data?.messages[data.messages.length - 1], id, !!data)
   useEffect(() => {
     if (unread > 0) void api().readConversation(id).catch(() => undefined)
   }, [id, unread])

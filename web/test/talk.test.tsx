@@ -6,7 +6,7 @@ import { isLiveEvent } from '../src/api/guards'
 import { mockApi } from '../src/api/mock'
 import { boot } from '../src/api/store'
 import { mentionsIn, piecesOf } from '../src/chat/mentions'
-import { ALL, shown } from '../src/screens/talk/inbox'
+import { grouped, shown } from '../src/screens/talk/inbox'
 import { Talk, type TalkRoute } from '../src/screens/talk/Talk'
 import { TooltipProvider } from '../src/ui/overlay'
 
@@ -51,9 +51,42 @@ describe('conversas', () => {
     fireEvent.click(view.getByRole('button', { name: /Checkout com Pix.*APP-226/ }))
     expect(went[0]).toBe('g-launch')
     expect(went[1]).toMatch(/^item \d+$/)
-    fireEvent.click(view.getByRole('tab', { name: 'Grupos' }))
-    expect(view.queryByRole('button', { name: /Checkout com Pix/ })).toBeNull()
+    const sections = [...view.container.querySelectorAll('section')].map((one) => one.getAttribute('aria-label'))
+    expect(sections).toEqual(['Com você', 'Em andamento', 'Conversas', 'Entregue'])
+    fireEvent.click(view.getByRole('button', { name: /^Com você/ }))
+    expect(view.getByRole('button', { name: /^Com você/ }).getAttribute('aria-expanded')).toBe('false')
+    expect(localStorage.getItem('talk.closed')).toBe('["you"]')
+    localStorage.removeItem('talk.closed')
     expect(reached).toEqual([])
+  })
+
+  test('cada conversa fica em uma seção só, pelo que ela espera', async () => {
+    const api = await started()
+    const inbox = await api.inbox()
+    const groups = grouped(inbox, { query: '', archived: false })
+    const ids = groups.flatMap((one) => one.rows.map((row) => row.id))
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.length).toBe(inbox.conversations.filter((one) => !one.archived).length)
+    expect(groups.find((one) => one.section.key === 'you')?.rows.map((one) => one.id)).toContain('c-reno')
+    expect(groups.find((one) => one.section.key === 'talk')?.rows.map((one) => one.id)).toContain('g-close')
+  })
+
+  test('a largura da lista muda pelo separador, respeita os limites e fica guardada', async () => {
+    await started()
+    localStorage.removeItem('talk.width')
+    const view = shownAt({})
+    const bar = view.getByRole('separator', { name: 'Largura da lista' })
+    fireEvent.pointerDown(bar, { button: 0, clientX: 340, pointerId: 1 })
+    fireEvent.pointerMove(bar, { clientX: 440, pointerId: 1 })
+    fireEvent.pointerUp(bar, { clientX: 440, pointerId: 1 })
+    expect(bar.getAttribute('aria-valuenow')).toBe('440')
+    expect(localStorage.getItem('talk.width')).toBe('440')
+    fireEvent.keyDown(bar, { key: 'End' })
+    fireEvent.keyDown(bar, { key: 'ArrowRight' })
+    expect(bar.getAttribute('aria-valuenow')).toBe('620')
+    fireEvent.doubleClick(bar)
+    expect(bar.getAttribute('aria-valuenow')).toBe('340')
+    localStorage.removeItem('talk.width')
   })
 
   test('a conversa mostra as mensagens, e a escolha respondida fica marcada', async () => {
@@ -105,7 +138,7 @@ describe('conversas', () => {
     const api = await started()
     expect((await api.changeConversation('c-nilo', { archived: true })).archived).toBe(true)
     const inbox = await api.inbox()
-    expect(shown(inbox, { filter: ALL, query: '', archived: true }).some((one) => one.id === 'c-nilo')).toBe(true)
+    expect(shown(inbox, { query: '', archived: true }).some((one) => one.id === 'c-nilo')).toBe(true)
     const open = (await api.items()).find((one) => one.group !== 'delivered')
     const own = inbox.conversations.find((one) => one.task === open?.id)
     await expect(api.changeConversation(own?.id ?? '', { archived: true })).rejects.toThrow()

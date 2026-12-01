@@ -68,6 +68,7 @@ function upsertEvent(session: Session, event: SessionEvent): Session {
 export function applyLive(e: LiveEvent) {
   switch (e.type) {
     case 'item':
+      if (moved(e.item)) refreshInbox()
       set((s) => ({ items: upsertItem(s.items, e.item) }))
       return
     case 'item.removed':
@@ -129,16 +130,24 @@ function applyMessage(message: ConversationMessage) {
   })
 }
 
+function moved(item: Item): boolean {
+  const before = state.items.find((one) => one.id === item.id)
+  return !before || before.group !== item.group || before.archivedAt !== item.archivedAt
+}
+
 const INBOX_SETTLE_MS = 300
-let inboxTimer: ReturnType<typeof setTimeout> | undefined
+let inboxTimer: ReturnType<typeof setTimeout> | null = null
 
 export function refreshInbox() {
-  clearTimeout(inboxTimer)
-  inboxTimer = setTimeout(() => void loadInbox(), INBOX_SETTLE_MS)
+  if (inboxTimer || !state.inbox) return
+  inboxTimer = setTimeout(() => {
+    inboxTimer = null
+    void loadInbox()
+  }, INBOX_SETTLE_MS)
 }
 
 async function loadInbox() {
-  const inbox = await api().inbox().catch(() => null)
+  const inbox = await Promise.resolve().then(() => api().inbox()).catch(() => null)
   if (inbox) set({ inbox: { ...inbox, conversations: [...inbox.conversations].sort(newest) } })
 }
 

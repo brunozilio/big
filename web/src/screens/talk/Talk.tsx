@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type CSSProperties } from 'react'
 import type { Conversation, Item } from '@/api/contract'
 import { useStore } from '@/api/store'
 import { useT } from '@/i18n'
@@ -11,6 +11,7 @@ import { conversationOfItem, ownItem } from './inbox'
 import { List } from './List'
 import { Start } from './Start'
 import { Thread } from './Thread'
+import { useWidth, WIDTH } from './width'
 
 const ItemPage = lazy(() => import('../items/ItemModal').then((m) => ({ default: m.ItemPage })))
 
@@ -90,9 +91,15 @@ export function Talk({ route, nav }: { route: TalkRoute; nav: TalkNav }) {
     if (it) nav.item(it.id)
     else nav.conversation(conversation.id)
   }
+  const t = useT()
+  const { width, dragging, handle } = useWidth()
   return (
-    <div className="flex h-full min-h-0">
-      <List active={active} onOpen={open} onNew={nav.create} onPalette={nav.palette} className={cn('w-full md:w-[340px] md:shrink-0 md:border-r', inside && 'hidden md:flex')} />
+    <div className={cn('relative flex h-full min-h-0', dragging && 'cursor-col-resize select-none')}>
+      <List active={active} onOpen={open} onNew={nav.create} onPalette={nav.palette} style={{ '--list': `${width}px` } as CSSProperties} className={cn('w-full md:w-[min(var(--list),50%)] md:shrink-0', inside && 'hidden md:flex')} />
+      <div role="separator" aria-orientation="vertical" aria-label={t('talk.resize')} aria-valuenow={width} aria-valuemin={WIDTH.least} aria-valuemax={WIDTH.most} tabIndex={0} {...handle} className="group relative z-10 hidden w-px shrink-0 cursor-col-resize touch-none bg-line outline-none md:block">
+        <span className="absolute inset-y-0 -left-1.5 w-3" />
+        <span className={cn('absolute inset-y-0 -left-px w-[3px] transition-colors group-hover:bg-line-strong group-focus-visible:bg-info', dragging && '!bg-info')} />
+      </div>
       <div className={cn('min-w-0 flex-1', !inside && 'hidden md:block')}><Pane route={route} nav={nav} /></div>
     </div>
   )
