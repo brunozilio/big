@@ -38,6 +38,7 @@ impl Store {
             for table in ["group_members", "auth_sessions", "auth_devices", "auth_device_requests", "passwords", "passkeys", "user_roles"] {
                 conn.execute(&format!("DELETE FROM {table} WHERE \"user\" = ?1"), args![user.as_str()])?;
             }
+            conn.execute("DELETE FROM browser_devices WHERE owner = ?1", args![user.as_str()])?;
             crate::directory_pages::forget_person(conn, user.as_str())?;
             conn.execute("DELETE FROM users WHERE id = ?1", args![user.as_str()])?;
             Ok(())

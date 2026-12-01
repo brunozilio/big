@@ -470,6 +470,24 @@ const MIGRATIONS: &[&str] = &[
         expires INTEGER NOT NULL
     );
 ",
+    "
+    CREATE TABLE session_exposures (
+        session TEXT PRIMARY KEY,
+        at INTEGER NOT NULL
+    );
+    CREATE TABLE session_reads (
+        session TEXT NOT NULL,
+        mark TEXT NOT NULL,
+        read TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (session, mark)
+    );
+    CREATE TABLE server_tokens (
+        token TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        expires INTEGER NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

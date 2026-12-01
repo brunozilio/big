@@ -26,18 +26,45 @@ fn rows(texts: &[String]) -> serde_json::Result<Vec<Value>> {
     texts.iter().map(|text| serde_json::from_str(text)).collect()
 }
 
+const BOOK: &str = "SELECT 0 AS shelf, position AS place, '' AS named, data FROM ai_rules
+    UNION ALL SELECT 1, position, '', data FROM ai_pools
+    UNION ALL SELECT 2, 0, account, data FROM ai_accounts
+    ORDER BY shelf, place, named";
+
+fn read_book(conn: &mut dyn Conn, upgrade: &Upgrade) -> Result<routing_rules::Upgraded> {
+    let mut shelves: [Vec<String>; 3] = Default::default();
+    for row in conn.query(BOOK, &[])? {
+        let shelf = usize::try_from(row.get::<i64>(0)?).unwrap_or(usize::MAX);
+        if let Some(shelf) = shelves.get_mut(shelf) {
+            shelf.push(row.get(3)?);
+        }
+    }
+    let [rules, pools, accounts] = &shelves;
+    Ok(routing_rules::upgraded(rows(rules)?, rows(pools)?, rows(accounts)?, upgrade)?)
+}
+
+fn put_book(conn: &mut dyn Conn, book: &RoutingBook) -> Result<()> {
+    let rules: Vec<(String, String)> =
+        book.rules.iter().map(|rule| Ok((rule.id.clone(), serde_json::to_string(rule)?))).collect::<Result<_>>()?;
+    let pools: Vec<(String, String)> =
+        book.pools.iter().map(|pool| Ok((pool.id.clone(), serde_json::to_string(pool)?))).collect::<Result<_>>()?;
+    put(conn, "ai_rules", ordered(&rules))?;
+    put(conn, "ai_pools", ordered(&pools))?;
+    conn.execute("DELETE FROM ai_accounts", &[])?;
+    Ok(())
+}
+
 impl Store {
     pub fn ai_routing(&self, upgrade: &Upgrade) -> Result<RoutingBook> {
-        let (rules, pools, accounts): (Vec<String>, Vec<String>, Vec<String>) = self.read(|conn| {
-            Ok((
-                conn.all("SELECT data FROM ai_rules ORDER BY position", &[])?,
-                conn.all("SELECT data FROM ai_pools ORDER BY position", &[])?,
-                conn.all("SELECT data FROM ai_accounts ORDER BY account", &[])?,
-            ))
-        })?;
-        let read = routing_rules::upgraded(rows(&rules)?, rows(&pools)?, rows(&accounts)?, upgrade)?;
+        let mut read = self.read(|conn| read_book(conn, upgrade))?;
         if read.changed {
-            self.set_ai_routing(&read.book)?;
+            read = self.write(|conn| {
+                let again = read_book(conn, upgrade)?;
+                if again.changed {
+                    put_book(conn, &again.book)?;
+                }
+                Ok(again)
+            })?;
         }
         for account in &read.dropped {
             tracing::warn!(account, "a usage limit of an account no rule uses was dropped; limits are of the rules now");
@@ -46,15 +73,21 @@ impl Store {
     }
 
     pub fn set_ai_routing(&self, book: &RoutingBook) -> Result<()> {
-        let rules: Vec<(String, String)> =
-            book.rules.iter().map(|rule| Ok((rule.id.clone(), serde_json::to_string(rule)?))).collect::<Result<_>>()?;
-        let pools: Vec<(String, String)> =
-            book.pools.iter().map(|pool| Ok((pool.id.clone(), serde_json::to_string(pool)?))).collect::<Result<_>>()?;
+        self.write(|conn| put_book(conn, book))
+    }
+
+    pub fn swap_ai_routing(
+        &self,
+        upgrade: &Upgrade,
+        book: &RoutingBook,
+        still: impl FnOnce(&RoutingBook) -> bool + Send,
+    ) -> Result<bool> {
         self.write(|conn| {
-            put(conn, "ai_rules", ordered(&rules))?;
-            put(conn, "ai_pools", ordered(&pools))?;
-            conn.execute("DELETE FROM ai_accounts", &[])?;
-            Ok(())
+            if !still(&read_book(conn, upgrade)?.book) {
+                return Ok(false);
+            }
+            put_book(conn, book)?;
+            Ok(true)
         })
     }
 }

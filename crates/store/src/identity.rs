@@ -1,4 +1,4 @@
-use database::{Row, args};
+use database::{Conn, Row, args};
 use domain::principal::{Principal, UserId};
 
 use crate::{Result, Store};
@@ -40,6 +40,20 @@ fn passkey(row: &Row) -> database::Result<Passkey> {
     })
 }
 
+pub(crate) fn ensured(conn: &mut dyn Conn, wanted: &Principal, now: i64) -> database::Result<Principal> {
+    conn.execute(
+        "INSERT INTO users (id, email, name, created, seen) VALUES (?1, ?2, ?3, ?4, ?4)
+         ON CONFLICT (email) DO UPDATE SET seen = excluded.seen,
+           name = CASE WHEN excluded.name = '' THEN users.name ELSE excluded.name END",
+        args![wanted.user.as_str(), wanted.email, wanted.name, now],
+    )?;
+    let row = conn.row("SELECT id, email, name FROM users WHERE email = ?1", args![wanted.email])?;
+    let row = row.ok_or_else(|| database::Error::decode("the user just written is missing"))?;
+    let found = principal(&row)?;
+    crate::directory_pages::refold_user(conn, found.user.as_str())?;
+    Ok(found)
+}
+
 const PASSKEY_COLUMNS: &str = "id, \"user\", public_key, algorithm, counter, name, created, used";
 
 impl Store {
@@ -56,19 +70,7 @@ impl Store {
     }
 
     pub fn ensure_user(&self, wanted: &Principal, now: i64) -> Result<Principal> {
-        self.write(|conn| {
-            conn.execute(
-                "INSERT INTO users (id, email, name, created, seen) VALUES (?1, ?2, ?3, ?4, ?4)
-                 ON CONFLICT (email) DO UPDATE SET seen = excluded.seen,
-                   name = CASE WHEN excluded.name = '' THEN users.name ELSE excluded.name END",
-                args![wanted.user.as_str(), wanted.email, wanted.name, now],
-            )?;
-            let row = conn.row("SELECT id, email, name FROM users WHERE email = ?1", args![wanted.email])?;
-            let row = row.ok_or_else(|| database::Error::decode("the user just written is missing"))?;
-            let found = principal(&row)?;
-            crate::directory_pages::refold_user(conn, found.user.as_str())?;
-            Ok(found)
-        })
+        self.write(|conn| Ok(ensured(conn, wanted, now)?))
     }
 
     pub fn open_session(&self, token: &str, user: &UserId, now: i64, expires: i64) -> Result<()> {
@@ -131,25 +133,35 @@ impl Store {
         })
     }
 
+    pub fn put_code_unless_recent(&self, email: &str, code: &str, expires: i64, recent: i64) -> Result<bool> {
+        let put = self.write(|conn| {
+            Ok(conn.execute(
+                "INSERT INTO auth_codes (email, code, expires, attempts) VALUES (?1, ?2, ?3, 0)
+                 ON CONFLICT (email) DO UPDATE SET code = excluded.code, expires = excluded.expires, attempts = 0
+                 WHERE auth_codes.expires <= ?4",
+                args![email, code, expires, recent],
+            )?)
+        })?;
+        Ok(put > 0)
+    }
+
     pub fn code_expires(&self, email: &str) -> Result<Option<i64>> {
         self.read(|conn| Ok(conn.one("SELECT expires FROM auth_codes WHERE email = ?1", args![email])?))
     }
 
     pub fn check_code(&self, email: &str, code: &str, now: i64, most_attempts: i64) -> Result<CodeCheck> {
         self.write(|conn| {
-            let kept = conn.row("SELECT code, expires, attempts FROM auth_codes WHERE email = ?1", args![email])?;
-            let Some(kept) = kept else { return Ok(CodeCheck::Gone) };
-            let (wanted, expires, attempts): (String, i64, i64) = (kept.get(0)?, kept.get(1)?, kept.get(2)?);
-            if expires <= now || attempts >= most_attempts {
-                conn.execute("DELETE FROM auth_codes WHERE email = ?1", args![email])?;
-                return Ok(CodeCheck::Gone);
+            let tried: Option<String> = conn.one(
+                "UPDATE auth_codes SET attempts = attempts + 1
+                 WHERE email = ?1 AND expires > ?2 AND attempts < ?3 RETURNING code",
+                args![email, now, most_attempts],
+            )?;
+            let Some(wanted) = tried else { return Ok(CodeCheck::Gone) };
+            if wanted != code {
+                return Ok(CodeCheck::Wrong);
             }
-            if wanted == code {
-                conn.execute("DELETE FROM auth_codes WHERE email = ?1", args![email])?;
-                return Ok(CodeCheck::Matched);
-            }
-            conn.execute("UPDATE auth_codes SET attempts = attempts + 1 WHERE email = ?1", args![email])?;
-            Ok(CodeCheck::Wrong)
+            let used = conn.execute("DELETE FROM auth_codes WHERE email = ?1 AND code = ?2", args![email, code])?;
+            Ok(if used > 0 { CodeCheck::Matched } else { CodeCheck::Gone })
         })
     }
 
@@ -165,12 +177,11 @@ impl Store {
 
     pub fn take_challenge(&self, id: &str, kind: &str, now: i64) -> Result<Option<String>> {
         self.write(|conn| {
-            let data: Option<String> = conn.one(
-                "SELECT data FROM auth_challenges WHERE id = ?1 AND kind = ?2 AND expires > ?3",
-                args![id, kind, now],
-            )?;
-            conn.execute("DELETE FROM auth_challenges WHERE id = ?1", args![id])?;
-            Ok(data)
+            let taken =
+                conn.row("DELETE FROM auth_challenges WHERE id = ?1 RETURNING data, kind, expires", args![id])?;
+            let Some(taken) = taken else { return Ok(None) };
+            let fits = taken.get::<String>(1)? == kind && taken.get::<i64>(2)? > now;
+            Ok(if fits { Some(taken.get(0)?) } else { None })
         })
     }
 
@@ -206,14 +217,15 @@ impl Store {
         })
     }
 
-    pub fn used_passkey(&self, id: &str, counter: u32, now: i64) -> Result<()> {
-        self.write(|conn| {
-            conn.execute(
-                "UPDATE passkeys SET counter = ?2, used = ?3 WHERE id = ?1",
+    pub fn used_passkey(&self, id: &str, counter: u32, now: i64) -> Result<bool> {
+        let used = self.write(|conn| {
+            Ok(conn.execute(
+                "UPDATE passkeys SET counter = ?2, used = ?3
+                 WHERE id = ?1 AND (counter < ?2 OR (counter = 0 AND ?2 = 0))",
                 args![id, i64::from(counter), now],
-            )?;
-            Ok(())
-        })
+            )?)
+        })?;
+        Ok(used > 0)
     }
 
     pub fn remove_passkey(&self, user: &UserId, id: &str) -> Result<bool> {

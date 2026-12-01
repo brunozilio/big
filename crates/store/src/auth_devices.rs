@@ -89,16 +89,24 @@ fn request(row: &Row) -> database::Result<DeviceRequest> {
 
 impl Store {
     pub fn ask_device(&self, asked: &DeviceAsked<'_>) -> Result<()> {
+        self.ask_device_within(asked, i64::MAX).map(drop)
+    }
+
+    pub fn ask_device_within(&self, asked: &DeviceAsked<'_>, most: i64) -> Result<bool> {
         let state = if asked.approved_by.is_some() { APPROVED } else { WAITING };
         let user = asked.approved_by.map(UserId::as_str);
         self.write(|conn| {
             conn.execute("DELETE FROM auth_device_requests WHERE expires <= ?1", args![asked.created])?;
+            let waiting: i64 = conn.one("SELECT COUNT(*) FROM auth_device_requests", &[])?.unwrap_or(0);
+            if waiting >= most {
+                return Ok(false);
+            }
             conn.execute(
                 "INSERT INTO auth_device_requests (secret, code, kind, name, state, \"user\", created, expires)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 args![asked.secret, asked.code, asked.kind, asked.name, state, user, asked.created, asked.expires],
             )?;
-            Ok(())
+            Ok(true)
         })
     }
 

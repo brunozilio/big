@@ -70,7 +70,8 @@ fn passkeys_belong_to_one_user(fresh: Fresh) {
         used: None,
     };
     store.add_passkey(&key).expect("add");
-    store.used_passkey("k1", 7, 9).expect("used");
+    assert!(store.used_passkey("k1", 7, 9).expect("used"));
+    assert!(!store.used_passkey("k1", 7, 10).expect("the same counter again"));
     let kept = store.passkey("k1").expect("read").expect("there");
     assert_eq!((kept.counter, kept.used), (7, Some(9)));
     assert_eq!(store.passkeys(&ana().user).expect("list").len(), 1);
@@ -112,10 +113,11 @@ fn a_password_belongs_to_its_user_and_too_many_failures_lock_the_login(fresh: Fr
     store.set_password(&ana().user, "h2", 4).expect("reset");
     assert_eq!(store.password_of(&ana().user).expect("read"), Some("h2".into()));
     for _ in 0..2 {
-        store.login_failed("ana", 10, 3, 300).expect("fail");
+        assert!(store.try_login("ana", 10, 3, 300).expect("try"));
     }
     assert!(!store.login_locked("ana", 10).expect("open"));
-    store.login_failed("ana", 10, 3, 300).expect("third");
+    assert!(store.try_login("ana", 10, 3, 300).expect("third"));
+    assert!(!store.try_login("ana", 10, 3, 300).expect("fourth"));
     assert!(store.login_locked("ana", 11).expect("locked"));
     assert!(!store.login_locked("ana", 311).expect("over"));
     store.login_succeeded("ana").expect("clear");
