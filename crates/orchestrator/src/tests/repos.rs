@@ -270,3 +270,31 @@ async fn the_output_of_an_item_comes_from_the_workflow_its_own_application_runs(
     assert_eq!(kernel.output_of(&here), None);
     assert!(matches!(there.ending, Some(domain::workflow::Ending::Finished { delivered: Some(_), .. })));
 }
+
+const FOLLOWED: &str = r#"
+import { workflow } from "sdk";
+
+export default workflow({
+  name: "followed",
+  async run(ctx, item) {
+    await ctx.agent("worker", "faça", { worktree: item.branch ?? item.id });
+    const again = await ctx.agent("worker", "continue", { worktree: item.branch ?? item.id });
+    return { again: again.text };
+  },
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_agents_that_ask_for_the_item_s_own_folder_work_in_the_same_one() {
+    let mut world = World::new();
+    world.init_git();
+    world.write("workflows/followed.ts", FOLLOWED);
+    world.write("agents/worker.md", WORKER);
+    let kernel = world.start().await;
+    let id = kernel.create_item("followed", json!({ "title": "Corrigir o login" })).expect("item");
+    ended(&kernel, &id).await;
+    let folders: Vec<_> = world.engine.requests().iter().map(|request| request.session.cwd.clone()).collect();
+    assert_eq!(folders.len(), 2);
+    assert_eq!(folders[0], folders[1]);
+    assert!(folders[0].to_string_lossy().contains("corrigir-o-login"), "{folders:?}");
+}

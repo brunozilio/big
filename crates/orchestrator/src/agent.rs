@@ -204,7 +204,7 @@ pub async fn worktrees(
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
     let checkouts = shared.checkouts(&state);
     let usual = checkouts.first().map_or_else(|| git::head_of(&state, ""), |first| git::head_of(&state, &first.id));
-    let chosen = wanted.filter(|name| *name != usual);
+    let chosen = wanted.filter(|name| *name != usual && *name != item.as_str());
     let mut asked: Vec<(usize, Checkout, String)> = checkouts
         .into_iter()
         .enumerate()
