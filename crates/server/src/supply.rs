@@ -3,12 +3,14 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use axum::http::StatusCode;
 use connectors::Provider;
 use objects::Objects;
-use packages::{Edits, Kept, Packages, Pinned, Reach, Synced};
+use packages::{Edits, Kept, Packages, Pinned, Reach, Synced, Unready};
 use store::Store;
 
 use crate::backend::Backend;
+use crate::error::{ApiError, ApiResult, said};
 
 #[derive(Debug)]
 pub struct Stored(pub Arc<Store>);
@@ -59,6 +61,27 @@ fn here(packages: &Packages, error: String) -> Result<Synced, String> {
     tracing::error!(%error, version = synced.version, "this server starts with the packages it already has and keeps trying");
     packages::set_behind(Some(error));
     Ok(synced)
+}
+
+const TURN_WAITS: Duration = Duration::from_secs(10);
+
+pub fn turn_begins(store: &Arc<Store>, session: &str, waits: bool) -> ApiResult<()> {
+    let wait = if waits { TURN_WAITS } else { Duration::ZERO };
+    packages::turn_begins(&Stored(Arc::clone(store)), session, wait).map_err(|unready| match unready {
+        Unready::Failed(error) => ApiError::failed(error),
+        Unready::Behind(error) => {
+            tracing::warn!(error, session, "a turn waits for the content of this server");
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "content_behind",
+                said(
+                    "This server is still installing the content of this conversation. Try again in a moment.",
+                    "Este servidor todavía está instalando el contenido de esta conversación. Inténtalo de nuevo en un momento.",
+                    "Este servidor ainda está instalando o conteúdo desta conversa. Tente de novo em instantes.",
+                ),
+            )
+        }
+    })
 }
 
 pub fn behind() -> Option<String> {
@@ -160,15 +183,6 @@ impl Supply {
         }
         packages::run(synced.version, &synced.print, head);
         Ok(())
-    }
-
-    pub fn taken(&self, data: &Path) {
-        let relinked = || {
-            orchestrator::linked::relink(&data.join(crate::reload::LINKS_FOLDER));
-        };
-        if let Err(error) = self.turn(&relinked) {
-            tracing::error!(%error, "this server did not take the shared content before its turn; what it has stays");
-        }
     }
 
     pub fn keep(self: &Arc<Self>, store: &Arc<Store>, backend: Backend) -> Result<Option<Keeping>, String> {

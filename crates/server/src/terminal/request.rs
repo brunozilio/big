@@ -85,6 +85,7 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
         if shared.chats.running(&session.0) {
             return Err(answering());
         }
+        crate::supply::turn_begins(&shared.backend.store, &session.0, true)?;
         made.session.resume = Some(session);
     }
     if let Some(agent) = sent.session.agent {

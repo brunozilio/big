@@ -6,6 +6,7 @@ mod manifest;
 mod pins;
 mod running;
 mod sync;
+mod turns;
 
 pub use archive::unpack;
 pub use edits::Edits;
@@ -15,6 +16,7 @@ pub use manifest::{Manifest, Package, named};
 pub use pins::Pinned;
 pub use running::{asked_by, behind, editable, run, running, set_behind, share_edits, share_pins};
 pub use sync::{Packages, Synced};
+pub use turns::{Unready, turn_begins};
 
 pub const CHANNEL: &str = "content_changed";
 

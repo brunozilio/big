@@ -280,6 +280,7 @@ fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     {
         return Err(crate::peers::retry());
     }
+    crate::supply::turn_begins(&shared.backend.store, session, from.is_none())?;
     let row = row(shared, session)?;
     let shown = shown(shared, session, &row.folder)?;
     let running = session_view::status(&shown.transcript, false) == "running" && !abandoned(shared, session);

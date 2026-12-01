@@ -75,7 +75,7 @@ async fn checks(ctx: &Ctx) -> (bool, Value) {
     let (database, storage) = tokio::join!(database(ctx), storage(ctx));
     let (content, draining) = (connectors::content_installed(), ctx.drain.began());
     let ready = database && storage && content && !draining;
-    let told = json!({ "ready": ready, "database": database, "storage": storage, "content": content, "draining": draining });
+    let told = json!({ "ready": ready, "database": database, "storage": storage, "content": content, "content_behind": crate::supply::behind().is_some(), "draining": draining });
     (ready, told)
 }
 

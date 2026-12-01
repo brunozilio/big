@@ -75,6 +75,29 @@ fn a_server_with_everything_on_disk_starts_while_the_storage_does_not_answer_and
 }
 
 #[test]
+fn a_turn_goes_on_only_where_the_content_it_began_with_is_installed() {
+    let data = tempfile::tempdir().expect("data");
+    let open = || Arc::new(Store::open(&data.path().join("app.db"), 0).expect("store"));
+    let (one, two) = (open(), open());
+    Pinned::open(Arc::new(Stored(Arc::clone(&one)))).expect("tables");
+    assert!(turn_begins(&one, "s", true).is_ok(), "the content of one machine alone never waits");
+    packages::run(5, "five", 0);
+    assert!(turn_begins(&one, "s", true).is_ok());
+    packages::run(4, "four", 0);
+    let late = turn_begins(&two, "s", false).expect_err("the other server does not have it yet");
+    assert_eq!((late.status, late.code), (StatusCode::SERVICE_UNAVAILABLE, "content_behind"));
+    assert!(turn_begins(&two, "new", false).is_ok());
+    let ahead = std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(200));
+        packages::run(6, "six", 0);
+    });
+    assert!(turn_begins(&two, "s", true).is_ok(), "it waits until it is installed");
+    ahead.join().expect("joined");
+    packages::run(5, "five", 0);
+    assert!(turn_begins(&one, "s", false).is_err(), "the turn recorded what it began with");
+}
+
+#[test]
 fn a_server_whose_packages_do_not_verify_does_not_start() {
     let place = Place::start();
     let (one, work) = (tempfile::tempdir().expect("one"), tempfile::tempdir().expect("work"));

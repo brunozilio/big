@@ -11,7 +11,7 @@ const VERSIONS: &str = "content_schema";
 const REMEMBERED: i64 = 20;
 const ASIDE: &str = ".aside";
 
-const MIGRATIONS: [&str; 1] = ["CREATE TABLE content_edits (
+const MIGRATIONS: [&str; 2] = ["CREATE TABLE content_edits (
     path TEXT PRIMARY KEY,
     body TEXT,
     revision BIGINT NOT NULL,
@@ -35,7 +35,12 @@ CREATE TABLE content_pins (
     digest TEXT NOT NULL,
     pinned_at BIGINT NOT NULL
 );
-CREATE INDEX content_pins_digest ON content_pins (digest)"];
+CREATE INDEX content_pins_digest ON content_pins (digest)",
+    "CREATE TABLE content_sessions (
+    session TEXT PRIMARY KEY,
+    generation TEXT NOT NULL,
+    began_at BIGINT NOT NULL
+)"];
 
 pub(crate) fn prepared(reach: &dyn Reach) -> Result<(), String> {
     reach.database().migrate(VERSIONS, &MIGRATIONS).map(drop).map_err(|error| error.to_string())
