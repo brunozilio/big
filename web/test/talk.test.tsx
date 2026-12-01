@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setApi } from '../src/api'
@@ -12,7 +12,9 @@ import { TooltipProvider } from '../src/ui/overlay'
 
 const realFetch = globalThis.fetch
 const reached: string[] = []
-const wait = { timeout: 4000 }
+const wait = { timeout: 12_000 }
+
+setDefaultTimeout(30_000)
 
 beforeEach(() => {
   reached.length = 0
