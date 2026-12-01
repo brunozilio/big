@@ -11,7 +11,7 @@ import { groupName } from '@/i18n/server'
 import { ConnectDialog } from '../settings/ConnectDialog'
 import { accountsOf, ConnectionCard } from '../settings/ConnectionCard'
 import { ApplicationEditor } from '../settings/ApplicationEditor'
-import { CloudBrowser } from '../settings/Browser'
+import { BrowserView } from '../settings/Browser'
 import { GridSkeleton } from '@/ui/display'
 import { needsOnboarding, returnedTo, type Resumed } from '@/app/gate'
 import { installerLabels, OnboardingShell, StageHeading, wasInstalled } from './Shell'
@@ -106,7 +106,7 @@ export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void;
         <StageHeading title={current.title} text={current.text} />
         <div className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2 pt-1">
           {stage === 'browser' ? (
-            <CloudBrowser />
+            <BrowserView />
           ) : stage !== 'application' ? (
             <ConnectionsStage ai={stage === 'ai'} onConnect={setConnecting} />
           ) : (

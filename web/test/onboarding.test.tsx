@@ -2,15 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { setApi } from '../src/api'
 import type { Api } from '../src/api/contract'
+import type { BrowserStatus } from '../src/api/settingsContract'
 import { mockApi } from '../src/api/mock'
 import { boot, getState, stop } from '../src/api/store'
 import { needsOnboarding, Onboarding, orderOf, returnedTo, stageOf } from '../src/screens/onboarding/Onboarding'
 import { INSTALLED_KEY } from '../src/screens/onboarding/Shell'
 import { TooltipProvider } from '../src/ui/overlay'
 
-async function started() {
+async function started(browser?: () => Promise<BrowserStatus>) {
   const base = mockApi({ tickMs: 0, delayMs: 0 })
-  const api: Api = { ...base, applications: async () => [] }
+  const api: Api = { ...base, applications: async () => [], ...(browser ? { browser } : {}) }
   setApi(api)
   await act(async () => {
     await boot(api)
@@ -69,10 +70,12 @@ describe('primeira vez', () => {
   })
 
   test('primeiro o navegador, depois as conexões e a aplicação, que só nasce com nome e pasta', async () => {
-    await started()
+    await started(async () => ({ enabled: true, server: 'http://localhost:7999', browsers: [], extensionFolder: '/workspace/browser-extension', tools: [] }))
     let done = 0
     render(<TooltipProvider><Onboarding onDone={() => (done += 1)} /></TooltipProvider>)
     expect(screen.getByText('Conecte o seu Chrome')).toBeTruthy()
+    expect(await screen.findByText('Como configurar')).toBeTruthy()
+    expect(screen.getByText('/workspace/browser-extension')).toBeTruthy()
     fireEvent.click(screen.getByText('Continuar'))
     expect(await screen.findByText('Conecte suas ferramentas')).toBeTruthy()
     const shown = () => Array.from(document.querySelectorAll<HTMLElement>('[data-provider]')).map((el) => el.dataset.provider)
