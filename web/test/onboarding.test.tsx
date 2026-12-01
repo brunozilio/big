@@ -44,17 +44,15 @@ describe('primeira vez', () => {
     const providers = [{ key: 'jira' }, { key: 'claude-subscription', ai: true }]
     expect(stageOf('jira', providers)).toBe('connections')
     expect(stageOf('claude-subscription', providers)).toBe('ai')
-    expect(stageOf(null, providers, true)).toBe('browser')
-    expect(stageOf('jira', providers, true)).toBe('connections')
-    expect(orderOf(true)[0]).toBe('browser')
-    expect(orderOf(false)).not.toContain('browser')
+    expect(stageOf(null, providers)).toBe('browser')
+    expect(orderOf()).toEqual(['browser', 'connections', 'ai', 'application'])
   })
 
   test('sem a marca do instalador as etapas são as de sempre', async () => {
     await started()
     render(<TooltipProvider><Onboarding onDone={() => undefined} /></TooltipProvider>)
     const steps = Array.from(document.querySelectorAll<HTMLElement>('[data-step]')).map((el) => [el.textContent, el.dataset.step])
-    expect(steps).toEqual([['1Conexões', 'current'], ['2IA', 'next'], ['3Aplicação', 'next']])
+    expect(steps).toEqual([['1Navegador', 'current'], ['2Conexões', 'next'], ['3IA', 'next'], ['4Aplicação', 'next']])
   })
 
   test('depois da instalação o servidor e o administrador aparecem concluídos', async () => {
@@ -62,17 +60,21 @@ describe('primeira vez', () => {
     await started()
     render(<TooltipProvider><Onboarding onDone={() => undefined} /></TooltipProvider>)
     const steps = Array.from(document.querySelectorAll<HTMLElement>('[data-step]')).map((el) => [el.textContent, el.dataset.step])
-    expect(steps).toEqual([['Servidor', 'done'], ['Administrador', 'done'], ['3Conexões', 'current'], ['4IA', 'next'], ['5Aplicação', 'next']])
+    expect(steps).toEqual([['Servidor', 'done'], ['Administrador', 'done'], ['3Navegador', 'current'], ['4Conexões', 'next'], ['5IA', 'next'], ['6Aplicação', 'next']])
+    fireEvent.click(screen.getByText('Continuar'))
+    await screen.findByText('Conecte suas ferramentas')
     fireEvent.click(screen.getByText('Continuar'))
     await screen.findByText('Conecte um provedor de IA')
-    expect(document.querySelector('[data-step="current"]')?.textContent).toBe('4IA')
+    expect(document.querySelector('[data-step="current"]')?.textContent).toBe('5IA')
   })
 
-  test('primeiro as conexões, depois a aplicação, que só nasce com nome e pasta', async () => {
+  test('primeiro o navegador, depois as conexões e a aplicação, que só nasce com nome e pasta', async () => {
     await started()
     let done = 0
     render(<TooltipProvider><Onboarding onDone={() => (done += 1)} /></TooltipProvider>)
-    expect(screen.getByText('Conecte suas ferramentas')).toBeTruthy()
+    expect(screen.getByText('Conecte o seu Chrome')).toBeTruthy()
+    fireEvent.click(screen.getByText('Continuar'))
+    expect(await screen.findByText('Conecte suas ferramentas')).toBeTruthy()
     const shown = () => Array.from(document.querySelectorAll<HTMLElement>('[data-provider]')).map((el) => el.dataset.provider)
     expect(shown()).toEqual(['github', 'jira', 'deployment', 'zephyr', 'datadog', 'veracode', 'sonar', 'changes'])
     fireEvent.click(screen.getByText('Continuar'))
@@ -94,6 +96,8 @@ describe('primeira vez', () => {
     await started()
     let done = 0
     render(<TooltipProvider><Onboarding onDone={() => (done += 1)} /></TooltipProvider>)
+    fireEvent.click(screen.getByText('Continuar'))
+    await screen.findByText('Conecte suas ferramentas')
     fireEvent.click(screen.getByText('Continuar'))
     await screen.findByText('Conecte um provedor de IA')
     fireEvent.click(screen.getByText('Continuar'))

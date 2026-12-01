@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { useState } from 'react'
 import { api } from '@/api'
-import { useAdmin, useShared } from '@/api/me'
+import { useAdmin } from '@/api/me'
 import { errorText, setOnboarding, useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { Icon } from '@/ui/icon'
@@ -21,8 +21,8 @@ export type { Resumed }
 
 type Stage = 'browser' | 'connections' | 'ai' | 'application'
 
-export function orderOf(shared: boolean): Stage[] {
-  return shared ? ['browser', 'connections', 'ai', 'application'] : ['connections', 'ai', 'application']
+export function orderOf(): Stage[] {
+  return ['browser', 'connections', 'ai', 'application']
 }
 
 const STAGES = (t: T): { stage: Stage; label: string; title: string; text: string }[] => [
@@ -56,15 +56,14 @@ function resumeProps(flow: string | null): Record<string, unknown> {
   return flow ? { resume: flow } : {}
 }
 
-export function stageOf(provider: string | null, providers: { key: string; ai?: boolean }[], shared = false): Stage {
-  if (!provider && shared) return 'browser'
+export function stageOf(provider: string | null, providers: { key: string; ai?: boolean }[]): Stage {
+  if (!provider) return 'browser'
   return providers.find((p) => p.key === provider)?.ai ? 'ai' : 'connections'
 }
 
 export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void; resumed?: Resumed | null; onResumed?: () => void }) {
   const providers = useStore((s) => s.connections?.providers ?? [])
-  const shared = useShared()
-  const [stage, setStage] = useState<Stage>(() => stageOf(resumed?.provider ?? null, providers, shared))
+  const [stage, setStage] = useState<Stage>(() => stageOf(resumed?.provider ?? null, providers))
   const [connecting, setConnecting] = useState<string | null>(resumed?.provider ?? null)
   const [flow, setFlow] = useState<string | null>(resumed?.flow ?? null)
   const [busy, setBusy] = useState(false)
@@ -83,7 +82,7 @@ export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void;
   }
   const t = useT()
   const [installed] = useState(wasInstalled)
-  const order = orderOf(shared)
+  const order = orderOf()
   const at = order.indexOf(stage)
   const stages = order.map((wanted) => STAGES(t).find((s) => s.stage === wanted) ?? STAGES(t)[0])
   const current = stages[at] ?? stages[0]
