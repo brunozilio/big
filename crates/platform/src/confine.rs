@@ -54,6 +54,10 @@ pub fn active() -> bool {
     ACTIVE.get().is_some()
 }
 
+pub fn homes() -> Option<PathBuf> {
+    ACTIVE.get().map(|active| active.rules.homes.clone())
+}
+
 pub fn person(owner: Option<&str>) -> io::Result<Option<u32>> {
     let Some(active) = ACTIVE.get() else { return Ok(None) };
     let number = (active.identities)(owner.unwrap_or(SYSTEM))?;
@@ -118,6 +122,13 @@ pub fn owner_of(path: &Path) -> Option<u32> {
 pub fn dir_for(dir: &Path, owner: Option<&str>) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let Some(uid) = person(owner)? else { return Ok(()) };
+    crate::system::give(dir, uid)?;
+    crate::system::set_mode(dir, 0o700)
+}
+
+pub fn dir_like(dir: &Path, like: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let Some(uid) = owner_of(like) else { return Ok(()) };
     crate::system::give(dir, uid)?;
     crate::system::set_mode(dir, 0o700)
 }

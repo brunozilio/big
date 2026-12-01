@@ -41,10 +41,27 @@ struct Driver {
     name: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Drivers(BTreeSet<Driver>);
+
+impl Drivers {
+    pub fn of(cwd: &Path) -> Drivers {
+        Drivers(repository_drivers(cwd))
+    }
+
+    pub fn none() -> Drivers {
+        Drivers::default()
+    }
+}
+
 pub fn command(cwd: &Path) -> Command {
+    command_without(cwd, &Drivers::of(cwd))
+}
+
+pub fn command_without(cwd: &Path, drivers: &Drivers) -> Command {
     let mut command = hardened(cwd);
-    for driver in repository_drivers(cwd).into_iter().filter(|driver| driver.section != "diff") {
-        for setting in emptied(&driver) {
+    for driver in drivers.0.iter().filter(|driver| driver.section != "diff") {
+        for setting in emptied(driver) {
             command.arg("-c").arg(setting);
         }
     }

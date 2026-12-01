@@ -42,6 +42,7 @@ mod service_accounts;
 mod spend;
 mod spend_holds;
 mod sync;
+mod work_places;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -75,6 +76,7 @@ pub use roles::HeldRole;
 pub use server_rows::ServerRow;
 pub use spend::Spent;
 pub use sync::KeptEvent;
+pub use work_places::{KeptRepository, KeptWork, Opening, RepositorySource, WorkPlace};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

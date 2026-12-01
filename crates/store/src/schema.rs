@@ -562,6 +562,24 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (one, other)
     );
 ",
+    "
+    CREATE TABLE work_places (
+        place TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        item TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        epoch INTEGER NOT NULL,
+        disk TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX work_places_by_item ON work_places (item);
+    CREATE TABLE repository_sources (
+        id TEXT PRIMARY KEY,
+        remote TEXT NOT NULL,
+        resources INTEGER NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

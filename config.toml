@@ -112,6 +112,19 @@ cache_days = "7"
 orphan_days = "30"
 loose_days = "30"
 
+[workspaces]
+save_seconds = "120"
+save_most_mb = "512"
+save_most_files = "50000"
+wait_seconds = "600"
+drain_seconds = "12"
+clone = "partial"
+clone_seconds = "1800"
+sweep_seconds = "600"
+idle_hours = "24"
+disk_most_gb = "0"
+keep_days = "30"
+
 [browser]
 call_seconds = "150"
 switch_seconds = "120"

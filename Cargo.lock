@@ -3082,6 +3082,7 @@ dependencies = [
  "script",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "store",
  "sync",
  "tempfile",
@@ -3090,6 +3091,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "workspaces",
 ]
 
 [[package]]
@@ -6408,6 +6410,22 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspaces"
+version = "0.0.1"
+dependencies = [
+ "brand",
+ "platform",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "writeable"
