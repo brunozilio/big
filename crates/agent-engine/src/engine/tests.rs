@@ -285,3 +285,16 @@ fn a_cancelled_run_ends_as_cancelled_however_it_stopped() {
         assert_eq!(ended(stop, true), [EngineEvent::Cancelled]);
     }
 }
+
+#[test]
+fn a_run_stops_when_its_hold_on_the_conversation_is_lost_even_the_one_it_had_before() {
+    let mut staged = staged(None, |_| {});
+    let (before, new) = (crate::sessions::Loss::default(), crate::sessions::Loss::default());
+    staged.job.hold(Some(crate::sessions::Hold::until_lost((), before.clone())));
+    let held = staged.job.held.lock().expect("held").take().unwrap_or_default();
+    staged.job.hold(Some(held.with(crate::sessions::Hold::until_lost((), new))));
+    assert!(!staged.job.control.is_stopped());
+    assert!(before.tell());
+    assert!(staged.job.control.is_stopped());
+    assert!(!before.tell(), "a loss is told once");
+}

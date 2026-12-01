@@ -18,7 +18,7 @@ use self::cache::Cache;
 use self::claims::Claims;
 use self::documents::Documents;
 
-pub(crate) const SESSION: &str = "session:";
+pub const SESSION: &str = "session:";
 pub(crate) const REFRESH: &str = "refresh:";
 
 #[derive(Clone)]

@@ -17,6 +17,15 @@ use crate::transcript::Message;
 
 impl Job {
     pub(super) fn hold(&mut self, held: Option<Hold>) {
+        if let Some(held) = &held {
+            held.when_lost(&|| {
+                let control = Arc::clone(&self.control);
+                Box::new(move || {
+                    tracing::warn!("this server no longer holds the conversation; its run stops");
+                    control.cancel();
+                })
+            });
+        }
         *self.held.locked() = held;
         self.watch();
     }

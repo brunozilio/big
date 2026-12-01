@@ -35,6 +35,7 @@ mod preferences;
 mod retention;
 mod roles;
 mod schema;
+mod server_rows;
 mod server_tokens;
 mod service_accounts;
 mod spend;
@@ -69,6 +70,7 @@ pub use passwords::FirstAdmin;
 pub use preferences::Preferences;
 pub use retention::{AuditForgotten, Forgotten};
 pub use roles::HeldRole;
+pub use server_rows::ServerRow;
 pub use spend::Spent;
 pub use sync::KeptEvent;
 

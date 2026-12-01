@@ -220,11 +220,10 @@ impl DbSessions {
         let held = held.ok_or_else(|| ANSWERING_ELSEWHERE.to_owned())?;
         self.holding.locked().insert(named.session.clone(), held.claim.clone());
         self.persisted.locked().remove(&named.session);
-        Ok(agent_engine::sessions::Hold::until_dropped(Answering {
-            _held: held,
-            session: named.session.clone(),
-            holding: Arc::clone(&self.holding),
-        }))
+        let loss = held.loss.clone();
+        let answering =
+            Answering { _held: held, session: named.session.clone(), holding: Arc::clone(&self.holding) };
+        Ok(agent_engine::sessions::Hold::until_lost(answering, loss))
     }
 }
 

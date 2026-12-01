@@ -1,5 +1,8 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use platform::sync::Locked;
 
 pub const ANSWERING_ELSEWHERE: &str =
     "This conversation is answering in another window. Wait for it to finish, then send again.";
@@ -20,8 +23,58 @@ impl Drop for Held {
     }
 }
 
+type Then = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
-pub struct Hold(Option<Box<dyn Send + Sync>>);
+struct Waiting {
+    lost: bool,
+    then: Vec<Then>,
+}
+
+#[derive(Clone, Default)]
+pub struct Loss(Arc<Mutex<Waiting>>);
+
+impl std::fmt::Debug for Loss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Loss").field(&self.told()).finish()
+    }
+}
+
+impl Loss {
+    pub fn tell(&self) -> bool {
+        let then = {
+            let mut waiting = self.0.locked();
+            if waiting.lost {
+                return false;
+            }
+            waiting.lost = true;
+            std::mem::take(&mut waiting.then)
+        };
+        then.into_iter().for_each(|then| then());
+        true
+    }
+
+    pub fn told(&self) -> bool {
+        self.0.locked().lost
+    }
+
+    pub fn then(&self, then: impl FnOnce() + Send + 'static) {
+        {
+            let mut waiting = self.0.locked();
+            if !waiting.lost {
+                waiting.then.push(Box::new(then));
+                return;
+            }
+        }
+        then();
+    }
+}
+
+#[derive(Default)]
+pub struct Hold {
+    guard: Option<Box<dyn Send + Sync>>,
+    losses: Vec<Loss>,
+}
 
 impl std::fmt::Debug for Hold {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -31,15 +84,28 @@ impl std::fmt::Debug for Hold {
 
 impl Hold {
     pub fn none() -> Self {
-        Self(None)
+        Self::default()
     }
 
     pub fn until_dropped(guard: impl Send + Sync + 'static) -> Self {
-        Self(Some(Box::new(guard)))
+        Self { guard: Some(Box::new(guard)), losses: Vec::new() }
+    }
+
+    pub fn until_lost(guard: impl Send + Sync + 'static, loss: Loss) -> Self {
+        Self { guard: Some(Box::new(guard)), losses: vec![loss] }
+    }
+
+    pub fn with(self, more: Hold) -> Self {
+        let losses = self.losses.iter().chain(&more.losses).cloned().collect();
+        Self { guard: Some(Box::new((self, more))), losses }
     }
 
     pub fn held(&self) -> bool {
-        self.0.is_some()
+        self.guard.is_some()
+    }
+
+    pub fn when_lost(&self, then: &(dyn Fn() -> Then + '_)) {
+        self.losses.iter().for_each(|loss| loss.then(then()));
     }
 }
 

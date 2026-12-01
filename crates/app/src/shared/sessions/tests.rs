@@ -110,6 +110,54 @@ fn a_hold_that_is_renewed_outlives_its_term(place: &Place) {
     assert!(two.hold(&cwd(), &id).is_ok());
 }
 
+fn a_hold_another_server_took_or_that_lapsed_is_told_once(place: &Place) {
+    let mut shared = Shared::on(place.open(), Path::new(DATA));
+    shared.claims = Claims::lasting(shared.db.clone(), 2_000, Duration::from_millis(100));
+    let one = DbSessions::on(&shared);
+    let id = id();
+    let held = one.hold(&cwd(), &id).expect("held");
+    let told = Arc::new(AtomicU64::new(0));
+    held.when_lost(&|| {
+        let told = Arc::clone(&told);
+        Box::new(move || {
+            told.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    assert_eq!(shared.claims.count(SESSION), 1);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(told.load(Ordering::SeqCst), 0, "it stands while it is renewed");
+    let taken = "UPDATE claims SET holder = 'other', epoch = epoch + 1 WHERE SUBSTR(name, 1, 8) = 'session:'";
+    shared.db.write(|conn| conn.execute(taken, &[])).expect("taken");
+    let give_up = Instant::now() + Duration::from_secs(5);
+    while told.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < give_up, "the loss is never told");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    drop(held);
+    assert_eq!(shared.claims.count(SESSION), 0);
+}
+
+fn a_hold_that_cannot_be_renewed_is_told_before_it_lapses(place: &Place) {
+    let mut shared = Shared::on(place.open(), Path::new(DATA));
+    shared.claims = Claims::lasting(shared.db.clone(), 3_000, Duration::from_secs(600));
+    let (one, two) = (DbSessions::on(&shared), server(place, DATA));
+    let id = id();
+    let held = one.hold(&cwd(), &id).expect("held");
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    held.when_lost(&|| {
+        let told = Arc::clone(&told);
+        Box::new(move || told.store(true, Ordering::SeqCst))
+    });
+    let give_up = Instant::now() + Duration::from_secs(10);
+    while !told.load(Ordering::SeqCst) {
+        assert!(two.hold(&cwd(), &id).is_err(), "nobody takes it before it is told");
+        assert!(Instant::now() < give_up, "the loss is never told");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn a_new_session_is_held_from_its_first_run(place: &Place) {
     let (one, two) = (server(place, DATA), server(place, DATA));
     let id = id();
@@ -296,6 +344,8 @@ on_both!(
     trace_order, trace_order_on_postgres => the_trace_is_kept_in_order_and_the_stamp_moves_with_every_line,
     fencing, fencing_on_postgres => one_answer_at_a_time_across_servers_and_a_lapsed_holder_writes_nothing,
     renewed, renewed_on_postgres => a_hold_that_is_renewed_outlives_its_term,
+    loss_told, loss_told_on_postgres => a_hold_another_server_took_or_that_lapsed_is_told_once,
+    lapse_told, lapse_told_on_postgres => a_hold_that_cannot_be_renewed_is_told_before_it_lapses,
     held_from_the_first_run, held_from_the_first_run_on_postgres => a_new_session_is_held_from_its_first_run,
     double_hold, double_hold_on_postgres => two_servers_asking_at_once_get_one_hold,
     concurrent_appends, concurrent_appends_on_postgres => appends_from_two_servers_never_share_a_number_nor_lose_a_line,

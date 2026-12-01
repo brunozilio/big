@@ -518,6 +518,17 @@ const MIGRATIONS: &[&str] = &[
         epoch INTEGER NOT NULL
     );
 ",
+    "
+    CREATE TABLE server_rows (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        body TEXT NOT NULL,
+        until INTEGER NOT NULL,
+        PRIMARY KEY (kind, id)
+    );
+    CREATE INDEX server_rows_by_holder ON server_rows (holder);
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

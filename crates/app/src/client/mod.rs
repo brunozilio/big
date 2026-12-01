@@ -104,6 +104,10 @@ impl Client {
         agent_engine::tools::clients::resting(self.id)
     }
 
+    pub fn answering(&self) -> usize {
+        self.services.answering()
+    }
+
     pub fn link(&self) -> Link {
         self.link.clone()
     }

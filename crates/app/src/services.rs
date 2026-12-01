@@ -124,18 +124,28 @@ impl LocalServices {
         crate::shared::import::anything_kept(&self.root, self.home().as_deref())
     }
 
+    pub fn with_secrets_key(mut self, key: [u8; 32]) -> Result<Self, String> {
+        if let Some(shared) = &self.shared {
+            let kept = crate::secrets::rows_with(shared, key)?;
+            self.providers = self.providers.with_secrets(Arc::clone(&kept));
+            self.mcp_auth = self.mcp_auth.with_secrets(Arc::clone(&kept));
+            self.secrets = kept;
+        }
+        Ok(self)
+    }
+
+    pub fn server(&self) -> Option<&str> {
+        self.shared.as_ref().map(|shared| shared.claims.server())
+    }
+
+    pub fn answering(&self) -> usize {
+        self.shared.as_ref().map_or(0, |shared| shared.claims.count(crate::shared::SESSION))
+    }
+
     #[cfg(test)]
     pub(crate) fn on_database(root: DataRoot, database: database::Database, secrets: crate::secrets::Key) -> Self {
-        let mut services = Self::detected(root, Some(database), None);
-        if let Some(shared) = &services.shared {
-            let kept = crate::secrets::RowSecretStore::open(shared, secrets, None).expect("secrets");
-            let kept: Arc<dyn crate::SecretStore> = Arc::new(kept);
-            services.providers = services.providers.with_secrets(Arc::clone(&kept));
-            services.mcp_auth = services.mcp_auth.with_secrets(Arc::clone(&kept));
-            services.secrets = kept;
-        }
-        services.homes = Arc::new(crate::OwnerHome::none());
-        services
+        let services = Self::detected(root, Some(database), None).with_secrets_key(secrets);
+        Self { homes: Arc::new(crate::OwnerHome::none()), ..services.expect("secrets") }
     }
 
     pub fn import_local(&self, owner_of: &crate::shared::import::OwnerOf<'_>) -> Result<(), String> {

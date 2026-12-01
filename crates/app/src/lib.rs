@@ -58,6 +58,7 @@ pub use secrets::{Change as SecretChange, InMemorySecretStore, SecretStore, Secr
 pub mod team {
     pub use agent_engine::team::{Me, Team};
 }
+pub use shared::SESSION as SESSION_CLAIM;
 pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
 pub use settings::{SettingsError, SettingsStore};
 
