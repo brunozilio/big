@@ -40,12 +40,6 @@ const CLAIM: &str = "place/";
 const ASKED_EVERY: Duration = Duration::from_millis(250);
 const UNSAVED_EVERY: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(20);
-const QUIET: Duration = Duration::from_secs(10);
-const LAST_CALL: Duration = Duration::from_secs(7);
-const SOON: Duration = Duration::from_secs(8);
-const QUIET_STOPPING: Duration = Duration::from_secs(4);
-const AT_ONCE: usize = 2;
-const AT_ONCE_STOPPING: usize = 4;
 const DEEPEST: usize = 16;
 
 type Slot = Arc<tokio::sync::Mutex<Option<Open>>>;
@@ -180,7 +174,8 @@ impl Drop for Entered {
 async fn calm(shared: &Shared, item: &str) {
     let item = ItemId::from(item);
     let began = tokio::time::Instant::now();
-    let enough = || began.elapsed() > if shared.token.is_cancelled() { QUIET_STOPPING } else { QUIET };
+    let settings = &shared.config.places;
+    let enough = || began.elapsed() > if shared.token.is_cancelled() { settings.quiet_stopping } else { settings.quiet };
     while shared.ownership.working_for(&item) > 1 && !enough() {
         tokio::time::sleep(POLL).await;
     }
@@ -219,7 +214,7 @@ fn risk(open: &Open) -> u64 {
 
 async fn saved(shared: &Arc<Shared>, open: Open, spec: &Spec) -> (Open, Option<String>) {
     let stopping = shared.token.is_cancelled();
-    let most = if stopping { AT_ONCE_STOPPING } else { AT_ONCE };
+    let most = if stopping { shared.config.places.saves_stopping } else { shared.config.places.saves };
     let pass = shared.places.saving.pass(risk(&open), most, stopping).await;
     let (saver, spec) = (Arc::clone(shared), spec.clone());
     let before = open.row.work.unsaved.is_some();
@@ -430,7 +425,7 @@ pub async fn all_saved(shared: &Arc<Shared>, until: tokio::time::Instant) {
             tracing::warn!("some work could not be saved before this server stopped; it goes on from its last save");
             return;
         }
-        if left < LAST_CALL && !hurried {
+        if left < shared.config.places.last_call && !hurried {
             hurried = true;
             for name in shared.places.names() {
                 tokio::spawn(pace::saved_in(Arc::clone(shared), name));
@@ -523,7 +518,7 @@ async fn kept_alone(shared: &Arc<Shared>, kept: &KeptRepository) {
         repository: Some(KeptRepository { branch: None, ..kept.clone() }),
         make: Make::Standing,
         language: shared.store.language().unwrap_or_default(),
-        wait: SOON,
+        wait: shared.config.places.soon,
     };
     match enter(shared, spec).await {
         Ok(entered) => drop(entered.settle().await),
@@ -580,7 +575,7 @@ impl crate::api::Orchestrator {
             item,
             make: Make::Standing,
             language,
-            wait: SOON,
+            wait: shared.config.places.soon,
         };
         let entered = enter(shared, spec).await.map_err(Failure::text)?;
         let mut stay = Stay::default();
@@ -619,7 +614,7 @@ impl crate::api::Orchestrator {
                     repository: Some(ready.kept),
                     make: Make::Standing,
                     language: shared.store.language().unwrap_or_default(),
-                    wait: SOON,
+                    wait: shared.config.places.soon,
                 };
                 enter(shared, spec).await?.settle().await;
                 Ok::<(), Failure>(())

@@ -13,7 +13,6 @@ use crate::state::{Ctx, Shared, held};
 
 pub const CHANNEL: &str = "live";
 const OPENED: &str = "opened";
-const OPENED_MS: i64 = 1_800_000;
 const GATHERED: Duration = Duration::from_millis(300);
 const SAID_AGAIN: Duration = Duration::from_secs(3);
 const MOST_UNSAID: usize = 500;
@@ -103,6 +102,10 @@ pub fn session(shared: &Shared, session: &str) {
     }
 }
 
+fn opened_ms() -> i64 {
+    i64::try_from(brand::server::OPENED_MINUTES.number(1..=10_080, 30)).unwrap_or(30) * 60_000
+}
+
 fn opened_by(shared: &Shared, session: &str, person: &str) {
     let mut openers = held(&shared.news.openers);
     openers.entry(session.to_owned()).or_default().insert(person.to_owned());
@@ -120,7 +123,7 @@ pub fn opened(shared: &Shared, session: &str, person: &str) {
     let Some(together) = shared.backend.peers.together() else { return };
     opened_by(shared, session, person);
     let row = ServerRow { id: format!("{person} {session}"), holder: String::new(), body: json!([person, session]).to_string() };
-    if let Err(error) = together.store.put_server_row(OPENED, &row, OPENED_MS) {
+    if let Err(error) = together.store.put_server_row(OPENED, &row, opened_ms()) {
         tracing::warn!(%error, session, "the other servers do not follow this conversation");
     }
     said(shared, &json!({ "opened": session, "person": person }));

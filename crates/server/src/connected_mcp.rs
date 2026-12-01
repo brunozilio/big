@@ -62,7 +62,8 @@ pub fn for_runs(store: Arc<Store>, connectors: Arc<Connectors>, runtime: tokio::
 
 #[cfg(test)]
 mod tests {
-    use connectors::{FakeHttp, Grant, MemoryTokenStore, SystemClock, TokenKeeper};
+    use connectors::scripted::ScriptedProvider;
+    use connectors::{FakeHttp, Grant, MemoryTokenStore, Provider, SystemClock, TokenKeeper};
 
     use super::*;
 
@@ -82,7 +83,12 @@ mod tests {
         let tokens = Arc::new(MemoryTokenStore::new());
         let http = Arc::new(FakeHttp::new());
         let keeper = TokenKeeper::new(tokens, http.clone(), Arc::new(SystemClock));
-        let hub = Arc::new(Connectors::new(http, keeper));
+        let folder = tempfile::tempdir().expect("folder");
+        let dir = folder.path().join("connectors/mcp");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("index.ts"), include_str!("../../connectors/tests/fixtures/mcp.ts")).expect("mcp");
+        let own = ScriptedProvider::load_in(Some(folder.path()), "connectors/mcp/index.ts").expect("mcp");
+        let hub = Arc::new(Connectors::from_providers(vec![Arc::new(own) as Arc<dyn Provider>], http, keeper));
         let saved = [
             (record("m1", "Linear Prod", &[MCP], json!({ "url": "https://linear.test/mcp" })), Some("at-1")),
             (record("m2", "Aberto", &[MCP], json!({ "url": "http://localhost:9/mcp" })), Some("")),

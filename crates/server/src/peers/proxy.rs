@@ -13,7 +13,10 @@ use hyper_util::rt::TokioIo;
 
 use super::{Away, Together, away, sign};
 
-pub const MOST_BYTES: usize = 64 * 1024 * 1024;
+pub fn most_bytes() -> usize {
+    let forwarded = brand::coordination::FORWARD_MOST_MB.count(1..=4095, 64) << 20;
+    forwarded.max(crate::routes::most_body())
+}
 
 fn stays(name: &HeaderName) -> bool {
     [HOST, COOKIE, AUTHORIZATION, ORIGIN, ACCEPT_ENCODING, CONTENT_LENGTH, TRANSFER_ENCODING, CONNECTION].contains(name)
@@ -90,7 +93,7 @@ impl Together {
         let path = path_of(&parts);
         let upgrade = parts.extensions.remove::<hyper::upgrade::OnUpgrade>();
         let asked = parts.headers.get(UPGRADE).cloned();
-        let bytes = to_bytes(body, MOST_BYTES).await.map_err(|error| Away::Broken(error.to_string()))?;
+        let bytes = to_bytes(body, most_bytes()).await.map_err(|error| Away::Broken(error.to_string()))?;
         let sent = sign::Sent { method: &parts.method, path: &path, body: &bytes };
         let mut headers = self.headers(to, person, &sent)?;
         for (name, value) in parts.headers.iter().filter(|(name, _)| !stays(name) && *name != UPGRADE) {
@@ -124,4 +127,12 @@ fn tunnelled(upgrade: hyper::upgrade::OnUpgrade, answer: reqwest::Response) -> R
         }
     });
     response
+}
+
+#[cfg(test)]
+mod limit_tests {
+    #[test]
+    fn what_one_server_takes_from_a_person_it_can_also_pass_on() {
+        assert!(super::most_bytes() >= crate::routes::most_body());
+    }
 }

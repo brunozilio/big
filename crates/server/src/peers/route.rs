@@ -66,7 +66,7 @@ async fn checked(ctx: &Ctx, request: Request) -> ApiResult<Request> {
     };
     let verified = together.checked(&parts.headers, (&parts.method, &path)).await;
     let digest = verified.map_err(refused)?;
-    let bytes = to_bytes(body, proxy::MOST_BYTES).await.map_err(|error| ApiError::bad(error.to_string()))?;
+    let bytes = to_bytes(body, proxy::most_bytes()).await.map_err(|error| ApiError::bad(error.to_string()))?;
     if !sign::holds(&digest, &bytes) {
         return Err(refused("the body is not the one that was signed"));
     }
@@ -172,7 +172,7 @@ async fn placed(ctx: &Ctx, together: &Arc<Together>, id: &str) -> ApiResult<At> 
 
 async fn begun(ctx: &Ctx, together: &Arc<Together>, id: &str, (request, next): (Request, Next)) -> Response {
     let (parts, body) = request.into_parts();
-    let bytes = match to_bytes(body, proxy::MOST_BYTES).await {
+    let bytes = match to_bytes(body, proxy::most_bytes()).await {
         Ok(bytes) => bytes,
         Err(error) => return ApiError::bad(error.to_string()).into_response(),
     };

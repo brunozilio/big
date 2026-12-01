@@ -28,7 +28,6 @@ pub use line::Lines;
 pub use place::application;
 
 pub const NAME: &str = "terminal";
-const MOST_LINES: usize = 32;
 const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Debug, Default, Deserialize)]
@@ -132,7 +131,7 @@ fn seen(ctx: &Ctx) -> Seen {
 }
 
 fn opened(ctx: &Ctx, person: &Principal, wanted: &Opened) -> ApiResult<Value> {
-    if ctx.lines.held_by(person.owner()) >= MOST_LINES {
+    if ctx.lines.held_by(person.owner()) >= brand::server::TERMINALS_PER_PERSON.count(1..=10_000, 32) {
         return Err(crowded());
     }
     let id = crate::attachments::random_id()?;

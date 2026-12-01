@@ -16,7 +16,9 @@ const MOST_OUTPUT: usize = 64 * 1024 * 1024;
 const POLL: Duration = Duration::from_millis(20);
 const SAID: u64 = 16 * 1024;
 
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(600);
+fn patience() -> Duration {
+    brand::workspaces::GIT_SECONDS.seconds(1..=86_400, 600)
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Git {
@@ -51,7 +53,7 @@ impl Git {
 
     pub fn bytes<S: AsRef<OsStr>>(&self, args: &[S], input: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let stop = AtomicBool::new(false);
-        let bounds = Bounds { timeout: TIMEOUT, max_output: MOST_OUTPUT, stop: &stop, input };
+        let bounds = Bounds { timeout: patience(), max_output: MOST_OUTPUT, stop: &stop, input };
         let done = platform::bounded::run_raw(&mut self.command(args), bounds)?;
         match done.ended {
             Ended::Exited(status) if status.success() && done.stdout.len() < MOST_OUTPUT => Ok(done.stdout),
@@ -88,13 +90,13 @@ impl Git {
             }
             said
         });
-        let started = Instant::now();
+        let (started, patience) = (Instant::now(), patience());
         let status = loop {
             if let Some(status) = child.try_wait() {
                 break status;
             }
             let written = file.metadata()?.len();
-            if written > most || started.elapsed() > TIMEOUT {
+            if written > most || started.elapsed() > patience {
                 child.kill();
                 return Err(if written > most {
                     Problem::TooBig { bytes: written, most }
@@ -124,7 +126,7 @@ impl Git {
             }
             said
         });
-        let Some(status) = child.wait_until(Instant::now() + TIMEOUT) else {
+        let Some(status) = child.wait_until(Instant::now() + patience()) else {
             child.kill();
             return Err(Problem::TookLong(shown(args)));
         };

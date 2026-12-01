@@ -1,7 +1,7 @@
 use domain::Language;
 use serde_json::{Value, json};
 
-use super::{ScriptedProvider, creds, installed, loaded, now};
+use super::{ScriptedProvider, creds, installed, now, own_mcp};
 use crate::descriptor::AuthSpec;
 use crate::http::{FakeHttp, HttpRequest, HttpResponse, Method};
 use crate::oauth::{Grant, Loopback, RegisteredClient};
@@ -183,7 +183,7 @@ export function call() { return null; }
 }
 
 fn entered(fields: Value) -> Loopback {
-    let generic = loopback(&loaded("mcp"));
+    let generic = loopback(&own_mcp());
     generic.entered(&fields, Language::English).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -195,7 +195,7 @@ async fn a_custom_server_is_reached_with_the_identity_its_connection_gives() {
     let Ok(started) = chosen.0.begin(&http, 1).await else { panic!("not started") };
     assert_eq!(http.sent_to(Method::Post, "/register")[0].body_json()["client_name"], "Other");
     let Ok(grant) = chosen.finish(&http, &started, &started.state, "c1", now()).await else { panic!("no grant") };
-    let fresh = loopback(&loaded("mcp")).0.refresh(&http, &grant, now()).await;
+    let fresh = loopback(&own_mcp()).0.refresh(&http, &grant, now()).await;
     assert!(fresh.is_ok(), "{fresh:?}");
     let sent = http.sent();
     assert!(agents(&sent).iter().all(|agent| *agent == Some("Other/2")), "renewals too: {:?}", agents(&sent));
@@ -205,13 +205,13 @@ async fn a_custom_server_is_reached_with_the_identity_its_connection_gives() {
         .respond(Method::Post, "/mcp", HttpResponse::new(200, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#))
         .once(Method::Post, "/mcp", 202, "")
         .once(Method::Post, "/mcp", 200, listing);
-    let accounts = loaded("mcp").accounts(&http, &creds("at", settings.clone())).await.unwrap_or_default();
+    let accounts = own_mcp().accounts(&http, &creds("at", settings.clone())).await.unwrap_or_default();
     assert_eq!(introduced(&http.sent()), json!({ "name": "Other", "version": "9" }));
     let kept = &accounts[0].settings;
     for name in ["client_name", "client_version", "user_agent"] {
         assert_eq!(kept[name], settings[name], "the connection keeps {name}");
     }
-    let identity = loaded("mcp").identity(kept).unwrap_or_default();
+    let identity = own_mcp().identity(kept).unwrap_or_default();
     assert_eq!(identity.mcp_client(), json!({ "name": "Other", "version": "9" }));
 }
 
@@ -222,6 +222,6 @@ async fn a_custom_server_whose_connection_gives_nothing_sees_the_product() {
     assert!(chosen.0.begin(&http, 1).await.is_ok());
     assert_eq!(http.sent_to(Method::Post, "/register")[0].body_json()["client_name"], brand::NAME);
     assert!(agents(&http.sent()).iter().all(Option::is_none));
-    let identity = loaded("mcp").identity(&json!({ "url": SERVER })).unwrap_or_default();
+    let identity = own_mcp().identity(&json!({ "url": SERVER })).unwrap_or_default();
     assert_eq!((identity.mcp_client(), identity.user_agent()), (product(), brand::user_agent()));
 }

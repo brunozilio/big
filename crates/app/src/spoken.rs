@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use agent_engine::tools::kept;
 use database::{Conn, args};
 use domain::said::Said;
@@ -6,9 +8,23 @@ use serde_json::Value;
 use crate::db::Db;
 use crate::db::codec::{from_json, json};
 
-const KEPT_MS: i64 = 90 * 24 * 60 * 60 * 1000;
-const AGAIN_MS: i64 = 60 * 1000;
-const TRIES: i64 = 8;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+fn kept_ms() -> i64 {
+    i64::try_from(brand::messages::ANSWERS_DAYS.number(1..=36_500, 90)).unwrap_or(90) * DAY_MS
+}
+
+fn tries() -> i64 {
+    i64::try_from(brand::messages::WAKE_TRIES.number(1..=1000, 8)).unwrap_or(8)
+}
+
+pub fn wake_again() -> Duration {
+    brand::messages::WAKE_RETRY_SECONDS.seconds(1..=86_400, 60)
+}
+
+fn again_ms() -> i64 {
+    i64::try_from(wake_again().as_millis()).unwrap_or(60_000)
+}
 
 pub struct Spoken {
     db: Db,
@@ -45,7 +61,7 @@ impl Spoken {
                    WHERE wakes = 1 AND again <= ?1 AND tried < ?2 AND (wakeup = 0 OR due <= ?3)";
         let found = self.db.read(|conn| {
             let now = database::now_ms(conn)?;
-            conn.all::<String>(sql, args![now, TRIES, now / 1000])
+            conn.all::<String>(sql, args![now, tries(), now / 1000])
         });
         found.map_err(shown)
     }
@@ -61,7 +77,7 @@ impl Spoken {
                 let claimed = conn.execute(
                     "UPDATE session_said SET tried = tried + 1, again = ?2 + ?3 * (tried + 1)
                      WHERE id = ?1 AND wakes = 1 AND again <= ?2 AND tried < ?4",
-                    args![said.id, now, AGAIN_MS, TRIES],
+                    args![said.id, now, again_ms(), tries()],
                 )?;
                 if claimed == 1 {
                     taken.push(said);
@@ -96,7 +112,7 @@ impl Spoken {
     pub fn keep_answer(&self, session: &str, id: &str, body: &Value) -> Result<(), String> {
         let kept = self.db.write(|conn| {
             let now = database::now_ms(conn)?;
-            conn.execute("DELETE FROM session_answers WHERE at < ?1", args![now - KEPT_MS])?;
+            conn.execute("DELETE FROM session_answers WHERE at < ?1", args![now - kept_ms()])?;
             conn.execute(
                 "INSERT INTO session_answers (session, id, body, at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (session, id) DO UPDATE SET body = excluded.body",
@@ -111,7 +127,7 @@ impl kept::Spoken for Spoken {
     fn keep(&self, session: &str, said: &Said) -> Result<(), String> {
         let kept = self.db.write(|conn| {
             let now = database::now_ms(conn)?;
-            conn.execute("DELETE FROM session_said WHERE at < ?1", args![now - KEPT_MS])?;
+            conn.execute("DELETE FROM session_said WHERE at < ?1", args![now - kept_ms()])?;
             conn.execute(
                 "INSERT INTO session_said (id, session, seq, wakeup, text, due, at)
                  VALUES (?1, ?2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM session_said WHERE session = ?2), ?3, ?4, ?5, ?6)

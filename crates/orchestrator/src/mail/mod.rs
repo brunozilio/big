@@ -26,7 +26,6 @@ pub use waking::{Going, Waking, exposed};
 pub const RECEIVED: &str = "message.received";
 pub const SEND: &str = "items.message";
 const SESSION: &str = "session:";
-const HOLD: Duration = Duration::from_secs(1800);
 const UNKNOWN: Duration = Duration::from_secs(10);
 const GOAL: usize = 160;
 const PREFIX: usize = 6;
@@ -55,6 +54,10 @@ fn wakes() -> usize {
 
 fn listed() -> usize {
     number(brand::messages::LISTED.get(), 40)
+}
+
+fn hold() -> Duration {
+    brand::messages::HOLD_SECONDS.seconds(1..=86_400, 1800)
 }
 
 fn kept_for() -> Duration {

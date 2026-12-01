@@ -19,7 +19,10 @@ const AT: &str = "x-peer-at";
 const NONCE: &str = "x-peer-nonce";
 const DIGEST: &str = "x-peer-digest";
 const NONCE_BYTES: usize = 18;
-const STANDS_FOR: Duration = Duration::from_secs(60);
+
+fn stands_for() -> Duration {
+    brand::coordination::SIGNATURE_SECONDS.seconds(5..=3600, 60)
+}
 
 pub struct Sent<'a> {
     pub method: &'a Method,
@@ -33,7 +36,8 @@ pub struct Nonces(Mutex<HashMap<String, Instant>>);
 impl Nonces {
     fn fresh(&self, nonce: &str) -> bool {
         let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        seen.retain(|_, at| at.elapsed() < STANDS_FOR * 3);
+        let kept = stands_for() * 3;
+        seen.retain(|_, at| at.elapsed() < kept);
         seen.insert(nonce.to_owned(), Instant::now()).is_none()
     }
 }
@@ -101,7 +105,7 @@ pub fn verified(
         return Err("it was meant for another server");
     }
     let at: i64 = at.parse().map_err(|_| "the time is not a number")?;
-    if now.abs_diff(at) > u64::try_from(STANDS_FOR.as_millis()).unwrap_or(0) {
+    if now.abs_diff(at) > u64::try_from(stands_for().as_millis()).unwrap_or(0) {
         return Err("it is too old");
     }
     if nonces.fresh(nonce) { Ok(digest.to_owned()) } else { Err("it was already used") }

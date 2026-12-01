@@ -8,7 +8,6 @@ use database::{Conn, args};
 use crate::{CHANNEL, Reach};
 
 const VERSIONS: &str = "content_schema";
-const REMEMBERED: i64 = 20;
 const ASIDE: &str = ".aside";
 
 const MIGRATIONS: [&str; 2] = ["CREATE TABLE content_edits (
@@ -103,10 +102,11 @@ fn put(conn: &mut dyn Conn, edit: &Edit, by: &str) -> database::Result<()> {
         "INSERT INTO content_history (path, revision, body, author, changed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         args![edit.path, next, edit.text, by, now],
     )?;
+    let remembered = brand::content::EDITS_KEPT.number(1..=100_000, 20);
     conn.execute(
         "DELETE FROM content_history WHERE path = ?1 AND revision NOT IN
          (SELECT revision FROM content_history WHERE path = ?1 ORDER BY revision DESC LIMIT ?2)",
-        args![edit.path, REMEMBERED],
+        args![edit.path, i64::try_from(remembered).unwrap_or(i64::MAX)],
     )?;
     Ok(())
 }

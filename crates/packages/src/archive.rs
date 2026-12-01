@@ -4,20 +4,25 @@ use std::path::Path;
 
 use tar::EntryType;
 
-const MOST_BYTES: u64 = 1024 * 1024 * 1024;
-const MOST_ENTRIES: usize = 50_000;
+fn most_bytes() -> u64 {
+    brand::content::PACKAGE_MOST_MB.number(1..=1_048_576, 1024) << 20
+}
+
+fn most_entries() -> usize {
+    brand::content::PACKAGE_MOST_ENTRIES.count(1..=10_000_000, 50_000)
+}
 
 fn failed(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |error| format!("{}: {error}", path.display())
 }
 
 pub fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
-    unpack_at_most(archive, into, MOST_ENTRIES)
+    unpack_at_most(archive, into, most_entries())
 }
 
 fn unpack_at_most(archive: &Path, into: &Path, most: usize) -> Result<(), String> {
     let opened = flate2::read::GzDecoder::new(BufReader::new(File::open(archive).map_err(failed(archive))?));
-    let mut unpacked = tar::Archive::new(opened.take(MOST_BYTES));
+    let mut unpacked = tar::Archive::new(opened.take(most_bytes()));
     unpacked.set_preserve_permissions(false);
     for (at, entry) in unpacked.entries().map_err(failed(archive))?.enumerate() {
         if at >= most {

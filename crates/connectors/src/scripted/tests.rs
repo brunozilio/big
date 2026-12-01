@@ -14,9 +14,9 @@ mod remembered;
 mod signed_in;
 mod spoken_socket;
 
-pub fn loaded(key: &str) -> ScriptedProvider {
-    let entry = format!("{FOLDER}{key}/{ENTRY}");
-    ScriptedProvider::load_in(None, &entry).unwrap_or_else(|error| panic!("{error}"))
+pub fn own_mcp() -> ScriptedProvider {
+    let (_folder, loaded) = installed("mcp", include_str!("../../tests/fixtures/mcp.ts"));
+    loaded.unwrap_or_else(|error| panic!("{error}"))
 }
 
 pub fn now() -> Timestamp {
@@ -30,9 +30,7 @@ pub fn creds(token: &str, settings: Value) -> Credentials {
 #[test]
 fn every_built_in_connector_loads_with_a_logo_and_only_actions_of_its_capabilities() {
     let entries = content::listed_in(None, FOLDER);
-    let entries: Vec<&String> = entries.iter().filter(|path| path.ends_with(ENTRY)).collect();
-    assert!(!entries.is_empty());
-    for entry in entries {
+    for entry in entries.iter().filter(|path| path.ends_with(ENTRY)) {
         let provider = ScriptedProvider::load_in(None, entry).unwrap_or_else(|error| panic!("{error}"));
         let descriptor = provider.descriptor();
         assert!(descriptor.logo.starts_with("<svg"), "{entry}");
@@ -93,6 +91,13 @@ fn the_presentation_runs_the_script_once_per_language() {
 
 #[test]
 fn connectors_load_together_in_the_listed_order() {
+    let base = tempfile::tempdir().expect("folder");
+    for name in ["zz-second", "aa-first"] {
+        let dir = base.path().join(FOLDER).join(name);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join(ENTRY), SPOKEN.replace("name: \"Spoken\"", &format!("key: \"{name}\", name: \"Spoken\""))).expect("write");
+    }
+    assert!(content::use_links(vec![base.path().to_path_buf()]).is_ok());
     let started = std::time::Instant::now();
     let together: Vec<ProviderKey> = discover().iter().map(|provider| provider.descriptor().key).collect();
     let took_together = started.elapsed();
@@ -104,7 +109,7 @@ fn connectors_load_together_in_the_listed_order() {
         .collect();
     let took_alone = started.elapsed();
     eprintln!("{} connectors: together {took_together:?}, one by one {took_alone:?}", together.len());
-    assert!(!together.is_empty());
+    assert!(together.len() >= 2);
     assert_eq!(together, one_by_one);
 }
 

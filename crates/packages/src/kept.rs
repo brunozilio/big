@@ -7,8 +7,6 @@ use crate::manifest::{Manifest, Package, digest};
 pub const SPACE: &str = "packages";
 const MANIFESTS: &str = "packages/manifests/";
 const MOST_MANIFEST: u64 = 4 * 1024 * 1024;
-const MOST_ARCHIVE: u64 = 512 * 1024 * 1024;
-const REMEMBERED: usize = 50;
 const TRIES: usize = 8;
 const PAGE: u32 = 1000;
 
@@ -38,8 +36,13 @@ pub(crate) fn digest_of(path: &Path) -> Result<String, String> {
     platform::crypto::file_sha256(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+fn most_archive() -> u64 {
+    brand::content::PACKAGE_DOWNLOAD_MOST_MB.number(1..=1_048_576, 512) << 20
+}
+
 fn fits(size: u64) -> Result<(), String> {
-    if size > MOST_ARCHIVE { Err(format!("its archive has {size} bytes and the most is {MOST_ARCHIVE}")) } else { Ok(()) }
+    let most = most_archive();
+    if size > most { Err(format!("its archive has {size} bytes and the most is {most}")) } else { Ok(()) }
 }
 
 impl Kept {
@@ -125,7 +128,7 @@ impl Kept {
         let mut file = std::fs::File::open(archive).map_err(|error| format!("{}: {error}", archive.display()))?;
         let mut spool = self.objects.spool().map_err(|error| error.to_string())?;
         fits(file.metadata().map_err(|error| error.to_string())?.len())?;
-        spool.copy(&mut file, MOST_ARCHIVE).map_err(|error| error.to_string())?;
+        spool.copy(&mut file, most_archive()).map_err(|error| error.to_string())?;
         let spooled = spool.finish().map_err(|error| error.to_string())?;
         let sha256 = spooled.sha256().to_owned();
         let put = Put::of("application/gzip").if_absent();
@@ -155,7 +158,7 @@ impl Kept {
 
     fn forget_older(&self) {
         let Ok(versions) = self.versions() else { return };
-        let old = versions.len().saturating_sub(REMEMBERED);
+        let old = versions.len().saturating_sub(brand::content::PACKAGE_LISTS_KEPT.count(2..=100_000, 50));
         for version in versions.iter().take(old) {
             let gone = listed(*version).and_then(|key| self.objects.now().delete(&key).map_err(told));
             if let Err(error) = gone {
@@ -178,7 +181,7 @@ mod tests {
         let key = archived(&sha256).expect("key");
         objects.now().put(&key, b"small".to_vec(), Put::of("application/gzip")).expect("put");
         let stored = walk(folder.path()).into_iter().find(|path| path.ends_with(format!("{sha256}.tar.gz"))).expect("file");
-        std::fs::File::options().write(true).open(&stored).expect("open").set_len(MOST_ARCHIVE + 1).expect("grown");
+        std::fs::File::options().write(true).open(&stored).expect("open").set_len(most_archive() + 1).expect("grown");
         let package = Package { sha256, ..Package::default() };
         let to = folder.path().join("to");
         let told = Kept::on(objects.clone()).fetch(&package, &to).expect_err("too big");

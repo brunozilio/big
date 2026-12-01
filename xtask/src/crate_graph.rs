@@ -35,7 +35,7 @@ const ALLOWED: [(&str, &[&str]); 22] = [
             "packages",
         ],
     ),
-    ("packages", &["content", "database", "objects", "platform"]),
+    ("packages", &["brand", "content", "database", "objects", "platform"]),
     ("browser", &["brand", "domain", "objects", "screens"]),
     ("screens", &["brand"]),
     ("objects", &["platform"]),

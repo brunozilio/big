@@ -6,7 +6,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::proxy::MOST_BYTES;
+use super::proxy::most_bytes;
 use crate::error::{ApiResult, json as reply};
 use crate::state::Ctx;
 
@@ -15,7 +15,6 @@ pub const FLOW: &str = "/api/peers/flow";
 pub const BROWSER: &str = "/api/peers/browser";
 pub const RUN: &str = "/api/peers/run";
 
-const MOST_WAIT: Duration = Duration::from_secs(600);
 
 fn text<'a>(body: &'a Value, name: &str) -> &'a str {
     body[name].as_str().unwrap_or_default()
@@ -33,7 +32,7 @@ async fn flow(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Resp
 }
 
 fn waited(body: &Value) -> Duration {
-    Duration::from_millis(body["wait"].as_u64().unwrap_or(0)).min(MOST_WAIT)
+    Duration::from_millis(body["wait"].as_u64().unwrap_or(0)).min(brand::coordination::WAIT_MOST_SECONDS.seconds(1..=86_400, 600))
 }
 
 fn told(outcome: Result<Value, String>) -> Value {
@@ -73,5 +72,5 @@ pub fn routes() -> Router<Ctx> {
         .route(FLOW, post(flow))
         .route(RUN, post(crate::runs_elsewhere::run))
         .route(BROWSER, post(browser_of))
-        .layer(DefaultBodyLimit::max(MOST_BYTES))
+        .layer(DefaultBodyLimit::max(most_bytes()))
 }

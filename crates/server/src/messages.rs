@@ -16,7 +16,6 @@ use crate::sessions::{Turn, blocking};
 use crate::state::Ctx;
 
 const POLL: Duration = Duration::from_secs(1);
-const RETRY: Duration = Duration::from_secs(60);
 
 pub const WAKE: &str = "wake:";
 
@@ -74,7 +73,7 @@ fn tried(ctx: &Ctx, post: &Arc<Post>, waking: &Waking) -> store::Result<()> {
     }
     let store = &ctx.backend.store;
     let (name, holder) = (format!("{WAKE}{}", waking.address), uuid::Uuid::new_v4().to_string());
-    let hold = i64::try_from(RETRY.as_millis()).unwrap_or(i64::MAX);
+    let hold = i64::try_from(app::wake_again().as_millis()).unwrap_or(i64::MAX);
     let Some(turn) = store.take_claim(&name, &holder, hold)? else { return Ok(()) };
     match wake(ctx, post, waking) {
         Woken::Begun | Woken::Nothing => store.release_claim(&turn),

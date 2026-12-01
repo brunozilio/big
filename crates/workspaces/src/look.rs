@@ -9,7 +9,6 @@ use crate::shadow::Shadow;
 use crate::state::{self, State};
 use crate::{Problem, Result};
 
-const MOST_PARTS: usize = 64;
 const SHOWN: usize = 200;
 const LINK: &[u8] = b"160000";
 
@@ -134,8 +133,9 @@ pub(crate) fn common_dir(folder: &Path) -> Result<PathBuf> {
 
 impl Looking<'_> {
     fn look(&mut self, folder: &Path, within: Option<&Path>) -> Result<()> {
-        if self.parts.len() >= MOST_PARTS {
-            return Err(Problem::Refused(format!("more than {MOST_PARTS} repositories in one folder")));
+        let most = brand::workspaces::REPOSITORIES_MOST.count(1..=10_000, 64);
+        if self.parts.len() >= most {
+            return Err(Problem::Refused(format!("more than {most} repositories in one folder")));
         }
         let git = Git::at(folder);
         let kind = match kind(folder, &git)? {

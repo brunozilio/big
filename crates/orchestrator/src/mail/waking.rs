@@ -2,7 +2,7 @@ use domain::label::Read;
 use domain::mail::Letter;
 use domain::workflow::{ItemId, WorkItem};
 
-use super::{HOLD, Post, SESSION, event_of, fewest, wakes};
+use super::{Post, SESSION, event_of, fewest, hold, wakes};
 use crate::api::Orchestrator;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +30,7 @@ fn session_of(item: &WorkItem) -> Option<String> {
 
 impl Post {
     pub fn taken(&self, address: &str, holder: &str) -> Vec<Letter> {
-        let letters = self.store.take_messages(address, holder, HOLD).unwrap_or_else(|error| {
+        let letters = self.store.take_messages(address, holder, hold()).unwrap_or_else(|error| {
             tracing::warn!(%error, "the messages of a task could not be read");
             Vec::new()
         });

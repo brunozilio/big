@@ -31,7 +31,6 @@ pub use tick::{rested, run};
 
 const SERVER: &str = "server";
 const MARK_BYTES: usize = 32;
-const CONNECT_WITHIN: Duration = Duration::from_secs(3);
 const KEPT_ALIVE: Duration = Duration::from_secs(15);
 const ASKED_AGAIN: Duration = Duration::from_secs(2);
 
@@ -159,7 +158,7 @@ impl Peers {
         let Some(server) = services.server().filter(|_| store.database().shared()) else { return Ok(Peers::alone()) };
         let http = reqwest::Client::builder()
             .no_proxy()
-            .connect_timeout(CONNECT_WITHIN)
+            .connect_timeout(connect_within())
             .tcp_keepalive(KEPT_ALIVE)
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -394,10 +393,14 @@ impl Together {
         self.runtime.spawn(async move {
             let _ = sender.send(together.call(&to, &path, &body, within).await);
         });
-        let give_up = Instant::now() + within + CONNECT_WITHIN * 2;
+        let give_up = Instant::now() + within + connect_within() * 2;
         platform::runtime::off_worker(|| receiver.recv_timeout(give_up.saturating_duration_since(Instant::now())))
             .unwrap_or_else(|_| Err(Away::Unreachable("no answer in time".to_owned())))
     }
+}
+
+fn connect_within() -> Duration {
+    brand::coordination::CONNECT_SECONDS.seconds(1..=300, 3)
 }
 
 fn away(error: reqwest::Error) -> Away {

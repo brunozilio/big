@@ -5,7 +5,11 @@ use database::{Conn, args};
 
 use crate::Reach;
 
-const KEPT_MS: i64 = 180 * 24 * 60 * 60 * 1000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+fn kept_ms() -> i64 {
+    i64::try_from(brand::content::SESSION_DAYS.number(1..=36_500, 180)).unwrap_or(180) * DAY_MS
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unready {
@@ -39,7 +43,7 @@ pub fn turn_begins(reach: &dyn Reach, session: &str, wait: Duration) -> Result<(
              ON CONFLICT (session) DO UPDATE SET generation = excluded.generation, began_at = excluded.began_at",
             args![session, here, now],
         )?;
-        conn.execute("DELETE FROM content_sessions WHERE began_at < ?1", args![now - KEPT_MS])
+        conn.execute("DELETE FROM content_sessions WHERE began_at < ?1", args![now - kept_ms()])
     });
     kept.map(drop).map_err(failed)
 }

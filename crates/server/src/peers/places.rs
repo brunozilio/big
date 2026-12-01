@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use database::Claim;
 
@@ -7,7 +7,6 @@ use crate::error::{ApiError, ApiResult};
 
 const PLACE: &str = "place:";
 pub const LINE: &str = "line:";
-const LINGERS: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct Place {
@@ -120,6 +119,7 @@ impl Together {
     pub(super) fn sweep(&self, standing: &[Claim], asked: Instant, used: &dyn Fn(&str) -> bool) -> Vec<String> {
         let places: Vec<(String, Place)> =
             locked(&self.places).iter().map(|(session, place)| (session.clone(), place.clone())).collect();
+        let lingers = brand::coordination::PLACE_LINGER_SECONDS.seconds(0..=86_400, 60);
         let mut lost = Vec::new();
         for (session, place) in places {
             if place.taken >= asked {
@@ -132,7 +132,7 @@ impl Together {
                 if let Some(place) = locked(&self.places).get_mut(&session) {
                     place.used = Instant::now();
                 }
-            } else if place.used.elapsed() > LINGERS {
+            } else if place.used.elapsed() > lingers {
                 self.left(&session);
             }
         }

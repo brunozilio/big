@@ -13,7 +13,9 @@ use crate::error::{ApiError, said};
 use crate::state::Ctx;
 use crate::{applications, attachments, branding, connections, folders, items, lease, models, sessions, usage};
 
-const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
+pub fn most_body() -> usize {
+    brand::server::BODY_MOST_MB.count(1..=4095, 32) << 20
+}
 
 fn groups() -> Router<Ctx> {
     Router::new()
@@ -218,7 +220,7 @@ pub fn router(ctx: Ctx) -> Router {
         .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::auth::gate))
         .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::peers::received))
         .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::error::localized))
-        .layer(DefaultBodyLimit::max(MOST_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(most_body()))
         .layer(CompressionLayer::new())
         .layer(axum::middleware::from_fn(crate::access::logged))
         .with_state(ctx)

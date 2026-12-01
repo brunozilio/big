@@ -27,6 +27,14 @@ use tower::ServiceExt;
 
 pub const SESSION: &str = "s-work";
 
+pub fn own_mcp() -> connectors::scripted::ScriptedProvider {
+    let folder = tempfile::tempdir().expect("folder");
+    let dir = folder.path().join("connectors/mcp");
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(dir.join("index.ts"), include_str!("../../../connectors/tests/fixtures/mcp.ts")).expect("mcp");
+    connectors::scripted::ScriptedProvider::load_in(Some(folder.path()), "connectors/mcp/index.ts").expect("mcp")
+}
+
 pub const WORKFLOW: &str = r#"
 import { workflow, step, chat, markdown, actions } from "sdk";
 
@@ -601,8 +609,7 @@ impl World {
             .into_iter()
             .map(|provider| Arc::new(connectors::providers::Shared(provider)) as Arc<dyn Provider>)
             .collect();
-        let mcp = connectors::scripted::ScriptedProvider::load_in(None, "connectors/mcp/index.ts").expect("mcp");
-        providers.push(Arc::new(mcp));
+        providers.push(Arc::new(own_mcp()));
         providers.extend(more.providers);
         let connectors = Arc::new(Connectors::from_providers(providers, http, keeper).with_sink(sink));
         let runtime = tokio::runtime::Handle::current();

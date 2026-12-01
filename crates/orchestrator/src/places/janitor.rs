@@ -8,15 +8,12 @@ use objects::Key;
 use store::WorkPlace;
 
 use super::names::{self, SPACE};
-use super::{claims, keep, locked, open};
+use super::{Settings, claims, keep, locked, open};
 use crate::git;
 use crate::shared::Shared;
 
 const CLAIM: &str = "places-sweep";
 const PAGE: u32 = 500;
-const ORPHAN: Duration = Duration::from_secs(86_400);
-const LEFTOVER: Duration = Duration::from_secs(86_400);
-const TEMPORARY: Duration = Duration::from_secs(7 * 86_400);
 
 pub async fn sweeping(shared: Arc<Shared>, every: Duration) {
     loop {
@@ -191,11 +188,11 @@ fn used(data: &Path) -> u64 {
 
 fn tidy(shared: &Shared) {
     let data = &shared.config.data;
-    leftovers(data);
-    super::aside::forget_parked(data, shared.config.places.keep);
     let settings = &shared.config.places;
+    leftovers(data, settings);
+    super::aside::forget_parked(data, settings.keep);
     for local in local(shared) {
-        if local.idle > settings.idle || (ended(shared, &local.row) && local.idle > LEFTOVER.min(settings.idle)) {
+        if local.idle > settings.idle || (ended(shared, &local.row) && local.idle > settings.leftover.min(settings.idle)) {
             drop_local(shared, &local);
         }
     }
@@ -229,16 +226,16 @@ fn tidy(shared: &Shared) {
     }
 }
 
-fn leftovers(data: &Path) {
+fn leftovers(data: &Path, settings: &Settings) {
     for folder in folders(&names::room(data)) {
-        if age(&folder).is_some_and(|age| age > LEFTOVER) {
+        if age(&folder).is_some_and(|age| age > settings.leftover) {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
     for owner in folders(&data.join(names::WORKSPACES)) {
         for folder in folders(&owner) {
             let half = folder.file_name().is_some_and(|name| name.to_string_lossy().contains(".cloning-"));
-            if half && age(&folder).is_some_and(|age| age > LEFTOVER) {
+            if half && age(&folder).is_some_and(|age| age > settings.leftover) {
                 let _ = std::fs::remove_dir_all(folder);
             }
         }
@@ -247,7 +244,7 @@ fn leftovers(data: &Path) {
     for home in folders(&homes) {
         for entry in std::fs::read_dir(home.join("tmp")).into_iter().flatten().flatten() {
             let path = entry.path();
-            if age(&path).is_some_and(|age| age > TEMPORARY) {
+            if age(&path).is_some_and(|age| age > settings.temporary) {
                 let _ = if path.is_dir() && !path.is_symlink() {
                     std::fs::remove_dir_all(&path)
                 } else {
@@ -265,7 +262,7 @@ fn over(shared: &Shared, row: &WorkPlace) -> bool {
 }
 
 fn forget(shared: &Shared) {
-    if let Err(error) = shared.store.forget_claims(super::presence::DISK, LEFTOVER) {
+    if let Err(error) = shared.store.forget_claims(super::presence::DISK, shared.config.places.leftover) {
         tracing::warn!(%error, "the disks of servers that are gone could not be forgotten");
     }
     let Ok(rows) = shared.store.work_places() else { return };
@@ -284,7 +281,7 @@ fn forget(shared: &Shared) {
 fn orphans(shared: &Shared, kept: &BTreeSet<String>) {
     let objects = &shared.config.objects;
     let moment = |age: Duration| crate::shared::now_ms() - i64::try_from(age.as_millis()).unwrap_or(i64::MAX);
-    let (orphan, superseded) = (moment(ORPHAN), moment(shared.config.places.keep));
+    let (orphan, superseded) = (moment(shared.config.places.orphan), moment(shared.config.places.keep));
     let mut cursor: Option<String> = None;
     loop {
         let page = match objects.now().list(&format!("{SPACE}/"), cursor.as_deref(), PAGE) {

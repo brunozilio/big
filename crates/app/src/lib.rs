@@ -61,7 +61,7 @@ pub mod team {
 }
 pub use shared::SESSION as SESSION_CLAIM;
 pub use services::{BrowserAsk, BrowserMcp, ConnectedMcp, LocalServices};
-pub use spoken::Spoken;
+pub use spoken::{Spoken, wake_again};
 pub use settings::{SettingsError, SettingsStore};
 
 pub fn keeps_locals(provider: ModelProvider) -> bool {

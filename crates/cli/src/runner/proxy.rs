@@ -4,8 +4,11 @@ use axum::http::header::{CONNECTION, CONTENT_LENGTH, HOST, ORIGIN, REFERER, SET_
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-const MOST_BODY: usize = 64 * 1024 * 1024;
 const SKIPPED: [HeaderName; 6] = [HOST, ORIGIN, REFERER, CONNECTION, CONTENT_LENGTH, TRANSFER_ENCODING];
+
+fn most_body() -> usize {
+    brand::coordination::FORWARD_MOST_MB.count(1..=4095, 64) << 20
+}
 
 pub fn origin_of(remote: &str) -> String {
     let (scheme, rest) = remote.split_once("://").unwrap_or(("https", remote));
@@ -32,7 +35,7 @@ fn client() -> Result<reqwest::Client, reqwest::Error> {
 pub async fn forward(remote: &str, request: Request<Body>) -> Response {
     let (parts, body) = request.into_parts();
     let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
-    let Ok(bytes) = axum::body::to_bytes(body, MOST_BODY).await else {
+    let Ok(bytes) = axum::body::to_bytes(body, most_body()).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let Ok(client) = client() else { return StatusCode::BAD_GATEWAY.into_response() };

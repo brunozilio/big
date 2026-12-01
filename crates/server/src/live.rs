@@ -9,7 +9,6 @@ use futures_util::stream::{self, Stream, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-const KEPT: usize = 1024;
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
@@ -55,6 +54,7 @@ pub struct Told {
 struct Kept {
     epoch: String,
     last: u64,
+    most: usize,
     recent: VecDeque<Told>,
 }
 
@@ -70,9 +70,10 @@ pub type Allowed = Arc<dyn Fn(&Told) -> bool + Send + Sync>;
 impl Default for Live {
     fn default() -> Self {
         let epoch = platform::crypto::random(6).map_or_else(|_| "0".to_owned(), |bytes| platform::crypto::hex(&bytes));
+        let most = brand::server::LIVE_EVENTS.count(1..=65_536, 1024);
         Live {
-            sender: broadcast::channel(KEPT).0,
-            kept: Arc::new(Mutex::new(Kept { epoch, last: 0, recent: VecDeque::with_capacity(KEPT) })),
+            sender: broadcast::channel(most).0,
+            kept: Arc::new(Mutex::new(Kept { epoch, last: 0, most, recent: VecDeque::with_capacity(most) })),
             viewers: Arc::default(),
         }
     }
@@ -113,7 +114,7 @@ impl Live {
         let mut kept = self.kept();
         kept.last += 1;
         let told = Told { id: kept.last, owner, data };
-        if kept.recent.len() == KEPT {
+        if kept.recent.len() == kept.most {
             kept.recent.pop_front();
         }
         kept.recent.push_back(told.clone());
@@ -282,10 +283,11 @@ mod tests {
     #[test]
     fn a_mark_older_than_what_is_kept_asks_for_a_resync() {
         let live = Live::default();
-        for n in 0..(KEPT + 5) {
+        let most = live.kept().most;
+        for n in 0..(most + 5) {
             live.publish(&json!({ "n": n }));
         }
         assert_eq!(live.missed(Some(&live.mark_of(2))), Missed::Unknown);
-        assert_eq!(ids(live.missed(Some(&live.mark_of(5)))).len(), KEPT);
+        assert_eq!(ids(live.missed(Some(&live.mark_of(5)))).len(), most);
     }
 }
