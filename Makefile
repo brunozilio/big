@@ -10,10 +10,14 @@ endif
 BIN := $(HOME)/.local/bin
 MAIN := $(shell [ "$$(git rev-parse --git-dir)" = "$$(git rev-parse --git-common-dir)" ] && echo 1)
 
-.PHONY: run stop clean check
+.PHONY: run compile stop clean check
 run:
 	$(if $(MAIN),mkdir -p "$(BIN)" && ln -sfn "$(CURDIR)/target/agents/$(COMMAND)/debug/$(COMMAND)" "$(BIN)/$(COMMAND)")
 	CARGO_TARGET_DIR="$(CURDIR)/target/agents/$(COMMAND)" cargo run -p cli --bin $(COMMAND)
+
+compile:
+	CARGO_TARGET_DIR="$(CURDIR)/target/agents/compile" cargo build --release -p cli --bin $(COMMAND)
+	mkdir -p dist && install -m 755 "target/agents/compile/release/$(COMMAND)" "dist/$(COMMAND)"
 
 stop:
 	@test -n "$(NAME)" -a -n "$(COMMAND)" -a -n "$(DATA)"
