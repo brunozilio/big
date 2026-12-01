@@ -13,7 +13,10 @@ use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::state::Ctx;
 
 pub const TERMINAL: &str = "terminal";
+pub const MOBILE: &str = "mobile";
 const PAGE: &str = "/terminal";
+const PAIR_PAGE: &str = "/connect";
+const PAIR_SECONDS: i64 = 120;
 const ALPHABET: &[u8; 20] = b"BCDFGHJKLMNPQRSTVWXZ";
 const LETTERS: usize = 8;
 const SECRET_BYTES: usize = 32;
@@ -132,6 +135,37 @@ pub async fn request(State(ctx): State<Ctx>, Json(asked): Json<Asked>) -> ApiRes
         "device": secret, "code": code, "page": page, "url": format!("{page}#{code}"),
         "expiresIn": lasts, "every": ASK_EVERY,
     })))
+}
+
+pub async fn pair(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
+    shared_only()?;
+    let now = settings::now();
+    let store = &ctx.backend.store;
+    store.forget_device_requests(&person.user, MOBILE)?;
+    let secret = random_text(SECRET_BYTES)?;
+    let hidden = hashed(&secret);
+    let lasts = settings::code_seconds().min(PAIR_SECONDS);
+    let wanted = DeviceAsked {
+        secret: &hidden,
+        code: None,
+        kind: MOBILE,
+        name: MOBILE,
+        approved_by: Some(&person.user),
+        created: now,
+        expires: now + lasts,
+    };
+    if !store.ask_device_within(&wanted, MOST_WAITING)? {
+        return Err(crowded());
+    }
+    tracing::info!(target: "audit", user = %person.user, "auth.device_code_issued");
+    let base = settings::public_base(ctx.port);
+    let secure = base.starts_with("https://");
+    Ok(reply(json!({ "url": format!("{base}{PAIR_PAGE}#{secret}"), "expiresIn": lasts, "secure": secure })))
+}
+
+pub async fn unpair(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
+    ctx.backend.store.forget_device_requests(&person.user, MOBILE)?;
+    Ok(done())
 }
 
 pub async fn exchange(State(ctx): State<Ctx>, Json(sent): Json<Exchanged>) -> ApiResult<Response> {

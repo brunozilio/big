@@ -179,13 +179,16 @@ function groupsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'servic
 
 export const MOCK_DEVICE_CODE = 'BCDF-GHJK'
 
-function devicesApi(wait: Wait): Pick<SettingsApi, 'devices' | 'removeDevice' | 'deviceRequest' | 'decideDevice'> {
+const SCANNED_AFTER_MS = 9000
+
+function devicesApi(wait: Wait): Pick<SettingsApi, 'devices' | 'removeDevice' | 'pairDevice' | 'unpairDevice' | 'deviceRequest' | 'decideDevice'> {
   const now = Math.floor(Date.now() / 1000)
   const day = 86_400
   let devices: DeviceInfo[] = [
     { id: 'd-mac', kind: 'terminal', name: 'MacBook-Pro', created: now - 12 * day, used: now - 120, expires: now + 78 * day },
     { id: 'd-dev', kind: 'terminal', name: 'dev-01', created: now - 40 * day, used: now - 9 * day, expires: now + 50 * day },
   ]
+  let pairing: number | null = null
   let asked: DeviceRequest | null = { kind: 'terminal', name: 'MacBook-Air', state: 'waiting', created: now, expires: now + 600 }
   const waiting = (code: string): DeviceRequest => {
     const typed = code.replace(/[^a-z]/gi, '').toUpperCase()
@@ -193,7 +196,20 @@ function devicesApi(wait: Wait): Pick<SettingsApi, 'devices' | 'removeDevice' | 
     return asked
   }
   return {
-    devices: () => wait(() => structuredClone(devices)),
+    devices: () => wait(() => {
+      if (pairing && Date.now() >= pairing) {
+        pairing = null
+        devices = [{ id: `d-phone-${Date.now()}`, kind: 'mobile', name: say('phoneName'), created: now, used: now, expires: now + 90 * day }, ...devices]
+      }
+      return structuredClone(devices)
+    }),
+    pairDevice: () => wait(() => {
+      pairing = Date.now() + SCANNED_AFTER_MS
+      return { url: `https://app.example.com/connect#${'mock-code-'.repeat(4)}`, expiresIn: 120, secure: true }
+    }),
+    unpairDevice: () => wait(() => {
+      pairing = null
+    }),
     removeDevice: (id) =>
       wait(() => {
         devices = devices.filter((device) => device.id !== id)

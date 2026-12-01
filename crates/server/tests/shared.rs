@@ -659,6 +659,51 @@ async fn signing_out_with_a_token_ends_only_that_device() {
     assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
 }
 
+async fn phone_code(world: &World, cookie: &str) -> String {
+    let (status, issued) = send(world, Some(cookie), Method::POST, "/api/account/device-code", None).await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert!(issued["expiresIn"].as_i64().is_some_and(|lasts| (1..=120).contains(&lasts)), "{issued}");
+    let (page, code) = issued["url"].as_str().and_then(|url| url.split_once('#')).expect("url");
+    assert!(page.ends_with("/connect"), "{issued}");
+    code.to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_signs_in_with_the_code_the_page_shows_and_only_once() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let (status, _) = send(&world, None, Method::POST, "/api/account/device-code", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let code = phone_code(&world, &ana).await;
+    let sent = json!({ "code": code, "device": "Celular da Ana" });
+    let scanned = || send(&world, None, Method::POST, "/api/auth/device", Some(sent.clone()));
+    let (status, opened) = scanned().await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let token = opened["token"].as_str().expect("token").to_owned();
+    assert_eq!(scanned().await.0, StatusCode::GONE, "a code opens one device");
+    assert_eq!(by_token(&world, &token, Method::GET, "/api/items").await, StatusCode::OK);
+    let issue = by_token(&world, &token, Method::POST, "/api/account/device-code").await;
+    assert_eq!(issue, StatusCode::FORBIDDEN, "a device does not let another in");
+    let (_, listed) = send(&world, Some(&ana), Method::GET, "/api/account/devices", None).await;
+    assert_eq!((listed[0]["kind"].as_str(), listed[0]["name"].as_str()), (Some("mobile"), Some("Celular da Ana")));
+    let (_, others) = send(&world, Some(&bia), Method::GET, "/api/account/devices", None).await;
+    assert_eq!(others, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_code_or_closing_the_page_ends_the_one_before_and_nobody_else_s() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let exchange = async |code: &str| send(&world, None, Method::POST, "/api/auth/device", Some(json!({ "code": code }))).await.0;
+    let (first, hers) = (phone_code(&world, &ana).await, phone_code(&world, &bia).await);
+    let second = phone_code(&world, &ana).await;
+    assert_eq!(exchange(&first).await, StatusCode::GONE);
+    let (status, _) = send(&world, Some(&ana), Method::DELETE, "/api/account/device-code", None).await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(exchange(&second).await, StatusCode::GONE);
+    assert_eq!(exchange(&hers).await, StatusCode::OK);
+}
+
 fn artifact(world: &World, id: &str, session: &str) {
     let meta = json!({
         "id": id, "title": "Vendas", "name": "a.csv", "kind": "text", "session": session, "source": "/w/a.csv",

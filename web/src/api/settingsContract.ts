@@ -38,6 +38,12 @@ export interface DeviceInfo {
   expires: number
 }
 
+export interface DevicePairing {
+  url: string
+  expiresIn: number
+  secure: boolean
+}
+
 export interface DeviceRequest {
   kind: string
   name: string
@@ -439,6 +445,8 @@ export interface SettingsApi {
   removePasskey(id: string): Promise<void>
   devices(): Promise<DeviceInfo[]>
   removeDevice(id: string): Promise<void>
+  pairDevice(): Promise<DevicePairing>
+  unpairDevice(): Promise<void>
   deviceRequest(code: string): Promise<DeviceRequest>
   decideDevice(code: string, approve: boolean): Promise<void>
   memories(): Promise<MemoryTree>
@@ -516,6 +524,7 @@ export const SETTINGS_ROUTES = {
   enrollOptions: '/api/account/passkeys/options',
   removePasskey: (id: string) => `/api/account/passkeys/${encodeURIComponent(id)}`,
   devices: '/api/account/devices',
+  deviceCode: '/api/account/device-code',
   removeDevice: (id: string) => `/api/account/devices/${encodeURIComponent(id)}`,
   deviceRequest: (code: string) => `/api/account/device-requests/${encodeURIComponent(code)}`,
   memories: '/api/memories',

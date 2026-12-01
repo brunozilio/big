@@ -3,6 +3,7 @@ import { namespace } from './define'
 export default namespace(
   'mock',
   {
+    phoneName: 'Celular',
     yourAccount: 'Sua conta {name}',
     pickIssue: 'Importar issue do {name}',
     pickIssueSearch: 'Buscar issue do {name}',
@@ -343,6 +344,7 @@ export default namespace(
     laneSecrets: 'Checar dados sensíveis',
   },
   {
+    phoneName: 'Phone',
     yourAccount: 'Your {name} account',
     pickIssue: 'Import {name} issue',
     pickIssueSearch: 'Search {name} issues',
@@ -683,6 +685,7 @@ export default namespace(
     laneSecrets: 'Check sensitive data',
   },
   {
+    phoneName: 'Celular',
     yourAccount: 'Tu cuenta de {name}',
     pickIssue: 'Importar incidencia de {name}',
     pickIssueSearch: 'Buscar incidencias de {name}',

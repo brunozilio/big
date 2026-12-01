@@ -10,6 +10,7 @@ import { Button } from '@/ui/button'
 import { ProductMark } from '@/ui/domain'
 import { Input } from '@/ui/form'
 import { Icon } from '@/ui/icon'
+import { PairPhone } from './PairPhone'
 
 function day(locale: string, seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -121,10 +122,12 @@ function Devices() {
     devices().then(setKnown).catch(() => setKnown([]))
   }, [])
   useEffect(load, [load])
-  if (known.length === 0) return null
   return (
     <section className="space-y-3">
-      <h2 className="text-md font-medium text-fg">{t('auth.devices')}</h2>
+      <div className="flex items-center gap-3">
+        <h2 className="flex-1 text-md font-medium text-fg">{t('auth.devices')}</h2>
+        <PairPhone onConnected={load} />
+      </div>
       <ul className="space-y-2" aria-label={t('auth.devices')}>
         {known.map((device) => (
           <li key={device.id} className="flex items-center gap-3 rounded-card bg-surface px-3 py-2.5 shadow-card">
