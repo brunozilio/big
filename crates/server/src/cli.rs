@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use domain::principal::Principal;
 use domain::workflow::{ItemId, WorkItem};
 use domain::{AskId, Decision, EngineEvent, RunId};
 use futures_util::stream::{self, Stream, StreamExt};
@@ -18,13 +19,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
+use crate::scope;
 use crate::state::Ctx;
-use app::Hold;
 
 pub const PREFIX: &str = "/api/cli/";
 pub const TOKEN_FILE: &str = "cli.token";
 const KEPT_EVENTS: usize = 4096;
-const HELD_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 const KEPT_STARTS: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +38,10 @@ pub enum Told {
 fn traced() -> &'static broadcast::Sender<(RunId, EngineEvent)> {
     static SENDER: OnceLock<broadcast::Sender<(RunId, EngineEvent)>> = OnceLock::new();
     SENDER.get_or_init(|| broadcast::channel(KEPT_EVENTS).0)
+}
+
+pub fn followed_by_someone() -> bool {
+    traced().receiver_count() > kept().len()
 }
 
 type Heard = broadcast::Receiver<(RunId, EngineEvent)>;
@@ -61,6 +65,65 @@ fn heard_by(id: &ItemId) -> Heard {
     at.and_then(|at| kept.remove(at)).map_or_else(|| traced().subscribe(), |(_, heard)| heard)
 }
 
+type Spoken = (String, EngineEvent);
+
+fn sessions_told() -> &'static broadcast::Sender<Spoken> {
+    static SENDER: OnceLock<broadcast::Sender<Spoken>> = OnceLock::new();
+    SENDER.get_or_init(|| broadcast::channel(KEPT_EVENTS).0)
+}
+
+pub fn session_told(session: &str, event: &EngineEvent) {
+    if sessions_told().receiver_count() > 0 {
+        let _ = sessions_told().send((session.to_owned(), event.clone()));
+    }
+}
+
+fn kept_sessions() -> std::sync::MutexGuard<'static, VecDeque<(ItemId, broadcast::Receiver<Spoken>)>> {
+    static KEPT: Mutex<VecDeque<(ItemId, broadcast::Receiver<Spoken>)>> = Mutex::new(VecDeque::new());
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn keep_sessions(id: &ItemId, heard: broadcast::Receiver<Spoken>) {
+    let mut kept = kept_sessions();
+    if kept.len() >= KEPT_STARTS {
+        kept.pop_front();
+    }
+    kept.push_back((id.clone(), heard));
+}
+
+fn sessions_of(kernel: Orchestrator, id: &ItemId) -> impl Stream<Item = Told> + use<> {
+    let mut kept = kept_sessions();
+    let at = kept.iter().position(|(known, _)| known == id);
+    let heard = at.and_then(|at| kept.remove(at)).map_or_else(|| sessions_told().subscribe(), |(_, heard)| heard);
+    drop(kept);
+    let (id, runs) = (id.clone(), HashMap::<String, RunId>::new());
+    let told = stream::unfold((heard, kernel, id, runs), |(mut heard, kernel, id, mut runs)| async move {
+        loop {
+            let (session, event) = match heard.recv().await {
+                Ok(spoken) => spoken,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            };
+            if let Some(run) = runs.get(&session).copied() {
+                return Some((vec![Told::Engine { run, event }], (heard, kernel, id, runs)));
+            }
+            let known = kernel.item_sessions(&id).unwrap_or_default();
+            if !known.iter().any(|known| known.session == session) {
+                continue;
+            }
+            let run = RunId::new();
+            runs.insert(session.clone(), run);
+            let opening = EngineEvent::SessionStarted(domain::SessionId(session));
+            let mut told = vec![Told::Engine { run, event: opening.clone() }];
+            if event != opening {
+                told.push(Told::Engine { run, event });
+            }
+            return Some((told, (heard, kernel, id, runs)));
+        }
+    });
+    told.flat_map(stream::iter)
+}
+
 pub fn watcher() -> app::Watcher {
     std::sync::Arc::new(|run, event: &EngineEvent| {
         let _ = traced().send((run, event.clone()));
@@ -80,9 +143,42 @@ fn refused(data: &Path) -> Response {
     (StatusCode::UNAUTHORIZED, Json(json!({ "error": told }))).into_response()
 }
 
-fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
+pub fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
     let token = token(&ctx.backend.data).unwrap_or_default();
     crate::auth::settings::mode() != crate::auth::settings::Mode::Shared && crate::mcp::authorized(headers, &token)
+}
+
+fn caller(ctx: &Ctx, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
+    if !scope::shared_mode() {
+        return match crate::auth::session::person(ctx, headers) {
+            Ok(Some(person)) if allowed(ctx, headers) => Ok(person),
+            _ => Err(Box::new(refused(&ctx.backend.data))),
+        };
+    }
+    let person = match crate::auth::session::bearer_in(headers) {
+        Some(_) => crate::auth::session::person(ctx, headers),
+        None => Ok(None),
+    };
+    let person = person.and_then(|person| person.ok_or_else(crate::auth::signed_out_error));
+    let person = person.and_then(|person| {
+        let grants = crate::roles::standing(ctx, &person).grants;
+        if grants.has(crate::roles::Grant::Use) { Ok(person) } else { Err(scope::not_allowed()) }
+    });
+    person.map_err(|error| Box::new(error.into_response()))
+}
+
+fn item_caller(ctx: &Ctx, headers: &HeaderMap, id: &ItemId) -> Result<Principal, Box<Response>> {
+    let person = caller(ctx, headers)?;
+    if !scope::shared_mode() {
+        return Ok(person);
+    }
+    let owner = scope::item_owner(ctx, id.as_str());
+    let seen = owner.and_then(|owner| owner.map_or(Ok(false), |owner| scope::may_see(ctx, &person, &owner)));
+    match seen {
+        Ok(true) => Ok(person),
+        Ok(false) => Err(Box::new(failed(StatusCode::NOT_FOUND, format!("there is no item {id}")))),
+        Err(error) => Err(Box::new(error.into_response())),
+    }
 }
 
 fn failed(status: StatusCode, error: impl std::fmt::Display) -> Response {
@@ -96,8 +192,6 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/cli/runs/{id}/cancel", post(cancel))
         .route("/api/cli/runs/{id}/steps/{step}", post(human))
         .route("/api/cli/asks/{ask}", post(answer))
-        .route("/api/cli/processes/{provider}/{call}", post(process))
-        .route("/api/cli/held/{port}", get(hold))
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,8 +204,12 @@ struct Started {
 }
 
 async fn start(State(ctx): State<Ctx>, headers: HeaderMap, Json(asked): Json<Started>) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
+    let person = match caller(&ctx, &headers) {
+        Ok(person) => person,
+        Err(refused) => return *refused,
+    };
+    if scope::shared_mode() {
+        return shared_start(ctx, person, asked).await;
     }
     let mut item = if asked.item.is_object() { asked.item } else { json!({}) };
     if let Some(wanted) = asked.model {
@@ -133,6 +231,43 @@ async fn start(State(ctx): State<Ctx>, headers: HeaderMap, Json(asked): Json<Sta
             Json(json!({ "item": id })).into_response()
         }
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn shared_start(ctx: Ctx, person: Principal, asked: Started) -> Response {
+    let mut body = if asked.item.is_object() { asked.item } else { json!({}) };
+    body["workflow"] = Value::String(asked.workflow);
+    if body["text"].as_str().is_none_or(str::is_empty) {
+        let said = [&body["description"], &body["title"]].into_iter().find(|value| value.is_string());
+        body["text"] = said.cloned().unwrap_or(Value::Null);
+    }
+    if let Some(named) = body["application"].as_str().map(str::to_owned) {
+        match crate::terminal::application(&ctx, &person, &named) {
+            Ok(found) => body["application"] = Value::String(found.id),
+            Err(error) => return error.into_response(),
+        }
+    }
+    if let Some(wanted) = asked.model {
+        let known = crate::sessions::blocking({
+            let ctx = ctx.clone();
+            move || crate::models::known(&ctx)
+        });
+        let found = match known.await {
+            Ok(models) => crate::headless::model_id(&models, &wanted),
+            Err(error) => return error.into_response(),
+        };
+        match found {
+            Ok(id) => body["model"] = Value::String(id),
+            Err(error) => return failed(StatusCode::BAD_REQUEST, error),
+        }
+    }
+    let heard = sessions_told().subscribe();
+    match crate::items::created(&ctx, &person, &body).await {
+        Ok(id) => {
+            keep_sessions(&id, heard);
+            Json(json!({ "item": id })).into_response()
+        }
+        Err(error) => error.into_response(),
     }
 }
 
@@ -209,27 +344,32 @@ fn engine_told(receiver: Heard) -> impl Stream<Item = Told> {
 }
 
 async fn events(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<String>) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
-    }
     let id = ItemId::from(id.as_str());
+    if let Err(refused) = item_caller(&ctx, &headers, &id) {
+        return *refused;
+    }
     let kernel = ctx.backend.orchestrator.clone();
     if kernel.item(&id).ok().flatten().is_none() {
         return failed(StatusCode::NOT_FOUND, format!("there is no item {id}"));
     }
-    let heard = heard_by(&id);
+    let engine = if scope::shared_mode() {
+        sessions_of(kernel.clone(), &id).boxed()
+    } else {
+        engine_told(heard_by(&id)).boxed()
+    };
     let ending = followed(kernel, id).map(Some).chain(stream::iter([None]));
-    let joined = stream::select(ending, engine_told(heard).map(Some)).take_while(|told| std::future::ready(told.is_some()));
+    let joined = stream::select(ending, engine.map(Some)).take_while(|told| std::future::ready(told.is_some()));
     let sent = joined.filter_map(|told| async move {
         let told = told?;
         serde_json::to_string(&told).ok().map(|data| Ok::<Event, Infallible>(Event::default().data(data)))
     });
-    Sse::new(sent).keep_alive(KeepAlive::default()).into_response()
+    let told = Sse::new(sent).keep_alive(KeepAlive::default()).into_response();
+    crate::auth::session::lasting(&ctx, &headers, told)
 }
 
 async fn cancel(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<String>) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
+    if let Err(refused) = item_caller(&ctx, &headers, &ItemId::from(id.as_str())) {
+        return *refused;
     }
     match ctx.backend.orchestrator.cancel(&ItemId::from(id.as_str())) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -252,12 +392,14 @@ async fn human(
     Route((id, step)): Route<(String, String)>,
     Json(acted): Json<Acted>,
 ) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
-    }
+    let person = match item_caller(&ctx, &headers, &ItemId::from(id.as_str())) {
+        Ok(person) => person,
+        Err(refused) => return *refused,
+    };
+    let by = if scope::shared_mode() { person.owner() } else { brand::COMMAND };
     let payload = if acted.payload.is_null() { json!({}) } else { acted.payload };
     let (action, asked) = (acted.action.as_str(), acted.asked.as_deref());
-    let answer = Answer { step: &step, asked, action, payload: &payload, by: brand::COMMAND };
+    let answer = Answer { step: &step, asked, action, payload: &payload, by };
     match ctx.backend.orchestrator.answer(&ItemId::from(id.as_str()), &answer) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
@@ -270,8 +412,10 @@ async fn answer(
     Route(ask): Route<String>,
     Json(decision): Json<Decision>,
 ) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
+    let asked = ctx.backend.orchestrator.asks().into_iter().find(|pending| pending.ask.id.0 == ask);
+    let item = asked.map_or_else(|| ItemId::from(""), |pending| pending.item);
+    if let Err(refused) = item_caller(&ctx, &headers, &item) {
+        return *refused;
     }
     match ctx.backend.orchestrator.answer_ask(&AskId(ask), &decision) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -279,33 +423,3 @@ async fn answer(
     }
 }
 
-async fn process(
-    State(ctx): State<Ctx>,
-    headers: HeaderMap,
-    Route((provider, call)): Route<(String, String)>,
-    Json(arguments): Json<Value>,
-) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
-    }
-    match tokio::task::spawn_blocking(move || app::lent_process(&provider, &call, &arguments)).await {
-        Ok(Ok(answer)) => Json(json!({ "answer": answer })).into_response(),
-        Ok(Err(error)) => failed(StatusCode::BAD_REQUEST, error),
-        Err(error) => failed(StatusCode::INTERNAL_SERVER_ERROR, error),
-    }
-}
-
-async fn hold(State(ctx): State<Ctx>, headers: HeaderMap, Route(port): Route<u16>) -> Response {
-    if !allowed(&ctx, &headers) {
-        return refused(&ctx.backend.data);
-    }
-    let Some(held) = app::held_process(port) else {
-        return failed(StatusCode::NOT_FOUND, format!("no process of a provider listens on port {port}"));
-    };
-    let waiting = stream::unfold(held, |held| async move {
-        let _held = held;
-        std::future::pending::<Option<(Result<Event, Infallible>, Hold)>>().await
-    });
-    let every = KeepAlive::new().interval(HELD_CHECK);
-    Sse::new(waiting).keep_alive(every).into_response()
-}

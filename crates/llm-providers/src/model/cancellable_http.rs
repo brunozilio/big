@@ -133,7 +133,7 @@ pub(crate) async fn fetch(ask: Ask<'_>, cancel: &CancellationToken) -> Result<Re
     if cancel.is_cancelled() {
         return Err(ModelError::Cancelled);
     }
-    let lease = crate::scripted::held(ask.url);
+    let lease = processes::lease_url(ask.url);
     let roots = roots_for(ask.url, super::web_client::proxied());
     let started = std::time::Instant::now();
     let first = sent(ask, roots, cancel).await;

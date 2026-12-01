@@ -89,7 +89,7 @@ pub use factory::{Autonomy, ESCAPED as FACTORY_ESCAPED, Factory, RECURRING as FA
 pub use bindings::{Wanted, chosen as wanted_refs};
 pub use agent_engine::policy_gate::starting as starting_commands;
 pub use agent_engine::tools::traits::kind as tool_kind;
-pub use git::{is_repo, origin};
+pub use git::{detached as detached_copy, is_repo, origin, worktree};
 pub use provenance::snapshot as application_snapshot;
 pub use resources::{Builtin, Origin, Resource, Resources};
 pub use deadlines::Deadlines;

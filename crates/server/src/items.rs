@@ -439,27 +439,31 @@ fn chosen<'a>(applications: &'a [Application], body: &Value) -> ApiResult<Option
     })
 }
 
-pub async fn create(
-    State(ctx): State<Ctx>,
-    Extension(person): Extension<Principal>,
-    Json(body): Json<Value>,
-) -> ApiResult<Response> {
-    let applications = crate::applications::all(&ctx, person.owner()).await?;
-    let mut origin = Origin::read(&body, chosen(&applications, &body)?, &declared_kinds(&ctx))?;
-    origin.resolve(&ctx, &applications).await?;
-    let mut input = input(&ctx, &body, &origin)?;
+pub async fn created(ctx: &Ctx, person: &Principal, body: &Value) -> ApiResult<ItemId> {
+    let applications = crate::applications::all(ctx, person.owner()).await?;
+    let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
+    origin.resolve(ctx, &applications).await?;
+    let mut input = input(ctx, body, &origin)?;
     input["creator"] = json!(person.owner());
     if input.get("language").is_none_or(Value::is_null) {
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
-    let workflow = workflow(&ctx, &body, &origin, &input)?;
-    let shared = std::sync::Arc::clone(&ctx);
+    let workflow = workflow(ctx, body, &origin, &input)?;
+    let shared = std::sync::Arc::clone(ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;
     if models.is_empty() {
         return Err(ApiError::bad(crate::models::none()));
     }
-    let id = ctx.backend.orchestrator.create_item(&workflow, input)?;
+    Ok(ctx.backend.orchestrator.create_item(&workflow, input)?)
+}
+
+pub async fn create(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    let id = created(&ctx, &person, &body).await?;
     let summary = ctx.backend.orchestrator.summary(&id)?.ok_or_else(|| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

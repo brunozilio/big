@@ -1,18 +1,14 @@
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
-use app::EngineEvent;
 use domain::workflow::ItemId;
-use domain::{AskId, Decision};
-use futures_util::StreamExt;
 use serde_json::Value;
-use server::{Answer, Kernel, OrchestratorEvent, Told};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use server::{Answer, OrchestratorEvent, Told};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::instance::Instance;
 use crate::remote::Remote;
+use crate::servers::{self, Where};
 use crate::seen::{Asked, Seen, ended_with, step_label};
 use crate::trace::{Style, Trace};
 
@@ -23,34 +19,6 @@ pub struct Run<'a> {
     pub item: Value,
     pub cwd: Option<PathBuf>,
     pub model: Option<&'a str>,
-}
-
-enum Driver<'a> {
-    Local(&'a Kernel),
-    Remote(Remote),
-}
-
-impl Driver<'_> {
-    async fn answer(&self, ask: &AskId, decision: &Decision) -> Result<(), String> {
-        match self {
-            Driver::Local(kernel) => kernel.answer_ask(ask, decision).map_err(|error| error.to_string()),
-            Driver::Remote(remote) => remote.answer(ask, decision).await,
-        }
-    }
-
-    async fn human(&self, id: &ItemId, answer: &Answer<'_>) -> Result<(), String> {
-        match self {
-            Driver::Local(kernel) => kernel.answer(id, answer).map_err(|error| error.to_string()),
-            Driver::Remote(remote) => remote.human(id, answer).await,
-        }
-    }
-
-    async fn cancel(&self, id: &ItemId) -> Result<(), String> {
-        match self {
-            Driver::Local(kernel) => kernel.cancel(id).map_err(|error| error.to_string()),
-            Driver::Remote(remote) => remote.cancel(id).await,
-        }
-    }
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
@@ -64,35 +32,24 @@ fn finish<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Resu
     ended
 }
 
-pub fn workflow(run: Run<'_>) -> Result<ExitCode, String> {
-    let data = crate::data_dir()?;
-    match crate::instance::claim(&data).map_err(|error| format!("{}: {error}", data.display()))? {
-        Instance::Ours(held) => {
-            let repo = match &run.cwd {
-                Some(dir) => dir.clone(),
-                None => std::env::current_dir().map_err(|error| error.to_string())?,
-            };
-            let repo = std::fs::canonicalize(&repo).map_err(|error| format!("{}: {error}", repo.display()))?;
-            let ended = finish(local(run, data, repo));
-            app::stop_provider_processes();
-            drop(held);
-            ended
-        }
-        Instance::Running(Some(url)) => {
-            if run.cwd.is_some() {
-                return Err(format!("-C does not apply while {} is open: the run happens in its own folder", brand::NAME));
-            }
-            let remote = Remote::at(&url, &data)?;
-            finish(remotely(run, remote, &url))
-        }
-        Instance::Running(None) => Err(format!("{} is starting on this computer; try again in a moment", brand::NAME)),
+pub fn workflow(run: Run<'_>, place: &Where, data: &Path) -> Result<ExitCode, String> {
+    let folder = match &run.cwd {
+        Some(dir) => dir.clone(),
+        None => std::env::current_dir().map_err(|error| error.to_string())?,
+    };
+    let folder = std::fs::canonicalize(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let open = crate::instance::address(data).is_some();
+    let api = servers::reach_from(place, data, &folder)?;
+    if run.cwd.is_some() && (open || !api.here) {
+        return Err(format!("-C does not apply while {} is open: the run happens in its own folder", brand::NAME));
     }
+    finish(remotely(run, Remote::of(api)))
 }
 
-async fn remotely(run: Run<'_>, remote: Remote, url: &str) -> Result<ExitCode, String> {
+async fn remotely(run: Run<'_>, remote: Remote) -> Result<ExitCode, String> {
     let id = remote.start(run.name, run.item, run.model).await?;
     let mut out = Trace::new(std::io::stdout(), Style::Log, std::io::stdout().is_terminal());
-    out.line("", &format!("running {} as item {id} in the app at {url}", run.name));
+    out.line("", &format!("running {} as item {id} at {}", run.name, remote.base()));
     let (sender, receiver) = unbounded_channel();
     let streaming = remote.clone();
     let followed = id.clone();
@@ -101,51 +58,12 @@ async fn remotely(run: Run<'_>, remote: Remote, url: &str) -> Result<ExitCode, S
             tracing::warn!(%error, "the item's events stopped coming");
         }
     });
-    follow(receiver, &Driver::Remote(remote), &id, &mut out).await
-}
-
-fn forward_kernel(kernel: &Kernel, id: &ItemId, sender: UnboundedSender<Told>) {
-    let followed = server::followed(kernel.clone(), id.clone());
-    tokio::spawn(async move {
-        let mut followed = std::pin::pin!(followed);
-        while let Some(told) = followed.next().await {
-            if sender.send(told).is_err() {
-                return;
-            }
-        }
-    });
-}
-
-async fn local(run: Run<'_>, data: PathBuf, repo: PathBuf) -> Result<ExitCode, String> {
-    let (sender, receiver) = unbounded_channel::<Told>();
-    let engine = sender.clone();
-    let watcher: app::Watcher = Arc::new(move |run, event: &EngineEvent| {
-        let _ = engine.send(Told::Engine { run, event: event.clone() });
-    });
-    let headless = server::Headless::start(data, repo, watcher).await?;
-    let kernel = headless.kernel();
-    if !kernel.workflows().iter().any(|known| known == run.name) {
-        let known = kernel.workflows().join(", ");
-        return Err(format!(
-            "there is no workflow called {}; link its folder with `{} link`. Known: {known}",
-            run.name,
-            brand::COMMAND
-        ));
-    }
-    let mut item = run.item;
-    if let (Some(wanted), Some(fields)) = (run.model, item.as_object_mut()) {
-        fields.insert("model".to_owned(), Value::String(headless.model_id(wanted)?));
-    }
-    let id = kernel.create_item(run.name, item).map_err(|error| error.to_string())?;
-    forward_kernel(kernel, &id, sender);
-    let mut out = Trace::new(std::io::stdout(), Style::Log, std::io::stdout().is_terminal());
-    out.line("", &format!("running {} as item {id}", run.name));
-    follow(receiver, &Driver::Local(kernel), &id, &mut out).await
+    follow(receiver, &remote, &id, &mut out).await
 }
 
 async fn follow(
     mut told: UnboundedReceiver<Told>,
-    driver: &Driver<'_>,
+    driver: &Remote,
     id: &ItemId,
     out: &mut Out,
 ) -> Result<ExitCode, String> {
@@ -166,7 +84,7 @@ async fn follow(
 
 async fn until_ended(
     told: &mut UnboundedReceiver<Told>,
-    driver: &Driver<'_>,
+    driver: &Remote,
     id: &ItemId,
     seen: &mut Seen,
     out: &mut Out,
@@ -182,7 +100,7 @@ async fn until_ended(
 
 async fn handled(
     next: Told,
-    driver: &Driver<'_>,
+    driver: &Remote,
     id: &ItemId,
     seen: &mut Seen,
     out: &mut Out,
@@ -224,7 +142,7 @@ async fn handled(
     Ok(None)
 }
 
-async fn humans(driver: &Driver<'_>, id: &ItemId, seen: &mut Seen, out: &mut Out) -> Result<Option<ExitCode>, String> {
+async fn humans(driver: &Remote, id: &ItemId, seen: &mut Seen, out: &mut Out) -> Result<Option<ExitCode>, String> {
     for Asked { step, asked, view } in std::mem::take(&mut seen.waiting) {
         out.close();
         let answered = tokio::task::spawn_blocking(move || crate::ask::human(&view, &mut crate::ask::read_line))

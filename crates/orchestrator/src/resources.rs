@@ -145,6 +145,22 @@ impl Resources {
         names
     }
 
+    pub fn agents(&self) -> std::collections::BTreeSet<String> {
+        let mut names = std::collections::BTreeSet::new();
+        let mut add = |file: &str| {
+            let name = agent_file::EXTENSIONS.iter().find_map(|ext| file.strip_suffix(ext)?.strip_suffix('.'));
+            names.extend(name.filter(|name| !name.contains(['/', '.'])).map(str::to_owned));
+        };
+        for (_, dir) in &self.layers {
+            let Ok(entries) = std::fs::read_dir(dir.join("agents")) else { continue };
+            for entry in entries.flatten() {
+                add(&entry.file_name().to_string_lossy());
+            }
+        }
+        self.shipped().iter().filter_map(|path| path.strip_prefix("agents/")).for_each(&mut add);
+        names
+    }
+
     pub fn find(&self, path: &str) -> Option<Resource> {
         self.first(&[path])
     }

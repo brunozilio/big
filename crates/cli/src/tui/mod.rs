@@ -58,7 +58,7 @@ mod tests_steering;
 
 use std::path::PathBuf;
 
-use ::app::{Client, PermissionMode};
+use ::app::{Link, PermissionMode};
 
 use app::App;
 pub use event_loop::Stop;
@@ -69,9 +69,10 @@ pub struct Start {
     pub model: Option<String>,
     pub mode: Option<PermissionMode>,
     pub agent: Option<domain::MainAgentSpec>,
+    pub agents: Vec<(String, String)>,
 }
 
-pub fn run(client: Client, start: Start, stop: &Stop) -> std::io::Result<()> {
+pub fn run(client: Link, start: Start, stop: &Stop) -> std::io::Result<()> {
     let mut app = App::new(client, start);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
     let screen = modes::Modes::enter()?;

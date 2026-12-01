@@ -4,6 +4,8 @@ use std::process::ExitCode;
 
 use app::{EngineEvent, Model, PermissionMode};
 
+use crate::servers::{self, Api, Where};
+use crate::servers::link::{Place, Wanted};
 use crate::trace::{Style, Trace};
 use crate::tui;
 
@@ -27,6 +29,8 @@ pub struct Args {
     mode: Option<PermissionMode>,
     #[arg(short = 'C', long, help = "The folder the agent works in (default: this one)")]
     cwd: Option<PathBuf>,
+    #[arg(long, help = "The application to work on, by name or id, when the agent runs on a server")]
+    application: Option<String>,
 }
 
 fn parse_mode(text: &str) -> Result<PermissionMode, String> {
@@ -46,33 +50,47 @@ pub fn chosen(models: &[Model], wanted: Option<&str>) -> Result<Model, String> {
     }
 }
 
-pub fn run(args: Args) -> Result<ExitCode, String> {
-    let runtime =
-        tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|error| error.to_string())?;
+pub fn run(args: Args, place: &Where, data: &Path) -> Result<ExitCode, String> {
+    let runtime = crate::servers::login::runtime()?;
+    let api = servers::reach(place, data)?;
+    let wanted = wanted(&args, &api)?;
+    let (link, place, line) = servers::link::open(&api, &wanted, &runtime)?;
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let ended = if on_screen(&args, terminal) {
-        chat(args, &runtime)
+        chat(args, link, place, &runtime)
     } else {
         runtime.spawn(async {
             if tokio::signal::ctrl_c().await.is_ok() {
-                app::stop_provider_processes();
                 std::process::exit(INTERRUPTED);
             }
         });
-        talk(args)
+        talk(args, &link, place)
     };
-    app::stop_provider_processes();
+    drop(line);
+    runtime.shutdown_background();
     ended
+}
+
+fn wanted(args: &Args, api: &Api) -> Result<Wanted, String> {
+    if !api.here {
+        if args.cwd.is_some() {
+            return Err("-C is a folder of this computer; with a server, choose an application (--application)".to_owned());
+        }
+        return Ok(Wanted { folder: None, application: args.application.clone() });
+    }
+    if args.application.is_some() {
+        return Err("--application is for a server; on this computer the agent works in this folder (or -C)".to_owned());
+    }
+    let folder = folder(args.cwd.clone())?;
+    Ok(Wanted { folder: Some(folder.to_string_lossy().into_owned()), application: None })
 }
 
 fn on_screen(args: &Args, terminal: bool) -> bool {
     terminal && args.prompt.is_none() && !args.models
 }
 
-fn chat(args: Args, runtime: &tokio::runtime::Runtime) -> Result<ExitCode, String> {
-    let client = app::Client::builder().build().map_err(|error| error.to_string())?;
-    let cwd = folder(args.cwd)?;
-    let agent = spec(&cwd, args.agent.as_deref())?;
+fn chat(args: Args, link: app::Link, place: Place, runtime: &tokio::runtime::Runtime) -> Result<ExitCode, String> {
+    let agent = spec(&place, args.agent.as_deref())?;
     let stop = tui::Stop::default();
     let asked = stop.clone();
     runtime.spawn(async move {
@@ -80,11 +98,11 @@ fn chat(args: Args, runtime: &tokio::runtime::Runtime) -> Result<ExitCode, Strin
         asked.ask(code);
         tokio::time::sleep(SETTLES_WITHIN).await;
         tui::restore();
-        app::stop_provider_processes();
         std::process::exit(i32::from(code));
     });
-    let start = tui::Start { cwd, model: args.model, mode: args.mode, agent };
-    tui::run(client, start, &stop).map_err(|error| error.to_string())?;
+    let start =
+        tui::Start { cwd: place.folder.into(), model: args.model, mode: args.mode, agent, agents: place.agents };
+    tui::run(link, start, &stop).map_err(|error| error.to_string())?;
     Ok(stop.asked().map_or(ExitCode::SUCCESS, ExitCode::from))
 }
 
@@ -114,13 +132,14 @@ fn folder(cwd: Option<PathBuf>) -> Result<PathBuf, String> {
     std::fs::canonicalize(&cwd).map_err(|error| format!("{}: {error}", cwd.display()))
 }
 
-fn spec(cwd: &Path, agent: Option<&str>) -> Result<Option<domain::MainAgentSpec>, String> {
+fn spec(place: &Place, agent: Option<&str>) -> Result<Option<domain::MainAgentSpec>, String> {
     let Some(name) = agent else { return Ok(None) };
-    server::content_agent(cwd, name).map(Some).ok_or_else(|| format!("there is no agent called {name}"))
+    let known = place.agents.iter().any(|(known, _)| known == name);
+    let found = known.then(|| domain::MainAgentSpec { name: name.to_owned(), definition: None });
+    found.map(Some).ok_or_else(|| format!("there is no agent called {name}"))
 }
 
-fn talk(args: Args) -> Result<ExitCode, String> {
-    let client = app::Client::builder().build().map_err(|error| error.to_string())?;
+fn talk(args: Args, client: &app::Link, place: Place) -> Result<ExitCode, String> {
     let models = client.models().map_err(|error| error.to_string())?;
     if args.models {
         listed(&models).iter().for_each(|line| println!("{line}"));
@@ -130,10 +149,9 @@ fn talk(args: Args) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let model = chosen(&models, args.model.as_deref())?;
-    let cwd = folder(args.cwd)?;
-    let spec = spec(&cwd, args.agent.as_deref())?;
+    let spec = spec(&place, args.agent.as_deref())?;
     let label = format!("{} · {}", args.agent.as_deref().unwrap_or("agent"), model.label);
-    let mut session = client.session(cwd, model).agent(spec);
+    let mut session = client.session(place.folder, model).agent(spec);
     if let Some(mode) = args.mode {
         session.set_permission(mode);
     }

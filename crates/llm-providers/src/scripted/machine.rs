@@ -71,8 +71,6 @@ pub fn answer(local: &Local, function: &str, arguments: &Value) -> Option<Result
     }
 }
 
-const HERE: &str = "which";
-
 pub(super) const PROCESS_CALLS: [&str; 6] = ["which", "start", "status", "stop", "output", "list"];
 
 fn prefix_of(provider: &str) -> String {
@@ -91,15 +89,6 @@ fn process(provider: &str, name: &str, arguments: &Value) -> Result<Value, Strin
     if !PROCESS_CALLS.contains(&name) {
         return Err(format!("ctx.process.{name} is not a function"));
     }
-    if name != HERE
-        && let Some(answer) = super::lender::call(provider, name, arguments)
-    {
-        return answer;
-    }
-    lent(provider, name, arguments)
-}
-
-pub fn lent(provider: &str, name: &str, arguments: &Value) -> Result<Value, String> {
     let pool = &machine().pool;
     match name {
         "which" => Ok(processes::which_asked(arguments)),

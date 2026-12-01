@@ -90,7 +90,7 @@ pub async fn exchange(
     body: &str,
     cancel: &CancellationToken,
 ) -> Result<Response, ModelError> {
-    let lease = crate::scripted::held(url);
+    let lease = processes::lease_url(url);
     let messages = frames(body)?;
     let request = request(url, headers)?;
     let connected = tokio::select! {

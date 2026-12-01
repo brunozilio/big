@@ -163,37 +163,3 @@ fn the_sdk_types_name_the_process_calls_a_provider_has() {
         assert_eq!(refused, field["name"] == "teleport", "{field}");
     }
 }
-
-#[derive(Default)]
-struct Lending(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-
-impl crate::scripted::Lender for Lending {
-    fn call(&self, provider: &str, name: &str, arguments: &Value) -> Option<Result<Value, String>> {
-        let mut asked = self.0.lock().expect("asked");
-        asked.push(format!("{provider} {name} {}", arguments["key"].as_str().unwrap_or_default()));
-        (name != "status").then(|| Ok(serde_json::json!({ "state": "running", "started": false, "port": 7 })))
-    }
-
-    fn hold(&self, port: u16) -> Option<crate::scripted::Hold> {
-        (port == 7).then(|| Box::new(()) as crate::scripted::Hold)
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_process_is_borrowed_when_someone_lends_it_and_started_here_when_nobody_answers() {
-    let data = tempfile::tempdir().expect("data");
-    crate::scripted::keep_data(data.path().to_path_buf());
-    let lending = Lending::default();
-    let asked = std::sync::Arc::clone(&lending.0);
-    crate::scripted::borrow_from(Box::new(lending));
-    let hosted = fixture("hosted", &[("index.ts", HOSTED)]);
-    assert_eq!(hosted.base(&Config::default()), "http://127.0.0.1:7");
-    assert!(!data.path().join("hosted/port").exists(), "nothing was started here");
-    assert!(!hosted.retries_after_refresh(0), "an unanswered call looks here, where nothing runs");
-    assert_eq!(*asked.lock().expect("asked"), ["hosted start server", "hosted status server"]);
-    assert!(crate::scripted::held("http://127.0.0.1:7/v1").is_some());
-    assert!(crate::scripted::held("http://127.0.0.1:9/v1").is_none());
-    let here = crate::scripted::lent("hosted", "status", &serde_json::json!({ "key": "server" }));
-    assert_eq!(here, Ok(serde_json::json!("absent")), "who lends answers from its own processes");
-}

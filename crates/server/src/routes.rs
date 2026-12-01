@@ -60,7 +60,7 @@ fn work() -> Router<Ctx> {
 }
 
 fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes())
+    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes()).merge(crate::terminal::routes())
         .route("/api/sessions/{id}", get(sessions::open))
         .route("/api/sessions/{id}/messages", post(sessions::send))
         .route("/api/sessions/{id}/respond", post(sessions::respond))

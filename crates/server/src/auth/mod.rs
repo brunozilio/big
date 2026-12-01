@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use serde_json::json;
 
-pub use gate::gate;
+pub use gate::{gate, signed_out_error};
 pub use password::reset_password;
 pub(crate) use password::{bad_login, hashed, missing as no_person, taken};
 

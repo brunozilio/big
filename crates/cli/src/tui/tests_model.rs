@@ -105,10 +105,7 @@ fn clear_starts_another_session_with_the_same_model_and_mode() {
 #[test]
 fn the_agent_is_listed_and_switched_within_the_session() {
     let engine = two_models();
-    let (mut app, data) = chat(&engine);
-    let own = data.path().join(brand::DIR).join("agents");
-    std::fs::create_dir_all(&own).expect("dir");
-    std::fs::write(own.join("mine.md"), "---\nname: mine\ndescription: Mine alone\n---\nYou are mine.").expect("agent");
+    let (mut app, _data) = chat(&engine);
     send(&mut app, "/agent");
     until(&mut app, |app| app.overlays.picker.is_some());
     type_text(&mut app, "mine alone");

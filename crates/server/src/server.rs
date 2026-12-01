@@ -31,6 +31,11 @@ pub fn bind(port: u16) -> std::io::Result<TcpListener> {
 }
 
 pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Router, Live) {
+    let (router, ctx) = assembled(backend, bundle, port);
+    (router, ctx.live.clone())
+}
+
+fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Router, Ctx) {
     crate::ai_ways::install_gate();
     let (nudge, nudges) = mpsc::unbounded_channel();
     let ctx: Ctx = Arc::new(Shared {
@@ -48,10 +53,12 @@ pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Rout
         bundle,
         discovery: Mutex::default(),
         usage: Mutex::default(),
+        lines: crate::terminal::Lines::default(),
     });
     let weak = Arc::downgrade(&ctx);
     ctx.backend.orchestrator.watch(Arc::new(move |session, event| {
         if let Some(shared) = weak.upgrade() {
+            crate::cli::session_told(session, event);
             crate::sessions::watched(&shared, session, event);
         }
     }));
@@ -62,21 +69,25 @@ pub fn app(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Rout
     tokio::spawn(crate::pump::health_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::reload::watch_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::sessions::follow_loop(Arc::clone(&ctx), nudges));
-    (crate::routes::router(Arc::clone(&ctx)), ctx.live.clone())
+    (crate::routes::router(Arc::clone(&ctx)), ctx)
 }
 
 pub async fn serve(
     listener: TcpListener,
     backend: Backend,
     bundle: &'static [page::Asset],
-    stop: impl std::future::Future<Output = ()> + Send + 'static,
+    ends: (impl std::future::Future<Output = ()> + Send + 'static, bool),
 ) -> std::io::Result<()> {
+    let (stop, until_idle) = ends;
     let address: SocketAddr = listener.local_addr()?;
     let listener = tokio::net::TcpListener::from_std(listener)?;
-    let (router, _ctx) = app(backend, bundle, address.port());
+    let (router, ctx) = assembled(backend, bundle, address.port());
     let (stopped, on_stop) = tokio::sync::oneshot::channel::<()>();
     let serving = axum::serve(listener, router).with_graceful_shutdown(async move {
-        stop.await;
+        tokio::select! {
+            () = stop => {}
+            () = idle(ctx, until_idle) => tracing::info!("nothing uses this server any more; it stops"),
+        }
         let _ = stopped.send(());
     });
     let deadline = async move {
@@ -91,6 +102,34 @@ pub async fn serve(
     }
 }
 
+async fn idle(ctx: Ctx, wanted: bool) {
+    if !wanted {
+        std::future::pending::<()>().await;
+    }
+    let mut quiet = std::time::Instant::now();
+    let patience = idle_after();
+    while quiet.elapsed() < patience {
+        tokio::time::sleep(IDLE_LOOKED_EVERY.min(patience)).await;
+        let looked = Arc::clone(&ctx);
+        let used = tokio::task::spawn_blocking(move || used(&looked)).await.unwrap_or(true);
+        if used {
+            quiet = std::time::Instant::now();
+        }
+    }
+}
+
+fn used(ctx: &Ctx) -> bool {
+    !ctx.lines.is_empty()
+        || ctx.live.watched()
+        || crate::cli::followed_by_someone()
+        || ctx.backend.orchestrator.items().map_or(true, |items| items.iter().any(|item| item.live))
+}
+
+fn idle_after() -> std::time::Duration {
+    std::time::Duration::from_secs(brand::server::IDLE_SECONDS.trim().parse().unwrap_or(120).max(1))
+}
+
+const IDLE_LOOKED_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[cfg(test)]

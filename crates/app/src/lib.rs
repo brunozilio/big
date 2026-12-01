@@ -29,9 +29,9 @@ pub use agent_engine::policy_gate;
 pub use agent_engine::spend_sink::install as install_spend;
 pub use providers::gate::{account_shown, holder as way_holder, install as install_ai_gate, shared as way_shared, way_shown, within_policy};
 pub use agent_engine::prompt::output_style::{OutputStyle, all as output_styles};
-pub use api::{Backend, BackendError, BackgroundJob, Wake};
+pub use api::{Backend, BackendError, BackgroundJob, ClientCommand, Envelope, Reply, RequestId, ServerEvent, Wake};
 pub(crate) use catalog::SessionCatalog;
-pub use client::{Builder, Client, Error, Headless, Run, RunControl, Session, SignedIn};
+pub use client::{Builder, Client, Error, Headless, Link, Run, RunControl, Session, SignedIn};
 pub(crate) use data_root::DataRoot;
 pub(crate) use degraded::Degraded;
 pub use dirs::project_key;
@@ -77,16 +77,6 @@ pub fn provider_ways(provider: ModelProvider, language: domain::Language) -> ser
 
 pub fn stop_provider_processes() {
     llm_providers::scripted::stop_processes();
-}
-
-pub use llm_providers::scripted::{Hold, Lender, borrow_from as borrow_processes_from, held_here as held_process};
-
-pub fn lent_process(provider: &str, call: &str, arguments: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let known = llm_providers::providers::all().into_iter().any(|found| found.id() == provider);
-    if !known {
-        return Err(format!("no provider is called {provider}"));
-    }
-    llm_providers::scripted::lent(provider, call, arguments)
 }
 
 pub fn reload_providers() -> usize {

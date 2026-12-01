@@ -33,6 +33,10 @@ impl KeyedEngine {
         self
     }
 
+    pub fn remembered(&self) -> Vec<ModelOption> {
+        self.known.locked().clone()
+    }
+
     pub fn remember(&self, models: Vec<ModelOption>) {
         *self.known.locked() = models;
     }

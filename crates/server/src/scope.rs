@@ -135,7 +135,7 @@ fn needed(method: &Method, parts: &[&str]) -> Option<Grant> {
         ["api", "library", ..] => Some(Grant::Author),
         [
             "api",
-            "items" | "sessions" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "browser",
+            "items" | "sessions" | "terminal" | "btw" | "connections" | "applications" | "places" | "attachments" | "inbox" | "browser",
             ..,
         ] if changes => Some(Grant::Use),
         _ => None,

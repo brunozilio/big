@@ -100,6 +100,7 @@ fn is_query(command: &ClientCommand) -> bool {
             | ClientCommand::SessionHistory { .. }
             | ClientCommand::SessionHistorySince { .. }
             | ClientCommand::CancelRequest { .. }
+            | ClientCommand::Skills { .. }
             | ClientCommand::BackgroundJobs
             | ClientCommand::StopBackground { .. }
     )

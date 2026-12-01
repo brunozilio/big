@@ -50,6 +50,7 @@ port = 7420
 bind = "127.0.0.1"
 public_url = ""
 open_browser = true
+idle_seconds = 120
 assets_dir = ""
 max_parallel_items = 4
 

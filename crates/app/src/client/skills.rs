@@ -1,16 +1,26 @@
 use std::path::Path;
+use std::time::Duration;
 
-use agent_engine::brief::Brief;
-use domain::request::Folder;
+use domain::ModelOption;
 
-use crate::{Client, Error};
+use crate::api::{ClientCommand, Reply};
+use crate::{Error, Link};
 
-impl Client {
+const WARMS_WITHIN: Duration = Duration::from_secs(1800);
+
+impl Link {
     pub fn skills(&self, cwd: &Path) -> Result<Vec<(String, String)>, Error> {
-        let home = self.services.home();
-        let extensions = self.services.extensions.host(cwd, home.as_deref());
-        let brief = Brief::load(Folder::at(cwd, &extensions)).map_err(|error| Error::Backend(error.to_string()))?;
-        Ok(brief.skills.into_iter().map(|skill| (skill.name, skill.description)).collect())
+        self.dispatcher.call(ClientCommand::Skills { cwd: cwd.to_path_buf() }, |reply| match reply {
+            Reply::Skills(skills) => Some(Ok(skills)),
+            _ => None,
+        })
+    }
+
+    pub fn warm(&self, model: &ModelOption) -> Result<bool, Error> {
+        self.dispatcher.flow(ClientCommand::Warm { model: model.clone() }, WARMS_WITHIN, |reply| match reply {
+            Reply::Warmed(warmed) => Some(Ok(warmed)),
+            _ => None,
+        })
     }
 }
 
@@ -20,8 +30,7 @@ mod tests {
 
     use agent_engine::fake::FakeEngine;
 
-    use super::*;
-    use crate::LocalServices;
+    use crate::{Client, LocalServices};
 
     #[test]
     fn the_skills_of_the_folder_are_listed_with_what_they_do() {

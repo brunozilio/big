@@ -26,6 +26,8 @@ pub enum Reply {
     History(Vec<Record>),
     HistorySince { stamp: Option<HistoryStamp>, records: Option<Vec<Record>> },
     Providers(ProviderEvent),
+    Skills(Vec<(String, String)>),
+    Warmed(bool),
     Background(Vec<BackgroundJob>),
     Error { message: String },
 }
@@ -93,6 +95,8 @@ mod tests {
             Reply::Sessions(Vec::new()),
             Reply::History(Vec::new()),
             Reply::HistorySince { stamp: Some(HistoryStamp { bytes: 1, modified_ns: 2 }), records: None },
+            Reply::Skills(vec![("tidy".into(), "Tidies".into())]),
+            Reply::Warmed(true),
             Reply::Background(vec![BackgroundJob { id: "bash_1".into(), command: "npm start".into(), running: true }]),
             Reply::error("could not save the settings"),
         ];

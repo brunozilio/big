@@ -16,7 +16,7 @@ pub fn begin(app: &mut App) {
     app.warming = Some(Warming { model: model.id.clone(), since: std::time::Instant::now() });
     app.spawn(move |client| {
         if let Err(error) = client.warm(&model) {
-            tracing::warn!(model = model.id, error, "a model could not be loaded ahead of the first message");
+            tracing::warn!(model = model.id, %error, "a model could not be loaded ahead of the first message");
         }
         Msg::Warmed(model.id)
     });

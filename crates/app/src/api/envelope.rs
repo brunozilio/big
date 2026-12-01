@@ -10,7 +10,7 @@ impl std::fmt::Display for RequestId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Envelope<T> {
     pub id: RequestId,
     pub payload: T,

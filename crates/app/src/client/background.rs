@@ -1,7 +1,7 @@
 use crate::api::{BackgroundJob, ClientCommand, Reply};
-use crate::{Client, Error};
+use crate::{Error, Link};
 
-impl Client {
+impl Link {
     pub fn background_jobs(&self) -> Result<Vec<BackgroundJob>, Error> {
         self.dispatcher.call(ClientCommand::BackgroundJobs, |reply| match reply {
             Reply::Background(jobs) => Some(Ok(jobs)),

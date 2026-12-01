@@ -66,6 +66,12 @@ pub enum ClientCommand {
     CancelRequest {
         request: RequestId,
     },
+    Skills {
+        cwd: PathBuf,
+    },
+    Warm {
+        model: domain::ModelOption,
+    },
     BackgroundJobs,
     StopBackground {
         id: String,
@@ -89,6 +95,8 @@ impl ClientCommand {
             Self::SessionHistory { .. } => "session_history",
             Self::SessionHistorySince { .. } => "session_history_since",
             Self::CancelRequest { .. } => "cancel_request",
+            Self::Skills { .. } => "skills",
+            Self::Warm { .. } => "warm",
             Self::BackgroundJobs => "background_jobs",
             Self::StopBackground { .. } => "stop_background",
         }
@@ -136,6 +144,8 @@ mod tests {
                 known: Some(HistoryStamp { bytes: 12, modified_ns: 34 }),
             },
             ClientCommand::CancelRequest { request: RequestId(7) },
+            ClientCommand::Skills { cwd: "/repo".into() },
+            ClientCommand::Warm { model: ModelOption::new("m", "M") },
             ClientCommand::BackgroundJobs,
             ClientCommand::StopBackground { id: "bash_1".into() },
         ];

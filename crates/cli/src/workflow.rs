@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 
+use crate::servers::Where;
 use crate::trace::{Style, Trace, short};
 
 const DEFAULT_ITEM: &str = r#"{"id":"i1","title":"exemplo"}"#;
@@ -46,7 +47,7 @@ enum Action {
     },
 }
 
-pub fn run(args: Args) -> Result<ExitCode, String> {
+pub fn run(args: Args, place: &Where, data: &Path) -> Result<ExitCode, String> {
     match args.action {
         Action::Run { file, name, fixtures: Some(fixtures), item, .. } => {
             let file = workflow_file(file);
@@ -59,7 +60,7 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
                 Some(name) => name,
                 None => workflow_name(&file),
             };
-            crate::live::workflow(crate::live::Run { name: &workflow, item, cwd, model: model.as_deref() })
+            crate::live::workflow(crate::live::Run { name: &workflow, item, cwd, model: model.as_deref() }, place, data)
         }
     }
 }

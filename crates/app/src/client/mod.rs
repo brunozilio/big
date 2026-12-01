@@ -14,7 +14,7 @@ mod testing;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::api::Wake;
+use crate::api::{Backend, Wake};
 use crate::{LocalBackend, LocalServices};
 use domain::ModelOption;
 
@@ -42,9 +42,34 @@ impl From<domain::failure::RunFailure> for Error {
 }
 
 #[derive(Debug, Clone)]
-pub struct Client {
+pub struct Link {
     dispatcher: Arc<Dispatcher>,
+}
+
+impl Link {
+    pub fn over(backend: Box<dyn Backend>, woken: crossbeam_channel::Receiver<()>) -> Self {
+        Self { dispatcher: Arc::new(Dispatcher::new(backend, woken)) }
+    }
+
+    pub fn session(&self, cwd: impl Into<PathBuf>, model: ModelOption) -> Session {
+        let cwd = cwd.into();
+        let cwd = std::path::absolute(&cwd).unwrap_or(cwd);
+        Session::new(Arc::clone(&self.dispatcher), cwd, model)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Client {
+    link: Link,
     services: LocalServices,
+}
+
+impl std::ops::Deref for Client {
+    type Target = Link;
+
+    fn deref(&self) -> &Link {
+        &self.link
+    }
 }
 
 impl Client {
@@ -62,13 +87,15 @@ impl Client {
             let _ = wake_tx.try_send(());
         });
         let backend = LocalBackend::new(services.clone(), wake).map_err(|error| Error::Backend(error.to_string()))?;
-        Ok(Self { dispatcher: Arc::new(Dispatcher::new(Box::new(backend), woken)), services })
+        Ok(Self { link: Link::over(Box::new(backend), woken), services })
     }
 
-    pub fn session(&self, cwd: impl Into<PathBuf>, model: ModelOption) -> Session {
-        let cwd = cwd.into();
-        let cwd = std::path::absolute(&cwd).unwrap_or(cwd);
-        Session::new(Arc::clone(&self.dispatcher), cwd, model)
+    pub fn link(&self) -> Link {
+        self.link.clone()
+    }
+
+    pub fn backend(&self, wake: Wake) -> Result<LocalBackend, Error> {
+        LocalBackend::new(self.services.clone(), wake).map_err(|error| Error::Backend(error.to_string()))
     }
 }
 

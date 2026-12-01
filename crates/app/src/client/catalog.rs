@@ -5,9 +5,9 @@ use domain::SessionId;
 use domain::catalog::Listed;
 use domain::trace::{HistoryStamp, Record};
 
-use crate::{Client, Error};
+use crate::{Error, Link};
 
-impl Client {
+impl Link {
     pub fn sessions(&self) -> Result<Vec<Listed>, Error> {
         self.dispatcher.call(ClientCommand::ListSessions, |reply| match reply {
             Reply::Sessions(listed) => Some(Ok(listed)),

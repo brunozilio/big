@@ -5,10 +5,11 @@ mod git_credential;
 mod http;
 mod instance;
 mod lease;
-mod lent;
+mod listings;
 mod live;
 mod remote;
 mod seen;
+mod servers;
 mod logging;
 mod mcp;
 mod runner;
@@ -33,6 +34,10 @@ struct Cli {
     port: Option<u16>,
     #[arg(long = "no-open", help = "Only print the address; do not open the browser")]
     no_open: bool,
+    #[arg(long = "until-idle", hide = true)]
+    until_idle: bool,
+    #[command(flatten)]
+    place: servers::Where,
     #[command(subcommand)]
     command: Option<Internal>,
 }
@@ -56,6 +61,24 @@ enum Internal {
     Workflow(workflow::Args),
     #[command(about = "Talk to an agent in the terminal with any connected model, showing its trace as it goes")]
     Agent(agent::Args),
+    #[command(about = "Sign in to a server in the cloud; the commands use it from then on")]
+    Login(servers::login::Login),
+    #[command(about = "Sign out of a server")]
+    Logout(servers::login::Logout),
+    #[command(about = "List the connected accounts, and connect or disconnect one")]
+    Connectors(listings::Connectors),
+    #[command(about = "List the AI accounts and how much of each is used")]
+    Accounts(listings::Listing),
+    #[command(about = "List the models the connected providers serve")]
+    Models(listings::Listing),
+    #[command(about = "List the applications")]
+    Applications(listings::Listing),
+    #[command(about = "List your items, and cancel or run one again")]
+    Items(listings::Items),
+    #[command(about = "Show what was spent")]
+    Usage(listings::Usage),
+    #[command(about = "List the servers you signed in to, and choose the one the commands use")]
+    Servers(servers::login::Servers),
     #[command(
         hide = true,
         about = "Sign the browser logic with a key file and write the signature and public key to a folder"
@@ -88,20 +111,34 @@ fn main() -> ExitCode {
 }
 
 fn launched(cli: Cli, root: &Path) -> Result<ExitCode, String> {
+    let place = cli.place.clone();
     match cli.command {
+        Some(Internal::Connectors(args)) => data_dir().and_then(|data| listings::connectors(&args, &place, &data)),
+        Some(Internal::Accounts(args)) => listed(listings::Kind::Accounts, &args, &place),
+        Some(Internal::Models(args)) => listed(listings::Kind::Models, &args, &place),
+        Some(Internal::Applications(args)) => listed(listings::Kind::Applications, &args, &place),
+        Some(Internal::Items(args)) => data_dir().and_then(|data| listings::item_list(&args, &place, &data)),
+        Some(Internal::Usage(args)) => data_dir().and_then(|data| listings::usage_report(&args, &place, &data)),
         Some(Internal::Teammate(args)) => teammate::run(args),
         Some(Internal::Lease(args)) => lease::run(args),
         Some(Internal::GitCredential(args)) => git_credential::run(args),
         Some(Internal::Mcp(args)) => data_dir().and_then(|data| mcp::run(args, data)),
         Some(Internal::Sdk(args)) => sdk::run(args),
-        Some(Internal::Workflow(args)) => workflow::run(args),
-        Some(Internal::Agent(args)) => data_dir().and_then(|data| {
-            lent::from_the_open_app(&data);
-            agent::run(args)
-        }),
+        Some(Internal::Workflow(args)) => data_dir().and_then(|data| workflow::run(args, &place, &data)),
+        Some(Internal::Agent(args)) => data_dir().and_then(|data| agent::run(args, &place, &data)),
+        Some(Internal::Login(args)) => data_dir().and_then(|data| servers::login::login(&args, &data)),
+        Some(Internal::Logout(args)) => data_dir().and_then(|data| servers::login::logout(&args, &data)),
+        Some(Internal::Servers(args)) => data_dir().and_then(|data| servers::login::servers(&args, &data)),
         Some(Internal::SignLogic { key, out }) => signed_logic(&key, &out),
-        None => serve(root, cli.port.unwrap_or_else(configured_port), !cli.no_open && configured_open()),
+        None => {
+            let port = cli.port.unwrap_or_else(configured_port);
+            serve(root, &Serving { port, open: !cli.no_open && configured_open(), until_idle: cli.until_idle })
+        }
     }
+}
+
+fn listed(kind: listings::Kind, args: &listings::Listing, place: &servers::Where) -> Result<ExitCode, String> {
+    data_dir().and_then(|data| listings::listed(kind, args, place, &data))
 }
 
 fn signed_logic(key: &Path, out: &Path) -> Result<ExitCode, String> {
@@ -137,7 +174,14 @@ fn data_dir() -> Result<PathBuf, String> {
     platform::data_dir(brand::NAME, brand::COMMAND).ok_or_else(|| "this user has no data folder".to_owned())
 }
 
-fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
+struct Serving {
+    port: u16,
+    open: bool,
+    until_idle: bool,
+}
+
+fn serve(cwd: &Path, asked: &Serving) -> Result<ExitCode, String> {
+    let (port, open) = (asked.port, asked.open);
     let repo = std::fs::canonicalize(cwd).map_err(|error| format!("{}: {error}", cwd.display()))?;
     let data = data_dir()?;
     let held = if !instance_lock() {
@@ -161,7 +205,7 @@ fn serve(cwd: &Path, port: u16, open: bool) -> Result<ExitCode, String> {
     if open {
         open_in_browser(&url);
     }
-    let launch = server::Launch { repo, data, listener };
+    let launch = server::Launch { repo, data, listener, until_idle: asked.until_idle };
     let stop = stopped();
     let served = runtime.block_on(server::run(launch, stop));
     app::stop_provider_processes();
@@ -235,7 +279,7 @@ mod tests {
         let plain = Cli::parse_from([brand::COMMAND]);
         assert_eq!((plain.port, plain.no_open), (None, false));
         assert!(Cli::try_parse_from([brand::COMMAND, "--print", "hi"]).is_err());
-        for gone in ["login", "link", "reload"] {
+        for gone in ["link", "reload"] {
             assert!(Cli::try_parse_from([brand::COMMAND, gone]).is_err(), "{gone}");
         }
     }

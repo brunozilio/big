@@ -658,3 +658,101 @@ async fn signing_out_with_a_token_ends_only_that_device() {
     world.store.close_sessions_of(&UserId("ana".into())).expect("closed");
     assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
 }
+
+async fn device_of(world: &World, person: &str) -> String {
+    let cookie = signed(world, person);
+    let (secret, code) = asked_by_a_terminal(world).await;
+    let page = format!("/api/account/device-requests/{code}");
+    send(world, Some(&cookie), Method::POST, &page, Some(json!({ "approve": true }))).await;
+    let (_, opened) = send(world, None, Method::POST, "/api/auth/device", Some(secret)).await;
+    opened["token"].as_str().expect("token").to_owned()
+}
+
+async fn sent_by(world: &World, token: &str, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
+    let request = Request::builder().method(method).uri(path).header("host", "127.0.0.1:7999");
+    let request = request.header("authorization", format!("Bearer {token}")).header("content-type", "application/json");
+    let request = request.body(Body::from(body.to_string())).expect("request");
+    let response = world.router.clone().oneshot(request).await.expect("response");
+    let status = response.status();
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_in_the_cloud_works_in_a_folder_of_the_server_and_belongs_to_one_person() {
+    let world = shared_world().await;
+    let (ana, bia) = (device_of(&world, "ana").await, device_of(&world, "bia").await);
+    let wanted = json!({ "folder": "/etc" });
+    let (status, opened) = sent_by(&world, &ana, Method::POST, "/api/terminal", wanted).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let folder = opened["folder"].as_str().expect("folder");
+    assert!(folder.contains("worktrees"), "the folder the terminal asks for is not used: {folder}");
+    let path = format!("/api/terminal/{}/commands", opened["id"].as_str().expect("id"));
+    let command = json!({ "id": 1, "payload": { "type": "background_jobs" } });
+    let (status, _) = sent_by(&world, &bia, Method::POST, &path, command.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = sent_by(&world, &ana, Method::POST, &path, command).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let wanted = json!({ "application": "missing" });
+    let (status, _) = sent_by(&world, &ana, Method::POST, "/api/terminal", wanted).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_never_continues_the_conversation_of_someone_else() {
+    let world = shared_world().await;
+    let ana = device_of(&world, "ana").await;
+    let bia = device_of(&world, "bia").await;
+    let (_, opened) = sent_by(&world, &bia, Method::POST, "/api/terminal", json!({})).await;
+    let hers = format!("/api/terminal/{}/commands", opened["id"].as_str().expect("id"));
+    let request = domain::PromptRequest::plain("/x".into(), "oi", app::Model::new("m1", "Modelo Um"));
+    let command = app::ClientCommand::SubmitPrompt { run: domain::RunId::new(), request };
+    let body = serde_json::to_value(app::Envelope { id: app::RequestId(1), payload: command }).expect("json");
+    sent_by(&world, &bia, Method::POST, &hers, body).await;
+    let kept = || world.store.recorded_owner(store::ownership::SESSION, support::SESSION).expect("read");
+    for _ in 0..200 {
+        if kept().is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(kept().as_deref(), Some("bia"), "the conversation belongs to whoever started it");
+    let (_, opened) = sent_by(&world, &ana, Method::POST, "/api/terminal", json!({})).await;
+    let path = format!("/api/terminal/{}/commands", opened["id"].as_str().expect("id"));
+    let mut request = domain::PromptRequest::plain("/x".into(), "oi", app::Model::new("m1", "Modelo Um"));
+    request.session.resume = Some(app::SessionId(support::SESSION.into()));
+    let command = app::ClientCommand::SubmitPrompt { run: domain::RunId::new(), request };
+    let body = serde_json::to_value(app::Envelope { id: app::RequestId(1), payload: command }).expect("json");
+    let (status, answer) = sent_by(&world, &ana, Method::POST, &path, body).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    assert_eq!(world.engine.requests().len(), 1);
+}
+
+const HELLO: &str = "import { workflow, step } from \"sdk\";\nconst only = step({ name: \"only\", async run(ctx) { const r = await ctx.exec(\"printf oi\"); return ctx.pass({ said: r.stdout }); } });\nexport default workflow({ name: \"hello\", steps: [only()] });\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_runs_a_workflow_in_the_cloud_and_nobody_else_follows_or_cancels_it() {
+    let world = shared_world_with(&[("workflows/hello.ts", HELLO)], Vec::new()).await;
+    let (ana, bia) = (device_of(&world, "ana").await, device_of(&world, "bia").await);
+    let wanted = json!({ "workflow": "hello", "item": { "title": "pela nuvem" }, "model": "Modelo Um" });
+    let cookie = signed(&world, "caio");
+    let (status, _) = send(&world, Some(&cookie), Method::POST, "/api/cli/runs", Some(wanted.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a page cannot ask for it");
+    let (status, started) = sent_by(&world, &ana, Method::POST, "/api/cli/runs", wanted).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let id = started["item"].as_str().expect("item").to_owned();
+    let (events, cancel) = (format!("/api/cli/runs/{id}/events"), format!("/api/cli/runs/{id}/cancel"));
+    assert_eq!(by_token(&world, &bia, Method::GET, &events).await, StatusCode::NOT_FOUND);
+    let (status, _) = sent_by(&world, &bia, Method::POST, &cancel, json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let request = Request::builder().uri(&events).header("host", "127.0.0.1:7999");
+    let request = request.header("authorization", format!("Bearer {ana}")).body(Body::empty()).expect("request");
+    let response = world.router.clone().oneshot(request).await.expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let told = tokio::time::timeout(std::time::Duration::from_secs(60), response.into_body().collect()).await;
+    let told = told.expect("it ends").expect("body").to_bytes();
+    let told = String::from_utf8_lossy(&told);
+    assert!(told.contains("item_ended") && told.contains("pela nuvem"), "{told}");
+    let item = world.handle.item(&domain::workflow::ItemId::from(id.as_str())).expect("read").expect("item");
+    assert_eq!((item.input["creator"].as_str(), item.input["model"].as_str()), (Some("ana"), Some("m1")));
+}

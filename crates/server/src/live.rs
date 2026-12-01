@@ -145,6 +145,10 @@ impl Live {
         self.publish_for(owner, &json!({ "type": "branding", "branding": branding }));
     }
 
+    pub fn watched(&self) -> bool {
+        self.sender.receiver_count() > 0
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<Told> {
         self.sender.subscribe()
     }

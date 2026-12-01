@@ -17,6 +17,7 @@ pub struct Launch {
     pub repo: PathBuf,
     pub data: PathBuf,
     pub listener: TcpListener,
+    pub until_idle: bool,
 }
 
 pub(crate) struct Base {
@@ -133,7 +134,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         data: launch.data,
         browser: hub,
     };
-    let served = crate::server::serve(launch.listener, backend, page::embedded(), stop).await;
+    let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;
     drop(handle);
     if coordinated {
         crate::coordination::release(&kept, &lease);

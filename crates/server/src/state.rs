@@ -48,6 +48,7 @@ pub struct Shared {
     pub bundle: &'static [page::Asset],
     pub discovery: Mutex<crate::discover::Discovery>,
     pub usage: Mutex<crate::usage_cache::UsageCache>,
+    pub lines: crate::terminal::Lines,
 }
 
 pub type Ctx = Arc<Shared>;

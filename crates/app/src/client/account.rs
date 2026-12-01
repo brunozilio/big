@@ -2,16 +2,18 @@ use crate::api::{ClientCommand, ProviderEvent, Reply};
 use domain::ModelOption;
 use domain::provider::{ModelProvider, ProviderSummary};
 
-use crate::{Client, Error};
+use crate::{Client, Error, Link};
 
-impl Client {
+impl Link {
     pub fn models(&self) -> Result<Vec<ModelOption>, Error> {
         self.dispatcher.call(ClientCommand::ListModels, |reply| match reply {
             Reply::Models(models) => Some(Ok(models)),
             _ => None,
         })
     }
+}
 
+impl Client {
     pub fn providers(&self) -> Result<Vec<ProviderSummary>, Error> {
         self.dispatcher.call(ClientCommand::ListProviders, listed)
     }

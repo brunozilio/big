@@ -17,6 +17,7 @@ pub(crate) fn memory_pressure() -> crate::memory::Pressure {
     crate::memory::Pressure::Normal
 }
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 pub fn release_target() -> Option<&'static str> {
     None
@@ -39,6 +40,11 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     command.creation_flags(CREATE_NO_WINDOW);
     command
+}
+
+pub fn apart(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
 }
 
 pub fn shell(code: &str) -> Command {

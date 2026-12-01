@@ -100,7 +100,7 @@ fn take(app: &mut App, kind: PickerKind, at: usize) {
             }
         }
         PickerKind::Agent => {
-            if let Some((name, _)) = app.catalog.agents.get(at).cloned() {
+            if let Some((name, _)) = super::agents::listed(app).get(at).cloned() {
                 super::agents::choose(app, &name);
             }
         }

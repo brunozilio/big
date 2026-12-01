@@ -107,12 +107,31 @@ impl CommandHandler {
                 }
                 Reply::Done
             }
+            ClientCommand::Skills { cwd } => match self.skills(&cwd) {
+                Ok(skills) => Reply::Skills(skills),
+                Err(message) => Reply::error(message),
+            },
+            ClientCommand::Warm { model } => {
+                let (providers, replies) = (providers.clone(), replies.clone());
+                platform::named::spawn("model-warming", move || {
+                    replies.send(providers.warm(&model).map_or_else(Reply::error, Reply::Warmed));
+                });
+                return None;
+            }
             ClientCommand::BackgroundJobs => Reply::Background(self.background()),
             ClientCommand::StopBackground { id } => {
                 let stopped = agent_engine::tools::clients::stop_background(self.client, &id);
                 Reply::done_or(if stopped { Ok(()) } else { Err(format!("no background job {id} is running")) })
             }
         })
+    }
+
+    fn skills(&self, cwd: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+        let home = self.services.home();
+        let extensions = self.services.extensions.host(cwd, home.as_deref());
+        let folder = domain::request::Folder::at(cwd, &extensions);
+        let brief = agent_engine::brief::Brief::load(folder).map_err(|error| error.to_string())?;
+        Ok(brief.skills.into_iter().map(|skill| (skill.name, skill.description)).collect())
     }
 
     fn background(&self) -> Vec<crate::api::BackgroundJob> {

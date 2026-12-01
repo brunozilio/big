@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_engine::fake::FakeEngine;
-use app::{Client, EngineEvent, LocalServices, Model, PermissionMode};
+use app::{Client, EngineEvent, Link, LocalServices, Model, PermissionMode};
 use domain::conversation::Entry;
 use domain::{SessionId, ToolCall};
 use ratatui::Terminal;
@@ -24,13 +24,13 @@ pub(super) fn slow(script: Vec<EngineEvent>) -> FakeEngine {
     engine(script).with_delay(SLOW)
 }
 
-pub(super) fn client(engine: &FakeEngine) -> Client {
-    Client::builder().services(LocalServices::with_engine(Arc::new(engine.clone()))).build().expect("client")
+pub(super) fn client(engine: &FakeEngine) -> Link {
+    Client::builder().services(LocalServices::with_engine(Arc::new(engine.clone()))).build().expect("client").link()
 }
 
 pub(super) fn start(engine: &FakeEngine, model: Option<&str>, mode: Option<PermissionMode>) -> (App, TempDir) {
     let data = tempfile::tempdir().expect("data");
-    let start = Start { cwd: data.path().into(), model: model.map(str::to_owned), mode, agent: None };
+    let start = Start { cwd: data.path().into(), model: model.map(str::to_owned), mode, agent: None, agents: vec![("mine".into(), "Mine alone".into())] };
     let mut app = App::new(client(engine), start);
     until(&mut app, |app| !app.catalog.loading && app.catalog.skills.is_some());
     (app, data)

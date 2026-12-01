@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use app::{Client, Model, PermissionMode};
+use app::{Link, Model, PermissionMode};
 use crossbeam_channel::{Receiver, Sender};
 
 use super::Start;
@@ -22,7 +22,7 @@ pub use super::msg::Msg;
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 pub struct App {
-    pub client: Client,
+    pub client: Link,
     pub cwd: PathBuf,
     pub session: SessionState,
     pub transcript: Transcript,
@@ -41,7 +41,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(client: Client, start: Start) -> Self {
+    pub fn new(client: Link, start: Start) -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
         let mut app = Self {
             client,
@@ -54,7 +54,7 @@ impl App {
             asks: VecDeque::new(),
             ui: Ui::default(),
             overlays: Overlays::default(),
-            catalog: Catalog::default(),
+            catalog: Catalog { agents: start.agents, ..Catalog::default() },
             background: Watch::default(),
             warming: None,
             workers: Workers::default(),
@@ -96,7 +96,7 @@ impl App {
         }
     }
 
-    pub(super) fn spawn(&self, work: impl FnOnce(&Client) -> Msg + Send + 'static) {
+    pub(super) fn spawn(&self, work: impl FnOnce(&Link) -> Msg + Send + 'static) {
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.workers.run(move || {
             let _ = tx.send(work(&client));

@@ -17,10 +17,6 @@ impl Client {
         crate::providers::local_models(language)
     }
 
-    pub fn warm(&self, model: &domain::ModelOption) -> Result<bool, String> {
-        self.services.providers.warm(model)
-    }
-
     pub fn resume_local(&self, provider: domain::ModelProvider, key: &str) -> Result<(), String> {
         self.services.providers.resume_local(provider, key)
     }
