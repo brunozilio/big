@@ -16,7 +16,7 @@ pub use files::{CONVERSATION as CONVERSATION_FILES, LOOSE as LOOSE_FILES};
 pub use eval::{Eval, run as evaluate};
 pub use extension::{Installed, Packaged, install, packaged};
 pub use logic::{Logic, ROUTE as LOGIC_ROUTE, logic};
-pub use hub::{BrowserInfo, Hub, OwnerOf, Resolved, no_browser};
+pub use hub::{BrowserInfo, DISCONNECTED, Elsewhere, Hub, OwnerOf, Paired, Resolved, no_browser};
 pub use session::{Ask, Session};
 pub use socket::{ROUTE, connect};
 pub use spec::{server_name, tools};
