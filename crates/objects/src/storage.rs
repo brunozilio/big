@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::folder::Folder;
-use crate::{Body, Failure, Key, Page, Reference, Remote, Result, Span, Spool, Spooled};
+use crate::{Body, Failure, Key, Page, Remote, Result, Span, Spool, Spooled};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Meta {
@@ -193,10 +193,6 @@ impl Objects {
 
     pub async fn local(&self, key: &Key) -> Result<Option<PathBuf>> {
         crate::local::local(self, key).await
-    }
-
-    pub async fn referred(&self, reference: &Reference) -> Result<Option<PathBuf>> {
-        self.local(&reference.0).await
     }
 }
 

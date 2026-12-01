@@ -83,3 +83,7 @@ impl ObjectSource for ScriptedObjects {
         said.unwrap_or_else(|| Failure::of_status(status, &body.chars().take(500).collect::<String>()))
     }
 }
+
+#[cfg(test)]
+#[path = "objects_tests.rs"]
+mod tests;

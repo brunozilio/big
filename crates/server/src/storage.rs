@@ -130,11 +130,42 @@ pub fn settle(objects: &Objects) {
     }
 }
 
-pub fn clean(objects: &Objects, store: &store::Store) {
+const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
+const CLAIM: &str = "storage-clean";
+const CLAIMED_MS: i64 = 55 * 60 * 1000;
+
+pub fn keep_clean(objects: &Objects, store: &Arc<store::Store>) {
+    let (objects, store, holder) = (objects.clone(), Arc::clone(store), uuid::Uuid::new_v4().to_string());
+    tokio::spawn(async move {
+        let mut turns = tokio::time::interval(CLEAN_EVERY);
+        loop {
+            turns.tick().await;
+            let (objects, store, holder) = (objects.clone(), Arc::clone(&store), holder.clone());
+            let cleaned = tokio::task::spawn_blocking(move || clean(&objects, &store, &holder)).await;
+            if let Err(error) = cleaned {
+                tracing::warn!(%error, "the storage was not cleaned");
+            }
+        }
+    });
+}
+
+fn mine(store: &store::Store, holder: &str) -> bool {
+    match database::Claim::take(store.database(), CLAIM, holder, CLAIMED_MS) {
+        Ok(taken) => taken.is_some(),
+        Err(error) => {
+            tracing::warn!(%error, "whose turn it is to clean the storage is unknown");
+            false
+        }
+    }
+}
+
+pub fn clean(objects: &Objects, store: &store::Store, holder: &str) {
     if let Some(unused_for) = days(brand::storage::CACHE_DAYS.get()) {
         objects.forget_unused(&spaces(), unused_for);
     }
-    if let Some(unused_for) = days(brand::storage::ORPHAN_DAYS.get()) {
+    if let Some(unused_for) = days(brand::storage::ORPHAN_DAYS.get())
+        && mine(store, holder)
+    {
         let removed = crate::orphans::forget(objects, store, unused_for);
         if removed > 0 {
             tracing::info!(removed, "attachments that nothing used were removed");
