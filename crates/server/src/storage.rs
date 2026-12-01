@@ -86,7 +86,7 @@ pub fn chosen(data: &Path, chosen: Chosen<'_>, providers: &[Arc<dyn Provider>]) 
     let network =
         platform::network::Settings::shared(platform::network::Configured::from_pairs(brand::section("network")));
     let (place, prefix) = (chosen.place.trim(), chosen.prefix.trim());
-    let remote = Remote::new(described, place, prefix, &network, chosen.blocked, &brand::user_agent())
+    let remote = Remote::new(described, place, prefix, network, chosen.blocked, &brand::user_agent())
         .map_err(|error| error.to_string())?;
     Ok(Objects::remote(data, remote))
 }
