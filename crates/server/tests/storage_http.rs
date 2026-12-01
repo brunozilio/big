@@ -69,6 +69,11 @@ async fn a_file_uploaded_on_one_server_is_read_whole_and_in_part_on_another() {
         assert_eq!(read(&two, missing, None).await.0, StatusCode::NOT_FOUND, "{missing}");
     }
 
+    let packed = Request::builder().uri(&path).header("host", "127.0.0.1:7999").header("accept-encoding", "gzip");
+    let (status, headers, bytes) = asked(&two, packed.body(Body::empty()).expect("request")).await;
+    assert_eq!((status, header(&headers, "content-encoding")), (StatusCode::OK, "gzip".into()));
+    assert!(bytes.ends_with(&500_000_u32.to_le_bytes()), "the packed file is whole");
+
     let local = two.dir.path().join("data/attachments");
     assert!(!local.exists(), "nothing durable stays on the server's disk");
 }

@@ -78,7 +78,7 @@ impl Bounds {
                 Err(_) => Some((Err(std::io::ErrorKind::TimedOut.into()), None)),
             }
         });
-        response.body(Body::from_stream(chunks)).map_err(|error| Away::Broken(error.to_string()))
+        response.body(Body::from_stream(chunks.fuse())).map_err(|error| Away::Broken(error.to_string()))
     }
 }
 
