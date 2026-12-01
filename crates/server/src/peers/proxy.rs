@@ -15,7 +15,7 @@ use super::{Away, Together, away, sign};
 
 pub fn most_bytes() -> usize {
     let forwarded = brand::coordination::FORWARD_MOST_MB.count(1..=4095, 64) << 20;
-    forwarded.max(crate::routes::most_body())
+    forwarded.max(crate::error::most_body())
 }
 
 fn stays(name: &HeaderName) -> bool {
@@ -133,6 +133,6 @@ fn tunnelled(upgrade: hyper::upgrade::OnUpgrade, answer: reqwest::Response) -> R
 mod limit_tests {
     #[test]
     fn what_one_server_takes_from_a_person_it_can_also_pass_on() {
-        assert!(super::most_bytes() >= crate::routes::most_body());
+        assert!(super::most_bytes() >= crate::error::most_body());
     }
 }

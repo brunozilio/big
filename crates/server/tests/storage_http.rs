@@ -94,3 +94,24 @@ async fn an_item_names_its_attachment_by_reference_and_a_storage_that_fails_stop
     place.refuse(&[500; 8]);
     assert_eq!(read(&two, &path, None).await.0, StatusCode::BAD_GATEWAY);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_over_the_limit_of_the_server_says_the_limit() {
+    let world = World::new().await;
+    let most = server::most_body() + 1024;
+    let filling = "x".repeat(most);
+    let form = format!("--f\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n{filling}\r\n--f--\r\n");
+    let sent = [
+        ("/api/attachments", "multipart/form-data; boundary=f", form),
+        ("/api/items", "application/json", json!({ "text": filling }).to_string()),
+    ];
+    for (path, kind, body) in sent {
+        let request = Request::builder().method(Method::POST).uri(path).header("content-type", kind);
+        let (status, _, bytes) = asked(&world, request.body(Body::from(body)).expect("request")).await;
+        let told: Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{path}: {told}");
+        assert_eq!(told["error"]["code"], "too_large", "{path}");
+        let limit = format!("{} MB", server::most_body() >> 20);
+        assert!(told["error"]["message"].as_str().is_some_and(|text| text.contains(&limit)), "{path}: {told}");
+    }
+}

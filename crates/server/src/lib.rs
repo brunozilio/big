@@ -114,6 +114,7 @@ pub use backend::Backend;
 pub use boot::{Launch, run};
 pub use reload::LINKS_FOLDER;
 pub use cli::{TOKEN_FILE as CLI_TOKEN_FILE, token as cli_token, Told, followed};
+pub use error::most_body;
 pub use orchestrator::{Orchestrator as Kernel, OrchestratorEvent, PendingAsk};
 pub use orchestrator::{Answer, question};
 pub use connected_mcp::for_runs as connected_mcp;

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use axum::extract::multipart::Field;
+use axum::extract::multipart::{Field, MultipartError};
 use axum::extract::{Multipart, Path as Segment, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
@@ -63,9 +63,16 @@ fn too_large() -> ApiError {
     )
 }
 
+fn unread(error: &MultipartError) -> ApiError {
+    if error.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
+        return crate::error::body_too_large();
+    }
+    ApiError::bad(error.to_string())
+}
+
 async fn spooled(objects: &Objects, field: &mut Field<'_>) -> ApiResult<Spooled> {
     let mut spool = objects.spool().map_err(ApiError::failed)?;
-    while let Some(chunk) = field.chunk().await.map_err(|error| ApiError::bad(error.to_string()))? {
+    while let Some(chunk) = field.chunk().await.map_err(|error| unread(&error))? {
         if spool.size() + chunk.len() as u64 > most_bytes() {
             return Err(too_large());
         }
@@ -93,7 +100,7 @@ pub async fn upload(
     axum::Extension(person): axum::Extension<Principal>,
     mut form: Multipart,
 ) -> ApiResult<Response> {
-    while let Some(mut field) = form.next_field().await.map_err(|error| ApiError::bad(error.to_string()))? {
+    while let Some(mut field) = form.next_field().await.map_err(|error| unread(&error))? {
         if field.name() != Some("file") {
             continue;
         }

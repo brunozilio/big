@@ -9,13 +9,9 @@ use axum::routing::{any, delete, get, patch, post, put};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
-use crate::error::{ApiError, said};
+use crate::error::{ApiError, most_body, said};
 use crate::state::Ctx;
 use crate::{applications, attachments, branding, connections, folders, items, lease, models, sessions, usage};
-
-pub fn most_body() -> usize {
-    brand::server::BODY_MOST_MB.count(1..=4095, 32) << 20
-}
 
 fn groups() -> Router<Ctx> {
     Router::new()

@@ -113,9 +113,28 @@ impl IntoResponse for ApiError {
     }
 }
 
+pub fn most_body() -> usize {
+    brand::server::BODY_MOST_MB.count(1..=4095, 32) << 20
+}
+
+pub fn body_too_large() -> ApiError {
+    let most = most_body() >> 20;
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "too_large",
+        said(
+            format!("What was sent is over {most} MB, counting the data that goes with the file."),
+            format!("Lo enviado supera los {most} MB, contando los datos que van con el archivo."),
+            format!("O envio passa de {most} MB, contando os dados que vão junto com o arquivo."),
+        ),
+    )
+}
+
 pub async fn localized(State(ctx): State<Ctx>, request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    match response.extensions_mut().remove::<ApiError>() {
+    let plain = response.status() == StatusCode::PAYLOAD_TOO_LARGE;
+    let told = response.extensions_mut().remove::<ApiError>();
+    match told.or_else(|| plain.then(body_too_large)) {
         Some(error) => error.answer(&error.told(ctx.backend.store.language().unwrap_or_default())),
         None => response,
     }

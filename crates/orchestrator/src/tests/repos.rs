@@ -296,5 +296,33 @@ async fn two_agents_that_ask_for_the_item_s_own_folder_work_in_the_same_one() {
     let folders: Vec<_> = world.engine.requests().iter().map(|request| request.session.cwd.clone()).collect();
     assert_eq!(folders.len(), 2);
     assert_eq!(folders[0], folders[1]);
-    assert!(folders[0].to_string_lossy().contains("corrigir-o-login"), "{folders:?}");
+    assert!(!folders[0].to_string_lossy().contains(id.as_str()), "{folders:?}");
+}
+
+const PREPARED: &str = r#"
+import { workflow } from "sdk";
+
+export default workflow({
+  name: "prepared",
+  async run(ctx, item) {
+    await ctx.exec("echo pronto > preparado.txt");
+    await ctx.agent("worker", "faça", { worktree: item.branch ?? item.id });
+    const listed = await ctx.exec("ls");
+    return { listed: listed.stdout };
+  },
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_works_where_the_command_before_it_did() {
+    let mut world = World::new();
+    world.init_git();
+    world.write("workflows/prepared.ts", PREPARED);
+    world.write("agents/worker.md", WORKER);
+    *world.engine.state.write.lock().expect("lock") = Some("feito.txt".into());
+    let kernel = world.start().await;
+    let id = kernel.create_item("prepared", json!({ "title": "Corrigir o login" })).expect("item");
+    let item = ended(&kernel, &id).await;
+    let listed = output(&item)["listed"].to_string();
+    assert!(listed.contains("preparado.txt") && listed.contains("feito.txt"), "{listed}");
 }
