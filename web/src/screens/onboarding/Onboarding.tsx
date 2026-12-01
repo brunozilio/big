@@ -1,8 +1,7 @@
 import { motion } from 'framer-motion'
 import { useState } from 'react'
-import { api } from '@/api'
 import { useAdmin } from '@/api/me'
-import { errorText, setOnboarding, useStore } from '@/api/store'
+import { useStore } from '@/api/store'
 import { Button } from '@/ui/button'
 import { Icon } from '@/ui/icon'
 import { tweenClose } from '@/ui/motion'
@@ -66,20 +65,6 @@ export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void;
   const [stage, setStage] = useState<Stage>(() => stageOf(resumed?.provider ?? null, providers))
   const [connecting, setConnecting] = useState<string | null>(resumed?.provider ?? null)
   const [flow, setFlow] = useState<string | null>(resumed?.flow ?? null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const skip = () => {
-    setBusy(true)
-    setError(null)
-    api()
-      .saveOnboarding({ skipped: true })
-      .then((kept) => {
-        setOnboarding(kept)
-        onDone()
-      })
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
-  }
   const t = useT()
   const [installed] = useState(wasInstalled)
   const order = orderOf()
@@ -89,7 +74,6 @@ export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void;
   const steps = (
     <>
       {at > 0 && <Button variant="ghost" icon={<Icon name="left" size={15} />} onClick={() => setStage(order[at - 1])}>{t('app.back')}</Button>}
-      <Button variant="ghost" disabled={busy} onClick={skip}>{t('app.skipForNow')}</Button>
     </>
   )
   const connect = (
@@ -116,7 +100,6 @@ export function Onboarding({ onDone, resumed, onResumed }: { onDone: () => void;
           )}
         </div>
       </motion.div>
-      {error && <p role="alert" className="mt-3 text-sm text-danger-fg">{error}</p>}
       {stage !== 'application' && (
         <div className="mt-6 flex items-center gap-2">
           {steps}

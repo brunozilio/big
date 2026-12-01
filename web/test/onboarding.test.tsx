@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 describe('primeira vez', () => {
-  test('sem aplicação o app abre o onboarding, e pular vale até existir uma', () => {
+  test('sem aplicação o app abre o onboarding', () => {
     expect(needsOnboarding(true, [], null)).toBe(true)
     expect(needsOnboarding(true, [], { skipped: false })).toBe(true)
     expect(needsOnboarding(false, [], null)).toBe(false)
@@ -71,8 +71,7 @@ describe('primeira vez', () => {
 
   test('primeiro o navegador, depois as conexões e a aplicação, que só nasce com nome e pasta', async () => {
     await started(async () => ({ enabled: true, server: 'http://localhost:7999', browsers: [], extensionFolder: '/workspace/browser-extension', tools: [] }))
-    let done = 0
-    render(<TooltipProvider><Onboarding onDone={() => (done += 1)} /></TooltipProvider>)
+    render(<TooltipProvider><Onboarding onDone={() => undefined} /></TooltipProvider>)
     expect(screen.getByText('Conecte o seu Chrome')).toBeTruthy()
     expect(await screen.findByText('Como configurar')).toBeTruthy()
     expect(screen.getByText('/workspace/browser-extension')).toBeTruthy()
@@ -89,10 +88,7 @@ describe('primeira vez', () => {
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Loja' } })
     expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('Loja')
     expect((screen.getByText('Criar aplicação').closest('button') as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByText('Pular por agora'))
-    await waitFor(() => expect(done).toBe(1))
-    expect(getState().onboarding).toEqual({ skipped: true })
-    expect(localStorage.getItem('onboarding:skipped')).toBeNull()
+    expect(screen.queryByText('Pular por agora')).toBeNull()
   })
 
   test('a aplicação do onboarding nasce no mesmo editor das configurações, com a pasta escolhida no lugar', async () => {

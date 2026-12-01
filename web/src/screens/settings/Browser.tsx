@@ -5,7 +5,6 @@ import { api } from '@/api'
 import { SETTINGS_ROUTES, type BrowserStatus, type PairedDevice } from '@/api/settingsContract'
 import { Button } from '@/ui/button'
 import { Card } from '@/ui/display'
-import { Switch } from '@/ui/form'
 import { Icon } from '@/ui/icon'
 import { useT } from '@/i18n'
 
@@ -27,19 +26,12 @@ function useBrowserStatus() {
       clearInterval(timer)
     }
   }, [])
-  const setEnabled = (enabled: boolean) => {
-    setLoaded((now) => (now.state === 'ready' ? { state: 'ready', status: { ...now.status, enabled } } : now))
-    void api()
-      .setBrowser(enabled)
-      .then((status) => setLoaded({ state: 'ready', status }))
-      .catch(() => setLoaded({ state: 'failed' }))
-  }
   const reload = () =>
     api()
       .browser()
       .then((status) => setLoaded({ state: 'ready', status }))
       .catch(() => undefined)
-  return { loaded, setEnabled, reload }
+  return { loaded, reload }
 }
 
 function CopyPath({ path }: { path: string }) {
@@ -86,18 +78,6 @@ function Setup({ folder }: { folder: string }) {
         <Step n={3}>{t('settings.browser_step3')}</Step>
       </ol>
     </Card>
-  )
-}
-
-function StatusBadge({ connected }: { connected: boolean }) {
-  const t = useT()
-  return connected ? (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
-      <Icon name="check" size={12} />
-      {t('settings.connected')}
-    </span>
-  ) : (
-    <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted">{t('settings.browser_notConnected')}</span>
   )
 }
 
@@ -188,7 +168,6 @@ function Devices({ devices, onChange, update }: { devices: PairedDevice[]; onCha
         <div key={device.device}>
           <div className="flex items-center gap-3 px-4 py-3">
             <p className="min-w-0 flex-1 truncate text-sm text-fg">{device.name}</p>
-            <StatusBadge connected={device.connected} />
             <Button size="sm" variant="ghost" onClick={() => forget(device.device)}>{t('settings.browser_cloud_forget')}</Button>
           </div>
           {device.connected && update && <div className="px-4 pb-3">{update}</div>}
@@ -221,23 +200,10 @@ export function CloudBrowser() {
 
 export function BrowserView() {
   const t = useT()
-  const { loaded, setEnabled, reload } = useBrowserStatus()
+  const { loaded, reload } = useBrowserStatus()
   if (loaded.state === 'loading') return null
   if (loaded.state === 'failed') return <p role="alert" className="text-sm text-danger-fg">{t('settings.browser_failed')}</p>
   if (loaded.status.cloud) return <CloudView status={loaded.status} onChange={() => void reload()} />
-  const { enabled, browsers, extensionFolder } = loaded.status
-  const connected = browsers.length > 0
-  return (
-    <section className="space-y-3">
-      <Card className="flex items-center gap-4 px-4 py-3.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <p className="text-base font-medium text-fg">Chrome</p>
-          <StatusBadge connected={connected} />
-        </div>
-        <span className="text-sm text-muted">{enabled ? t('settings.browser_on') : t('settings.browser_off')}</span>
-        <Switch label={t('settings.browser_use')} checked={enabled} onCheckedChange={setEnabled} />
-      </Card>
-      {!connected && <Setup folder={extensionFolder} />}
-    </section>
-  )
+  const { browsers, extensionFolder } = loaded.status
+  return browsers.length === 0 ? <Setup folder={extensionFolder} /> : null
 }

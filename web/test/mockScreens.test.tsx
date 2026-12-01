@@ -78,9 +78,9 @@ describe('telas no modo mock', () => {
     expect(reached).toEqual([])
   })
 
-  test('o navegador carrega do mock', async () => {
+  test('o navegador não mostra card de status', () => {
     const view = shown(<BrowserView />)
-    await waitFor(() => expect(view.container.textContent).toMatch(/Chrome/), wait)
+    expect(view.queryByText('Chrome')).toBeNull()
     expect(reached).toEqual([])
   })
 
