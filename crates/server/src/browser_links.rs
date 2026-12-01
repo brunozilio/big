@@ -1,19 +1,27 @@
-use std::sync::{Arc, Weak};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use browser::{BrowserInfo, DISCONNECTED, Elsewhere, Paired};
 use serde_json::{Value, json};
 use store::ServerRow;
+use tokio::sync::mpsc;
 
 use crate::peers::{Away, BROWSER, Together};
 use crate::state::{Ctx, Shared};
 
 const LINK: &str = "browser";
 const ANSWERED_WITHIN: Duration = Duration::from_secs(10);
+const SHOWN_WITHIN: Duration = Duration::from_secs(5);
+const MOST_FRAMES: usize = 32;
 
+type Passing = mpsc::Sender<(String, Value)>;
+
+#[derive(Clone)]
 struct Links {
     together: Arc<Together>,
     shared: Weak<Shared>,
+    passing: Arc<Mutex<HashMap<String, Passing>>>,
 }
 
 fn body(info: &BrowserInfo, owner: Option<&str>) -> String {
@@ -41,6 +49,53 @@ fn holder(together: &Together, device: &str) -> Option<String> {
 impl Links {
     fn asked(&self, server: &str, asked: Value, within: Duration) -> Result<Value, Away> {
         self.together.asked(server, BROWSER, asked, within + ANSWERED_WITHIN)
+    }
+
+    fn linked_servers(&self) -> Vec<String> {
+        let rows = self.together.store.server_rows(LINK).unwrap_or_default();
+        let mut servers: Vec<String> =
+            rows.into_iter().map(|row| row.holder).filter(|holder| *holder != self.together.id).collect();
+        servers.sort_unstable();
+        servers.dedup();
+        servers
+    }
+
+    fn passing(&self, server: &str) -> Passing {
+        let mut passing = self.passing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = passing.get(server).filter(|known| !known.is_closed()) {
+            return known.clone();
+        }
+        let (sender, frames) = mpsc::channel(MOST_FRAMES);
+        passing.insert(server.to_owned(), sender.clone());
+        self.together.spawn(pass(self.clone(), server.to_owned(), frames));
+        sender
+    }
+
+    fn told(&self, device: &str, message: &Value) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.backend.browser.tell_here(device, message);
+        }
+    }
+}
+
+async fn pass(links: Links, server: String, mut frames: mpsc::Receiver<(String, Value)>) {
+    while let Some((device, message)) = frames.recv().await {
+        let asked = json!({ "do": "screen", "device": device, "message": message });
+        match links.together.call(&server, BROWSER, &asked, SHOWN_WITHIN).await {
+            Ok(answer) if answer["result"] == true => {
+                if message["data"].is_string() {
+                    links.told(&device, &browser::screen_ack(&message));
+                }
+            }
+            failed => {
+                let key = message["session"].as_str().unwrap_or_default();
+                tracing::debug!(?failed, key, "nobody shows this screen any more; it stops being sent");
+                let its = links.shared.upgrade().is_some_and(|shared| shared.backend.browser.uncast(key, &server));
+                if its {
+                    links.told(&device, &browser::screen_stop(key));
+                }
+            }
+        }
     }
 }
 
@@ -85,27 +140,16 @@ impl Elsewhere for Links {
 
     fn tell(&self, device: &str, message: &Value) -> bool {
         let Some(server) = holder(&self.together, device) else { return false };
-        let asked = json!({ "do": "tell", "device": device, "message": message });
+        let asked = json!({ "do": "tell", "device": device, "message": message, "from": self.together.id });
         outcome(self.asked(&server, asked, Duration::ZERO)) == Ok(Value::Bool(true))
     }
 
-    fn pair(&self, session: &str, wait: Duration, paired: &Paired) -> usize {
-        let mut servers: Vec<String> = self
-            .together
-            .store
-            .server_rows(LINK)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|row| row.holder)
-            .filter(|holder| *holder != self.together.id)
-            .collect();
-        servers.sort_unstable();
-        servers.dedup();
+    fn pair(&self, session: &str, ask: &str, wait: Duration, paired: &Paired) -> usize {
+        let servers = self.linked_servers();
         for server in &servers {
-            let (links, server, paired) =
-                (Links { together: Arc::clone(&self.together), shared: self.shared.clone() }, server.clone(), paired.clone());
+            let (links, server, paired) = (self.clone(), server.clone(), paired.clone());
             let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
-            let asked = json!({ "do": "pair", "session": session, "wait": wait_ms });
+            let asked = json!({ "do": "pair", "session": session, "ask": ask, "wait": wait_ms });
             std::thread::spawn(move || {
                 let found = outcome(links.asked(&server, asked, wait));
                 let info = found.and_then(|info| serde_json::from_value(info).map_err(|error| error.to_string()));
@@ -113,6 +157,24 @@ impl Elsewhere for Links {
             });
         }
         servers.len()
+    }
+
+    fn unpair(&self, ask: &str) {
+        let (links, ask) = (self.clone(), ask.to_owned());
+        std::thread::spawn(move || {
+            for server in links.linked_servers() {
+                let asked = json!({ "do": "unpair", "ask": ask });
+                if let Err(away) = links.asked(&server, asked, Duration::ZERO) {
+                    tracing::debug!(?away, server, "a browser prompt of another server ends by itself");
+                }
+            }
+        });
+    }
+
+    fn screen(&self, server: &str, device: &str, message: &Value) {
+        if self.passing(server).try_send((device.to_owned(), message.clone())).is_err() && message["data"].is_string() {
+            self.told(device, &browser::screen_ack(message));
+        }
     }
 
     fn captured(&self, flow: &str, found: &Value) -> bool {
@@ -126,7 +188,8 @@ impl Elsewhere for Links {
 
 pub fn install(ctx: &Ctx) {
     let Some(together) = ctx.backend.peers.together() else { return };
-    ctx.backend.browser.among(Arc::new(Links { together: Arc::clone(together), shared: Arc::downgrade(ctx) }));
+    let (together, shared) = (Arc::clone(together), Arc::downgrade(ctx));
+    ctx.backend.browser.among(Arc::new(Links { together, shared, passing: Arc::default() }));
 }
 
 pub fn linked_to<'a>(ctx: &'a Shared, device: &str) -> Option<(&'a Arc<Together>, String)> {

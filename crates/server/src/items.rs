@@ -76,8 +76,7 @@ impl Context {
         with_roles(&mut value, self.roles(shared, &summary.workflow, &within));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
-        let (value, _) = shared.stamps.stamp(value);
-        Ok(value)
+        Ok(shared.stamps.stamp(value, summary.updated_at))
     }
 }
 
@@ -303,7 +302,24 @@ pub fn all(shared: &Shared) -> ApiResult<Vec<Value>> {
     Ok(listed)
 }
 
-pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
+pub fn tell(shared: &Shared, id: &ItemId) -> ApiResult<()> {
+    let _turn = shared.stamps.in_turn();
+    match shown(shared, id)? {
+        Some(item) => {
+            if shared.stamps.news(&item) {
+                shared.live.item(item);
+            }
+        }
+        None => {
+            if shared.backend.orchestrator.item(id)?.is_none() && shared.stamps.forget(id.as_str()) {
+                shared.live.removed(id.as_str());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn shown(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
     let Some(summary) = shared.backend.orchestrator.summary(id)? else { return Ok(None) };
     if summary.parent.is_some() {
         return Ok(None);
@@ -325,8 +341,7 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
     with_roles(&mut value, context.roles(shared, &summary.workflow, &within));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));
-    let (value, moved) = shared.stamps.stamp(value);
-    Ok(moved.then_some(value))
+    Ok(Some(shared.stamps.stamp(value, summary.updated_at)))
 }
 
 pub async fn list(
@@ -474,7 +489,7 @@ pub async fn create(
         )
     })?;
     let item = Context::load(&ctx)?.item(&ctx, &summary)?;
-    ctx.live.item(item.clone());
+    tell(&ctx, &id)?;
     Ok(reply(item))
 }
 

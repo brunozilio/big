@@ -101,12 +101,18 @@ pub async fn routed(State(ctx): State<Ctx>, request: Request, next: Next) -> Res
     if matches!(wanted, Wanted::Line(_)) && let Err(refused) = crate::terminal::admitted(&ctx, request.headers()) {
         return refused.into_response();
     }
-    let owner = match wanted {
-        Wanted::Session { id, starts: true } if !ctx.drain.began() => together.settled(id),
-        Wanted::Session { id, .. } => together.session(id),
-        Wanted::Line(id) => together.line(id),
+    let starts = !ctx.drain.began() && matches!(wanted, Wanted::Session { starts: true, .. });
+    let (session, id) = match wanted {
+        Wanted::Session { id, .. } => (true, id.to_owned()),
+        Wanted::Line(id) => (false, id.to_owned()),
     };
-    let to = match owner {
+    let asking = std::sync::Arc::clone(&together);
+    let owner = crate::sessions::blocking(move || match (session, starts) {
+        (true, true) => asking.settled(&id),
+        (true, false) => asking.session(&id),
+        (false, _) => asking.line(&id),
+    });
+    let to = match owner.await {
         Ok(At::There(to)) => to,
         Ok(At::Here | At::Nobody) => return next.run(request).await,
         Err(error) => return error.into_response(),

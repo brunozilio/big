@@ -162,6 +162,7 @@ pub async fn drained(ctx: &Ctx) {
 
 pub async fn drain_within(ctx: &Ctx, patience: Duration) {
     ctx.drain.begin();
+    ctx.backend.orchestrator.adopt_no_more();
     tracing::info!(seconds = patience.as_secs(), "this server takes no new work and finishes what it has");
     if !worked(ctx, patience).await {
         tracing::warn!(work = ?Work::of(ctx), "some work did not finish in time; it stops here and goes on elsewhere");
@@ -174,7 +175,20 @@ pub async fn drain_within(ctx: &Ctx, patience: Duration) {
     }
     ctx.drain.leave();
     let leaving = Arc::clone(ctx);
-    let _ = tokio::task::spawn_blocking(move || leaving.backend.peers.leave()).await;
+    let _ = tokio::task::spawn_blocking(move || {
+        if ended {
+            given_back(&leaving);
+        }
+        leaving.backend.peers.leave();
+    })
+    .await;
+}
+
+fn given_back(shared: &Shared) {
+    let store = &shared.backend.store;
+    if let Err(error) = store.release_claims_of(store.node()) {
+        tracing::warn!(%error, "what this server did by itself was not given back; it lapses by itself");
+    }
 }
 
 #[cfg(test)]

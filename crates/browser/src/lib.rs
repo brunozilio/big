@@ -17,6 +17,7 @@ pub use eval::{Eval, run as evaluate};
 pub use extension::{Installed, Packaged, install, packaged};
 pub use logic::{Logic, ROUTE as LOGIC_ROUTE, logic};
 pub use hub::{BrowserInfo, DISCONNECTED, Elsewhere, Hub, OwnerOf, Paired, Resolved, no_browser};
+pub use screen::{ack as screen_ack, shown as screen_shown, stop as screen_stop};
 pub use session::{Ask, Session};
 pub use socket::{ROUTE, connect};
 pub use spec::{server_name, tools};

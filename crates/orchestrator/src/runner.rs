@@ -65,7 +65,7 @@ pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
         shared.wake(item, Wake::Poke);
         return;
     }
-    if shared.token.is_cancelled() {
+    if shared.token.is_cancelled() || shared.ownership.closed() {
         return;
     }
     let owned = match ownership::take(shared, item) {

@@ -40,9 +40,16 @@ impl Together {
         self.held(&format!("{}{session}", app::SESSION_CLAIM))
     }
 
-    pub fn session(&self, session: &str) -> ApiResult<At> {
+    fn placed(&self, session: &str) -> ApiResult<At> {
         match self.answering(session)? {
             At::Nobody => self.held(&format!("{PLACE}{session}")),
+            found => Ok(found),
+        }
+    }
+
+    pub fn session(&self, session: &str) -> ApiResult<At> {
+        match self.placed(session)? {
+            At::Nobody => self.step(session),
             found => Ok(found),
         }
     }
@@ -52,8 +59,12 @@ impl Together {
     }
 
     pub fn settled(&self, session: &str) -> ApiResult<At> {
-        match self.session(session)? {
-            At::Nobody => {}
+        match self.placed(session)? {
+            At::Nobody => {
+                if let found @ At::There(_) = self.step(session)? {
+                    return Ok(found);
+                }
+            }
             At::Here => {
                 if let Some(place) = locked(&self.places).get_mut(session) {
                     place.used = Instant::now();
@@ -70,7 +81,7 @@ impl Together {
                 locked(&self.places).insert(session.to_owned(), Place { claim, taken: now, used: now });
                 Ok(At::Here)
             }
-            None => self.session(session),
+            None => self.placed(session),
         }
     }
 

@@ -58,11 +58,13 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
         lines: crate::terminal::Lines::default(),
         drain: crate::drain::Drain::default(),
         ready: crate::ready::Seen::default(),
+        news: crate::news::News::default(),
+        runs: crate::cli::Runs::default(),
     });
     let weak = Arc::downgrade(&ctx);
     ctx.backend.orchestrator.watch(Arc::new(move |session, event| {
         if let Some(shared) = weak.upgrade() {
-            crate::cli::session_told(session, event);
+            shared.runs.session_told(session, event);
             crate::sessions::watched(&shared, session, event);
         }
     }));
@@ -70,6 +72,7 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
     crate::screens_view::install(&ctx);
     tokio::spawn(crate::screens_view::sweep_loop(Arc::clone(&ctx)));
     crate::browser_links::install(&ctx);
+    crate::news::install(&ctx);
     crate::ai_routing::install(&ctx);
     tokio::spawn(crate::peers::run(Arc::clone(&ctx)));
     tokio::spawn(crate::ai_routing::usage_loop(Arc::clone(&ctx)));

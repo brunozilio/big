@@ -122,8 +122,11 @@ export function followLive(open: (url: string) => LiveSource, onEvent: (e: LiveE
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   let last = ''
+  let again = false
   const connect = () => {
-    source = open(at(last ? `${ROUTES.live}?after=${encodeURIComponent(last)}` : ROUTES.live))
+    const after = last || (again ? '0' : '')
+    source = open(at(after ? `${ROUTES.live}?after=${encodeURIComponent(after)}` : ROUTES.live))
+    again = true
     source.onopen = () => {
       delay = 500
       onState(true)

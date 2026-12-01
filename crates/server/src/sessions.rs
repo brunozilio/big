@@ -7,13 +7,14 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use domain::AgentAsk;
 use domain::principal::Principal;
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::chats::{Message, Notify};
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::marks::now_ms;
 use crate::session_view::{self, Shown};
-use crate::state::{Ctx, Shared, held};
+use crate::state::{Ctx, Followed, Shared, held};
 
 pub fn valid(id: &str) -> ApiResult<&str> {
     let allowed = |letter: char| letter.is_ascii_alphanumeric() || letter == '-' || letter == '_';
@@ -98,17 +99,44 @@ pub fn watched(shared: &Shared, session: &str, event: &app::EngineEvent) {
 }
 
 pub fn view(shared: &Shared, session: &str) -> ApiResult<Value> {
-    match seen_elsewhere(shared, session) {
-        Some(seen) => Ok(seen),
+    match seen_elsewhere(shared, session, "") {
+        Some(seen) => Ok(without_digest(seen).0),
         None => view_here(shared, session),
     }
 }
 
-fn seen_elsewhere(shared: &Shared, session: &str) -> Option<Value> {
+fn seen_elsewhere(shared: &Shared, session: &str, known: &str) -> Option<Value> {
     let together = shared.backend.peers.together()?;
     let crate::peers::At::There(server) = together.session(session).ok()? else { return None };
-    let seen = together.asked(&server, crate::peers::VIEW, json!({ "session": session }), SEEN_WITHIN);
+    let asked = json!({ "session": session, "known": known });
+    let seen = together.asked_unless_silent(&server, crate::peers::VIEW, asked, SEEN_WITHIN);
     seen.inspect_err(|away| tracing::debug!(?away, session, "a conversation is shown as the database has it")).ok()
+}
+
+pub fn shown_to(shared: &Shared, session: &str, known: &str) -> ApiResult<Value> {
+    let mut view = view_here(shared, session)?;
+    let digest = platform::crypto::hex(&platform::crypto::sha256(view.to_string().as_bytes()));
+    if digest == known {
+        return Ok(json!({ "same": true }));
+    }
+    view["digest"] = json!(digest);
+    Ok(view)
+}
+
+fn without_digest(mut seen: Value) -> (Value, String) {
+    let digest = seen.as_object_mut().and_then(|fields| fields.remove("digest"));
+    (seen, digest.and_then(|digest| digest.as_str().map(str::to_owned)).unwrap_or_default())
+}
+
+fn news_of(shared: &Shared, session: &str) -> Option<Value> {
+    let known = held(&shared.followed).get(session).map(|entry| entry.digest.clone()).unwrap_or_default();
+    let (view, digest) = match seen_elsewhere(shared, session, &known) {
+        Some(seen) if seen["same"] == true => return None,
+        Some(seen) => without_digest(seen),
+        None => (view_here(shared, session).ok()?, String::new()),
+    };
+    held(&shared.followed).entry(session.to_owned()).or_default().digest = digest;
+    Some(view)
 }
 
 fn runs_elsewhere(shared: &Shared, session: &str) -> bool {
@@ -211,11 +239,19 @@ pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> ApiResult<T> + S
     tokio::task::spawn_blocking(work).await.map_err(ApiError::failed)?
 }
 
-pub async fn open(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn open(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     let id = valid(&id)?.to_owned();
     let shared = Arc::clone(&ctx);
     let session = id.clone();
-    let value = blocking(move || view(&shared, &session)).await?;
+    let value = blocking(move || {
+        crate::news::opened(&shared, &session, person.owner());
+        view(&shared, &session)
+    })
+    .await?;
     ctx.follow(&id);
     Ok(reply(value))
 }
@@ -370,8 +406,14 @@ pub async fn send(
 }
 
 pub(crate) fn answer_now(shared: &Shared, session: &str, event: &str, response: &Value) -> ApiResult<()> {
-    let from_kernel = kernel_asks(shared, session).into_iter().find(|ask| ask.id.0 == event);
-    let ask = from_kernel.clone().or_else(|| shared.chats.pending(session).filter(|ask| ask.id.0 == event));
+    let here = shared.chats.pending(session).filter(|ask| ask.id.0 == event);
+    let from_kernel = match here {
+        Some(_) => None,
+        None => crate::inbox::pending_ask(shared, event)
+            .filter(|pending| pending.session.as_deref() == Some(session))
+            .map(|pending| pending.ask),
+    };
+    let ask = from_kernel.clone().or(here);
     let ask = ask.ok_or_else(|| {
         ApiError::missing(said(
             "That request was already answered or does not exist.",
@@ -451,23 +493,48 @@ pub async fn follow_loop(ctx: Ctx, mut nudges: tokio::sync::mpsc::UnboundedRecei
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
     loop {
         let wanted: Vec<String> = tokio::select! {
-            _ = tick.tick() => held(&ctx.followed).keys().cloned().collect(),
+            _ = tick.tick() => due(&ctx),
             nudged = nudges.recv() => match nudged {
                 Some(session) => vec![session],
                 None => return,
             },
         };
-        let shared = Arc::clone(&ctx);
-        let _ = tokio::task::spawn_blocking(move || refresh(&shared, &wanted)).await;
+        futures_util::stream::iter(wanted)
+            .for_each_concurrent(AT_ONCE, |session| {
+                let shared = Arc::clone(&ctx);
+                async move {
+                    let _ = tokio::task::spawn_blocking(move || refresh(&shared, &[session])).await;
+                }
+            })
+            .await;
     }
 }
 
+fn due(shared: &Shared) -> Vec<String> {
+    let alone = shared.backend.peers.together().is_none();
+    let mut followed = held(&shared.followed);
+    let wanted = followed.iter_mut().filter_map(|(session, entry)| {
+        let resting = !alone && entry.status == "idle" && entry.looked.is_some_and(|at| at.elapsed() < RESTING_EVERY);
+        if resting {
+            return None;
+        }
+        entry.looked = Some(std::time::Instant::now());
+        Some(session.clone())
+    });
+    wanted.collect()
+}
+
 const SEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+const RESTING_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+const AT_ONCE: usize = 8;
 const FORGET_AFTER: std::time::Duration = std::time::Duration::from_secs(1800);
 
 fn refresh(shared: &Shared, sessions: &[String]) {
     for session in sessions {
-        let Ok(mut value) = view(shared, session) else { continue };
+        let Some(mut value) = news_of(shared, session) else {
+            forget_unwanted(shared, session);
+            continue;
+        };
         let events = match value["events"].take() {
             Value::Array(events) => events,
             _ => Vec::new(),
@@ -502,8 +569,27 @@ fn refresh(shared: &Shared, sessions: &[String]) {
             shared.live.session_suggestion(session, suggestion.as_deref());
             entry.suggestion = suggestion;
         }
-        if entry.status == "idle" && entry.wanted.elapsed() > FORGET_AFTER {
-            followed.remove(session);
-        }
+        tell_screens(shared, session, entry, &value["screens"]);
+        drop(followed);
+        forget_unwanted(shared, session);
+    }
+}
+
+fn tell_screens(shared: &Shared, session: &str, entry: &mut Followed, screens: &Value) {
+    if entry.screens == *screens {
+        return;
+    }
+    let before = std::mem::replace(&mut entry.screens, screens.clone());
+    let none = |value: &Value| value.as_array().is_none_or(Vec::is_empty);
+    if shared.backend.peers.together().is_some() && !(none(&before) && none(screens)) {
+        shared.live.session_screens_shown(session, screens);
+    }
+}
+
+fn forget_unwanted(shared: &Shared, session: &str) {
+    let mut followed = held(&shared.followed);
+    let over = |entry: &Followed| entry.status == "idle" && entry.wanted.elapsed() > FORGET_AFTER;
+    if followed.get(session).is_some_and(over) {
+        followed.remove(session);
     }
 }

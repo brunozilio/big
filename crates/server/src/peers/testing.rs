@@ -13,6 +13,9 @@ pub fn together(id: &str, store: &Arc<Store>, key: &[u8]) -> Together {
         verified: "v".to_owned(),
         places: Mutex::default(),
         lines: Mutex::default(),
+        steps: Mutex::default(),
+        nodes: Mutex::default(),
+        silent: Mutex::default(),
         timing: Timing { lease: Duration::from_secs(15), renew: Duration::from_secs(3) },
     }
 }

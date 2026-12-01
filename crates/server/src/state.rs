@@ -18,6 +18,9 @@ pub struct Followed {
     pub suggestion: Option<String>,
     pub work: Value,
     pub wanted: Instant,
+    pub screens: Value,
+    pub digest: String,
+    pub looked: Option<Instant>,
 }
 
 impl Default for Followed {
@@ -28,6 +31,9 @@ impl Default for Followed {
             suggestion: None,
             work: Value::Null,
             wanted: Instant::now(),
+            screens: Value::Null,
+            digest: String::new(),
+            looked: None,
         }
     }
 }
@@ -52,6 +58,8 @@ pub struct Shared {
     pub lines: crate::terminal::Lines,
     pub drain: crate::drain::Drain,
     pub ready: crate::ready::Seen,
+    pub news: crate::news::News,
+    pub runs: crate::cli::Runs,
 }
 
 pub type Ctx = Arc<Shared>;
@@ -66,6 +74,11 @@ impl Shared {
     }
 
     pub fn follow(&self, session: &str) {
+        self.follow_here(session);
+        crate::news::session(self, session);
+    }
+
+    pub fn follow_here(&self, session: &str) {
         let mut followed = held(&self.followed);
         followed.entry(session.to_owned()).or_default().wanted = Instant::now();
         drop(followed);

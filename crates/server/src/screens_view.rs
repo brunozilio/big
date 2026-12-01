@@ -24,6 +24,7 @@ pub fn install(ctx: &Ctx) {
     ctx.backend.screens.on_change(move |session, screens| {
         if let Some(shared) = weak.upgrade() {
             shared.live.session_screens(session, screens);
+            crate::news::session(&shared, session);
         }
     });
 }

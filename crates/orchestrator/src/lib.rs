@@ -20,6 +20,7 @@ mod content_pin;
 mod context;
 mod data_policy;
 mod deadlines;
+mod draining;
 mod delivery;
 mod defaults;
 mod editor;
@@ -86,6 +87,7 @@ pub use lease::{Answer as LeaseAnswer, CALLBACK_PATH as LEASE_CALLBACK_PATH, FET
 pub use config::{Config, Limits, Timeouts, Watch};
 pub use context::ItemSession;
 pub use defaults::Grouping;
+pub use draining::claim_of;
 pub use editor::ItemFolders;
 pub use effects::{NEEDS_CONNECTION, NEEDS_RECONNECT};
 pub use kill::Killed;

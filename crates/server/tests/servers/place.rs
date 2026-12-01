@@ -86,6 +86,7 @@ pub struct Server {
     pub store: Arc<Store>,
     pub dir: tempfile::TempDir,
     client: app::Client,
+    kernel: Orchestrator,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     served: Option<tokio::task::JoinHandle<()>>,
     runtime: Option<tokio::runtime::Runtime>,
@@ -152,6 +153,8 @@ async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) 
     let reach = asked.reachable.then(|| format!("http://{address}"));
     let peers = server::Peers::among(&store, &services, reach, timing).expect("peers");
     let hub = browser::Hub::new();
+    let screens = screens::Screens::new();
+    hub.showing(screens.clone());
     let backend = server::Backend {
         orchestrator: (*handle).clone(),
         store: Arc::clone(&store),
@@ -160,7 +163,7 @@ async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) 
         engine: Some(keyed),
         data,
         browser: hub.clone(),
-        screens: Default::default(),
+        screens,
         objects,
         peers: peers.clone(),
     };
@@ -179,6 +182,7 @@ impl Server {
             let _inside = runtime.enter();
             made(place, &asked, dir.path().join("data"), address).await
         };
+        let kernel = (*made.handle).clone();
         let Made { backend, engine, hub, peers, store, client, handle } = made;
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let served = runtime.spawn(async move {
@@ -189,15 +193,20 @@ impl Server {
             drop(handle);
         });
         let (stop, served, runtime) = (Some(stop), Some(served), Some(runtime));
-        Server { address, engine, hub, peers, store, dir, client, stop, served, runtime }
+        Server { address, engine, hub, peers, store, dir, client, kernel, stop, served, runtime }
     }
 
     pub async fn known(&self) {
+        self.known_as(support::SESSION).await;
+    }
+
+    pub async fn known_as(&self, session: &str) {
+        let resumed = SessionId(session.to_owned());
         let folder = std::fs::canonicalize(self.dir.path().join("repo")).expect("repo");
         let client = self.client.clone();
         let run = move || {
             let model = client.models().expect("models").remove(0);
-            let session = client.session(folder, model).resume(SessionId(support::SESSION.into()));
+            let session = client.session(folder, model).resume(resumed);
             session.send("oi").expect("run").for_each(drop);
         };
         tokio::task::spawn_blocking(run).await.expect("ran");
@@ -262,6 +271,12 @@ impl Server {
     pub async fn stopped(&mut self) {
         let served = self.served.take().expect("serving");
         tokio::time::timeout(SOON, served).await.expect("in time").expect("served");
+    }
+
+    pub fn create(&self, title: &str) -> String {
+        let _inside = self.runtime.as_ref().expect("running").enter();
+        let input = json!({ "title": title, "text": title, "creator": "local", "owner": "local" });
+        self.kernel.create_item("default", input).expect("item").to_string()
     }
 
     pub fn bearer(&self) -> String {

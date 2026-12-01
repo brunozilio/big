@@ -10,14 +10,8 @@ use crate::state::{Ctx, Shared};
 const HEALTH_EVERY: Duration = Duration::from_secs(5);
 
 fn item_changed(shared: &Shared, id: &ItemId) {
-    match crate::items::changed(shared, id) {
-        Ok(Some(item)) => shared.live.item(item),
-        Ok(None) => {
-            if shared.backend.orchestrator.item(id).ok().flatten().is_none() && shared.stamps.forget(id.as_str()) {
-                shared.live.removed(id.as_str());
-            }
-        }
-        Err(error) => tracing::warn!(item = %id, message = %error.message, "an item could not be shown"),
+    if let Err(error) = crate::items::tell(shared, id) {
+        tracing::warn!(item = %id, message = %error.message, "an item could not be shown");
     }
 }
 
@@ -43,10 +37,10 @@ fn handle(shared: &Shared, event: OrchestratorEvent) {
 }
 
 fn resync(shared: &Shared) {
-    let Ok(items) = crate::items::all(shared) else { return };
-    for item in items {
-        shared.live.item(item);
+    if let Err(error) = shared.backend.orchestrator.look_for_asks() {
+        tracing::warn!(%error, "the open requests could not be read again");
     }
+    shared.live.resync();
 }
 
 pub async fn orchestrator_loop(ctx: Ctx) {
@@ -88,7 +82,7 @@ pub async fn health_loop(ctx: Ctx) {
         if now != seen {
             seen = now;
             let shared = Arc::clone(&ctx);
-            let _ = tokio::task::spawn_blocking(move || crate::connections::announce(&shared)).await;
+            let _ = tokio::task::spawn_blocking(move || shared.live.connections()).await;
         }
     }
 }

@@ -6,6 +6,7 @@ mod proxy;
 mod proxy_tests;
 mod route;
 pub mod sign;
+mod steps;
 #[cfg(test)]
 pub mod testing;
 mod tick;
@@ -21,7 +22,7 @@ use store::{ServerRow, Store};
 
 use crate::error::{ApiError, said};
 
-pub use inside::{BROWSER, FLOW, VIEW, routes};
+pub use inside::{BROWSER, FLOW, RUN, VIEW, routes};
 pub use places::At;
 pub use route::{DISCOVERY, Forwarded, PREFIX, received, routed};
 pub use tick::run;
@@ -31,6 +32,7 @@ const SECRET: &str = "servers";
 const KEY: &str = "key";
 const KEY_BYTES: usize = 32;
 const CONNECT_WITHIN: Duration = Duration::from_secs(3);
+const ASKED_AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 pub struct Peers(Option<Arc<Together>>);
@@ -47,6 +49,9 @@ pub struct Together {
     verified: String,
     places: Mutex<HashMap<String, places::Place>>,
     lines: Mutex<Vec<String>>,
+    steps: Mutex<steps::Steps>,
+    nodes: Mutex<HashMap<String, String>>,
+    silent: Mutex<HashMap<String, Instant>>,
     timing: Timing,
 }
 
@@ -187,6 +192,9 @@ impl Peers {
             verified: platform::crypto::hex(&platform::crypto::random(KEY_BYTES)?),
             places: Mutex::default(),
             lines: Mutex::default(),
+            steps: Mutex::default(),
+            nodes: Mutex::default(),
+            silent: Mutex::default(),
             timing,
         };
         together.announce()?;
@@ -216,7 +224,7 @@ impl Peers {
 
 impl Together {
     fn announce(&self) -> Result<(), String> {
-        let body = json!({ "address": self.address }).to_string();
+        let body = json!({ "address": self.address, "node": self.store.node() }).to_string();
         let row = ServerRow { id: self.id.clone(), holder: self.id.clone(), body };
         self.store.put_server_row(SERVER, &row, self.timing.lease_ms()).map_err(|error| error.to_string())
     }
@@ -233,6 +241,10 @@ impl Together {
 
     pub fn lease_ms(&self) -> i64 {
         self.timing.lease_ms()
+    }
+
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+        self.runtime.spawn(work);
     }
 
     pub fn secrets(&self) -> &dyn app::SecretStore {
@@ -262,19 +274,52 @@ impl Together {
         sign::signed(key, (&self.id, to), person, sent).map_err(Away::Broken)
     }
 
-    pub async fn call(&self, to: &str, path: &str, body: &Value, within: Duration) -> Result<Value, Away> {
+    fn posted(&self, to: &str, path: &str, body: &Value) -> Result<reqwest::RequestBuilder, Away> {
         let bytes = body.to_string().into_bytes();
         let sent = sign::Sent { method: &Method::POST, path, body: &bytes };
         let headers = self.headers(to, None, &sent)?;
         let address = self.address_of(to)?;
-        let request = self.http.post(format!("{address}{path}")).headers(headers).timeout(within);
-        let answer = request.header("content-type", "application/json").body(bytes).send().await.map_err(away)?;
+        let request = self.http.post(format!("{address}{path}")).headers(headers);
+        Ok(request.header("content-type", "application/json").body(bytes))
+    }
+
+    pub async fn streamed(&self, to: &str, path: &str, body: &Value) -> Result<reqwest::Response, Away> {
+        let answer = self.posted(to, path, body)?.send().await.map_err(away)?;
+        let status = answer.status();
+        if status.is_success() { Ok(answer) } else { Err(Away::Broken(status.to_string())) }
+    }
+
+    pub async fn call(&self, to: &str, path: &str, body: &Value, within: Duration) -> Result<Value, Away> {
+        let answer = self.posted(to, path, body)?.timeout(within).send().await.map_err(away)?;
         let status = answer.status();
         let text = answer.text().await.map_err(away)?;
         if !status.is_success() {
             return Err(Away::Broken(format!("{status}: {text}")));
         }
         serde_json::from_str(&text).map_err(|error| Away::Broken(error.to_string()))
+    }
+
+    pub fn asked_unless_silent(
+        self: &Arc<Self>,
+        to: &str,
+        path: &str,
+        body: Value,
+        within: Duration,
+    ) -> Result<Value, Away> {
+        if locked(&self.silent).get(to).is_some_and(|at| at.elapsed() < ASKED_AGAIN) {
+            return Err(Away::Unreachable("it did not answer a moment ago".to_owned()));
+        }
+        let began = Instant::now();
+        let answer = self.asked(to, path, body, within);
+        match &answer {
+            Err(away) if matches!(away, Away::Unreachable(_)) || began.elapsed() >= within => {
+                locked(&self.silent).insert(to.to_owned(), Instant::now());
+            }
+            _ => {
+                locked(&self.silent).remove(to);
+            }
+        }
+        answer
     }
 
     pub fn asked(self: &Arc<Self>, to: &str, path: &str, body: Value, within: Duration) -> Result<Value, Away> {

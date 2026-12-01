@@ -224,6 +224,7 @@ pub fn listing(shared: &Shared, owner: &str) -> ApiResult<Value> {
 
 pub fn announce(shared: &Shared) {
     shared.live.connections();
+    crate::news::connections(shared);
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> ApiResult<T> + Send + 'static) -> ApiResult<T> {

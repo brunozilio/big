@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -24,7 +24,18 @@ struct Linked {
     outbox: UnboundedSender<String>,
 }
 
-type Pairing = (Sender<(String, String)>, Vec<String>);
+#[derive(Debug)]
+struct Pairing {
+    ask: String,
+    devices: Vec<String>,
+    picked: Sender<(String, String)>,
+}
+
+#[derive(Debug)]
+struct Caster {
+    device: String,
+    server: String,
+}
 
 pub type OwnerOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
@@ -45,7 +56,9 @@ pub trait Elsewhere: Send + Sync {
     fn browsers(&self) -> Vec<(BrowserInfo, Option<String>)>;
     fn call(&self, device: &str, message: &Value, wait: Duration) -> Option<Result<Value, String>>;
     fn tell(&self, device: &str, message: &Value) -> bool;
-    fn pair(&self, session: &str, wait: Duration, paired: &Paired) -> usize;
+    fn pair(&self, session: &str, ask: &str, wait: Duration, paired: &Paired) -> usize;
+    fn unpair(&self, ask: &str);
+    fn screen(&self, server: &str, device: &str, message: &Value);
     fn captured(&self, flow: &str, found: &Value) -> bool;
     fn take_captured(&self, flow: &str) -> Option<Value>;
 }
@@ -78,6 +91,8 @@ struct State {
     screens: Option<screens::Screens>,
     names: HashMap<String, String>,
     casting: HashMap<String, String>,
+    casters: HashMap<String, Caster>,
+    withdrawn: VecDeque<String>,
     others: Option<Others>,
 }
 
@@ -92,6 +107,8 @@ pub enum Resolved {
 pub struct Hub(Arc<Mutex<State>>);
 
 const PAIRED_WITHIN: Duration = Duration::from_secs(5);
+const MOST_WITHDRAWN: usize = 64;
+const WATCH: &str = "watch";
 
 pub const DISCONNECTED: &str = "The browser extension disconnected before it answered. Check that Chrome is still open, then call tabs_context_mcp and try again.";
 
@@ -235,6 +252,9 @@ impl Hub {
             let at = state.browsers.iter().position(|linked| linked.connection == connection);
             at.map(|at| state.browsers.remove(at).info.device_id)
         };
+        if let Some(device) = &gone {
+            self.state().casters.retain(|_, caster| caster.device != *device);
+        }
         self.fail_pending(connection);
         if let Some((device, others)) = gone.zip(self.others()) {
             others.unlinked(&device);
@@ -344,20 +364,23 @@ impl Hub {
 
     pub fn pair(&self, session: &str, wait: Duration) -> Result<BrowserInfo, String> {
         let Some(others) = self.others() else { return self.pair_here(session, wait) };
+        let ask = uuid::Uuid::new_v4().simple().to_string();
         let (paired, first) = channel();
-        let asked = others.pair(session, wait, &paired);
+        let asked = others.pair(session, &ask, wait, &paired);
         if asked == 0 {
             return self.pair_here(session, wait);
         }
-        let (hub, asking) = (self.clone(), session.to_owned());
+        let (hub, asking, own) = (self.clone(), session.to_owned(), ask.clone());
         std::thread::spawn(move || {
-            let _ = paired.send(hub.pair_here(&asking, wait));
+            let _ = paired.send(hub.pair_asked(&asking, &own, wait));
         });
         let mut refused = no_browser();
         for _ in 0..=asked {
             match first.recv_timeout(wait + PAIRED_WITHIN) {
                 Ok(Ok(info)) => {
                     self.choose(session, &info.device_id);
+                    self.unpair(&ask);
+                    others.unpair(&ask);
                     return Ok(info);
                 }
                 Ok(Err(error)) if error != no_browser() => refused = error,
@@ -369,16 +392,32 @@ impl Hub {
     }
 
     pub fn pair_here(&self, session: &str, wait: Duration) -> Result<BrowserInfo, String> {
-        let (sender, receiver) = channel();
+        self.pair_asked(session, "", wait)
+    }
+
+    pub fn unpair(&self, ask: &str) {
+        let mut state = self.state();
+        if state.withdrawn.len() >= MOST_WITHDRAWN {
+            state.withdrawn.pop_front();
+        }
+        state.withdrawn.push_back(ask.to_owned());
+        state.pairing.retain(|_, pairing| pairing.ask != ask);
+    }
+
+    pub fn pair_asked(&self, session: &str, ask: &str, wait: Duration) -> Result<BrowserInfo, String> {
+        let (picked, receiver) = channel();
         let (id, outboxes) = {
             let mut state = self.state();
+            if state.withdrawn.iter().any(|gone| gone == ask) {
+                return Err(no_browser());
+            }
             state.next += 1;
             let id = state.next;
             let sees = Self::sees(&state, session);
             let asked: Vec<&Linked> = state.browsers.iter().filter(|linked| sees(linked)).collect();
             let devices = asked.iter().map(|linked| linked.info.device_id.clone()).collect();
             let outboxes = asked.iter().map(|linked| linked.outbox.clone()).collect::<Vec<_>>();
-            state.pairing.insert(id, (sender, devices));
+            state.pairing.insert(id, Pairing { ask: ask.to_owned(), devices, picked });
             (id, outboxes)
         };
         if outboxes.is_empty() {
@@ -434,6 +473,44 @@ impl Hub {
         linked.is_some_and(|linked| linked.outbox.send(message.to_string()).is_ok())
     }
 
+    pub fn tell_for(&self, server: &str, device: &str, message: &Value) -> bool {
+        if message["type"] == WATCH
+            && let Some(key) = message["session"].as_str()
+        {
+            match message["screen"].as_str() {
+                Some("start") => {
+                    let mut state = self.state();
+                    state.casting.remove(key);
+                    let caster = Caster { device: device.to_owned(), server: server.to_owned() };
+                    state.casters.insert(key.to_owned(), caster);
+                }
+                Some("stop") if !self.uncast(key, server) => return true,
+                _ => {}
+            }
+        }
+        self.tell_here(device, message)
+    }
+
+    pub fn uncast(&self, key: &str, server: &str) -> bool {
+        let mut state = self.state();
+        let its = state.casters.get(key).is_some_and(|caster| caster.server == server);
+        if its {
+            state.casters.remove(key);
+        }
+        its
+    }
+
+    pub(crate) fn caster(&self, key: &str, device: &str) -> Option<String> {
+        let state = self.state();
+        state.casters.get(key).filter(|caster| caster.device == device).map(|caster| caster.server.clone())
+    }
+
+    pub(crate) fn pass_screen(&self, server: &str, device: &str, message: &Value) {
+        if let Some(others) = self.others() {
+            others.screen(server, device, message);
+        }
+    }
+
     pub fn showing(&self, screens: screens::Screens) {
         self.state().screens = Some(screens);
     }
@@ -456,7 +533,11 @@ impl Hub {
 
     pub(crate) fn used_by(&self, key: &str, device: &str) {
         let Some(screens) = self.screens() else { return };
-        self.state().casting.insert(key.to_owned(), device.to_owned());
+        {
+            let mut state = self.state();
+            state.casters.remove(key);
+            state.casting.insert(key.to_owned(), device.to_owned());
+        }
         screens.used(crate::screen::KIND, key, &self.conversation(key), crate::screen::source(self, device));
     }
 
@@ -487,11 +568,11 @@ impl Hub {
 
     pub fn paired(&self, id: u64, device: &str, name: &str) {
         let mut state = self.state();
-        if !state.pairing.get(&id).is_some_and(|(_, asked)| asked.iter().any(|known| known == device)) {
+        if !state.pairing.get(&id).is_some_and(|pairing| pairing.devices.iter().any(|known| known == device)) {
             return;
         }
-        if let Some((sender, _)) = state.pairing.remove(&id) {
-            let _ = sender.send((device.to_owned(), name.to_owned()));
+        if let Some(Pairing { picked, .. }) = state.pairing.remove(&id) {
+            let _ = picked.send((device.to_owned(), name.to_owned()));
         }
     }
 }

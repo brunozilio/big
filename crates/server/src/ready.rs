@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -71,6 +71,12 @@ async fn storage(ctx: &Ctx) -> bool {
     keep(&ctx.ready.storage, within(answers).await)
 }
 
+fn known_here(ctx: &Ctx, headers: &HeaderMap, database: bool) -> bool {
+    let asks_database = crate::scope::shared_mode() && !ctx.backend.peers.verified(headers);
+    (database || !asks_database) && matches!(crate::auth::session::person(ctx, headers), Ok(Some(_)))
+        || ctx.backend.peers.verified(headers)
+}
+
 async fn checks(ctx: &Ctx) -> (bool, Value) {
     let (database, storage) = tokio::join!(database(ctx), storage(ctx));
     let (content, draining) = (connectors::content_installed(), ctx.drain.began());
@@ -79,11 +85,16 @@ async fn checks(ctx: &Ctx) -> (bool, Value) {
     (ready, told)
 }
 
-async fn ready(State(ctx): State<Ctx>) -> Response {
+async fn ready(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
     let (ready, mut told) = checks(&ctx).await;
-    let looked = Arc::clone(&ctx);
-    let work = tokio::task::spawn_blocking(move || Work::of(&looked)).await.unwrap_or_default();
-    told["work"] = json!(work);
+    let (looked, database) = (Arc::clone(&ctx), told["database"] == true);
+    let work = tokio::task::spawn_blocking(move || {
+        known_here(&looked, &headers, database).then(|| Work::of(&looked))
+    });
+    match work.await.ok().flatten() {
+        Some(work) => told["work"] = json!(work),
+        None => told = json!({ "ready": ready }),
+    }
     let status = if ready { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
     (status, [(CACHE_CONTROL, "no-store")], Json(told)).into_response()
 }

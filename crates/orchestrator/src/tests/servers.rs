@@ -176,6 +176,7 @@ scenarios!(
     a_rerun_from_another_server_reaches_the_blocked_effect,
     what_an_item_told_before_its_server_died_is_still_followed_up,
     a_server_that_stops_in_order_hands_its_items_over_at_once,
+    a_server_that_is_leaving_starts_nothing_new_and_finishes_what_it_has,
     what_another_server_wrote_before_our_own_write_is_still_heard,
     an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts_it,
     turns_of_two_servers_started_together_do_not_all_pass_the_ceiling,
@@ -583,6 +584,22 @@ async fn a_server_that_stops_in_order_hands_its_items_over_at_once(cloud: &Cloud
     assert!(!live.contains(&format!("item/{id}")) || b.kernel.shared.running(&id), "the claim was given back");
     assert!(ended(&b.kernel, &id).await.is_finished());
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "runrun");
+}
+
+async fn a_server_that_is_leaving_starts_nothing_new_and_finishes_what_it_has(cloud: &Cloud) {
+    cloud.world.workflow("human", &single("human", HUMAN));
+    let a = cloud.server("a").await;
+    let first = a.kernel.create_item("human", json!({ "title": "t" })).expect("item");
+    until(&a.kernel, &first, WorkItem::waiting_human).await;
+    a.kernel.adopt_no_more();
+    let later = a.kernel.create_item("human", json!({ "title": "t" })).expect("item");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!a.kernel.shared.running(&later) && !a.kernel.item(&later).expect("read").expect("item").waiting_human());
+    let b = cloud.server("b").await;
+    until(&b.kernel, &later, WorkItem::waiting_human).await;
+    assert!(b.kernel.shared.running(&later) && a.kernel.shared.running(&first));
+    b.kernel.human_input(&first, "only", "approve", json!({})).expect("answer");
+    assert!(ended(&a.kernel, &first).await.is_finished());
 }
 
 async fn what_another_server_wrote_before_our_own_write_is_still_heard(cloud: &Cloud) {

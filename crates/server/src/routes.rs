@@ -164,10 +164,15 @@ async fn live(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let after = query.get("after").map(String::as_str);
+    let opened = std::sync::Arc::clone(&ctx);
     if !crate::scope::shared_mode() {
-        return ctx.drain.ending(ctx.live.response(after));
+        let told = ctx.live.response(after);
+        tokio::task::spawn_blocking(move || crate::news::catch_up(&opened, domain::principal::LOCAL_USER));
+        return ctx.drain.ending(told);
     }
-    let told = ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after);
+    let told = ctx.live.response_for(person.owner(), crate::scope::live_filter(&ctx, &person), after);
+    let viewer = person.owner().to_owned();
+    tokio::task::spawn_blocking(move || crate::news::catch_up(&opened, &viewer));
     ctx.drain.ending(crate::auth::session::lasting(&ctx, &headers, told))
 }
 

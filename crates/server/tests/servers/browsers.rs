@@ -100,3 +100,108 @@ async fn a_browser_is_picked_by_whoever_clicks_on_any_server_and_goes_away_with_
     assert!(tokio::task::spawn_blocking(called).await.expect("called").is_err());
     until("it goes away", || async { two.hub.browsers().is_empty() }).await;
 }
+
+async fn posted(server: &Server, token: &str, body: Value) {
+    let sent = reqwest::Client::new().post(server.url("/api/browser/reply")).bearer_auth(token).body(body.to_string());
+    assert_eq!(sent.send().await.expect("posted").status().as_u16(), 204);
+}
+
+type Link = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+
+fn heard(mut link: impl futures_util::Stream<Item = Value> + Unpin + Send + 'static) -> Link {
+    let told = Link::default();
+    let keeping = std::sync::Arc::clone(&told);
+    tokio::spawn(async move {
+        while let Some(next) = link.next().await {
+            keeping.lock().expect("told").push(next);
+        }
+    });
+    told
+}
+
+async fn until_told(link: &Link, what: &str, check: impl Fn(&Value) -> bool) -> Value {
+    let found = || link.lock().expect("told").iter().find(|told| check(told)).cloned();
+    until(what, || async { found().is_some() }).await;
+    found().expect("found")
+}
+
+fn screen(told: &Value, asked: &str) -> bool {
+    told["type"] == "watch" && told["screen"] == asked
+}
+
+async fn used(agent: &Server, through: &Server, token: &str, link: &Link) {
+    use domain::mcp::McpEndpoint;
+    let objects = objects::Objects::folder(agent.dir.path());
+    let settings = browser::Settings::configured(agent.dir.path(), objects);
+    let session = browser::Session::new(agent.hub.clone(), crate::support::SESSION, settings, Vec::new()).shown();
+    let asked = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "read_page", "arguments": { "tabId": 1 } } });
+    let calling = tokio::task::spawn_blocking(move || session.handle(&asked));
+    let call = until_told(link, "the agent uses the browser", |told| told["tool"] == "read_page").await;
+    posted(through, token, json!({ "type": "result", "id": call["id"], "result": { "content": [] } })).await;
+    calling.await.expect("called").expect("answered");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn the_screen_of_an_agent_is_watched_on_a_third_server_while_its_browser_is_on_another() {
+    let Some(place) = Place::new() else { return };
+    let browser = Server::start(&place, Asked::default()).await;
+    let mut agent = Server::start(&place, crate::place::long(400)).await;
+    let page = Server::start(&place, Asked::default()).await;
+    page.known().await;
+    let token = paired(&browser, &page, "chrome-1").await;
+    let link = heard(stream(&browser, &token).await);
+    until("the agent's server sees it", || async { agent.hub.browsers().len() == 1 }).await;
+    assert_eq!(agent.message("comece").await.0, 204);
+    let feed = crate::feed::Feed::of(&page, "").await;
+    page.session().await;
+    used(&agent, &page, &token, &link).await;
+    let listed = |event: &Value| event["type"] == "session.screens" && event["screens"].as_array().is_some_and(|all| !all.is_empty());
+    let told = feed.until("the page is told there is a screen", listed).await;
+    let id = told["screens"][0]["id"].as_str().expect("id").to_owned();
+    assert_eq!(page.session().await["screens"][0]["id"], id.as_str());
+
+    let asked = reqwest::Client::new().get(page.url(&format!("/api/sessions/s-work/screens/{id}"))).send().await;
+    let watching = asked.expect("asked");
+    assert_eq!(watching.status().as_u16(), 200);
+    let frames = heard(Box::pin(watching.bytes_stream().filter_map(|chunk| async move {
+        let text = String::from_utf8_lossy(&chunk.ok()?).into_owned();
+        serde_json::from_str(text.lines().find_map(|line| line.strip_prefix("data:"))?.trim()).ok()
+    })));
+    let started = until_told(&link, "it starts to show", |told| screen(told, "start")).await;
+    assert_eq!(started["session"], "s-work");
+    for (seq, through) in [&browser, &page, &agent].into_iter().enumerate() {
+        let data = format!("quadro-{seq}");
+        let frame = json!({ "type": "screen", "session": "s-work", "seq": seq, "data": data, "width": 8, "height": 6 });
+        posted(through, &token, frame).await;
+        until_told(&frames, "the frame arrives", |told| told["frame"]["data"] == data.as_str()).await;
+        until_told(&link, "and is acknowledged", |told| screen(told, "ack") && told["seq"] == seq).await;
+    }
+    posted(&browser, &token, json!({ "type": "screen", "session": "s-work", "title": "Painel", "place": "x.test" })).await;
+    until_told(&frames, "its title too", |told| told["title"] == "Painel").await;
+
+    agent.kill();
+    let frame = json!({ "type": "screen", "session": "s-work", "seq": 9, "data": "perdido", "width": 8, "height": 6 });
+    posted(&browser, &token, frame).await;
+    until_told(&link, "it stops once nobody shows it", |told| screen(told, "stop")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn the_prompt_to_pick_a_browser_is_withdrawn_from_the_servers_that_lost() {
+    let Some(place) = Place::new() else { return };
+    let (one, two) = (Server::start(&place, Asked::default()).await, Server::start(&place, Asked::default()).await);
+    let agent = Server::start(&place, Asked::default()).await;
+    let (first, second) = (paired(&one, &two, "chrome-1").await, paired(&one, &two, "chrome-2").await);
+    let (on_one, on_two) = (heard(stream(&one, &first).await), heard(stream(&two, &second).await));
+    until("both are seen", || async { agent.hub.browsers().len() == 2 }).await;
+    let hub = agent.hub.clone();
+    let picking = tokio::task::spawn_blocking(move || hub.pair("s", Duration::from_secs(60)));
+    let asked = until_told(&on_one, "asked on one", |told| told["type"] == "pair").await;
+    until_told(&on_two, "asked on two", |told| told["type"] == "pair").await;
+    posted(&one, &first, json!({ "type": "paired", "id": asked["id"], "name": "Casa" })).await;
+    assert_eq!(picking.await.expect("picked").map(|info| info.device_id), Ok("chrome-1".to_owned()));
+    let began = std::time::Instant::now();
+    until_told(&on_two, "the other prompt goes away", |told| told["type"] == "pair_ended").await;
+    assert!(began.elapsed() < Duration::from_secs(10), "long before its time is over");
+}

@@ -68,7 +68,15 @@ async fn the_person_goes_with_the_request_and_nobody_else_reaches_the_conversati
     let (status, seen) = ana.get(&two, "/api/sessions/s-work").await;
     assert_eq!((status, &seen["status"]), (200, &json!("running")));
     assert_eq!(bia.get(&two, "/api/sessions/s-work").await.0, 404);
-    assert_eq!(reqwest::get(two.url("/readyz")).await.expect("asked").status().as_u16(), 200, "no sign-in to be ready");
+    let ready = reqwest::get(two.url("/readyz")).await.expect("asked");
+    assert_eq!(ready.status().as_u16(), 200, "no sign-in to be ready");
+    let ready: Value = ready.json().await.expect("json");
+    assert_eq!(ready, json!({ "ready": true }), "and nothing else is told to just anyone");
+    let forged = reqwest::Client::new().get(two.url("/readyz")).header("x-peer-verified", "x").header("cookie", "a=b");
+    let forged: Value = forged.send().await.expect("asked").json().await.expect("json");
+    assert_eq!(forged, json!({ "ready": true }));
+    let (_, known) = ana.get(&two, "/readyz").await;
+    assert_eq!((&known["work"]["chats"], &known["database"]), (&json!(0), &json!(true)));
     assert_eq!(reqwest::get(two.url("/livez")).await.expect("asked").status().as_u16(), 200);
 }
 

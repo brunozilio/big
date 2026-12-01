@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -16,6 +16,32 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 pub struct Live {
     sender: broadcast::Sender<Told>,
     kept: Arc<Mutex<Kept>>,
+    viewers: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+#[derive(Debug)]
+struct Viewer {
+    viewers: Arc<Mutex<HashMap<String, usize>>>,
+    person: String,
+}
+
+impl Viewer {
+    fn of(viewers: &Arc<Mutex<HashMap<String, usize>>>, person: &str) -> Viewer {
+        *viewers.lock().unwrap_or_else(PoisonError::into_inner).entry(person.to_owned()).or_default() += 1;
+        Viewer { viewers: Arc::clone(viewers), person: person.to_owned() }
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        let mut viewers = self.viewers.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = viewers.get_mut(&self.person) {
+            *count -= 1;
+            if *count == 0 {
+                viewers.remove(&self.person);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +73,7 @@ impl Default for Live {
         Live {
             sender: broadcast::channel(KEPT).0,
             kept: Arc::new(Mutex::new(Kept { epoch, last: 0, recent: VecDeque::with_capacity(KEPT) })),
+            viewers: Arc::default(),
         }
     }
 }
@@ -134,6 +161,10 @@ impl Live {
     }
 
     pub fn session_screens(&self, session: &str, screens: &[screens::Screen]) {
+        self.session_screens_shown(session, &json!(screens));
+    }
+
+    pub fn session_screens_shown(&self, session: &str, screens: &Value) {
         self.publish(&json!({ "type": "session.screens", "session": session, "screens": screens }));
     }
 
@@ -149,6 +180,14 @@ impl Live {
         self.publish_for(owner, &json!({ "type": "branding", "branding": branding }));
     }
 
+    pub fn resync(&self) {
+        self.publish(&json!({ "type": "resync" }));
+    }
+
+    pub fn viewed_by(&self, person: &str) -> bool {
+        self.viewers.lock().unwrap_or_else(PoisonError::into_inner).contains_key(person)
+    }
+
     pub fn watched(&self) -> bool {
         self.sender.receiver_count() > 0
     }
@@ -158,10 +197,11 @@ impl Live {
     }
 
     pub fn response(&self, after: Option<&str>) -> Response {
-        self.response_for(Arc::new(|_: &Told| true), after)
+        self.response_for(domain::principal::LOCAL_USER, Arc::new(|_: &Told| true), after)
     }
 
-    pub fn response_for(&self, allowed: Allowed, after: Option<&str>) -> Response {
+    pub fn response_for(&self, person: &str, allowed: Allowed, after: Option<&str>) -> Response {
+        let viewer = Viewer::of(&self.viewers, person);
         let (receiver, missed, epoch, now) = {
             let kept = self.kept();
             (self.sender.subscribe(), kept.since(after), kept.epoch.clone(), kept.last)
@@ -175,6 +215,7 @@ impl Live {
             }
         };
         let events = stream::iter(replayed).chain(following(receiver, allowed)).map(move |(id, data)| {
+            let _viewing = &viewer;
             let event = Event::default().data(data);
             Ok::<Event, Infallible>(match id {
                 Some(id) => event.id(mark(id)),

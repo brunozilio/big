@@ -59,6 +59,27 @@ async fn a_server_told_to_stop_finishes_what_it_has_refuses_more_and_gives_back_
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_server_that_is_stopping_starts_no_new_item_and_another_takes_it_at_once() {
+    let Some(place) = Place::new() else { return };
+    let mut one = Server::start(&place, long(40)).await;
+    one.known().await;
+    assert_eq!(one.message("comece").await.0, 204);
+    one.ask_to_stop();
+    until("it is stopping", || async { one.get("/readyz").await.0 == 503 }).await;
+    let id = one.create("Chegou tarde");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(one.get("/readyz").await.1["work"]["items"], 0, "it adopts nothing while it leaves");
+    let two = Server::start(&place, Asked::default()).await;
+    until("the other runs it", || async {
+        let (_, items) = two.get("/api/items").await;
+        items.as_array().is_some_and(|all| all.iter().any(|item| item["id"] == id.as_str() && item["group"] == "you"))
+    })
+    .await;
+    assert_eq!(one.prompts(), ["oi", "comece"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
 async fn work_that_does_not_end_in_time_is_stopped_and_released() {
     let Some(place) = Place::new() else { return };
     let mut one = Server::start(&place, long(10_000)).await;

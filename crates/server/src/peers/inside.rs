@@ -13,6 +13,7 @@ use crate::state::Ctx;
 pub const VIEW: &str = "/api/peers/session";
 pub const FLOW: &str = "/api/peers/flow";
 pub const BROWSER: &str = "/api/peers/browser";
+pub const RUN: &str = "/api/peers/run";
 
 const MOST_WAIT: Duration = Duration::from_secs(600);
 
@@ -22,7 +23,8 @@ fn text<'a>(body: &'a Value, name: &str) -> &'a str {
 
 async fn view(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Response> {
     let session = crate::sessions::valid(text(&body, "session"))?.to_owned();
-    let seen = crate::sessions::blocking(move || crate::sessions::view_here(&ctx, &session)).await?;
+    let known = text(&body, "known").to_owned();
+    let seen = crate::sessions::blocking(move || crate::sessions::shown_to(&ctx, &session, &known)).await?;
     Ok(reply(seen))
 }
 
@@ -46,12 +48,17 @@ fn browsed(ctx: &Ctx, body: &Value) -> Value {
     let device = text(body, "device");
     match text(body, "do") {
         "call" => told(hub.call_here(device, body["message"].clone(), waited(body))),
-        "tell" => json!({ "result": hub.tell_here(device, &body["message"]) }),
+        "tell" => json!({ "result": hub.tell_for(text(body, "from"), device, &body["message"]) }),
+        "screen" => json!({ "result": browser::screen_shown(hub, device, &body["message"]) }),
         "answer" => {
             browser::reply(hub, device, text(body, "text"));
             json!({ "result": true })
         }
-        "pair" => told(hub.pair_here(text(body, "session"), waited(body)).map(|info| json!(info))),
+        "pair" => told(hub.pair_asked(text(body, "session"), text(body, "ask"), waited(body)).map(|info| json!(info))),
+        "unpair" => {
+            hub.unpair(text(body, "ask"));
+            json!({ "result": true })
+        }
         other => json!({ "error": format!("a server does not know how to {other} a browser") }),
     }
 }
@@ -64,6 +71,7 @@ pub fn routes() -> Router<Ctx> {
     Router::new()
         .route(VIEW, post(view))
         .route(FLOW, post(flow))
+        .route(RUN, post(crate::runs_elsewhere::run))
         .route(BROWSER, post(browser_of))
         .layer(DefaultBodyLimit::max(MOST_BYTES))
 }
