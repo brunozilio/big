@@ -46,6 +46,15 @@ pub fn prepare(conn: &mut dyn Conn) -> Result<()> {
     conn.batch(TABLE)
 }
 
+fn written_holder(conn: &mut dyn Conn, name: &str, now: i64) -> Result<Option<String>> {
+    conn.one("SELECT holder FROM claims WHERE name = ?1 AND until >= ?2", args![name, now])
+}
+
+fn served_until(conn: &mut dyn Conn, holder: &str) -> Result<Option<i64>> {
+    let server = holder.split('.').next().unwrap_or(holder);
+    conn.one("SELECT until FROM claims WHERE name = ?1", args![format!("{SERVING}{server}")])
+}
+
 impl Claim {
     pub fn take(db: &Database, name: &str, holder: &str, milliseconds: i64) -> Result<Option<Claim>> {
         db.write(|conn| Claim::take_in(conn, name, holder, milliseconds))
@@ -77,11 +86,10 @@ impl Claim {
     }
 
     pub fn behind(conn: &mut dyn Conn, name: &str) -> Result<Behind> {
-        let Some(holder) = Claim::holder_of(conn, name)? else { return Ok(Behind::Freed) };
-        let server = holder.split('.').next().unwrap_or(&holder);
-        let until = conn.one::<i64>("SELECT until FROM claims WHERE name = ?1", args![format!("{SERVING}{server}")])?;
+        prepare(conn)?;
         let now = now_ms(conn)?;
-        match until {
+        let Some(holder) = written_holder(conn, name, now)? else { return Ok(Behind::Freed) };
+        match served_until(conn, &holder)? {
             None => Ok(Behind::Unknown),
             Some(until) if until >= now => Ok(Behind::Serving(until)),
             Some(_) => {
@@ -158,7 +166,9 @@ impl Claim {
     pub fn holder_of(conn: &mut dyn Conn, name: &str) -> Result<Option<String>> {
         prepare(conn)?;
         let now = now_ms(conn)?;
-        conn.one("SELECT holder FROM claims WHERE name = ?1 AND until >= ?2", args![name, now])
+        let Some(holder) = written_holder(conn, name, now)? else { return Ok(None) };
+        let gone = served_until(conn, &holder)?.is_some_and(|until| until < now);
+        Ok((!gone).then_some(holder))
     }
 
     pub fn release(&self, db: &Database) -> Result<()> {

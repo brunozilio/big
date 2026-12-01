@@ -176,6 +176,34 @@ fn claimed(db: &Database) {
     assert_eq!(Claim::forget(db, "item/", 0).ok(), Some(1));
 }
 
+fn left_behind(db: &Database) {
+    let taken = |server: &str| Claim::take(db, "session:a", &format!("{server}.run"), 60_000).ok().flatten();
+    let first = taken("one").unwrap_or_else(|| panic!("free"));
+    let behind = || db.write(|conn| Claim::behind(conn, "session:a")).unwrap_or_else(|error| panic!("{error}"));
+    let holder = || db.write(|conn| Claim::holder_of(conn, "session:a")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(behind(), Behind::Unknown, "a holder that never said it serves keeps its claim");
+    assert!(Claim::serving(db, "one", 100).is_ok_and(|claim| claim.is_some()));
+    assert!(matches!(behind(), Behind::Serving(_)));
+    assert_eq!((taken("two"), holder()), (None, Some("one.run".to_owned())));
+    std::thread::sleep(std::time::Duration::from_millis(130));
+    assert_eq!(holder(), None, "nobody answers for a server that is gone");
+    assert_eq!(behind(), Behind::Freed);
+    assert_eq!(db.write(|conn| first.stands(conn)).ok(), Some(false));
+    assert_eq!(taken("two").map(|claim| claim.epoch), Some(2));
+}
+
+#[test]
+fn what_a_server_that_is_gone_held_is_free() {
+    left_behind(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn what_a_server_that_is_gone_held_is_free_on_postgres() {
+    let Some((_, db)) = on_schema("behind") else { return };
+    left_behind(&db);
+}
+
 fn counted(db: &Database) {
     let take = |name: &str, holder: &str| {
         Claim::take_among(db, ("work/", 2), name, holder, 60_000).unwrap_or_else(|error| panic!("{error}"))
