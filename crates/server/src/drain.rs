@@ -168,7 +168,12 @@ pub async fn drained(ctx: &Ctx) {
     drain_within(ctx, patience).await;
 }
 
-pub async fn drain_within(ctx: &Ctx, patience: Duration) {
+fn linger() -> Duration {
+    brand::coordination::LINGER_SECONDS.seconds(0..=60, 5)
+}
+
+async fn drain_within(ctx: &Ctx, patience: Duration) {
+    let began = Instant::now();
     ctx.drain.begin();
     ctx.backend.orchestrator.adopt_no_more();
     let leaving = Arc::clone(ctx);
@@ -189,6 +194,7 @@ pub async fn drain_within(ctx: &Ctx, patience: Duration) {
     if !ended {
         tracing::warn!("some work did not stop in time; what it held lapses by itself");
     }
+    tokio::time::sleep(linger().saturating_sub(began.elapsed())).await;
     ctx.drain.leave();
     let leaving = Arc::clone(ctx);
     let _ = tokio::task::spawn_blocking(move || {

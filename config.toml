@@ -357,6 +357,7 @@ lease_seconds = 15
 renew_seconds = 3
 poll_seconds = 1
 drain_seconds = 12
+linger_seconds = 5
 forward_seconds = 900
 forward_silent_seconds = 60
 forward_most_mb = 64

@@ -127,3 +127,17 @@ async fn a_conversation_at_rest_goes_on_elsewhere_the_moment_its_server_begins_t
     assert_eq!(one.get("/readyz").await.1["draining"], true, "it was still stopping");
     assert_eq!(one.prompts(), ["primeira"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn an_idle_server_told_to_stop_still_answers_until_a_balancer_sees_that_it_leaves() {
+    let Some(place) = Place::new() else { return };
+    let mut one = Server::start(&place, Asked::default()).await;
+    one.ask_to_stop();
+    until("it is not ready", || async { one.get("/readyz").await.0 == 503 }).await;
+    for _ in 0..6 {
+        assert_eq!(one.get("/api/items").await.0, 200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    one.stopped().await;
+}
