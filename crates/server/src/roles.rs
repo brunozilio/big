@@ -197,7 +197,7 @@ pub fn standing_in(store: &store::Store, person: &Principal) -> Standing {
             Vec::new()
         }
     };
-    standing_from(roles(), crate::scope::listed_admin(&shared.backend.store, &person.email), &kept)
+    standing_from(roles(), crate::scope::listed_admin(store, &person.email), &kept)
 }
 
 #[cfg(test)]

@@ -98,11 +98,7 @@ impl Scoped {
     }
 
     pub fn later(data: PathBuf) -> Scoped {
-        let open = move || {
-            let store = crate::boot::store(&data, &connectors::providers::all())?;
-            crate::scope::load_claimed(&store);
-            Ok(store)
-        };
+        let open = move || crate::boot::store(&data, &connectors::providers::all());
         Scoped { open: Arc::new(open), store: Mutex::new(None) }
     }
 

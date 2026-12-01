@@ -26,6 +26,9 @@ impl Answers for InProcess {
         match function {
             "memory.get" => Some(self.0.get("", name)),
             "memory.set" => Some(self.0.set("", name, &arguments["value"]).map(|()| Value::Null)),
+            "memory.swap" => {
+                Some(self.0.swap("", name, &arguments["seen"], &arguments["value"]).map(Value::Bool))
+            }
             _ => Local.now(function, arguments),
         }
     }
