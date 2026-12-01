@@ -11,6 +11,7 @@ export type ObjectAsked = {
   range: { start: number; end: number } | null;
   cursor: string | null;
   limit: number;
+  renewed: boolean;
   environment: Record<string, string>;
 };
 

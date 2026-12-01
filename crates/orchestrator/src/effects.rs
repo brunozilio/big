@@ -329,8 +329,8 @@ async fn call(who: Who<'_>, gated: &Gated<'_>, command: &Command, key: &str) -> 
     let shared = gated.shared;
     let mut call = command.call();
     let objects = shared.config.objects.clone();
-    let mut args = std::mem::take(&mut call.args);
-    call.args = blocking(move || crate::kept::expand(&objects, &mut args).map(|()| args)).await??;
+    let (mut args, owner) = (std::mem::take(&mut call.args), who.owner.to_owned());
+    call.args = blocking(move || crate::kept::expand(&objects, &owner, &mut args).map(|()| args)).await??;
     if command.optional && call.connection.is_none() {
         match connection_of(shared, who.owner, who.space, &call) {
             Err(Failure::Blocked(_)) => return Ok(Value::Null),

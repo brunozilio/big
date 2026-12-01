@@ -5,6 +5,7 @@ use crate::{Result, Store};
 
 const UNUSED: &str = "unused_attachment";
 const GONE: &str = "";
+const READER: &str = "attachment_reader";
 
 impl Store {
     pub fn attachment_uploaded(&self, id: &str, owner: &str) -> Result<()> {
@@ -29,6 +30,27 @@ impl Store {
             }
             conn.execute("DELETE FROM ownership WHERE kind = ?1 AND id = ?2", args![UNUSED, id])?;
             Ok(true)
+        })
+    }
+
+    pub fn share_attachment(&self, id: &str, owner: &str) -> Result<()> {
+        self.write(|conn| {
+            conn.execute(
+                "INSERT INTO ownership (kind, id, owner) VALUES (?1, ?2, ?3) ON CONFLICT (kind, id) DO NOTHING",
+                args![READER, format!("{id}/{owner}"), owner],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn attachment_readers(&self, id: &str) -> Result<Vec<String>> {
+        self.read(|conn| {
+            let prefix = format!("{id}/");
+            let rows = conn.query(
+                "SELECT owner FROM ownership WHERE kind = ?1 AND SUBSTR(id, 1, LENGTH(?2)) = ?2 ORDER BY owner",
+                args![READER, prefix],
+            )?;
+            Ok(rows.iter().map(|row| row.get(0)).collect::<database::Result<Vec<String>>>()?)
         })
     }
 
@@ -74,6 +96,10 @@ mod tests {
         assert!(!store.attachment_used("cd").expect("gone"));
         assert!(store.attachment_used("from before").expect("older than the marks"));
         assert!(!store.abandon_attachment("from before").expect("never marked"));
+        store.share_attachment("ab", "group:a").expect("shared");
+        store.share_attachment("ab", "group:a").expect("again");
+        store.share_attachment("abc", "bia").expect("another");
+        assert_eq!(store.attachment_readers("ab").expect("readers"), ["group:a"]);
         store.forget_attachment("cd").expect("forgotten");
         assert_eq!(store.recorded_owner(ATTACHMENT, "cd").expect("row"), None);
     }

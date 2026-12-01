@@ -104,18 +104,20 @@ impl Remote {
     async fn sent(&self, asked: &Asked, source: Option<&Source>) -> Result<Option<Replied>> {
         let mut attempts = self.attempts();
         let mut repeated = false;
+        let mut asked = asked.clone();
         loop {
-            let (failure, wait) = match self.once(asked, source).await {
+            let (failure, wait) = match self.once(&asked, source).await {
                 Ok(replied) => return Ok(Some(replied)),
                 Err(failed) => failed,
             };
-            if repeated && failure == Failure::Exists && self.is_ours(asked).await {
+            if repeated && failure == Failure::Exists && self.is_ours(&asked).await {
                 return Ok(None);
             }
             if !attempts.again(&failure, wait).await {
                 return Err(failure);
             }
             repeated = true;
+            asked.renewed = matches!(failure, Failure::Auth(_));
             tracing::warn!(operation = ?asked.operation, error = %failure, "the storage is being asked again");
         }
     }

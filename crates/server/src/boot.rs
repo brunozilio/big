@@ -27,18 +27,23 @@ pub(crate) struct Base {
     pub objects: objects::Objects,
 }
 
-pub(crate) fn base(data: &Path) -> Result<Base, String> {
+pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) -> Result<Arc<Store>, String> {
     let every = brand::store::SNAPSHOT_EVERY.trim().parse().unwrap_or(0);
+    if !crate::database_runtime::configured_database() {
+        return Store::open(&data.join("app.db"), every).map(Arc::new).map_err(|error| error.to_string());
+    }
+    let database = crate::database_runtime::connect(providers, "store")?;
+    Store::with_database(database, every).map(Arc::new).map_err(|error| error.to_string())
+}
+
+pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let external = crate::database_runtime::configured_database();
     let providers = connectors::providers::all();
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
     let objects = crate::storage::configured(data, &providers)?;
-    let store = if external {
-        let opened = crate::database_runtime::connect(&providers, "store")?;
-        Arc::new(Store::with_database(opened, every).map_err(|error| error.to_string())?)
-    } else {
-        Arc::new(Store::open(&data.join("app.db"), every).map_err(|error| error.to_string())?)
-    };
+    let store = store(data, &providers)?;
+    let objects = crate::storage::guarded(objects, &store);
+    objects::install(objects.clone());
     confined(data, &store)?;
     let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
     let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;

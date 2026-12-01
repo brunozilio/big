@@ -392,7 +392,7 @@ fn title(text: &str, origin: &Origin<'_>) -> String {
     origin.title.clone().or_else(subject).unwrap_or_default()
 }
 
-fn input(shared: &Shared, body: &Value, origin: &Origin<'_>, files: &[String]) -> ApiResult<Value> {
+fn input(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Value> {
     let text = body["text"].as_str().map(str::trim).unwrap_or_default();
     if text.is_empty() && origin.sources.is_empty() {
         return Err(ApiError::bad(said(
@@ -402,7 +402,7 @@ fn input(shared: &Shared, body: &Value, origin: &Origin<'_>, files: &[String]) -
         )));
     }
     let mut input =
-        json!({ "title": title(text, origin), "text": text, "attachments": files, "sources": origin.sources });
+        json!({ "title": title(text, origin), "text": text, "attachments": [], "sources": origin.sources });
     if !text.is_empty() {
         input["description"] = json!(text);
     }
@@ -441,14 +441,16 @@ pub async fn created(ctx: &Ctx, person: &Principal, body: &Value) -> ApiResult<I
     let applications = crate::applications::all(ctx, person.owner()).await?;
     let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
     origin.resolve(ctx, &applications).await?;
-    let (shared, asking, ids) = (std::sync::Arc::clone(ctx), person.clone(), body["attachments"].clone());
-    let files = crate::sessions::blocking(move || crate::attachments::referred(&shared, &asking, &ids)).await?;
-    let mut input = input(ctx, body, &origin, &files)?;
+    let mut input = input(ctx, body, &origin)?;
     input["creator"] = json!(person.owner());
     if input.get("language").is_none_or(Value::is_null) {
         input["language"] = json!(ctx.backend.store.language_for(person.owner())?.code());
     }
     let workflow = workflow(ctx, body, &origin, &input)?;
+    let (shared, asking, ids) = (std::sync::Arc::clone(ctx), person.clone(), body["attachments"].clone());
+    let reader = orchestrator::owners::workflow_identity(&ctx.backend.store, &workflow, person.owner())?;
+    let files = crate::sessions::blocking(move || crate::attachments::referred(&shared, &asking, &ids, &reader)).await?;
+    input["attachments"] = json!(files);
     let shared = std::sync::Arc::clone(ctx);
     let models =
         tokio::task::spawn_blocking(move || crate::models::known(&shared)).await.map_err(ApiError::failed)??;

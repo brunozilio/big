@@ -1,3 +1,4 @@
+mod access;
 mod adopt;
 mod body;
 mod describe;
@@ -13,6 +14,7 @@ mod storage;
 #[cfg(feature = "test-support")]
 pub mod testing;
 
+pub use access::{Access, marked, owner_marked};
 pub use body::Body;
 pub use describe::{Asked, Describe, Listed, Operation, Page, Request, Span};
 pub use failure::{Failure, Result};

@@ -65,6 +65,7 @@ impl Agent<'_> {
             model: &model,
             mode: self.control.mode(),
             lead: Some(self.workspace.agent_name.as_str()).filter(|name| *name != "main"),
+            owner: self.workspace.owner.as_deref(),
         };
         if let Err(error) = launch(&launching) {
             team.left(&name);

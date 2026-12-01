@@ -44,7 +44,7 @@ impl Job {
         }
         let api = self.signed_in()?;
         let framed = self.frame(runtime, brief, &session)?;
-        let Framed { mut workspace, toolbox, main, worktree, mut template } = framed;
+        let Framed { workspace, toolbox, main, worktree, mut template } = framed;
         workspace.recall_reads(&history, &crate::tools::standard());
         workspace.recall_reads(&history, &toolbox.tools);
         let api = self.metered(api, &Arc::new(Ledger::default()), self.request.session.model.clone());
@@ -53,7 +53,7 @@ impl Job {
         }
         let turn_limit = self.turn_limit(&main.config);
         let user = self.user_message(&main.config, &brief.skills, &workspace, history.is_empty())?;
-        if let Some(attached) = crate::materials::brief(&mut workspace, &history, &user) {
+        if let Some(attached) = crate::materials::brief(&workspace, &history, &user) {
             template.system.push_str(&format!("\n\n{attached}"));
         }
         let opening = Opening { api: &api, template: &template, workspace: &workspace, session: &session };

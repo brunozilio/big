@@ -10,7 +10,7 @@ const PREVIEW: usize = 2_000;
 pub const RESULTS_KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 const FOLDER: &str = concat!(brand::command!(), "-tool-results");
-const SPACE: &str = "tool-results";
+pub const SPACE: &str = "tool-results";
 
 fn results_root() -> PathBuf {
     std::env::temp_dir().join(FOLDER)
@@ -18,6 +18,10 @@ fn results_root() -> PathBuf {
 
 pub fn is_saved(path: &Path) -> bool {
     key_of(path).is_some()
+}
+
+pub fn session_of(path: &Path) -> Option<String> {
+    key_of(path)?.as_str().split('/').nth(1).map(str::to_owned)
 }
 
 fn key_of(path: &Path) -> Option<Key> {

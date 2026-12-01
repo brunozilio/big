@@ -92,12 +92,15 @@ fn media_type(name: &str) -> &'static str {
     }
 }
 
-fn loaded(objects: &Objects, id: &str) -> objects::Result<Value> {
+fn loaded(objects: &Objects, owner: &str, id: &str) -> objects::Result<Value> {
     let missing = || json!({ "id": id, "missing": true });
     if !objects::hexadecimal(id) {
         return Ok(missing());
     }
     let Some(key) = objects.now().first(&format!("{ATTACHMENTS}/{id}/"))? else { return Ok(missing()) };
+    if !objects.allows(&key, Some(owner)) {
+        return Ok(missing());
+    }
     let Some(meta) = objects.now().head(&key)? else { return Ok(missing()) };
     let mut shown =
         json!({ "id": id, "name": key.name(), "size": meta.size, "contentType": media_type(key.name()) });
@@ -112,18 +115,18 @@ fn loaded(objects: &Objects, id: &str) -> objects::Result<Value> {
     Ok(shown)
 }
 
-pub fn expand(objects: &Objects, value: &mut Value) -> Result<(), Failure> {
+pub fn expand(objects: &Objects, owner: &str, value: &mut Value) -> Result<(), Failure> {
     match value {
         Value::Object(fields) => {
             if fields.len() == 1
                 && let Some(id) = fields.get(FILE).and_then(Value::as_str).map(str::to_owned)
             {
-                *value = loaded(objects, &id).map_err(|error| unkept(&error))?;
+                *value = loaded(objects, owner, &id).map_err(|error| unkept(&error))?;
                 return Ok(());
             }
-            fields.values_mut().try_for_each(|inner| expand(objects, inner))
+            fields.values_mut().try_for_each(|inner| expand(objects, owner, inner))
         }
-        Value::Array(items) => items.iter_mut().try_for_each(|inner| expand(objects, inner)),
+        Value::Array(items) => items.iter_mut().try_for_each(|inner| expand(objects, owner, inner)),
         _ => Ok(()),
     }
 }
@@ -143,7 +146,7 @@ mod tests {
         let id = kept[0]["id"].as_str().expect("id").to_owned();
         let mut args =
             json!({ "issue": "T-1", "files": [{ "$file": id }, { "$file": "../tree" }, { "$file": "x", "more": 1 }] });
-        expand(&objects, &mut args).expect("read");
+        expand(&objects, "ana", &mut args).expect("read");
         assert_eq!(
             args["files"][0],
             json!({ "id": id, "name": "a.png", "size": 3, "contentType": "image/png", "base64": "cG5n" })
@@ -180,13 +183,35 @@ mod tests {
         let server = |name: &str| Objects::remote(root.path().join(name), place.remote(""));
         let kept = keep(&server("one"), &tree, &json!(["a.png"])).kept;
         let mut args = json!([{ "$file": kept[0]["id"] }]);
-        expand(&server("two"), &mut args).expect("read");
+        expand(&server("two"), "ana", &mut args).expect("read");
         assert_eq!(args[0]["base64"], "cG5n");
         place.refuse(&[500; 8]);
         let failed = keep(&server("one"), &tree, &json!(["a.png"]));
         assert_eq!((failed.kept.len(), &failed.failed[0]["path"]), (0, &json!("a.png")));
         place.refuse(&[500; 8]);
-        let sent = expand(&server("two"), &mut json!([{ "$file": kept[0]["id"] }]));
+        let sent = expand(&server("two"), "ana", &mut json!([{ "$file": kept[0]["id"] }]));
         assert!(matches!(sent, Err(Failure::Class(ErrorClass::Transient, _))), "not sent as missing: {sent:?}");
+    }
+
+    #[derive(Debug)]
+    struct Hers;
+
+    impl objects::Access for Hers {
+        fn may_read(&self, _: &Key, owner: Option<&str>) -> Result<bool, String> {
+            Ok(owner == Some("ana"))
+        }
+    }
+
+    #[test]
+    fn a_file_of_someone_else_is_never_sent() {
+        let root = tempfile::tempdir().expect("root");
+        let objects = Objects::folder(root.path()).guarded(std::sync::Arc::new(Hers));
+        let key = Key::of(ATTACHMENTS, &["ab12", "a.txt"]).expect("key");
+        objects.now().put(&key, b"x".to_vec(), Put::of("text/plain")).expect("put");
+        for (owner, missing) in [("ana", false), ("bia", true)] {
+            let mut args = json!({ "$file": "ab12" });
+            expand(&objects, owner, &mut args).expect("read");
+            assert_eq!(args["missing"] == true, missing, "{owner}: {args}");
+        }
     }
 }

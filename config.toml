@@ -109,6 +109,7 @@ prefix = ""
 blocked = ""
 cache_days = "7"
 orphan_days = "30"
+loose_days = "30"
 
 [browser]
 call_seconds = "150"

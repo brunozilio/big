@@ -119,6 +119,11 @@ impl Hub {
         self.state().scope = Some(Scope(owner_of));
     }
 
+    pub fn owner_of(&self, key: &str) -> Option<String> {
+        let scope = self.state().scope.clone();
+        scope.and_then(|scope| (scope.0)(key))
+    }
+
     fn sees(state: &State, key: &str) -> impl Fn(&Linked) -> bool + use<> {
         let wanted = state.scope.as_ref().map(|scope| (scope.0)(key));
         move |linked| match &wanted {

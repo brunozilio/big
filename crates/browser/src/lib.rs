@@ -11,6 +11,7 @@ mod socket;
 mod spec;
 mod stream;
 
+pub use files::{CONVERSATION as CONVERSATION_FILES, LOOSE as LOOSE_FILES};
 pub use eval::{Eval, run as evaluate};
 pub use extension::{Installed, Packaged, install, packaged};
 pub use logic::{Logic, ROUTE as LOGIC_ROUTE, logic};

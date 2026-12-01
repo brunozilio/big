@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::folder::Folder;
-use crate::{Body, Failure, Key, Page, Remote, Result, Span, Spool, Spooled};
+use crate::{Access, Body, Failure, Key, Page, Remote, Result, Span, Spool, Spooled};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Meta {
@@ -66,6 +66,7 @@ pub struct Objects {
     pub(crate) backend: Backend,
     pub(crate) here: Folder,
     pub(crate) data: PathBuf,
+    pub(crate) access: Option<Arc<dyn Access>>,
 }
 
 #[derive(Debug)]
@@ -114,12 +115,12 @@ impl Objects {
     pub fn folder(data: impl Into<PathBuf>) -> Objects {
         let data = data.into();
         let here = Folder::new(data.clone());
-        Objects { backend: Backend::Folder(here.clone()), here, data }
+        Objects { backend: Backend::Folder(here.clone()), here, data, access: None }
     }
 
     pub fn remote(data: impl Into<PathBuf>, remote: Remote) -> Objects {
         let data = data.into();
-        Objects { backend: Backend::Remote(Arc::new(remote)), here: Folder::new(data.clone()), data }
+        Objects { backend: Backend::Remote(Arc::new(remote)), here: Folder::new(data.clone()), data, access: None }
     }
 
     pub fn shared(&self) -> bool {

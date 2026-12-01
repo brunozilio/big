@@ -92,7 +92,18 @@ pub fn chosen(data: &Path, chosen: Chosen<'_>, providers: &[Arc<dyn Provider>]) 
 }
 
 pub fn configured(data: &Path, providers: &[Arc<dyn Provider>]) -> Result<Objects, String> {
-    let objects = chosen(data, Chosen::configured(), providers)?;
+    chosen(data, Chosen::configured(), providers)
+}
+
+pub fn guarded(objects: Objects, store: &Arc<store::Store>) -> Objects {
+    objects.guarded(Arc::new(crate::storage_access::Scoped::on(store)))
+}
+
+pub fn for_process(data: &Path) -> Result<Objects, String> {
+    let named = brand::storage::CONNECTOR.trim();
+    let providers = if named.is_empty() { Vec::new() } else { connectors::providers::all() };
+    let objects = configured(data, &providers)?;
+    let objects = objects.guarded(Arc::new(crate::storage_access::Scoped::later(data.to_path_buf())));
     objects::install(objects.clone());
     Ok(objects)
 }
@@ -130,6 +141,8 @@ pub fn settle(objects: &Objects) {
     }
 }
 
+const DAILY_CLAIM: &str = "storage-clean-conversations";
+const DAILY_MS: i64 = 23 * 60 * 60 * 1000;
 const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 const CLAIM: &str = "storage-clean";
 const CLAIMED_MS: i64 = 55 * 60 * 1000;
@@ -149,8 +162,8 @@ pub fn keep_clean(objects: &Objects, store: &Arc<store::Store>) {
     });
 }
 
-fn mine(store: &store::Store, holder: &str) -> bool {
-    match database::Claim::take(store.database(), CLAIM, holder, CLAIMED_MS) {
+fn mine(store: &store::Store, name: &str, holder: &str, held_ms: i64) -> bool {
+    match database::Claim::take(store.database(), name, holder, held_ms) {
         Ok(taken) => taken.is_some(),
         Err(error) => {
             tracing::warn!(%error, "whose turn it is to clean the storage is unknown");
@@ -164,11 +177,19 @@ pub fn clean(objects: &Objects, store: &store::Store, holder: &str) {
         objects.forget_unused(&spaces(), unused_for);
     }
     if let Some(unused_for) = days(brand::storage::ORPHAN_DAYS.get())
-        && mine(store, holder)
+        && mine(store, CLAIM, holder, CLAIMED_MS)
     {
         let removed = crate::orphans::forget(objects, store, unused_for);
         if removed > 0 {
             tracing::info!(removed, "attachments that nothing used were removed");
+        }
+    }
+    if let Some(unused_for) = days(brand::storage::LOOSE_DAYS.get())
+        && mine(store, DAILY_CLAIM, &format!("{holder}-{}", uuid::Uuid::new_v4()), DAILY_MS)
+    {
+        let removed = crate::leftovers::forget(objects, unused_for);
+        if removed > 0 {
+            tracing::info!(removed, "files whose conversation is gone were removed");
         }
     }
 }

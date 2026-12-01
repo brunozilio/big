@@ -3,7 +3,7 @@ use domain::principal::{Principal, UserId};
 use connectors::ownership::{Holder, PersonalAccounts, SignInPolicy, may_connect};
 use domain::tenancy::{Access, Owner};
 use domain::workflow::ItemId;
-use store::ownership::{APPLICATION, ATTACHMENT, CONNECTION, SESSION};
+use store::ownership::{APPLICATION, CONNECTION, SESSION};
 
 use crate::auth::settings::{self, Mode};
 use crate::error::{ApiError, ApiResult, Spoken, said};
@@ -149,7 +149,7 @@ fn owner_of(shared: &Shared, person: &Principal, parts: &[&str]) -> ApiResult<Op
             Some(if is_admin(shared, person) { person.owner().to_owned() } else { String::new() })
         }
         ["api", "applications", id] => Some(store.owner_of(APPLICATION, id)?),
-        ["api", "attachments", id] => Some(store.owner_of(ATTACHMENT, id)?),
+        ["api", "attachments", id] => Some(crate::storage_access::shown_to(store, person, id)?),
         _ => None,
     })
 }
@@ -228,8 +228,13 @@ pub fn viewer_of(shared: &Shared, owner: Option<&str>) -> ApiResult<app::Viewer>
 }
 
 pub fn access_of(shared: &Shared, person: &Principal) -> ApiResult<Access> {
-    let memberships = shared.backend.store.memberships_of(&person.user)?;
-    Ok(Access { org_admin: is_admin(shared, person), memberships })
+    access_in(&shared.backend.store, person)
+}
+
+fn access_in(store: &store::Store, person: &Principal) -> ApiResult<Access> {
+    let memberships = store.memberships_of(&person.user)?;
+    let org_admin = !shared_mode() || crate::roles::standing_in(store, person).grants.has(Grant::Admin);
+    Ok(Access { org_admin, memberships })
 }
 
 pub fn manages(shared: &Shared, viewer: &str, owner: &str) -> ApiResult<bool> {
@@ -253,18 +258,22 @@ pub fn reconnected_owner(shared: &Shared, person: &Principal, provider: &str, id
 }
 
 pub fn may_see(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<bool> {
+    may_see_in(&shared.backend.store, person, owner)
+}
+
+pub fn may_see_in(store: &store::Store, person: &Principal, owner: &str) -> ApiResult<bool> {
     if owner == person.owner() {
         return Ok(true);
     }
     let held = match Owner::parse(owner) {
-        Some(Owner::Service(_)) => shared.backend.store.service_owner(owner)?,
+        Some(Owner::Service(_)) => store.service_owner(owner)?,
         _ => None,
     };
     if held.as_deref() == Some(person.owner()) {
         return Ok(true);
     }
     let Some(found) = held.as_deref().or(Some(owner)).and_then(Owner::parse) else { return Ok(false) };
-    Ok(access_of(shared, person)?.can_use(&found))
+    Ok(access_in(store, person)?.can_use(&found))
 }
 
 pub fn live_filter(ctx: &crate::state::Ctx, person: &Principal) -> crate::live::Allowed {

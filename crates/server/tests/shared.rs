@@ -708,6 +708,11 @@ async fn someone_else_s_attachment_does_not_go_into_an_item() {
         assert_eq!(kept.input["attachments"], carried);
     }
     assert!(world.store.unused_attachments().expect("unused").is_empty());
+    let page = "/api/attachments/ab12";
+    assert_eq!(send(&world, Some(&ana), Method::GET, page, None).await.0, StatusCode::OK);
+    assert_eq!(send(&world, Some(&bia), Method::GET, page, None).await.0, StatusCode::NOT_FOUND);
+    world.store.share_attachment("ab12", "bia").expect("shared");
+    assert_eq!(send(&world, Some(&bia), Method::GET, page, None).await.0, StatusCode::OK);
 }
 
 async fn device_of(world: &World, person: &str) -> String {
@@ -806,4 +811,22 @@ async fn a_terminal_runs_a_workflow_in_the_cloud_and_nobody_else_follows_or_canc
     assert!(told.contains("item_ended") && told.contains("pela nuvem"), "{told}");
     let item = world.handle.item(&domain::workflow::ItemId::from(id.as_str())).expect("read").expect("item");
     assert_eq!((item.input["creator"].as_str(), item.input["model"].as_str()), (Some("ana"), Some("m1")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_teammate_s_process_uses_the_same_storage_under_the_same_rule() {
+    let world = shared_world().await;
+    let data = world.dir.path().join("data");
+    let key = objects::Key::new("attachments/ab12/nota.txt").expect("key");
+    let lead = server::storage::guarded(objects::Objects::folder(&data), &world.store);
+    lead.put(&key, b"oi".to_vec(), objects::Put::of("text/plain")).await.expect("put");
+    world.store.attachment_uploaded("ab12", "ana").expect("uploaded");
+    let mine = tokio::task::spawn_blocking(move || {
+        let mine = server::storage::for_process(&data).expect("storage");
+        let seen = |owner| mine.allows(&key, owner);
+        assert!(seen(Some("ana")) && !seen(Some("bia")) && !seen(None));
+        mine.now().read(&key, 10).expect("read")
+    });
+    assert_eq!(mine.await.expect("process").as_deref(), Some(b"oi".as_slice()));
+    assert!(objects::installed().is_some(), "what the engine of that process uses");
 }

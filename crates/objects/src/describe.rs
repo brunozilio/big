@@ -32,6 +32,7 @@ pub struct Asked {
     pub range: Option<Span>,
     pub cursor: Option<String>,
     pub limit: u32,
+    pub renewed: bool,
 }
 
 impl Asked {
@@ -47,6 +48,7 @@ impl Asked {
             range: None,
             cursor: None,
             limit: 0,
+            renewed: false,
         }
     }
 }

@@ -27,14 +27,15 @@ pub fn find(objects: &Objects, id: &str) -> objects::Result<Option<Key>> {
     objects.now().first(&format!("{ATTACHMENTS}/{id}/"))
 }
 
-pub fn referred(shared: &Shared, person: &Principal, ids: &Value) -> ApiResult<Vec<String>> {
+pub fn referred(shared: &Shared, person: &Principal, ids: &Value, reader: &str) -> ApiResult<Vec<String>> {
+    let store = &shared.backend.store;
     let listed = ids.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut found = Vec::new();
     for id in listed.iter().filter_map(Value::as_str) {
         let Some(key) = find(&shared.backend.objects, id).map_err(unreached)? else { continue };
-        let owner = shared.backend.store.owner_of(store::ownership::ATTACHMENT, id)?;
-        let seen = !crate::scope::shared_mode() || crate::scope::may_see(shared, person, &owner)?;
-        if seen && shared.backend.store.attachment_used(id)? {
+        let seen = !crate::scope::shared_mode() || crate::storage_access::sees_attachment(store, person.owner(), id)?;
+        if seen && store.attachment_used(id)? {
+            store.share_attachment(id, reader)?;
             found.push(Reference(key).to_string());
         }
     }

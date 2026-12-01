@@ -11,11 +11,30 @@ pub struct Services {
     pub mcp: Vec<Arc<crate::mcp::McpServer>>,
     pub output_schema: Option<serde_json::Value>,
     pub objects: Option<objects::Objects>,
+    pub attached: Attached,
     pub pointers: Option<ContextPointers>,
     pub history: Option<crate::history::HostHistory>,
     pub boards: Option<crate::tools::kept::HostBoards>,
     pub folders: Option<crate::tools::kept::HostFolders>,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Attached(Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>);
+
+impl Attached {
+    pub fn add<'a>(&self, folders: impl Iterator<Item = &'a std::path::Path>) {
+        let mut kept = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for folder in folders {
+            if !kept.iter().any(|known| known == folder) {
+                kept.push(folder.to_path_buf());
+            }
+        }
+    }
+
+    pub fn folders(&self) -> Vec<std::path::PathBuf> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
 }
 
 pub trait Pointers: Send + Sync {

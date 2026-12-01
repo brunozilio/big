@@ -9,6 +9,7 @@ use super::host::{Local, Online};
 use super::sessions::McpSessions;
 use crate::error::ActionError;
 use crate::http::Http;
+use crate::memory::{ConnectorMemory, MemoryValues};
 use crate::provider::ObjectSource;
 
 pub const DESCRIBE: &str = "objects";
@@ -16,8 +17,23 @@ pub const LISTED: &str = "objectsListed";
 pub const FAILED: &str = "objectsFailed";
 pub const ENVIRONMENT: &str = "objectsEnvironment";
 
+#[derive(Debug, Default)]
+struct InProcess(MemoryValues);
+
+impl Answers for InProcess {
+    fn now(&self, function: &str, arguments: &Value) -> Option<Result<Value, String>> {
+        let name = arguments["name"].as_str().unwrap_or_default();
+        match function {
+            "memory.get" => Some(self.0.get("", name)),
+            "memory.set" => Some(self.0.set("", name, &arguments["value"]).map(|()| Value::Null)),
+            _ => Local.now(function, arguments),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ScriptedObjects {
+    memory: Arc<InProcess>,
     script: Script,
     sessions: Arc<McpSessions>,
     reads_failures: bool,
@@ -39,6 +55,7 @@ pub(super) fn environment(script: &Script, export: &str) -> Result<Value, Action
 impl ScriptedObjects {
     pub fn of(script: &Script, sessions: &Arc<McpSessions>) -> Option<ScriptedObjects> {
         (script.kind(DESCRIBE) == "function").then(|| ScriptedObjects {
+            memory: Arc::default(),
             script: script.clone(),
             sessions: Arc::clone(sessions),
             reads_failures: script.kind(FAILED) == "function",
@@ -67,7 +84,7 @@ impl ObjectSource for ScriptedObjects {
         let mut input = serde_json::to_value(asked).map_err(ActionError::decode)?;
         input["environment"] = environment(&self.script, ENVIRONMENT)?;
         let online = Online::pooled(&self.script, http, Arc::clone(&self.sessions), &input)?;
-        let answers: Arc<dyn Answers> = Arc::new(Local);
+        let answers = Arc::clone(&self.memory) as Arc<dyn Answers>;
         let value = invoke(&self.script, answers, &online, DESCRIBE, input).await?;
         serde_json::from_value(value).map_err(ActionError::decode)
     }

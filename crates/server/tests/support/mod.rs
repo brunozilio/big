@@ -617,15 +617,17 @@ impl World {
         let builtin: orchestrator::Builtin = Arc::new(content::builtin_text);
         let kept = repo_with(dir.path(), extra).join(brand::DIR);
         let resources = Resources::new(Some(kept), None, builtin).listing(listed);
-        let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
-            .with_resources(resources)
-            .without_sync();
-        config.repo = Some(repo_with(dir.path(), extra));
-        let handle = Orchestrator::start(config).expect("start");
         let objects = match &more.storage {
             Some(place) => objects::Objects::remote(&data, place.remote("")),
             None => objects::Objects::folder(&data),
         };
+        let objects = server::storage::guarded(objects, &store);
+        let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
+            .with_objects(objects.clone())
+            .with_resources(resources)
+            .without_sync();
+        config.repo = Some(repo_with(dir.path(), extra));
+        let handle = Orchestrator::start(config).expect("start");
         let backend = server::Backend {
             orchestrator: (*handle).clone(),
             store: Arc::clone(&store),

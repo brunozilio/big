@@ -190,12 +190,16 @@ fn chosen_model(shared: &Shared, wanted: Option<&str>) -> ApiResult<app::Model> 
     domain::model::choose_model(&models, wanted).ok_or_else(|| ApiError::bad(crate::models::none()))
 }
 
-fn prompt(shared: &Shared, person: &Principal, body: &Value) -> ApiResult<String> {
+fn prompt(shared: &Shared, person: &Principal, session: &str, body: &Value) -> ApiResult<String> {
     let text = body["text"].as_str().map(str::trim).unwrap_or_default().to_owned();
     if text.is_empty() {
         return Err(ApiError::bad(said("Write the message.", "Escribe el mensaje.", "Escreva a mensagem.")));
     }
-    let files = crate::attachments::referred(shared, person, &body["attachments"])?;
+    if body["attachments"].as_array().is_none_or(Vec::is_empty) {
+        return Ok(text);
+    }
+    let reader = crate::scope::session_owner(shared, session).unwrap_or_else(|| person.owner().to_owned());
+    let files = crate::attachments::referred(shared, person, &body["attachments"], &reader)?;
     if files.is_empty() {
         return Ok(text);
     }
@@ -212,7 +216,7 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
             "O agente espera uma resposta; responda o pedido aberto.",
         )));
     }
-    let text = prompt(shared, person, body)?;
+    let text = prompt(shared, person, session, body)?;
     if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
         return Ok(());
     }

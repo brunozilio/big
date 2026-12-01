@@ -55,3 +55,25 @@ fn a_connector_without_the_export_keeps_no_objects() {
     let plain = CONNECTOR.replace("export function objects(", "function objects(");
     assert!(connector(&plain).objects().is_none());
 }
+
+#[tokio::test]
+async fn what_the_connector_remembers_for_the_storage_stays_in_the_process_and_is_there_before_any_database() {
+    let remembering = CONNECTOR.replace(
+        r#"const token = ctx.http({ method: "GET", url: "https://keys.test/token" }).body;"#,
+        r#"let token = asked.renewed ? null : ctx.memory.get({ name: "token" });
+  if (token === null) { token = ctx.http({ method: "GET", url: "https://keys.test/token" }).body; ctx.memory.set({ name: "token", value: token }); }"#,
+    );
+    let provider = connector(&remembering);
+    let source = provider.objects().expect("it keeps objects");
+    let http = FakeHttp::new().always(Method::Get, "keys.test", 200, "signed");
+    let mut asked = Asked::new(Operation::Get, "bucket", "a/b".into());
+    for _ in 0..3 {
+        let request = source.request(&http, &asked).await.expect("described");
+        assert_eq!(request.headers["authorization"], "signed");
+    }
+    assert_eq!(http.sent_to(Method::Get, "keys.test").len(), 1);
+    asked.renewed = true;
+    source.request(&http, &asked).await.expect("described");
+    assert_eq!(http.sent_to(Method::Get, "keys.test").len(), 2, "a refused access is renewed");
+    assert!(crate::memory::installed().is_none(), "nothing went to the database");
+}
