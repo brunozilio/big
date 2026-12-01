@@ -399,7 +399,7 @@ mod tests {
             assert_eq!(store.snapshot_versions(id).expect("snapshots"), [1]);
         }
         let listed: Vec<ItemId> = store.items().expect("items").into_iter().map(|item| item.id).collect();
-        assert_eq!(listed, [known.clone()]);
+        assert_eq!(listed, std::slice::from_ref(&known));
         assert_eq!(store.active_items().expect("active").len(), 1);
         assert!(store.events_since("type", 0).is_ok());
         assert!(store.append(&known, &[WorkflowEvent::Named { title: "t".into() }]).is_ok());
