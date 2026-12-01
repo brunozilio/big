@@ -13,7 +13,7 @@ pub use kept::{Kept, SPACE};
 pub use local::Local;
 pub use manifest::{Manifest, Package, named};
 pub use pins::Pinned;
-pub use running::{asked_by, editable, run, running, share_edits, share_pins};
+pub use running::{asked_by, behind, editable, run, running, set_behind, share_edits, share_pins};
 pub use sync::{Packages, Synced};
 
 pub const CHANNEL: &str = "content_changed";

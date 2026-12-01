@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use content::generation::{self, Generation};
 
@@ -15,6 +15,16 @@ pub fn share_edits(edits: &Arc<Edits>) {
 
 pub fn share_pins(pins: Pinned) {
     generation::keep_pins(Arc::new(pins));
+}
+
+static BEHIND: RwLock<Option<String>> = RwLock::new(None);
+
+pub fn behind() -> Option<String> {
+    BEHIND.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+pub fn set_behind(why: Option<String>) {
+    *BEHIND.write().unwrap_or_else(PoisonError::into_inner) = why;
 }
 
 pub fn running() -> Option<Generation> {

@@ -39,6 +39,8 @@ fn woken(wake: &Wake) {
     }
 }
 
+const BEHIND_AGAIN: Duration = Duration::from_secs(5);
+
 fn every() -> Duration {
     Duration::from_secs(brand::content::SHARED_SECONDS.trim().parse().unwrap_or(30).max(1))
 }
@@ -50,14 +52,28 @@ pub struct First {
     pub changed: bool,
 }
 
+fn here(packages: &Packages, error: String) -> Result<Synced, String> {
+    let Some(synced) = packages.already_here() else {
+        return Err(format!("the packages of this deployment could not be installed, so it does not start: {error}"));
+    };
+    tracing::error!(%error, version = synced.version, "this server starts with the packages it already has and keeps trying");
+    packages::set_behind(Some(error));
+    Ok(synced)
+}
+
+pub fn behind() -> Option<String> {
+    packages::behind()
+}
+
 pub fn first(data: &Path, objects: &Objects) -> Result<First, String> {
     if !objects.shared() {
         return Ok(First { packages: None, synced: Synced::default(), changed: false });
     }
     let packages = Packages::new(Kept::on(objects.clone()), data);
-    let synced = packages
-        .sync()
-        .map_err(|error| format!("the packages of this deployment could not be installed, so it does not start: {error}"))?;
+    let synced = match packages.sync() {
+        Ok(synced) => synced,
+        Err(error) => here(&packages, error)?,
+    };
     let changed = !synced.changed.is_empty();
     if changed {
         tracing::info!(version = synced.version, changed = ?synced.changed, "the packages of the deployment were installed");
@@ -128,6 +144,12 @@ impl Supply {
     }
 
     fn turn(&self, reload: &dyn Fn()) -> Result<(), String> {
+        let taken = self.took(reload);
+        packages::set_behind(taken.as_ref().err().cloned());
+        taken
+    }
+
+    fn took(&self, reload: &dyn Fn()) -> Result<(), String> {
         if let Some(edits) = &self.edits {
             edits.sync()?;
         }
@@ -181,7 +203,8 @@ impl Drop for Keeping {
 
 fn followed(supply: &Weak<Supply>, woken_by: &Receiver<()>, reload: &dyn Fn()) {
     loop {
-        match woken_by.recv_timeout(every()) {
+        let wait = if behind().is_some() { every().min(BEHIND_AGAIN) } else { every() };
+        match woken_by.recv_timeout(wait) {
             Ok(()) => while woken_by.try_recv().is_ok() {},
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,

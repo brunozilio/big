@@ -46,7 +46,9 @@ pub struct Pin {
 }
 
 pub trait Pins: Send + Sync {
+    fn stamp(&self, item: &str) -> Result<Option<String>, String>;
     fn pinned(&self, item: &str) -> Result<Option<Pin>, String>;
+    fn replace(&self, item: &str, pin: &Pin) -> Result<(), String>;
     fn pin(&self, item: &str, pin: &Pin) -> Result<Pin, String>;
     fn forget(&self, item: &str) -> Result<(), String>;
 }
@@ -116,22 +118,6 @@ pub fn keep_pins(pins: Arc<dyn Pins>) {
 
 pub fn pins() -> Option<Arc<dyn Pins>> {
     PINS.read().unwrap_or_else(PoisonError::into_inner).clone()
-}
-
-pub fn started_with(
-    pins: &dyn Pins,
-    item: &str,
-    wait: Duration,
-    fresh: impl FnOnce() -> Result<Modules, String>,
-) -> Result<Modules, String> {
-    if let Some(pin) = pins.pinned(item)? {
-        reached(&pin.generation, wait).map_err(|behind| behind.to_string())?;
-        return Ok(pin.modules);
-    }
-    let generation = current().unwrap_or_default();
-    let pin = pins.pin(item, &Pin { generation, modules: fresh()? })?;
-    reached(&pin.generation, wait).map_err(|behind| behind.to_string())?;
-    Ok(pin.modules)
 }
 
 #[cfg(test)]

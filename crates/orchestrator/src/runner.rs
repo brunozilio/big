@@ -24,6 +24,8 @@ use crate::views::item_json;
 const QUIET: Duration = Duration::from_secs(10);
 const TURN_TRIES: u32 = 20;
 const TURN_AGAIN: Duration = Duration::from_millis(100);
+const CONTENT_AGAIN: Duration = Duration::from_secs(1);
+const CONTENT_TRIES: u32 = 20;
 const QUIET_POLL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +57,7 @@ pub struct Runner {
     blocked: BTreeMap<u64, u64>,
     permit: Option<Permit>,
     realigned: BTreeSet<String>,
+    yields: bool,
 }
 
 pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
@@ -99,6 +102,7 @@ fn run(shared: &Arc<Shared>, item: &ItemId, owned: Option<Owned>) {
         blocked: BTreeMap::new(),
         permit: None,
         realigned: BTreeSet::new(),
+        yields: false,
     };
     tokio::spawn(store::fence::within(fence, runner.run()));
 }
@@ -208,7 +212,7 @@ impl Runner {
             let (shared, id) = (Arc::clone(&self.shared), self.id.clone());
             let _ = tokio::task::spawn_blocking(move || ownership::disown(&shared, &id, &owned)).await;
         }
-        if token.is_cancelled() || lost.is_cancelled() {
+        if token.is_cancelled() || lost.is_cancelled() || self.yields {
             self.shared.unregister(&self.id, self.generation);
         } else {
             leave(&self.shared, &self.id, self.generation);
@@ -217,12 +221,20 @@ impl Runner {
 
     async fn looped(&mut self) {
         let mut tried = 0;
+        let mut behind = 0;
         loop {
             match self.turn().await {
-                Ok(Turned::Waits) => tried = 0,
+                Ok(Turned::Waits) => (tried, behind) = (0, 0),
                 Ok(Turned::Again) => continue,
                 Ok(Turned::Ended) => break,
                 Err(error) if error.lost() => return,
+                Err(Error::Content(reason)) => {
+                    behind += 1;
+                    match self.waited(behind, &reason).await {
+                        true => continue,
+                        false => break,
+                    }
+                }
                 Err(error @ (Error::Store(_) | Error::Contended(_))) if tried < TURN_TRIES => {
                     tried += 1;
                     tracing::warn!(%error, item = %self.id, tried, "the store did not answer an activation; it goes again");
@@ -240,6 +252,25 @@ impl Runner {
             self.take(wake);
             while let Ok(wake) = self.wakes.try_recv() {
                 self.take(wake);
+            }
+        }
+    }
+
+    async fn waited(&mut self, behind: u32, reason: &str) -> bool {
+        tracing::warn!(reason, item = %self.id, behind, "the content of an item is not here yet; it goes again");
+        self.yields = behind >= CONTENT_TRIES && self.owned.is_some() && self.inflight.is_empty();
+        !self.yields && self.paused(CONTENT_AGAIN).await
+    }
+
+    async fn paused(&mut self, pause: Duration) -> bool {
+        let until = tokio::time::Instant::now() + pause;
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep_until(until) => return true,
+                wake = self.wakes.recv() => match wake {
+                    Some(wake) => self.take(wake),
+                    None => return false,
+                },
             }
         }
     }
@@ -354,7 +385,7 @@ impl Runner {
             "seed": item.id.as_str(),
         });
         tokio::task::spawn_blocking(move || {
-            let script = shared.script_for(&owner)?;
+            let script = shared.script_run(&owner)?;
             run_script(&script, &mut activation)
         })
         .await
@@ -500,7 +531,7 @@ impl Runner {
             )?;
         }
         crate::release::release(&self.shared, item);
-        crate::content_pin::forget(&item.id);
+        crate::content_pin::forget(&self.shared, &item.id);
         self.shared.emit(OrchestratorEvent::ItemEnded { item: item.id.clone() });
         if let Some(parent) = &item.parent {
             self.shared.wake(parent, Wake::Poke);

@@ -66,6 +66,7 @@ pub struct Shared {
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
     pub(crate) pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
+    pub(crate) started_code: crate::content_pin::StartedCode,
     shadowed: Mutex<HashSet<(String, PathBuf)>>,
     appending: Mutex<()>,
     pub notices: crate::notices::Notices,
@@ -115,6 +116,7 @@ impl Shared {
             generation: AtomicU64::new(0),
             scripts: Mutex::default(),
             pinned: Mutex::default(),
+            started_code: crate::content_pin::StartedCode::default(),
             shadowed: Mutex::default(),
             appending: Mutex::default(),
             notices: crate::notices::Notices::default(),
@@ -140,6 +142,7 @@ impl Shared {
         let notices = crate::notices::of(&self.config, item, 0, events);
         let made = self.store.create(item, &Appending { events, notices: &notices, link: None });
         let Some(state) = self.kept(made)? else { return Ok(false) };
+        self.begin_code(&state);
         self.appended(item, events, &notices, &state)?;
         Ok(true)
     }
@@ -386,19 +389,16 @@ impl Shared {
 
     pub fn refresh_scripts(&self) -> Result<()> {
         let mut pinned = HashMap::new();
-        for item in self.store.active_items()? {
+        let alone = content::generation::pins().is_none();
+        for item in self.store.active_items()?.into_iter().filter(|_| alone) {
             if let Ok(script) = self.script_for(&item) {
                 pinned.insert(item.id, script);
             }
         }
         *self.pinned.lock().unwrap_or_else(PoisonError::into_inner) = pinned;
         self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.started_code.clear();
         Ok(())
-    }
-
-    pub fn unpin(&self, id: &ItemId) {
-        crate::content_pin::forget(id);
-        self.pinned.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 
     pub fn script_within(&self, input: &Value, workflow: &str) -> Result<Arc<Script>> {

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use content::generation::{Generation, Pin, Pins, started_with};
+use content::generation::{Generation, Pin, Pins};
 use content::{Edit, Refused, Shelf};
 use database::{Database, Heard, Target};
 use packages::{CHANNEL, Edits, Pinned, Reach};
@@ -149,24 +149,24 @@ fn what_a_machine_had_is_brought_once_or_set_aside(world: &World) {
 fn an_item_keeps_the_code_it_started_with(world: &World) {
     let open = |at: usize| Pinned::open(Arc::clone(&world.reaches[at]) as Arc<dyn Reach>).expect("pins");
     let (one, two) = (open(0), open(1));
-    let code = |text: &str| vec![("workflow.ts".to_owned(), text.to_owned())];
-    let begun = started_with(&one, "item", Duration::ZERO, || Ok(code("v1"))).expect("begun");
-    let taken = started_with(&two, "item", Duration::ZERO, || Ok(code("v2"))).expect("taken over");
-    assert_eq!((begun, taken), (code("v1"), code("v1")));
-    let pin = Pin { generation: Generation::default(), modules: code("v1") };
-    two.pin("second", &pin).expect("pinned");
+    let pin = |text: &str| Pin {
+        generation: Generation::default(),
+        modules: vec![("workflow.ts".to_owned(), text.to_owned())],
+    };
+    assert_eq!(one.pin("item", &pin("v1")).expect("begun"), pin("v1"));
+    assert_eq!(two.pin("item", &pin("v2")).expect("taken over"), pin("v1"));
+    let before = one.stamp("item").expect("stamp").expect("there");
+    two.pin("second", &pin("v1")).expect("pinned");
+    two.replace("item", &pin("v2")).expect("run again");
+    assert_ne!(one.stamp("item").expect("stamp"), Some(before), "the others see that it was replaced");
+    assert_eq!(one.pinned("item").expect("read"), Some(pin("v2")));
     two.forget("item").expect("ended");
-    assert_eq!(one.pinned("second").expect("read"), Some(pin), "another item still uses that code");
-    assert_eq!(one.pinned("item").expect("read"), None);
+    assert_eq!(one.pinned("second").expect("read"), Some(pin("v1")), "another item still uses that code");
+    assert_eq!((one.pinned("item").expect("read"), one.stamp("item").expect("stamp")), (None, None));
     let mut tries = std::thread::scope(|scope| {
-        let each = [(&one, "a"), (&two, "b")];
-        let running: Vec<_> = each
-            .into_iter()
-            .map(|(pins, text)| {
-                scope.spawn(move || started_with(pins, "raced", Duration::ZERO, || Ok(code(text))).expect("started"))
-            })
-            .collect();
-        running.into_iter().map(|one| one.join().expect("joined")).collect::<Vec<_>>()
+        let each = [(&one, pin("a")), (&two, pin("b"))];
+        let running = each.map(|(pins, mine)| scope.spawn(move || pins.pin("raced", &mine).expect("started")));
+        running.map(|one| one.join().expect("joined")).to_vec()
     });
     tries.dedup();
     assert_eq!(tries.len(), 1, "both run the same code");

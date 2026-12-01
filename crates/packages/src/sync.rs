@@ -24,6 +24,13 @@ impl Packages {
         Packages { kept, local: Local::at(data), current: Mutex::default() }
     }
 
+    pub fn already_here(&self) -> Option<Synced> {
+        let manifest = self.local.complete()?;
+        let mut current = self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *current = manifest;
+        Some(Synced { version: current.version, print: current.print(), changed: Vec::new() })
+    }
+
     pub fn sync(&self) -> Result<Synced, String> {
         let mut current = self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let manifest = self.kept.manifest()?;

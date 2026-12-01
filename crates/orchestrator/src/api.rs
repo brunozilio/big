@@ -315,8 +315,9 @@ impl Orchestrator {
 
     pub async fn rerun(&self, id: &ItemId) -> Result<()> {
         let item = self.shared.item(id)?;
-        self.shared.unpin(id);
         self.shared.forget_script(&item.workflow);
+        let (shared, owner) = (Arc::clone(&self.shared), item.clone());
+        let _ = tokio::task::spawn_blocking(move || shared.take_new_code(&owner)).await;
         if item.is_ended() {
             let first = item.steps.first().map(|run| run.id.clone()).ok_or_else(|| Error::Ended(id.to_string()))?;
             return self.rewind(id, &first).await;

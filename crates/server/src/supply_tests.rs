@@ -49,6 +49,32 @@ fn a_server_installs_before_it_starts_and_takes_later_what_another_publishes() {
 }
 
 #[test]
+fn a_server_with_everything_on_disk_starts_while_the_storage_does_not_answer_and_an_empty_one_does_not() {
+    let place = Place::start();
+    let [one, work] = [0, 1].map(|_| tempfile::tempdir().expect("folder"));
+    let remote = Objects::remote(one.path(), place.remote("app"));
+    published(&remote, work.path(), "v1");
+    first(one.path(), &remote).expect("installed");
+    place.refuse(&[503; 8]);
+    let began = first(one.path(), &remote).expect("starts with what it has");
+    assert!(behind().is_some() && !began.changed);
+    let store = Arc::new(Store::open(&one.path().join("app.db"), 0).expect("store"));
+    let supply = Supply::started(began, &store).expect("started");
+    assert_eq!(packages::running().map(|now| now.packages), Some(1));
+    place.refuse(&[]);
+    published(&remote, work.path(), "v2");
+    supply.turn(&|| {}).expect("it answers again");
+    assert_eq!((behind(), packages::running().map(|now| now.packages)), (None, Some(2)));
+
+    std::fs::remove_dir_all(one.path().join("links")).expect("half of it is gone");
+    place.refuse(&[503; 8]);
+    assert!(first(one.path(), &remote).is_err(), "what is there is not complete");
+    place.refuse(&[503; 8]);
+    let empty = tempfile::tempdir().expect("empty");
+    assert!(first(empty.path(), &Objects::remote(empty.path(), place.remote("app"))).is_err());
+}
+
+#[test]
 fn a_server_whose_packages_do_not_verify_does_not_start() {
     let place = Place::start();
     let (one, work) = (tempfile::tempdir().expect("one"), tempfile::tempdir().expect("work"));

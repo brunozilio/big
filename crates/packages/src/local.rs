@@ -8,6 +8,7 @@ use crate::manifest::{Manifest, Package, digest};
 pub const LINKS: &str = "links";
 const STORE: &str = "sdks";
 const LOCK: &str = ".lock";
+const APPLIED: &str = ".applied.json";
 const STAGED: &str = ".new-";
 const ASIDE: &str = ".before-";
 const ABANDONED: Duration = Duration::from_secs(24 * 60 * 60);
@@ -66,7 +67,7 @@ impl Local {
     }
 
     pub fn apply(&self, manifest: &Manifest, kept: &Kept) -> Result<Vec<String>, String> {
-        if self.stands(manifest) {
+        if self.stands(manifest) && self.applied().as_ref() == Some(manifest) {
             return Ok(Vec::new());
         }
         let _held = self.held()?;
@@ -94,7 +95,22 @@ impl Local {
             self.removed(&name)?;
             changed.push(name);
         }
+        self.note(manifest)?;
         Ok(changed)
+    }
+
+    fn note(&self, manifest: &Manifest) -> Result<(), String> {
+        let path = self.data.join(STORE).join(APPLIED);
+        platform::private_file::replace(&path, manifest.rendered()?.as_bytes()).map_err(failed(&path))
+    }
+
+    fn applied(&self) -> Option<Manifest> {
+        let text = std::fs::read_to_string(self.data.join(STORE).join(APPLIED)).ok()?;
+        Manifest::parsed(&text).ok().filter(|manifest| manifest.version > 0)
+    }
+
+    pub fn complete(&self) -> Option<Manifest> {
+        self.applied().filter(|manifest| self.stands(manifest))
     }
 
     fn stands(&self, manifest: &Manifest) -> bool {
