@@ -223,6 +223,30 @@ async fn the_reconcile_pass_forgets_seen_events_past_the_retention() {
 }
 
 #[tokio::test]
+async fn the_reconcile_pass_forgets_the_messages_past_their_time_and_keeps_the_others() {
+    let h = harness().await;
+    for (id, keep) in [("old", Duration::ZERO), ("recent", Duration::from_secs(60))] {
+        let posting = store::Posting {
+            id,
+            sender: "login",
+            sender_title: "Login",
+            target: "reset",
+            text: "oi",
+            reply_to: None,
+            exposure: "[]",
+            by: None,
+            keep,
+            most: 40,
+        };
+        h.store.post_message(&posting).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(3));
+    h.sync.tick().await.unwrap();
+    assert!(h.store.message("old").unwrap().is_none());
+    assert!(h.store.message("recent").unwrap().is_some());
+}
+
+#[tokio::test]
 async fn seen_events_inside_the_retention_survive_the_reconcile_pass() {
     let h = harness().await;
     h.store.mark_seen(DESK_CONNECTION, "recent").unwrap();

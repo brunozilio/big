@@ -250,6 +250,7 @@ impl Synchronizer {
         let forgotten = crate::stored::stored(&self.store, move |store| {
             store.prune_seen(seen)?;
             store.prune_kept_events(seen)?;
+            store.forget_messages(Duration::ZERO)?;
             store.forget_ended(ended)
         })
         .await?;

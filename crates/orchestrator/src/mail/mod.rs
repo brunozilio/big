@@ -279,7 +279,7 @@ impl Post {
         writer: &Writer,
         target: &WorkItem,
         (id, outgoing): (&str, &Outgoing<'_>),
-        (reads, by): (&[Read], Option<&str>),
+        reads: &[Read],
     ) -> Result<(), String> {
         if target.is_ended() {
             return Err(format!("{} already ended; nobody is there to read it.", title_of(target)));
@@ -295,13 +295,13 @@ impl Post {
             text: outgoing.text,
             reply_to: outgoing.reply_to,
             exposure: &exposure,
-            by,
+            by: None,
             keep: kept_for(),
             most,
         };
         let outcome = self.store.post_message(&posting).map_err(said)?;
         let (from, to) = (writer.address.as_str(), target.id.as_str());
-        tracing::info!(target: "audit", user = %by.unwrap_or(&writer.owner), message = id, from, to, outcome = ?outcome, "message.sent");
+        tracing::info!(target: "audit", user = %writer.owner, message = id, from, to, outcome = ?outcome, "message.sent");
         match outcome {
             Posted::Sent => self.told(id, writer, target, outgoing),
             Posted::TooMany => Err(format!(
@@ -391,7 +391,7 @@ pub(crate) fn called(shared: &Shared, item: &ItemId, call: &Call, key: &Idempote
     let reads = domain::label::reads(&state);
     let sent = post.writer_of(&state, owner).and_then(|writer| {
         let target = post.named(&writer, outgoing.to)?;
-        post.posted(&writer, &target, (&id, &outgoing), (&reads, None))?;
+        post.posted(&writer, &target, (&id, &outgoing), &reads)?;
         Ok(target.id)
     });
     sent.map(|to| json!({ "message": id, "to": to })).map_err(Failure::permanent)
@@ -410,7 +410,7 @@ impl Mail for Post {
         let writer = self.writer(me)?;
         let target = self.named(&writer, outgoing.to)?;
         let id = uuid::Uuid::new_v4().to_string();
-        self.posted(&writer, &target, (&id, outgoing), (&me.reads, None))?;
+        self.posted(&writer, &target, (&id, outgoing), &me.reads)?;
         Ok(title_of(&target))
     }
 

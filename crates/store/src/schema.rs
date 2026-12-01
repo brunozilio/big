@@ -598,9 +598,12 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (owner, id)
     );
 ",
+    "
+    DROP TABLE message_blocks;
+",
 ];
 
-const READABLE_FROM: usize = 41;
+const READABLE_FROM: usize = 42;
 
 pub(crate) const STEPS: database::Steps<'static> = database::Steps { all: MIGRATIONS, readable_from: READABLE_FROM };
 
