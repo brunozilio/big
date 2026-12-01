@@ -53,6 +53,9 @@ struct State {
     captured: HashMap<String, Value>,
     builds: Vec<String>,
     scope: Option<Scope>,
+    screens: Option<screens::Screens>,
+    names: HashMap<String, String>,
+    casting: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +128,7 @@ impl Hub {
     }
 
     fn sees(state: &State, key: &str) -> impl Fn(&Linked) -> bool + use<> {
+        let key = state.names.get(key).map_or(key, String::as_str);
         let wanted = state.scope.as_ref().map(|scope| (scope.0)(key));
         move |linked| match &wanted {
             None => true,
@@ -318,6 +322,51 @@ impl Hub {
         let Some(linked) = state.browsers.iter().find(|linked| linked.info.device_id == device) else { return false };
         let message = json!({ "type": "watch", "flow": flow, "url": url, "listen": port });
         linked.outbox.send(message.to_string()).is_ok()
+    }
+
+    pub fn showing(&self, screens: screens::Screens) {
+        self.state().screens = Some(screens);
+    }
+
+    pub(crate) fn screens(&self) -> Option<screens::Screens> {
+        self.state().screens.clone()
+    }
+
+    pub fn named(&self, key: &str, conversation: Option<&str>) {
+        let mut state = self.state();
+        match conversation {
+            Some(conversation) => state.names.insert(key.to_owned(), conversation.to_owned()),
+            None => state.names.remove(key),
+        };
+    }
+
+    pub(crate) fn conversation(&self, key: &str) -> String {
+        self.state().names.get(key).cloned().unwrap_or_else(|| key.to_owned())
+    }
+
+    pub(crate) fn used_by(&self, key: &str, device: &str) {
+        let Some(screens) = self.screens() else { return };
+        self.state().casting.insert(key.to_owned(), device.to_owned());
+        screens.used(crate::screen::KIND, key, &self.conversation(key), crate::screen::source(self, device));
+    }
+
+    pub(crate) fn casting(&self, key: &str) -> Option<String> {
+        self.state().casting.get(key).cloned()
+    }
+
+    pub(crate) fn may_focus(&self, device: &str, person: &str) -> bool {
+        let state = self.state();
+        state
+            .browsers
+            .iter()
+            .any(|linked| linked.info.device_id == device && linked.owner.as_deref().is_none_or(|owner| owner == person))
+    }
+
+    pub(crate) fn post(&self, device: &str, message: &Value) {
+        let state = self.state();
+        if let Some(linked) = state.browsers.iter().find(|linked| linked.info.device_id == device) {
+            let _ = linked.outbox.send(message.to_string());
+        }
     }
 
     pub fn captured(&self, flow: &str, found: Value) {

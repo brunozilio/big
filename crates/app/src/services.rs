@@ -35,14 +35,27 @@ pub type BrowserAsk = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 
 type BrowserOf = Arc<dyn Fn(&str, Vec<PathBuf>, Option<BrowserAsk>) -> Option<domain::mcp::LocalMcp> + Send + Sync>;
 
+type BrowserNaming = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
+
 #[derive(Clone, Default)]
-pub struct BrowserMcp(Option<BrowserOf>);
+pub struct BrowserMcp(Option<BrowserOf>, Option<BrowserNaming>);
 
 impl BrowserMcp {
     pub fn new(
         server: impl Fn(&str, Vec<PathBuf>, Option<BrowserAsk>) -> Option<domain::mcp::LocalMcp> + Send + Sync + 'static,
     ) -> Self {
-        Self(Some(Arc::new(server)))
+        Self(Some(Arc::new(server)), None)
+    }
+
+    pub fn naming(mut self, naming: impl Fn(&str, Option<&str>) + Send + Sync + 'static) -> Self {
+        self.1 = Some(Arc::new(naming));
+        self
+    }
+
+    pub fn named(&self, key: &str, conversation: Option<&str>) {
+        if let Some(naming) = &self.1 {
+            naming(key, conversation);
+        }
     }
 
     pub fn for_run(

@@ -73,6 +73,7 @@ mod reload;
 mod roles;
 mod routes;
 mod scope;
+mod screens_view;
 mod served;
 mod server;
 mod session_view;

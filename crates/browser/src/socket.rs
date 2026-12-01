@@ -103,6 +103,7 @@ pub(crate) fn receive(hub: &Hub, device: &str, text: &str) {
         }
         "paired" => hub.paired(id, device, message["name"].as_str().unwrap_or_default()),
         "rename" => hub.rename(device, message["name"].as_str().unwrap_or_default()),
+        "screen" => crate::screen::received(hub, device, &message),
         "captured" => {
             if let Some(flow) = message["flow"].as_str() {
                 hub.captured(

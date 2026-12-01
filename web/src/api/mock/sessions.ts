@@ -82,7 +82,7 @@ function workSession(it: SimItem): Session {
   developEvents(it, ev, iso)
   const running = !it.done && !it.bounce && (it.states.plan === 'running' || it.states.develop === 'running')
   const waiting = it.states.plan === 'waiting' || isPaused(it)
-  return { id: `s-${it.id}`, title: `${it.key} · ${it.title}`, status: running ? 'running' : waiting ? 'waiting' : 'idle', mode: it.states.plan === 'running' || it.states.plan === 'waiting' ? 'plan' : 'auto', model: it.model, agents: AGENTS, events: ev, suggestion: !running && !waiting && it.states.develop === 'passed' ? say('explainChange', { file: fileOf(it) }) : null }
+  return { id: `s-${it.id}`, title: `${it.key} · ${it.title}`, status: running ? 'running' : waiting ? 'waiting' : 'idle', mode: it.states.plan === 'running' || it.states.plan === 'waiting' ? 'plan' : 'auto', model: it.model, agents: AGENTS, events: ev, screens: running || isPaused(it) ? [{ id: 'browser-1', kind: 'browser' }] : [], suggestion: !running && !waiting && it.states.develop === 'passed' ? say('explainChange', { file: fileOf(it) }) : null }
 }
 
 function reviewSession(it: SimItem): Session {

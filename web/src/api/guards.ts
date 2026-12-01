@@ -1,4 +1,4 @@
-import { BOARD_GROUPS, STEP_STATES, type Application, type BindingChoice, type Block, type BlockType, type Item, type LiveEvent, type McpTool, type Session, type SessionEvent, type StepView } from './contract'
+import { BOARD_GROUPS, STEP_STATES, type Application, type BindingChoice, type Block, type BlockType, type Item, type LiveEvent, type LiveScreen, type ScreenEvent, type McpTool, type Session, type SessionEvent, type StepView } from './contract'
 
 type Shape = Record<string, unknown>
 
@@ -89,6 +89,16 @@ export function isSession(v: unknown): v is Session {
   return obj(v) && str(v.id) && str(v.title) && str(v.status) && str(v.mode) && str(v.model) && Array.isArray(v.agents) && arr(v.events, isSessionEvent) && strOrNull(v.suggestion)
 }
 
+const isLiveScreen = (v: unknown): v is LiveScreen => obj(v) && str(v.id) && str(v.kind)
+
+const isFrame = (v: unknown) => obj(v) && str(v.data) && /^[A-Za-z0-9+/=]*$/.test(v.data) && str(v.mime) && /^image\/[a-z+]+$/.test(v.mime) && num(v.width) && num(v.height)
+
+const isPointer = (v: unknown) => obj(v) && num(v.x) && num(v.y) && num(v.count)
+
+export function isScreenEvent(v: unknown): v is ScreenEvent {
+  return obj(v) && (v.frame === undefined || isFrame(v.frame)) && (v.title === undefined || str(v.title)) && (v.place === undefined || str(v.place)) && (v.pointer === undefined || v.pointer === null || isPointer(v.pointer)) && (v.ended === undefined || bool(v.ended))
+}
+
 export function isLiveEvent(v: unknown): v is LiveEvent {
   if (!obj(v) || !str(v.type)) return false
   switch (v.type) {
@@ -104,6 +114,10 @@ export function isLiveEvent(v: unknown): v is LiveEvent {
       return str(v.session) && str(v.status)
     case 'session.suggestion':
       return str(v.session) && (v.suggestion === null || str(v.suggestion))
+    case 'session.work':
+      return str(v.session) && obj(v.work) && Array.isArray(v.work.background) && Array.isArray(v.work.tasks)
+    case 'session.screens':
+      return str(v.session) && arr(v.screens, isLiveScreen)
     case 'branding':
       return obj(v.branding) && str(v.branding.name) && (v.branding.language === undefined || ['en', 'es', 'pt-BR'].includes(String(v.branding.language)))
     case 'connections':

@@ -19,6 +19,7 @@ pub(crate) struct Ending {
     outcome: Mutex<RunOutcome>,
     exported: Option<Watch>,
     learning: Option<crate::features::memory::lesson::Learning>,
+    naming: Option<crate::features::browser::Naming>,
 }
 
 impl Ending {
@@ -29,6 +30,9 @@ impl Ending {
         self.outcome.locked().observe(event);
         if let Some(learning) = &self.learning {
             learning.observe(event);
+        }
+        if let Some(naming) = &self.naming {
+            naming.observe(event);
         }
         if !event.is_terminal() {
             return Vec::new();
@@ -82,6 +86,7 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
         .as_ref()
         .map(|exporter| exporter.watch(&request.session.cwd, request.session.resume.as_ref()));
     let learning = crate::features::memory::lesson::Learning::of(services, &request);
-    let ending = Ending { finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, learning };
+    let naming = crate::features::browser::Naming::of(services, run, &request);
+    let ending = Ending { finishes: Mutex::new(finishes), outcome: Mutex::default(), exported, learning, naming };
     Prepared { request, ending }
 }

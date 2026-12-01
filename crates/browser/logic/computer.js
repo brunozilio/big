@@ -27,7 +27,7 @@ async function capture(tab) {
   return createImageBitmap(new Blob([fromBase64(data)], { type: "image/png" }));
 }
 
-async function encode(bitmap, crop, width, height, type = "image/jpeg") {
+export async function encode(bitmap, crop, width, height, type = "image/jpeg") {
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
   const context = canvas.getContext("2d");
   context.imageSmoothingQuality = "high";

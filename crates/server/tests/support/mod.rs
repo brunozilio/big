@@ -636,6 +636,7 @@ impl World {
             engine: Some(keyed),
             data,
             browser: browser::Hub::new(),
+            screens: screens::Screens::new(),
             objects,
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);

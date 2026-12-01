@@ -11,6 +11,7 @@ import { mockEvents } from './events'
 import { say } from './say'
 import { mockSettings } from './settings'
 import { mockUsage } from './usage'
+import { mockScreen } from './screens'
 import { itemOfSession, sessionById } from './sessions'
 import {
   approveDeploy, approvePlan, archiveItem, cancelItem, chat, connect, createItem, disconnect, isStepId, mergePr, onChange, rejectDeploy, rerunFrom, reset, resolvePause, revisePlan, store, submitReview, tick,
@@ -151,6 +152,7 @@ export function mockApi(options: MockOptions = {}): Api {
       if (sessionStatus.get(id) !== s.status) {
         sessionStatus.set(id, s.status)
         publish({ type: 'session.status', session: id, status: s.status })
+        publish({ type: 'session.screens', session: id, screens: s.screens ?? [] })
       }
     }
   }
@@ -394,6 +396,8 @@ export function mockApi(options: MockOptions = {}): Api {
       return answer
     },
     upload: (file) => wait(() => ({ id: `a-${Date.now()}`, name: file.name, size: file.size })),
+    watchScreen: (_session, _screen, onEvent) => mockScreen(onEvent, tickMs),
+    focusScreen: () => wait(() => undefined),
     live: (onEvent, onState) => {
       listeners.add(onEvent)
       setTimeout(() => onState(true), 0)

@@ -42,7 +42,7 @@ pub fn install(hub: &browser::Hub, data: &Path, port: u16) {
 }
 
 pub fn for_runs(hub: &browser::Hub, data: &Path, objects: &objects::Objects, store: Arc<Store>) -> app::BrowserMcp {
-    let hub = hub.clone();
+    let (hub, named) = (hub.clone(), hub.clone());
     let settings = browser::Settings::configured(data, objects.clone());
     let shared = settings.shared();
     app::BrowserMcp::new(move |session, mut roots, ask| {
@@ -50,8 +50,9 @@ pub fn for_runs(hub: &browser::Hub, data: &Path, objects: &objects::Objects, sto
             return None;
         }
         roots.extend(shared.iter().cloned());
-        Some(browser::Session::new(hub.clone(), session, settings.clone(), roots).asking(ask).local())
+        Some(browser::Session::new(hub.clone(), session, settings.clone(), roots).asking(ask).shown().local())
     })
+    .naming(move |key, conversation| named.named(key, conversation))
 }
 
 pub async fn connect(State(ctx): State<Ctx>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {

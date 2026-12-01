@@ -7,6 +7,7 @@ import { intercept } from "./intercept.js";
 import { readConsole, readNetwork } from "./logs.js";
 import { candidates, formInput, javascript, pageText, putFiles, readPage } from "./page.js";
 import { ToolError, blobToBase64, clip, fail, fromBase64, ok, refuse, sleep } from "./results.js";
+import * as screen from "./screen.js";
 import { ensure } from "./sites.js";
 import * as shortcuts from "./shortcuts.js";
 import { context, create, groupOf, listing, loaded, newTab, owned, tabsOf } from "./tabs.js";
@@ -115,6 +116,7 @@ async function computerTool({ session, input, sites }) {
   const tab = await onPage(session, input, sites);
   const done = await computer(tab, input);
   const action = ["screenshot", "zoom", "wait"].includes(input.action) ? null : { ...described(input), point: done.point, from: done.from, to: done.to };
+  if (action?.point) await screen.pointed(session, tab.id, done.point, done.view);
   if (input.action !== "zoom" && input.action !== "wait") await captureFrame(await chrome.tabs.get(tab.id), done.view || (await viewport(tab.id).catch(() => null)), action);
   return withContext(session, done.result, tab.id, false);
 }
@@ -293,18 +295,22 @@ const TOOLS = {
   file_upload: fileUploadTool,
   shortcuts_list: shortcutsList,
   shortcuts_execute: shortcutsExecute,
+  screen_focus: ({ session }) => screen.focus(session),
 };
 
 async function call(message) {
   const run = TOOLS[message.tool];
   if (!run) return fail(`This browser extension does not know the tool "${message.tool}". Update the extension.`);
   const session = String(message.session || "default");
+  const focusing = message.tool === "screen_focus";
   let result;
   try {
+    if (!focusing) screen.used(session, message.input?.tabId);
     result = await run({ session, input: message.input || {}, standalone: message.standalone !== false, sites: message.sites || [] });
   } catch (error) {
     result = fail(error instanceof ToolError ? error.message : `${message.tool} failed: ${error?.message || error}`);
   }
+  if (!focusing) screen.used(session, message.input?.tabId);
   result.tabs = (await tabsOf(await groupOf(session)).catch(() => [])).map((tab) => ({ id: tab.id, url: tab.url || "" }));
   return result;
 }
@@ -327,10 +333,11 @@ function pairEnded(id) {
 }
 
 listen();
+screen.listen();
 
 export const handlers = {
   call,
   pair,
   pairEnded,
-  watch: (message) => watch(message, { send: host.send, homes: host.homes(), ask: host.loopback }).catch(() => {}),
+  watch: (message) => message.screen ? screen.asked(message) : watch(message, { send: host.send, homes: host.homes(), ask: host.loopback }).catch(() => {}),
 };
