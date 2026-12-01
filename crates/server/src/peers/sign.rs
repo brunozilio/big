@@ -46,10 +46,6 @@ pub fn person_in(headers: &HeaderMap) -> Option<Principal> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(text).ok()?).ok()
 }
 
-fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
-
 fn signature(key: &[u8], named: [&str; 6], (method, path): (&Method, &str)) -> String {
     let [from, to, at, nonce, person, digest] = named;
     let text = [from, to, at, nonce, person, digest, method.as_str(), path].join("\n");
@@ -58,11 +54,11 @@ fn signature(key: &[u8], named: [&str; 6], (method, path): (&Method, &str)) -> S
 
 pub fn signed(
     key: &[u8],
-    (from, to): (&str, &str),
+    (from, to, at): (&str, &str, i64),
     person: Option<&Principal>,
     sent: &Sent<'_>,
 ) -> Result<HeaderMap, String> {
-    let (at, nonce) = (now_ms().to_string(), URL_SAFE_NO_PAD.encode(random(NONCE_BYTES)?));
+    let (at, nonce) = (at.to_string(), URL_SAFE_NO_PAD.encode(random(NONCE_BYTES)?));
     let person = person_text(person);
     let digest = hex(&sha256(sent.body));
     let signature = signature(key, [from, to, &at, &nonce, &person, &digest], (sent.method, sent.path));
@@ -85,7 +81,7 @@ pub fn holds(digest: &str, body: &[u8]) -> bool {
 
 pub fn verified(
     key: &[u8],
-    me: &str,
+    (me, now): (&str, i64),
     nonces: &Nonces,
     headers: &HeaderMap,
     asked: (&Method, &str),
@@ -104,7 +100,7 @@ pub fn verified(
         return Err("it was meant for another server");
     }
     let at: i64 = at.parse().map_err(|_| "the time is not a number")?;
-    if now_ms().abs_diff(at) > u64::try_from(STANDS_FOR.as_millis()).unwrap_or(0) {
+    if now.abs_diff(at) > u64::try_from(STANDS_FOR.as_millis()).unwrap_or(0) {
         return Err("it is too old");
     }
     if nonces.fresh(nonce) { Ok(digest.to_owned()) } else { Err("it was already used") }
@@ -115,6 +111,7 @@ mod tests {
     use super::*;
 
     const KEY: &[u8] = b"k";
+    const NOW: i64 = 1_800_000_000_000;
 
     fn sent<'a>(path: &'a str, body: &'a [u8]) -> Sent<'a> {
         Sent { method: &Method::POST, path, body }
@@ -125,11 +122,11 @@ mod tests {
     }
 
     fn headers(to: &str) -> HeaderMap {
-        signed(KEY, ("a", to), Some(&ana()), &sent("/api/x?y=1", b"body")).expect("signed")
+        signed(KEY, ("a", to, NOW), Some(&ana()), &sent("/api/x?y=1", b"body")).expect("signed")
     }
 
     fn checked(nonces: &Nonces, me: &str, headers: &HeaderMap, sent: &Sent<'_>) -> Result<(), &'static str> {
-        let digest = verified(KEY, me, nonces, headers, (sent.method, sent.path))?;
+        let digest = verified(KEY, (me, NOW), nonces, headers, (sent.method, sent.path))?;
         if holds(&digest, sent.body) { Ok(()) } else { Err("the body") }
     }
 
@@ -158,14 +155,14 @@ mod tests {
         let mut twice = given.clone();
         twice.append(HeaderName::from_static(PERSON), HeaderValue::from_static("e30"));
         assert!(refused(&twice, sent("/api/x?y=1", b"body")));
-        let forged = signed(b"other", ("a", "b"), None, &sent("/api/x?y=1", b"body")).expect("signed");
+        let forged = signed(b"other", ("a", "b", NOW), None, &sent("/api/x?y=1", b"body")).expect("signed");
         assert!(refused(&forged, sent("/api/x?y=1", b"body")));
         assert!(refused(&HeaderMap::new(), sent("/api/x?y=1", b"body")));
     }
 
     #[test]
     fn what_was_signed_too_long_ago_is_refused() {
-        let at = (now_ms() - 61_000).to_string();
+        let at = (NOW - 61_000).to_string();
         let digest = hex(&sha256(b""));
         let signature = signature(KEY, ["a", "b", &at, "n", "", &digest], (&Method::POST, "/p"));
         let mut headers = HeaderMap::new();

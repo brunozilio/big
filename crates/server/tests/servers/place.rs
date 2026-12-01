@@ -152,6 +152,7 @@ async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) 
     let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
         .with_objects(objects.clone())
         .with_resources(resources)
+        .with_mail(orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors)))
         .without_sync();
     config.repo = Some(repo);
     let handle = Orchestrator::start(config).expect("start");

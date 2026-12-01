@@ -847,6 +847,7 @@ export interface Application {
   bindings?: Bindings
   repositories: ApplicationRepository[]
   env?: Record<string, string>
+  revision?: string
 }
 
 export type ApplicationDraft = Omit<Application, 'id'> & { id?: string }

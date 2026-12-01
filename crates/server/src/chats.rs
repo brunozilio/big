@@ -23,8 +23,6 @@ struct Going {
 
 struct Held {
     client: Client,
-    model: app::Model,
-    effort: Option<app::Effort>,
     used: Instant,
 }
 
@@ -131,14 +129,9 @@ impl Chats {
             Some(held) => held.client.clone(),
             None => base.sibling().map_err(ApiError::failed)?,
         };
-        let (model, effort) = (message.model.clone(), message.effort);
-        let held = Held { client: client.clone(), model, effort, used: Instant::now() };
+        let held = Held { client: client.clone(), used: Instant::now() };
         all.insert(message.session.to_owned(), held);
         Ok(client)
-    }
-
-    pub fn last_used(&self, session: &str) -> Option<(app::Model, Option<app::Effort>)> {
-        self.all_held().get(session).map(|held| (held.model.clone(), held.effort))
     }
 
     pub fn release_idle(&self) {
@@ -152,6 +145,15 @@ impl Chats {
             kept
         });
         drop(released);
+    }
+
+    pub fn release_rested(&self) {
+        let running: Vec<String> = self.locked().keys().cloned().collect();
+        let mut all = self.all_held();
+        let rested: Vec<Held> =
+            all.extract_if(|session, _| !running.contains(session)).map(|(_, held)| held).collect();
+        drop(all);
+        drop(rested);
     }
 
     pub fn running(&self, session: &str) -> bool {

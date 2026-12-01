@@ -12,6 +12,7 @@ pub mod testing;
 mod tick;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -24,14 +25,15 @@ use crate::error::{ApiError, said};
 
 pub use inside::{BROWSER, FLOW, RUN, VIEW, routes};
 pub use places::At;
-pub use route::{DISCOVERY, Forwarded, PREFIX, received, routed};
-pub use tick::run;
+pub use route::{DISCOVERY, Forwarded, LEAVES, PREFIX, received, routed};
+pub use tick::{rested, run};
 
 const SERVER: &str = "server";
 const SECRET: &str = "servers";
 const KEY: &str = "key";
 const KEY_BYTES: usize = 32;
 const CONNECT_WITHIN: Duration = Duration::from_secs(3);
+const KEPT_ALIVE: Duration = Duration::from_secs(15);
 const ASKED_AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
@@ -41,7 +43,10 @@ pub struct Together {
     pub id: String,
     pub store: Arc<Store>,
     secrets: Arc<dyn app::SecretStore>,
-    key: Option<Vec<u8>>,
+    key: Mutex<Option<Vec<u8>>>,
+    skew: AtomicI64,
+    leaving: AtomicBool,
+    bounds: proxy::Bounds,
     address: Option<String>,
     http: reqwest::Client,
     runtime: tokio::runtime::Handle,
@@ -171,12 +176,13 @@ impl Peers {
         let Some(server) = services.server().filter(|_| store.database().shared()) else { return Ok(Peers::alone()) };
         let key = shared_key(services.secrets.as_ref())
             .inspect_err(|error| {
-                tracing::warn!(%error, "the servers have no shared secret; this one does not pass requests to the others");
+                tracing::warn!(%error, "the secret the servers share could not be read; it is asked for again");
             })
             .ok();
         let http = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(CONNECT_WITHIN)
+            .tcp_keepalive(KEPT_ALIVE)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
@@ -184,8 +190,11 @@ impl Peers {
             id: server.to_owned(),
             store: Arc::clone(store),
             secrets: Arc::clone(&services.secrets),
-            address: address.filter(|_| key.is_some()),
-            key,
+            address,
+            key: Mutex::new(key),
+            skew: AtomicI64::new(0),
+            leaving: AtomicBool::new(false),
+            bounds: proxy::Bounds::configured(),
             http,
             runtime: tokio::runtime::Handle::current(),
             nonces: sign::Nonces::default(),
@@ -224,9 +233,54 @@ impl Peers {
 
 impl Together {
     fn announce(&self) -> Result<(), String> {
-        let body = json!({ "address": self.address, "node": self.store.node() }).to_string();
+        self.measured()?;
+        let address = self.address.as_ref().filter(|_| locked(&self.key).is_some());
+        let leaving = self.leaving.load(Ordering::SeqCst);
+        let body = json!({ "address": address, "node": self.store.node(), "leaving": leaving }).to_string();
         let row = ServerRow { id: self.id.clone(), holder: self.id.clone(), body };
         self.store.put_server_row(SERVER, &row, self.timing.lease_ms()).map_err(|error| error.to_string())
+    }
+
+    fn measured(&self) -> Result<(), String> {
+        let before = crate::marks::now_ms();
+        let there = self.store.clock().map_err(|error| error.to_string())?;
+        let here = before.midpoint(crate::marks::now_ms());
+        self.skew.store(there - here, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn clock(&self) -> i64 {
+        crate::marks::now_ms() + self.skew.load(Ordering::Relaxed)
+    }
+
+    fn key(&self) -> Option<Vec<u8>> {
+        locked(&self.key).clone()
+    }
+
+    fn keyed(&self) {
+        if locked(&self.key).is_some() {
+            return;
+        }
+        match shared_key(self.secrets.as_ref()) {
+            Ok(key) => *locked(&self.key) = Some(key),
+            Err(error) => tracing::warn!(%error, "the secret the servers share could not be read; it is asked for again"),
+        }
+    }
+
+    pub fn leaving(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
+        if let Err(error) = self.announce() {
+            tracing::warn!(error, "the other servers were not told that this one leaves");
+        }
+    }
+
+    fn standing_in(&self) -> Option<String> {
+        let rows = self.store.server_rows(SERVER).ok()?;
+        let takes = |row: &ServerRow| {
+            let body: Value = serde_json::from_str(&row.body).unwrap_or_default();
+            row.id != self.id && body["address"].is_string() && body["leaving"] != true
+        };
+        rows.into_iter().find(takes).map(|row| row.id)
     }
 
     fn leave(&self) {
@@ -270,8 +324,8 @@ impl Together {
     }
 
     fn headers(&self, to: &str, person: Option<&Principal>, sent: &sign::Sent<'_>) -> Result<HeaderMap, Away> {
-        let key = self.key.as_deref().ok_or(Away::NoAddress)?;
-        sign::signed(key, (&self.id, to), person, sent).map_err(Away::Broken)
+        let key = self.key().ok_or(Away::NoAddress)?;
+        sign::signed(&key, (&self.id, to, self.clock()), person, sent).map_err(Away::Broken)
     }
 
     fn posted(&self, to: &str, path: &str, body: &Value) -> Result<reqwest::RequestBuilder, Away> {
@@ -284,7 +338,7 @@ impl Together {
     }
 
     pub async fn streamed(&self, to: &str, path: &str, body: &Value) -> Result<reqwest::Response, Away> {
-        let answer = self.posted(to, path, body)?.send().await.map_err(away)?;
+        let answer = self.bounds.answered(self.posted(to, path, body)?).await?;
         let status = answer.status();
         if status.is_success() { Ok(answer) } else { Err(Away::Broken(status.to_string())) }
     }

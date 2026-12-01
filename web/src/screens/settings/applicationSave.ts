@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '@/api'
 import type { Application, ApplicationDraft } from '@/api/contract'
+import { ApiError } from '@/api/http'
 import { getState, setApplications } from '@/api/store'
 
 const PENDING = 'pending:'
@@ -31,7 +32,13 @@ export function isUnsaved(id: string): boolean {
 }
 
 function sent(draft: ApplicationDraft, original: Application | null): Promise<Application> {
-  return original ? api().saveApplication({ ...draft, id: original.id }) : api().createApplication(draft)
+  return original ? api().saveApplication({ ...draft, id: original.id, revision: original.revision }) : api().createApplication(draft)
+}
+
+async function refreshed(error: unknown) {
+  if (!(error instanceof ApiError) || error.code !== 'overtaken') return
+  const now = await api().applications().catch(() => null)
+  if (now) setApplications(() => now)
 }
 
 function placed(list: Application[], saved: Application): Application[] {
@@ -42,6 +49,9 @@ export function saveApplication(draft: ApplicationDraft, original: Application |
   return sent(draft, original).then((saved) => {
     setApplications((list) => placed(list, saved))
     return saved
+  }, async (e: unknown) => {
+    await refreshed(e)
+    throw e
   })
 }
 
@@ -56,8 +66,9 @@ export function saveOptimistically(draft: ApplicationDraft, original: Applicatio
       setApplications((list) => placed(list.filter((x) => x.id !== id || x.id === saved.id), saved))
       return saved
     })
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
       setApplications((list) => (original ? list.map((x) => (x.id === id ? original : x)) : list.filter((x) => x.id !== id)))
+      await refreshed(e)
       throw e
     })
     .finally(() => mark(id, false))

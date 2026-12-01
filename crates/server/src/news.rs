@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use store::ServerRow;
 use tokio::sync::mpsc;
 
-use crate::peers::Together;
 use crate::state::{Ctx, Shared, held};
 
 pub const CHANNEL: &str = "live";
 const OPENED: &str = "opened";
 const OPENED_MS: i64 = 1_800_000;
 const GATHERED: Duration = Duration::from_millis(300);
+const SAID_AGAIN: Duration = Duration::from_secs(3);
+const MOST_UNSAID: usize = 500;
 const MOST_TEXT: usize = 7_000;
 const MOST_OPENED: usize = 5_000;
 
@@ -26,6 +27,7 @@ pub struct News {
     waiting: tokio::sync::Notify,
     listener: OnceLock<Listener>,
     connected: AtomicBool,
+    unsaid: Mutex<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,7 +45,42 @@ fn said(shared: &Shared, news: &Value) {
     let text = format!("{} {news}", together.id);
     let told = together.store.database().transact(|conn| tell(conn, CHANNEL, &text));
     if let Err(error) = told {
-        tracing::warn!(%error, "the other servers were not told of a change");
+        tracing::warn!(%error, "the other servers were not told of a change; it is said again");
+        shared.news.unsaid(&together.id, text);
+    }
+}
+
+impl News {
+    fn unsaid(&self, from: &str, text: String) {
+        let mut waiting = held(&self.unsaid);
+        waiting.insert(text);
+        if waiting.len() > MOST_UNSAID {
+            *waiting = BTreeSet::from([format!("{from} {}", json!({ "again": true }))]);
+        }
+    }
+
+    fn reads_again(&self, watched: bool) -> bool {
+        self.connected.swap(true, Ordering::SeqCst) || watched
+    }
+}
+
+fn say_again(shared: &Shared) {
+    let Some(together) = shared.backend.peers.together() else { return };
+    let waiting = std::mem::take(&mut *held(&shared.news.unsaid));
+    let told = together.store.database().transact(|conn| waiting.iter().try_for_each(|text| tell(conn, CHANNEL, text)));
+    if let Err(error) = told {
+        tracing::debug!(%error, "the other servers are still not told of what changed");
+        waiting.into_iter().for_each(|text| shared.news.unsaid(&together.id, text));
+    }
+}
+
+async fn say_again_loop(ctx: Ctx) {
+    loop {
+        tokio::time::sleep(SAID_AGAIN).await;
+        if !held(&ctx.news.unsaid).is_empty() {
+            let shared = Arc::clone(&ctx);
+            let _ = tokio::task::spawn_blocking(move || say_again(&shared)).await;
+        }
     }
 }
 
@@ -110,12 +147,15 @@ fn caught_up(shared: &Shared, rows: store::Result<Vec<ServerRow>>, wanted: impl 
     }
 }
 
-fn read(together: &Together, text: &str) -> Vec<New> {
-    let Some((_, told)) = text.split_once(' ').filter(|(from, _)| *from != together.id) else { return Vec::new() };
+fn read(id: &str, text: &str) -> Vec<New> {
+    let Some((_, told)) = text.split_once(' ').filter(|(from, _)| *from != id) else { return Vec::new() };
     let told: Value = serde_json::from_str(told).unwrap_or_default();
     let text = |name: &str| told[name].as_str().map(str::to_owned);
     if let Some(listed) = told["sessions"].as_array() {
         return listed.iter().filter_map(Value::as_str).map(|session| New::Session(session.to_owned())).collect();
+    }
+    if told["again"] == true {
+        return vec![New::Again];
     }
     let opened = text("opened").zip(text("person")).map(|(session, person)| New::Opened { session, person });
     let connections = (told["connections"] == true).then_some(New::Connections);
@@ -126,7 +166,7 @@ fn read(together: &Together, text: &str) -> Vec<New> {
 fn happened(shared: &Shared, new: New) {
     match new {
         New::Again => {
-            if shared.news.connected.swap(true, Ordering::SeqCst) {
+            if shared.news.reads_again(shared.live.watched()) {
                 shared.live.resync();
             }
             let Some(together) = shared.backend.peers.together() else { return };
@@ -212,7 +252,7 @@ pub fn install(ctx: &Ctx) {
         Arc::new(move |told| {
             let news = match told {
                 Heard::Again => vec![New::Again],
-                Heard::Told(text) => read(&reading, &text),
+                Heard::Told(text) => read(&reading.id, &text),
             };
             for new in news {
                 let _ = sender.send(new);
@@ -226,6 +266,7 @@ pub fn install(ctx: &Ctx) {
     }
     tokio::spawn(hear(Arc::clone(ctx), heard));
     tokio::spawn(say_sessions(Arc::clone(ctx)));
+    tokio::spawn(say_again_loop(Arc::clone(ctx)));
 }
 
 #[cfg(test)]
@@ -239,5 +280,29 @@ mod tests {
         assert!(pieces.iter().all(|piece| json!({ "sessions": piece }).to_string().len() < 7_800));
         assert_eq!(pieces.into_iter().flatten().collect::<BTreeSet<_>>(), all);
         assert!(told_in_pieces(BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn pages_that_came_before_this_server_heard_the_others_read_everything_again() {
+        assert!(News::default().reads_again(true));
+        let news = News::default();
+        assert!(!news.reads_again(false), "nobody was here to miss anything");
+        assert!(news.reads_again(false), "a page that comes back may have missed what was told meanwhile");
+    }
+
+    #[test]
+    fn what_could_not_be_told_is_kept_once_and_too_much_of_it_becomes_one_word() {
+        let news = News::default();
+        for n in 0..3 {
+            news.unsaid("one", format!("one {}", json!({ "item": n.to_string() })));
+            news.unsaid("one", format!("one {}", json!({ "item": n.to_string() })));
+        }
+        assert_eq!(held(&news.unsaid).len(), 3);
+        for n in 0..=MOST_UNSAID {
+            news.unsaid("one", format!("one {}", json!({ "item": n.to_string() })));
+        }
+        let waiting: Vec<String> = held(&news.unsaid).iter().cloned().collect();
+        assert!(waiting.len() < MOST_UNSAID);
+        assert!(waiting.iter().any(|text| read("two", text) == [New::Again]), "{waiting:?}");
     }
 }

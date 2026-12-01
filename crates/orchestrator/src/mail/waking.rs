@@ -79,6 +79,12 @@ impl Post {
         self.store.may_wake(address, fewest(wakes(), [declared])).unwrap_or(false)
     }
 
+    pub fn not_woken(&self, address: &str) {
+        if let Err(error) = self.store.not_woken(address) {
+            tracing::warn!(%error, "a wake that did not begin still counts against the limit of its task");
+        }
+    }
+
     pub fn to_wake(&self) -> Vec<Waking> {
         let Ok(awaited) = self.store.awaited_messages() else { return Vec::new() };
         awaited.into_iter().filter_map(|address| self.waking(address)).collect()

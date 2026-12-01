@@ -16,6 +16,7 @@ fn steady(listed: &Value) -> Value {
     let mut kept = listed.clone();
     for (at, application) in kept.as_array_mut().into_iter().flatten().enumerate() {
         application["id"] = json!(format!("app-{at}"));
+        application["revision"] = json!(format!("revision-{at}"));
         for (place, repository) in application["repositories"].as_array_mut().into_iter().flatten().enumerate() {
             repository["id"] = json!(format!("repo-{at}-{place}"));
             let name =
@@ -68,6 +69,12 @@ async fn applications_are_created_changed_checked_and_removed() {
     let (status, saved) = world.send(Method::PUT, &format!("/api/applications/{id}"), Some(changed)).await;
     assert_eq!((status, saved["name"].as_str()), (StatusCode::OK, Some("Loja nova")));
     assert_eq!(saved["repositories"][0]["id"], made["repositories"][0]["id"]);
+    let mut late = made.clone();
+    late["name"] = json!("Atrasada");
+    let (status, told) = world.send(Method::PUT, &format!("/api/applications/{id}"), Some(late)).await;
+    assert_eq!((status, &told["error"]["code"]), (StatusCode::CONFLICT, &json!("overtaken")));
+    assert_eq!(world.get("/api/applications").await[0]["name"], "Loja nova");
+    assert_eq!(world.get("/api/applications").await[0]["revision"], saved["revision"]);
     let listed = world.get("/api/applications").await;
     assert_eq!(listed.as_array().map(Vec::len), Some(1), "only what was made, nothing seeded");
     fixture("applications", &steady(&listed));

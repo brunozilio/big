@@ -55,6 +55,22 @@ afterEach(() => {
   setApi(null)
 })
 
+describe('alteração por cima de outra', () => {
+  test('salvar a partir de uma versão antiga avisa, não apaga a mudança do outro e mostra como está agora', async () => {
+    const base = await started()
+    const [seen] = await base.applications()
+    await base.saveApplication({ ...seen, name: 'Mudado por outra pessoa' })
+    await expect(base.saveApplication({ ...seen, name: 'Atrasado' })).rejects.toMatchObject({ status: 409, code: 'overtaken' })
+    const view = listed()
+    fireEvent.click(view.getByRole('button', { name: 'Editar Checkout' }))
+    fireEvent.change(await view.findByLabelText('Nome'), { target: { value: 'Atrasado' } })
+    fireEvent.click(view.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(view.getAllByText(/Outra pessoa mudou isto/).length).toBeGreaterThan(0))
+    expect((await base.applications())[0].name).toBe('Mudado por outra pessoa')
+    await waitFor(() => expect(getState().applications?.[0].name).toBe('Mudado por outra pessoa'))
+  })
+})
+
 describe('diálogo de pasta', () => {
   test('começa no início, entra nas pastas, mostra os repositórios e devolve a escolhida', async () => {
     setApi(fresh())

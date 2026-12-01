@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
 use database::{Claim, Conn, Row, args};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::log::now;
 use crate::{Error, Result, Store};
@@ -57,6 +60,8 @@ pub struct KeptWork {
     pub lost: Option<LostWork>,
     pub offered: Option<Offer>,
     pub accepted: Option<Way>,
+    #[serde(flatten)]
+    pub newer: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -195,6 +200,7 @@ impl Store {
                 repository: known.work.repository,
                 lost: known.work.lost,
                 open: known.work.open,
+                newer: known.work.newer,
                 saved_at: Some(now()),
                 ..work.clone()
             };
@@ -407,6 +413,22 @@ mod tests {
         assert!(!store.forget_work_place(&opened).expect("older"));
         let known = store.work_place("p").expect("read").expect("known");
         assert!(store.forget_work_place(&known).expect("forgotten"));
+    }
+
+    #[test]
+    fn what_a_newer_server_wrote_of_a_place_outlives_the_writes_of_this_one() {
+        let store = Store::in_memory(0).expect("store");
+        let claim = store.take_claim("place/p", "one", 60_000).expect("claim").expect("taken");
+        let opened = store.open_work_place(&claim, &opening("p")).expect("opened");
+        let set = "UPDATE work_places SET data = ?1";
+        let newer = serde_json::json!({ "object": "k0", "brand_new": { "kept": true } }).to_string();
+        store.write(|conn| Ok(conn.execute(set, args![newer]).map(drop)?)).expect("newer");
+        store.ask_reset("p", "c1").expect("asked");
+        let kept = store.keep_work(&claim, &opened, &KeptWork::default()).expect("kept").expect("stands");
+        let again = store.open_work_place(&claim, &opening("p")).expect("opened");
+        for work in [kept.work, again.work] {
+            assert_eq!(work.newer.get("brand_new"), Some(&serde_json::json!({ "kept": true })));
+        }
     }
 
     #[test]

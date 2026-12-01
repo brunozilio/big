@@ -1,8 +1,7 @@
 use std::time::Duration;
 
-use database::{Conn, Row, args};
+use database::{Conn, Row, args, now_ms};
 
-use crate::log::now;
 use crate::schema::next_seq;
 use crate::{Result, Store};
 
@@ -72,8 +71,12 @@ fn pair<'a>(one: &'a str, other: &'a str) -> (&'a str, &'a str) {
     if one <= other { (one, other) } else { (other, one) }
 }
 
-fn after(span: Duration) -> i64 {
-    now().saturating_add(i64::try_from(span.as_millis()).unwrap_or(i64::MAX))
+fn span(span: Duration) -> i64 {
+    i64::try_from(span.as_millis()).unwrap_or(i64::MAX)
+}
+
+fn after(now: i64, kept: Duration) -> i64 {
+    now.saturating_add(span(kept))
 }
 
 fn locked(conn: &mut dyn Conn, address: &str) -> Result<i64> {
@@ -109,11 +112,12 @@ fn refused(conn: &mut dyn Conn, asked: &Posting<'_>) -> Result<Option<Posted>> {
     if asked.by.is_some() {
         return Ok(None);
     }
+    let since = now_ms(conn)?.saturating_sub(DAY);
     let sent: i64 = conn
         .one(
             "SELECT COUNT(*) FROM messages WHERE ((sender = ?1 AND target = ?2) OR (sender = ?2 AND target = ?1))
              AND seq > ?3 AND at > ?4 AND person IS NULL",
-            args![one, other, heard, now().saturating_sub(DAY)],
+            args![one, other, heard, since],
         )?
         .unwrap_or(0);
     let most = i64::try_from(asked.most).unwrap_or(i64::MAX);
@@ -132,6 +136,7 @@ impl Store {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '{DELIVERED}', ?9, ?10, ?1, ?11, {}) ON CONFLICT (id) DO NOTHING",
                 next_seq("messages")
             );
+            let now = now_ms(conn)?;
             conn.execute(
                 &insert,
                 args![
@@ -143,9 +148,9 @@ impl Store {
                     asked.reply_to,
                     asked.exposure,
                     asked.by,
-                    now(),
-                    after(asked.keep),
-                    after(POSTING)
+                    now,
+                    after(now, asked.keep),
+                    after(now, POSTING)
                 ],
             )?;
             if asked.by.is_some() {
@@ -160,8 +165,10 @@ impl Store {
             "SELECT id FROM messages WHERE target = ?1 AND expires > ?2
              AND (state = '{SENT}' OR (state = '{DELIVERED}' AND held_until < ?2)) ORDER BY seq"
         );
-        let (moment, until) = (now(), after(hold));
-        let ids: Vec<String> = self.read(|conn| Ok(conn.all(&waiting, args![target, moment])?))?;
+        let ids: Vec<String> = self.read(|conn| {
+            let now = now_ms(conn)?;
+            Ok(conn.all(&waiting, args![target, now])?)
+        })?;
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -172,6 +179,8 @@ impl Store {
         let found = format!("SELECT {COLUMNS} FROM messages WHERE id = ?1");
         self.write(|conn| {
             let mut taken = Vec::new();
+            let moment = now_ms(conn)?;
+            let until = after(moment, hold);
             for id in &ids {
                 if conn.execute(&take, args![id, holder, until, moment])? == 1 {
                     taken.extend(conn.row(&found, args![id])?.as_ref().map(letter).transpose()?);
@@ -208,7 +217,10 @@ impl Store {
             "SELECT DISTINCT target FROM messages WHERE expires > ?1
              AND (state = '{SENT}' OR (state = '{DELIVERED}' AND held_until < ?1))"
         );
-        self.read(|conn| Ok(conn.all(&waiting, args![now()])?))
+        self.read(|conn| {
+            let now = now_ms(conn)?;
+            Ok(conn.all(&waiting, args![now])?)
+        })
     }
 
     pub fn messages_of(&self, address: &str) -> Result<Vec<Letter>> {
@@ -242,21 +254,34 @@ impl Store {
         let most = i64::try_from(most).unwrap_or(i64::MAX);
         self.write(|conn| {
             locked(conn, address)?;
+            let now = now_ms(conn)?;
             conn.execute(
                 "UPDATE message_marks SET wakes = 0, since = ?2 WHERE address = ?1 AND since < ?3",
-                args![address, now(), now().saturating_sub(DAY)],
+                args![address, now, now.saturating_sub(DAY)],
             )?;
             let spent = "UPDATE message_marks SET wakes = wakes + 1 WHERE address = ?1 AND wakes < ?2";
             Ok(conn.execute(spent, args![address, most])? == 1)
         })
     }
 
+    pub fn not_woken(&self, address: &str) -> Result<()> {
+        self.write(|conn| {
+            let given_back = "UPDATE message_marks SET wakes = wakes - 1 WHERE address = ?1 AND wakes > 0";
+            Ok(conn.execute(given_back, args![address]).map(drop)?)
+        })
+    }
+
+    pub fn clock(&self) -> Result<i64> {
+        self.read(|conn| Ok(now_ms(conn)?))
+    }
+
     pub fn block_messages(&self, one: &str, other: &str, person: &str) -> Result<()> {
         let (one, other) = pair(one, other);
         self.write(|conn| {
+            let now = now_ms(conn)?;
             conn.execute(
                 "INSERT INTO message_blocks (one, other, person, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
-                args![one, other, person, now()],
+                args![one, other, person, now],
             )?;
             Ok(())
         })
@@ -287,7 +312,9 @@ impl Store {
     }
 
     pub fn forget_messages(&self, older_than: Duration) -> Result<u64> {
-        let cutoff = now().saturating_sub(i64::try_from(older_than.as_millis()).unwrap_or(i64::MAX));
-        self.write(|conn| Ok(conn.execute("DELETE FROM messages WHERE expires < ?1", args![cutoff])?))
+        self.write(|conn| {
+            let cutoff = now_ms(conn)?.saturating_sub(span(older_than));
+            Ok(conn.execute("DELETE FROM messages WHERE expires < ?1", args![cutoff])?)
+        })
     }
 }

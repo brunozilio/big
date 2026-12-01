@@ -1,6 +1,5 @@
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
@@ -19,17 +18,14 @@ use crate::state::Ctx;
 const POLL: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(60);
 
-type Later = HashMap<String, Instant>;
+pub const WAKE: &str = "wake:";
 
 fn begun(ctx: &Ctx, waking: &Waking, letters: &[Letter]) -> ApiResult<()> {
     let session = waking.session.as_str();
     let notices: Vec<domain::inbox::Notice> = letters.iter().map(Letter::notice).collect();
     let text = domain::inbox::as_message(&notices);
     let from = notices.first().map(|notice| notice.source.clone());
-    let (model, effort) = match ctx.chats.last_used(session) {
-        Some(used) => used,
-        None => (crate::sessions::chosen_model(ctx, None)?, None),
-    };
+    let (model, effort) = crate::sessions::last_used(ctx, session)?;
     orchestrator::mail::exposed(session, letters).map_err(ApiError::failed)?;
     crate::sessions::turn(ctx, session, Turn { text: &text, marked: None, model, effort, from })
 }
@@ -41,63 +37,85 @@ pub(crate) fn busy(ctx: &Ctx, session: &str) -> bool {
         || ctx.backend.orchestrator.runs_session(session).unwrap_or(true)
 }
 
-fn wake(ctx: &Ctx, post: &Arc<Post>, waking: &Waking) -> bool {
-    if busy(ctx, &waking.session) {
-        return true;
-    }
+enum Woken {
+    Begun,
+    Nothing,
+    Refused,
+}
+
+fn wake(ctx: &Ctx, post: &Arc<Post>, waking: &Waking) -> Woken {
     let holder = uuid::Uuid::new_v4().to_string();
     let letters = post.taken(&waking.address, &holder);
     if letters.is_empty() {
-        return true;
+        return Woken::Nothing;
     }
     if !post.may_wake(&waking.address) {
         post.released(&holder);
-        return false;
+        return Woken::Refused;
     }
     match begun(ctx, waking, &letters) {
         Ok(()) => {
             let ids: Vec<String> = letters.into_iter().map(|letter| letter.id).collect();
             post.read(&holder, &ids);
-            true
+            Woken::Begun
         }
         Err(error) => {
             tracing::warn!(session = %waking.session, error = %error.message, "a message could not wake its conversation");
+            post.not_woken(&waking.address);
             post.released(&holder);
-            false
+            Woken::Refused
         }
     }
 }
 
-fn look(ctx: &Ctx, later: &mut Later) {
+fn tried(ctx: &Ctx, post: &Arc<Post>, waking: &Waking) -> store::Result<()> {
+    if busy(ctx, &waking.session) {
+        return Ok(());
+    }
+    let store = &ctx.backend.store;
+    let (name, holder) = (format!("{WAKE}{}", waking.address), uuid::Uuid::new_v4().to_string());
+    let hold = i64::try_from(RETRY.as_millis()).unwrap_or(i64::MAX);
+    let Some(turn) = store.take_claim(&name, &holder, hold)? else { return Ok(()) };
+    match wake(ctx, post, waking) {
+        Woken::Begun | Woken::Nothing => store.release_claim(&turn),
+        Woken::Refused => Ok(()),
+    }
+}
+
+fn look(ctx: &Ctx) {
     if ctx.drain.began() {
         return;
     }
     ctx.chats.release_idle();
     crate::unheard::wake(ctx);
     let Some(post) = ctx.backend.orchestrator.post().cloned() else { return };
-    later.retain(|_, at| *at > Instant::now());
-    for waking in post.to_wake() {
-        if !later.contains_key(&waking.address) && !wake(ctx, &post, &waking) {
-            later.insert(waking.address, Instant::now() + RETRY);
+    let awaited = post.to_wake();
+    if awaited.is_empty() {
+        return;
+    }
+    let waits = match ctx.backend.store.live_claims(WAKE) {
+        Ok(waits) => waits,
+        Err(error) => {
+            tracing::warn!(%error, "the conversations that wait to be woken could not be read");
+            return;
+        }
+    };
+    for waking in awaited {
+        if waits.contains(&format!("{WAKE}{}", waking.address)) {
+            continue;
+        }
+        if let Err(error) = tried(ctx, &post, &waking) {
+            tracing::warn!(session = %waking.session, %error, "a conversation could not be woken now");
         }
     }
 }
 
 pub async fn wake_loop(ctx: Ctx) {
-    let mut later = Later::new();
     loop {
         tokio::time::sleep(POLL).await;
         let looked = Arc::clone(&ctx);
-        let done = tokio::task::spawn_blocking(move || {
-            look(&looked, &mut later);
-            later
-        });
-        match done.await {
-            Ok(kept) => later = kept,
-            Err(error) => {
-                tracing::error!(%error, "the conversations could not be looked at for messages");
-                later = Later::new();
-            }
+        if let Err(error) = tokio::task::spawn_blocking(move || look(&looked)).await {
+            tracing::error!(%error, "the conversations could not be looked at for messages");
         }
     }
 }
@@ -114,13 +132,14 @@ fn listed(ctx: &Ctx, person: &Principal, id: &str) -> ApiResult<Value> {
     let store = &ctx.backend.store;
     store.item(&ItemId::from(id))?.ok_or_else(missing)?;
     let blocked = store.blocked_messages(id)?;
+    let now = store.clock()?;
     let mut channels: Vec<(String, Vec<Value>)> = Vec::new();
     for letter in store.messages_of(id)? {
         let mine = letter.sender == id;
         let other = if mine { letter.target.clone() } else { letter.sender.clone() };
         let told = json!({
             "id": letter.id, "mine": mine, "text": letter.text, "at": crate::marks::iso(letter.at),
-            "replyTo": letter.reply_to, "by": letter.by, "state": state(&letter),
+            "replyTo": letter.reply_to, "by": letter.by, "state": state(&letter, now),
         });
         match channels.iter_mut().find(|(known, _)| *known == other) {
             Some((_, told_before)) => told_before.push(told),
@@ -147,8 +166,8 @@ fn listed(ctx: &Ctx, person: &Principal, id: &str) -> ApiResult<Value> {
     Ok(json!({ "channels": all }))
 }
 
-fn state(letter: &store::Letter) -> &str {
-    if letter.state == "sent" && letter.expires < crate::marks::now_ms() { "expired" } else { &letter.state }
+fn state(letter: &store::Letter, now: i64) -> &str {
+    if letter.state == "sent" && letter.expires < now { "expired" } else { &letter.state }
 }
 
 pub async fn list(

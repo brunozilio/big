@@ -139,6 +139,13 @@ impl Together {
         lost
     }
 
+    pub(super) fn give_back(&self, used: &dyn Fn(&str) -> bool) {
+        let all: Vec<String> = locked(&self.places).keys().cloned().collect();
+        for session in all.iter().filter(|session| !used(session)) {
+            self.left(session);
+        }
+    }
+
     pub(super) fn left(&self, session: &str) {
         let Some(place) = locked(&self.places).remove(session) else { return };
         if let Err(error) = place.claim.release(self.store.database()) {

@@ -84,7 +84,7 @@ impl Outbox {
         let claim = match taken {
             Ok(Some(claim)) => claim,
             Ok(None) => return Step::Elsewhere,
-            Err(error) => return self.failed(&error, None),
+            Err(error) => return self.failed(&error, None).await,
         };
         let watched = Outbox { store: Arc::clone(&self.store), sink: Arc::clone(&self.sink), pace: self.pace, failures: 0 };
         tokio::select! {
@@ -103,28 +103,30 @@ impl Outbox {
 
     async fn sent(&mut self) -> Step {
         let name = self.sink.name().to_owned();
-        let (delivery, pending) = match self.store.audit_outbox(&name, self.pace.offer) {
+        let (offered, most) = (name.clone(), self.pace.offer);
+        let (delivery, pending) = match self.asked(move |store| store.audit_outbox(&offered, most)).await {
             Ok(found) => found,
-            Err(error) => return self.failed(&error.to_string(), None),
+            Err(error) => return self.failed(&error, None).await,
         };
         let (Some(first), Some(last)) = (pending.first(), pending.last()) else { return Step::Idle };
         let events: Result<Vec<Value>, ActionError> = pending.iter().map(event_of).collect();
         let events = match events {
             Ok(events) => events,
-            Err(error) => return self.failed(&error.message, None),
+            Err(error) => return self.failed(&error.message, None).await,
         };
         let key = format!("audit:{name}:{}-{}", first.seq, last.seq);
         let ack = match self.sink.deliver(&events, &key).await {
             Ok(ack) if ack.taken() > 0 => ack,
-            Ok(_) => return self.failed("the sink took no event", None),
-            Err(error) => return self.failed(&error.message, self.pace.rate_limited(&error.class)),
+            Ok(_) => return self.failed("the sink took no event", None).await,
+            Err(error) => return self.failed(&error.message, self.pace.rate_limited(&error.class)).await,
         };
         let Some(taken) = pending.get(ack.taken() - 1) else {
-            return self.failed("the sink took more than offered", None);
+            return self.failed("the sink took more than offered", None).await;
         };
         let through = taken.seq;
         let dropped = u64::try_from(ack.rejected).unwrap_or(u64::MAX);
-        match self.store.audit_delivered(&name, delivery.delivered, through, dropped) {
+        let (sink, from) = (name.clone(), delivery.delivered);
+        match self.asked(move |store| store.audit_delivered(&sink, from, through, dropped)).await {
             Ok(true) => {
                 self.failures = 0;
                 if ack.rejected > 0 {
@@ -133,15 +135,16 @@ impl Outbox {
                 Step::Delivered { through, acked: ack.ack, rejected: ack.rejected }
             }
             Ok(false) => Step::Idle,
-            Err(error) => self.failed(&error.to_string(), None),
+            Err(error) => self.failed(&error, None).await,
         }
     }
 
-    fn failed(&mut self, why: &str, at_least: Option<Duration>) -> Step {
+    async fn failed(&mut self, why: &str, at_least: Option<Duration>) -> Step {
         self.failures = self.failures.saturating_add(1);
         let name = self.sink.name();
-        if let Err(error) = self.store.audit_undelivered(name, why) {
-            tracing::warn!(sink = name, %error, "the audit delivery failure could not be recorded");
+        let (sink, because) = (name.to_owned(), why.to_owned());
+        if let Err(error) = self.asked(move |store| store.audit_undelivered(&sink, &because)).await {
+            tracing::warn!(sink = name, error, "the audit delivery failure could not be recorded");
         }
         let wait = self.pace.backoff(self.failures).max(at_least.unwrap_or_default());
         tracing::warn!(

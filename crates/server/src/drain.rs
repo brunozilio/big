@@ -128,8 +128,12 @@ pub async fn refused(State(ctx): State<Ctx>, request: Request, next: Next) -> Re
     let path = request.uri().path();
     let refused = starts(request.method(), path) && !continues(&ctx, path);
     let streams = path == crate::browser_devices::STREAM;
+    let leaves = refused && request.extensions().get::<crate::peers::Forwarded>().is_some();
     let mut response = if refused || streams { stopping().into_response() } else { next.run(request).await };
     response.headers_mut().insert(CONNECTION, HeaderValue::from_static("close"));
+    if leaves {
+        response.headers_mut().insert(crate::peers::LEAVES, HeaderValue::from_static("1"));
+    }
     response
 }
 
@@ -141,7 +145,11 @@ async fn worked(ctx: &Ctx, within: Duration) -> bool {
     let give_up = Instant::now() + within;
     loop {
         let looked = Arc::clone(ctx);
-        let work = tokio::task::spawn_blocking(move || Work::of(&looked)).await.unwrap_or_default();
+        let look = move || {
+            crate::peers::rested(&looked);
+            Work::of(&looked)
+        };
+        let work = tokio::task::spawn_blocking(look).await.unwrap_or_default();
         if work.done() {
             return true;
         }
@@ -163,6 +171,14 @@ pub async fn drained(ctx: &Ctx) {
 pub async fn drain_within(ctx: &Ctx, patience: Duration) {
     ctx.drain.begin();
     ctx.backend.orchestrator.adopt_no_more();
+    let leaving = Arc::clone(ctx);
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::peers::rested(&leaving);
+        if let Some(together) = leaving.backend.peers.together() {
+            together.leaving();
+        }
+    })
+    .await;
     tracing::info!(seconds = patience.as_secs(), "this server takes no new work and finishes what it has");
     if !worked(ctx, patience).await {
         tracing::warn!(work = ?Work::of(ctx), "some work did not finish in time; it stops here and goes on elsewhere");

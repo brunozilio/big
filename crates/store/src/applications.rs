@@ -133,6 +133,10 @@ const SETTLED_LETTERS: usize = 31;
 pub type Environment = BTreeMap<String, String>;
 
 impl Application {
+    pub fn revision(&self) -> String {
+        format!("{:016x}", database::fingerprint(&serde_json::to_string(self).unwrap_or_default()))
+    }
+
     pub fn bound(&self, capability: &str) -> Option<&Binding> {
         self.bindings.get(capability).filter(|binding| binding.is_set())
     }
@@ -230,8 +234,20 @@ impl Store {
     }
 
     pub fn save_application(&self, application: &Application) -> Result<()> {
+        self.save_application_at(application, None).map(drop)
+    }
+
+    pub fn save_application_at(&self, application: &Application, revision: Option<&str>) -> Result<bool> {
         let data = serde_json::to_string(application)?;
         self.write(|conn| {
+            if let Some(revision) = revision {
+                let kept: Option<String> =
+                    conn.one("SELECT data FROM applications WHERE id = ?1", args![application.id])?;
+                let kept = kept.map(|data| read(&data)).transpose()?;
+                if kept.is_none_or(|kept| kept.revision() != revision) {
+                    return Ok(false);
+                }
+            }
             let next: i64 = conn.one("SELECT COALESCE(MAX(position), -1) + 1 FROM applications", &[])?.unwrap_or(0);
             conn.execute(
                 &format!(
@@ -241,7 +257,7 @@ impl Store {
                 ),
                 args![application.id, next, data],
             )?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -308,6 +324,23 @@ mod tests {
         assert_eq!(saved["requires"], serde_json::json!({ "regions": ["eu"], "noTraining": true }));
         let plain = serde_json::to_value(read(r#"{"name":"Web","repositories":[]}"#).expect("parsed")).expect("saved");
         assert!(plain.get("requires").is_none());
+    }
+
+    #[test]
+    fn a_change_made_over_another_version_is_refused() {
+        let store = crate::Store::in_memory(0).expect("store");
+        let mut first = read(r#"{"id":"a","name":"Web","repositories":[]}"#).expect("parsed");
+        store.save_application(&first).expect("saved");
+        let seen = first.revision();
+        first.name = "Site".into();
+        assert!(store.save_application_at(&first, Some(&seen)).expect("asked"));
+        let mut late = first.clone();
+        late.name = "Loja".into();
+        assert!(!store.save_application_at(&late, Some(&seen)).expect("asked"));
+        assert_eq!(store.application("a").expect("read").expect("kept").name, "Site");
+        assert!(store.save_application_at(&late, Some(&first.revision())).expect("asked"));
+        late.id = "gone".into();
+        assert!(!store.save_application_at(&late, Some(&seen)).expect("asked"), "nor is a removed one brought back");
     }
 
     #[test]

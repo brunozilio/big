@@ -40,7 +40,8 @@ pub struct Reach {
 pub struct Wire {
     client: Client,
     reach: Reach,
-    backend: (i32, String),
+    backend: Option<(i32, String)>,
+    asked: bool,
     serving: AbortHandle,
     notes: UnboundedReceiver<Note>,
     lost: bool,
@@ -142,16 +143,13 @@ impl Reach {
                 let (client, connection) = config.connect(trusting(ca_file)?).await?;
                 (client, served(connection, told))
             };
-            let mut wire = Wire { client, reach: self.clone(), backend: (0, String::new()), serving, notes, lost: false };
-            let row = wire.client.query_one(BACKEND, &[]).await?;
-            wire.backend = (row.try_get(0)?, row.try_get(1)?);
-            Ok(wire)
+            Ok(Wire { client, reach: self.clone(), backend: None, asked: false, serving, notes, lost: false })
         };
         let opened = tokio::time::timeout(self.limits.connect * 2, opening).await;
         opened.unwrap_or_else(|_| Err(Error::Setup("the database did not answer in time".to_owned())))
     }
 
-    async fn doing(&self, backend: &(i32, String)) -> Found {
+    async fn doing(&self, backend: Option<&(i32, String)>) -> Found {
         let mut asked = self.asked.lock().await;
         if asked.is_some_and(|at| at.elapsed() < self.limits.silent) {
             return Found::Doubtful;
@@ -172,8 +170,9 @@ impl Reach {
         }
     }
 
-    async fn state_of(&self, (pid, started): &(i32, String), password: Option<String>) -> Result<Found> {
+    async fn state_of(&self, backend: Option<&(i32, String)>, password: Option<String>) -> Result<Found> {
         let wire = self.opened(password).await?;
+        let Some((pid, started)) = backend else { return Ok(Found::Working) };
         let Some(row) = wire.client.query_opt(DOING, &[pid, started]).await? else { return Ok(Found::Gone) };
         let text = |at: usize| row.try_get::<_, Option<String>>(at).ok().flatten();
         let still = row.try_get::<_, Option<bool>>(2).ok().flatten() == Some(true);
@@ -205,6 +204,18 @@ impl Wire {
         self.lost
     }
 
+    async fn known(&mut self) -> Result<()> {
+        if self.asked {
+            return Ok(());
+        }
+        let found = tokio::time::timeout(self.reach.limits.silent, self.client.query_opt(BACKEND, &[])).await;
+        if let Some(row) = found.map_err(|_| silent())?? {
+            self.backend = Some((row.try_get(0)?, row.try_get(1)?));
+        }
+        self.asked = true;
+        Ok(())
+    }
+
     async fn heard<T>(&self, asked: impl Future<Output = std::result::Result<T, tokio_postgres::Error>>) -> Result<T> {
         let mut asked = std::pin::pin!(asked);
         let mut strikes = 0;
@@ -221,7 +232,7 @@ impl Wire {
     }
 
     async fn judged(&self, strikes: u32) -> Result<u32> {
-        Ok(match self.reach.doing(&self.backend).await {
+        Ok(match self.reach.doing(self.backend.as_ref()).await {
             Found::Working => 0,
             Found::Doubtful => strikes + 1,
             Found::Gone => STRIKES,
@@ -237,17 +248,24 @@ impl Wire {
     }
 
     pub fn execute(&mut self, sql: &str, params: Params<'_>) -> Result<u64> {
-        let answer = runtime()?.block_on(self.heard(self.client.execute(sql, params)));
+        let answer = runtime()?.block_on(async {
+            self.known().await?;
+            self.heard(self.client.execute(sql, params)).await
+        });
         Self::settled(&mut self.lost, &self.serving, answer)
     }
 
     pub fn batch(&mut self, sql: &str) -> Result<()> {
-        let answer = runtime()?.block_on(self.heard(self.client.batch_execute(sql)));
+        let answer = runtime()?.block_on(async {
+            self.known().await?;
+            self.heard(self.client.batch_execute(sql)).await
+        });
         Self::settled(&mut self.lost, &self.serving, answer)
     }
 
     pub fn query(&mut self, sql: &str, params: Params<'_>) -> Result<Vec<Row>> {
         let answer = runtime()?.block_on(async {
+            self.known().await?;
             let given = params.iter().map(|param| *param as &dyn ToSql);
             let mut rows = std::pin::pin!(self.heard(self.client.query_raw(sql, given)).await?);
             let mut all = Vec::new();

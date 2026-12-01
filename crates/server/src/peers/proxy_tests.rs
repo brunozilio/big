@@ -39,11 +39,21 @@ async fn slowly() -> Response {
     axum::body::Body::from_stream(parts).into_response()
 }
 
+async fn never() -> Response {
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    "late".into_response()
+}
+
+async fn stalls() -> Response {
+    let begun = futures_util::stream::once(async { Ok::<_, std::io::Error>("data: 0\n\n") });
+    axum::body::Body::from_stream(begun.chain(futures_util::stream::pending())).into_response()
+}
+
 async fn seen(State(there): State<Arc<Together>>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, 1_000).await.expect("body");
     let path = parts.uri.path_and_query().map(ToString::to_string).unwrap_or_default();
-    let verified = sign::verified(b"k", &there.id, &there.nonces, &parts.headers, (&parts.method, &path));
+    let verified = sign::verified(b"k", (&there.id, there.clock()), &there.nonces, &parts.headers, (&parts.method, &path));
     let verified = verified.and_then(|digest| if sign::holds(&digest, &bytes) { Ok(()) } else { Err("the body") });
     let carried: Vec<&str> =
         ["cookie", "authorization", "origin"].into_iter().filter(|name| parts.headers.contains_key(*name)).collect();
@@ -72,13 +82,17 @@ async fn both(key: &[u8]) -> (SocketAddr, Arc<Store>) {
     let routes = Router::new()
         .route("/socket", get(echo))
         .route("/slow", get(slowly))
+        .route("/never", get(never))
+        .route("/stalls", get(stalls))
         .fallback(any(seen))
         .with_state(there);
     let address = serving(routes).await;
     let body = json!({ "address": format!("http://{address}") }).to_string();
     let row = ServerRow { id: THERE.to_owned(), holder: THERE.to_owned(), body };
     store.put_server_row(SERVER, &row, 60_000).expect("row");
-    let here = Arc::new(together("here", &store, key));
+    let mut here = together("here", &store, key);
+    here.bounded(Duration::from_millis(500), Duration::from_millis(500));
+    let here = Arc::new(here);
     (serving(Router::new().fallback(any(passed)).with_state(here)).await, store)
 }
 
@@ -134,4 +148,58 @@ async fn another_secret_is_refused_and_a_server_that_is_gone_is_a_clear_answer_t
     assert_eq!(asked().await.expect("asked").json::<Value>().await.expect("json")["error"]["code"], "elsewhere");
     store.remove_server_rows_of(THERE).expect("gone");
     assert_eq!(asked().await.expect("asked").json::<Value>().await.expect("json")["error"]["code"], "retry");
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_or_goes_silent_halfway_does_not_hold_the_one_that_asks() {
+    let (here, _store) = both(b"k").await;
+    let client = reqwest::Client::new();
+    let began = Instant::now();
+    assert_eq!(client.get(format!("http://{here}/never")).send().await.expect("asked").status().as_u16(), 502);
+    let answer = client.get(format!("http://{here}/stalls")).send().await.expect("asked");
+    let chunks: Vec<_> = answer.bytes_stream().collect().await;
+    assert!(chunks.first().is_some_and(Result::is_ok) && chunks.last().is_some_and(Result::is_err));
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+}
+
+#[derive(Debug)]
+struct Sealed(Arc<app::InMemorySecretStore>, std::sync::atomic::AtomicBool);
+
+impl app::SecretStore for Sealed {
+    fn get(&self, id: domain::SecretId) -> Result<Option<app::Secrets>, String> {
+        if self.1.load(Ordering::SeqCst) { self.0.get(id) } else { Err("sealed".to_owned()) }
+    }
+
+    fn delete(&self, id: domain::SecretId) -> Result<(), String> {
+        self.0.delete(id)
+    }
+
+    fn change(&self, id: domain::SecretId, change: &mut app::SecretChange<'_>) -> Result<(), String> {
+        self.0.change(id, change)
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_could_not_read_the_shared_secret_reads_it_later_and_passes_requests_again() {
+    let store = Arc::new(Store::in_memory(0).expect("store"));
+    let kept = Arc::new(Sealed(Arc::default(), false.into()));
+    let mut here = together("here", &store, b"");
+    here.keyless();
+    here.seal_with(Arc::clone(&kept) as Arc<dyn app::SecretStore>);
+    here.keyed();
+    assert!(here.key().is_none());
+    kept.1.store(true, Ordering::SeqCst);
+    here.keyed();
+    let key = here.key().expect("read again");
+    assert_eq!(shared_key(kept.as_ref()).expect("the same for all"), key);
+}
+
+#[tokio::test]
+async fn the_time_of_a_request_is_the_one_of_the_database() {
+    let store = Arc::new(Store::in_memory(0).expect("store"));
+    let here = together("here", &store, b"k");
+    here.skew.store(300_000, Ordering::Relaxed);
+    here.announce().expect("announced");
+    assert!(here.skew.load(Ordering::Relaxed).abs() < 5_000);
+    assert!(here.clock().abs_diff(store.clock().expect("clock")) < 5_000);
 }

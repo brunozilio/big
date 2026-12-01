@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::body::{Body, to_bytes};
 use axum::http::header::{
     ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, COOKIE, HOST, ORIGIN, TRANSFER_ENCODING, UPGRADE,
@@ -6,6 +8,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Request, StatusCode};
 use axum::response::Response;
 use domain::principal::Principal;
+use futures_util::StreamExt;
 use hyper_util::rt::TokioIo;
 
 use super::{Away, Together, away, sign};
@@ -32,6 +35,50 @@ fn path_of(parts: &Parts) -> String {
     parts.uri.path_and_query().map_or_else(|| parts.uri.path().to_owned(), |path| path.as_str().to_owned())
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Bounds {
+    pub answer: Duration,
+    pub silence: Duration,
+}
+
+fn silent() -> Away {
+    Away::Broken("no answer in time".to_owned())
+}
+
+impl Bounds {
+    pub fn configured() -> Bounds {
+        let seconds = |text: &str, built: u64| {
+            Duration::from_secs(text.trim().parse().ok().filter(|seconds| *seconds > 0).unwrap_or(built))
+        };
+        Bounds {
+            answer: seconds(brand::coordination::FORWARD_SECONDS.get(), 900),
+            silence: seconds(brand::coordination::FORWARD_SILENT_SECONDS.get(), 60),
+        }
+    }
+
+    pub async fn answered(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, Away> {
+        tokio::time::timeout(self.answer, request.send()).await.map_err(|_| silent())?.map_err(away)
+    }
+
+    fn passed(&self, answer: reqwest::Response) -> Result<Response, Away> {
+        let mut response = Response::builder().status(answer.status());
+        for (name, value) in returned(answer.headers()) {
+            response = response.header(name, value);
+        }
+        let silence = self.silence;
+        let chunks = futures_util::stream::unfold(Some(answer.bytes_stream()), move |chunks| async move {
+            let mut chunks = chunks?;
+            match tokio::time::timeout(silence, chunks.next()).await {
+                Ok(Some(Ok(chunk))) => Some((Ok(chunk), Some(chunks))),
+                Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
+                Ok(None) => None,
+                Err(_) => Some((Err(std::io::ErrorKind::TimedOut.into()), None)),
+            }
+        });
+        response.body(Body::from_stream(chunks)).map_err(|error| Away::Broken(error.to_string()))
+    }
+}
+
 impl Together {
     pub async fn forwarded(
         &self,
@@ -55,20 +102,12 @@ impl Together {
         }
         let address = self.address_of(to)?;
         let request = self.http.request(parts.method, format!("{address}{path}")).headers(headers).body(bytes);
-        let answer = request.send().await.map_err(away)?;
+        let answer = self.bounds.answered(request).await?;
         match upgrade {
             Some(upgrade) if answer.status() == StatusCode::SWITCHING_PROTOCOLS => Ok(tunnelled(upgrade, answer)),
-            _ => passed(answer),
+            _ => self.bounds.passed(answer),
         }
     }
-}
-
-fn passed(answer: reqwest::Response) -> Result<Response, Away> {
-    let mut response = Response::builder().status(answer.status());
-    for (name, value) in returned(answer.headers()) {
-        response = response.header(name, value);
-    }
-    response.body(Body::from_stream(answer.bytes_stream())).map_err(|error| Away::Broken(error.to_string()))
 }
 
 fn tunnelled(upgrade: hyper::upgrade::OnUpgrade, answer: reqwest::Response) -> Response {

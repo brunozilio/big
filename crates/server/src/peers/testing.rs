@@ -5,7 +5,10 @@ pub fn together(id: &str, store: &Arc<Store>, key: &[u8]) -> Together {
         id: id.to_owned(),
         store: Arc::clone(store),
         secrets: Arc::new(app::InMemorySecretStore::default()),
-        key: Some(key.to_vec()),
+        key: Mutex::new(Some(key.to_vec())),
+        skew: AtomicI64::new(0),
+        leaving: AtomicBool::new(false),
+        bounds: proxy::Bounds { answer: Duration::from_secs(30), silence: Duration::from_secs(30) },
         address: None,
         http: reqwest::Client::builder().no_proxy().build().expect("client"),
         runtime: tokio::runtime::Handle::current(),
@@ -21,6 +24,14 @@ pub fn together(id: &str, store: &Arc<Store>, key: &[u8]) -> Together {
 }
 
 impl Together {
+    pub fn bounded(&mut self, answer: Duration, silence: Duration) {
+        self.bounds = proxy::Bounds { answer, silence };
+    }
+
+    pub fn keyless(&mut self) {
+        self.key = Mutex::new(None);
+    }
+
     pub fn seal_with(&mut self, secrets: Arc<dyn app::SecretStore>) {
         self.secrets = secrets;
     }

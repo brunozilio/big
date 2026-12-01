@@ -101,3 +101,29 @@ async fn a_server_of_a_shared_database_that_keeps_its_files_on_its_own_disk_is_n
     assert_eq!(one.get("/readyz").await.0, 503);
     assert_eq!(one.get("/livez").await.0, 200);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_conversation_at_rest_goes_on_elsewhere_the_moment_its_server_begins_to_stop() {
+    let Some(place) = Place::new() else { return };
+    let mut one = Server::start(&place, Asked::default()).await;
+    let two = Server::start(&place, Asked::default()).await;
+    two.known().await;
+    assert_eq!(one.message("primeira").await.0, 204);
+    until("it rests", || async { one.get("/readyz").await.1["work"]["chats"] == 0 }).await;
+    let kept = one.store.take_claim("work/held", one.store.node(), 60_000).expect("claim");
+    assert!(kept.is_some());
+    one.ask_to_stop();
+    until("it is stopping", || async { one.get("/readyz").await.0 == 503 }).await;
+    let began = std::time::Instant::now();
+    let (status, told) = two.message("agora aqui").await;
+    assert_eq!(status, 204, "{told}");
+    two.prompted(&["oi", "agora aqui"]).await;
+    until("it rests again", || async { two.get("/readyz").await.1["work"]["chats"] == 0 }).await;
+    let (status, told) = one.message("pelo que sai").await;
+    assert_eq!(status, 204, "what still arrives at the one that leaves is passed on: {told}");
+    two.prompted(&["oi", "agora aqui", "pelo que sai"]).await;
+    assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
+    assert_eq!(one.get("/readyz").await.1["draining"], true, "it was still stopping");
+    assert_eq!(one.prompts(), ["primeira"]);
+}

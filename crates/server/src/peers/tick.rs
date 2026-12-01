@@ -10,7 +10,7 @@ use crate::state::{Ctx, held};
 
 const FORGET_EVERY: u32 = 200;
 const FORGOTTEN_MS: i64 = 86_400_000;
-const CLAIMED: [&str; 4] = ["place:", LINE, "flow:", "usage"];
+const CLAIMED: [&str; 5] = ["place:", LINE, "flow:", "usage", crate::messages::WAKE];
 
 fn stopped(ctx: &Ctx, lost: &[String]) {
     for session in lost {
@@ -24,6 +24,7 @@ fn stopped(ctx: &Ctx, lost: &[String]) {
 }
 
 fn kept(ctx: &Ctx, together: &Arc<Together>) -> database::Result<()> {
+    together.keyed();
     let asked = Instant::now();
     let standing = Claim::renew_all(together.store.database(), &together.id, together.lease_ms())?;
     together.store.renew_server_rows(&together.id, together.lease_ms()).map_err(shown)?;
@@ -37,6 +38,15 @@ fn kept(ctx: &Ctx, together: &Arc<Together>) -> database::Result<()> {
     stopped(ctx, &lost);
     crate::browser_links::kept(ctx, together);
     Ok(())
+}
+
+pub fn rested(ctx: &Ctx) {
+    let Some(together) = ctx.backend.peers.together() else { return };
+    ctx.chats.release_rested();
+    together.give_back(&|session| match session {
+        DISCOVERY => !matches!(*held(&ctx.discovery), Discovery::Idle),
+        session => ctx.chats.running(session),
+    });
 }
 
 fn shown(error: store::Error) -> database::Error {
@@ -54,7 +64,11 @@ fn forgotten(together: &Together) {
 }
 
 pub async fn run(ctx: Ctx) {
-    let Some(together) = ctx.backend.peers.together().cloned() else { return };
+    let Some(together) = ctx.backend.peers.together().cloned() else {
+        let store = Arc::clone(&ctx.backend.store);
+        let _ = tokio::task::spawn_blocking(move || store.forget_server_rows()).await;
+        return;
+    };
     let (lease, renew) = (together.timing.lease, together.timing.renew);
     let mut since = Instant::now();
     let mut turn = 0_u32;

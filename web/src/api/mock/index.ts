@@ -92,6 +92,7 @@ export function mockApi(options: MockOptions = {}): Api {
   setClock(() => EPOCH + store.clock * TICK_MS + Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS))
   let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: say('styleConcise'), description: say('shortReplies') }] }
   let applications: Application[] = initialApplications()
+  const revised = ({ revision: _, ...application }: Application): Application => ({ ...application, revision: JSON.stringify(application) })
   const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
   let onboarding: OnboardingState = { skipped: false }
   const flows = new Map<string, Flow>()
@@ -358,17 +359,19 @@ export function mockApi(options: MockOptions = {}): Api {
     }),
     onboarding: () => wait(() => onboarding),
     saveOnboarding: (state) => wait(() => (onboarding = { skipped: state.skipped })),
-    applications: () => wait(() => applications),
+    applications: () => wait(() => applications.map(revised)),
     createApplication: (draft) => wait(() => {
       const made = checkedApplication(draft, `app-${Date.now()}-${applications.length}`)
       applications = [...applications, made]
-      return made
+      return revised(made)
     }),
     saveApplication: (application) => wait(() => {
-      if (!applications.some((x) => x.id === application.id)) throw new Error(say('noSuchApp'))
+      const kept = applications.find((x) => x.id === application.id)
+      if (!kept) throw new Error(say('noSuchApp'))
+      if (application.revision !== undefined && application.revision !== revised(kept).revision) throw new ApiError(409, 'overtaken', say('overtaken'))
       const saved = checkedApplication(application, application.id)
       applications = applications.map((x) => (x.id === saved.id ? saved : x))
-      return saved
+      return revised(saved)
     }),
     deleteApplication: (id) => wait(() => {
       applications = applications.filter((x) => x.id !== id)

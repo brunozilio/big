@@ -9,6 +9,7 @@ use domain::AgentAsk;
 use domain::principal::Principal;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
+use store::ServerRow;
 
 use crate::chats::{Message, Notify};
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
@@ -76,6 +77,25 @@ fn title_of(row: &Row, shown: &Shown) -> String {
     let title = row.title.clone().or_else(first).unwrap_or_default();
     let title: String = title.chars().take(120).collect();
     if title.trim().is_empty() { "Conversa".to_owned() } else { title }
+}
+
+const TUNED: &str = "tuned";
+const KEPT_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+
+fn tuned(shared: &Shared, session: &str, model: &app::Model, effort: Option<app::Effort>) {
+    let body = json!({ "model": model.id, "effort": effort.map(app::Effort::cli_value) }).to_string();
+    let row = ServerRow { id: session.to_owned(), holder: String::new(), body };
+    if let Err(error) = shared.backend.store.put_server_row(TUNED, &row, KEPT_MS) {
+        tracing::warn!(%error, session, "the model of this conversation was not kept for the other servers");
+    }
+}
+
+pub(crate) fn last_used(shared: &Shared, session: &str) -> ApiResult<(app::Model, Option<app::Effort>)> {
+    let kept = shared.backend.store.server_row(TUNED, session)?;
+    let kept: Option<Value> = kept.and_then(|row| serde_json::from_str(&row.body).ok());
+    let model = kept.as_ref().and_then(|kept| kept["model"].as_str());
+    let effort = kept.as_ref().and_then(|kept| kept["effort"].as_str()).and_then(app::Effort::named);
+    Ok((chosen_model(shared, model)?, effort))
 }
 
 fn with_answered(shared: &Shared, session: &str, mut events: Vec<Value>) -> ApiResult<Vec<Value>> {
@@ -351,10 +371,13 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let folder = row.folder;
     let stay = staying(shared, &folder, mine)?;
     let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
+    let chosen = model.clone();
     let message = Message {
         session, folder, text, marked, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
     };
-    shared.chats.send(&shared.backend.client, message, notify)
+    shared.chats.send(&shared.backend.client, message, notify)?;
+    tuned(shared, session, &chosen, effort);
+    Ok(())
 }
 
 pub fn staying(

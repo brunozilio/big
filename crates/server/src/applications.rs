@@ -222,7 +222,26 @@ pub fn snapshot(shared: &Shared, application: &Application) -> ApiResult<Value> 
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    Ok(reply(all(&ctx, person.owner()).await?))
+    let found = all(&ctx, person.owner()).await?;
+    Ok(reply(found.iter().map(shown).collect::<ApiResult<Vec<Value>>>()?))
+}
+
+fn shown(application: &Application) -> ApiResult<Value> {
+    let mut told = serde_json::to_value(application).map_err(ApiError::failed)?;
+    told["revision"] = application.revision().into();
+    Ok(told)
+}
+
+fn changed_meanwhile() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "overtaken",
+        said(
+            "This application changed meanwhile. Open it again to see how it is now.",
+            "Esta aplicación cambió mientras tanto. Ábrela de nuevo para ver cómo está ahora.",
+            "Esta aplicação mudou nesse meio tempo. Abra de novo para ver como está agora.",
+        ),
+    )
 }
 
 fn keep(ctx: &Ctx, application: &Application) {
@@ -244,7 +263,7 @@ pub async fn create(
     ctx.backend.store.save_application(&application)?;
     ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
     keep(&ctx, &application);
-    Ok(reply(application))
+    Ok(reply(shown(&application)?))
 }
 
 pub async fn update(
@@ -252,12 +271,12 @@ pub async fn update(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
-    if ctx.backend.store.application(&id)?.is_none() {
-        return Err(ApiError::missing(said(
-            "There is no such application.",
-            "No existe esa aplicación.",
-            "Não há essa aplicação.",
-        )));
+    let kept = ctx.backend.store.application(&id)?.ok_or_else(|| {
+        ApiError::missing(said("There is no such application.", "No existe esa aplicación.", "Não há essa aplicação."))
+    })?;
+    let seen = body["revision"].as_str().map(str::to_owned);
+    if seen.as_ref().is_some_and(|seen| *seen != kept.revision()) {
+        return Err(changed_meanwhile());
     }
     let mut application = parsed(body)?;
     application.id = id;
@@ -265,9 +284,11 @@ pub async fn update(
     let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
     let known = Known::of(&ctx, &application);
     let application = checked(application, &known)?;
-    ctx.backend.store.save_application(&application)?;
+    if !ctx.backend.store.save_application_at(&application, seen.as_deref())? {
+        return Err(changed_meanwhile());
+    }
     keep(&ctx, &application);
-    Ok(reply(application))
+    Ok(reply(shown(&application)?))
 }
 
 pub async fn remove(State(ctx): State<Ctx>, UrlPath(id): UrlPath<String>) -> ApiResult<Response> {

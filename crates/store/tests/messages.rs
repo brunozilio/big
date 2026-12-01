@@ -112,9 +112,21 @@ fn two_tasks_stop_after_a_number_of_messages_until_the_person_writes(fresh: Fres
     assert_eq!(store.messages_of("login").expect("all").len(), 5);
 }
 
+fn a_wake_given_back_may_be_used_again(fresh: Fresh) {
+    let place = fresh();
+    let (one, two) = (place.open(0), place.open(0));
+    assert!(one.may_wake("reset", 1).expect("first"));
+    one.not_woken("reset").expect("given back");
+    assert!(two.may_wake("reset", 1).expect("again") && !one.may_wake("reset", 1).expect("spent"));
+    one.heard_from_person("reset").expect("heard");
+    one.not_woken("reset").expect("nothing to give back");
+    assert!(one.may_wake("reset", 1).expect("one") && !one.may_wake("reset", 1).expect("not two"));
+}
+
 scenarios!(
     a_message_waits_for_its_target_and_is_read_once,
     a_message_whose_reader_died_is_delivered_again,
     two_servers_never_take_the_same_message,
+    a_wake_given_back_may_be_used_again,
     two_tasks_stop_after_a_number_of_messages_until_the_person_writes,
 );
