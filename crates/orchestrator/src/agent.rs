@@ -267,9 +267,15 @@ impl Drop for Client {
 const WAKE_POLL: Duration = Duration::from_secs(1);
 const TEAMMATE_POLL: Duration = Duration::from_millis(500);
 
-struct Running {
+pub(crate) struct Running {
     run: SharedRun,
-    done: bool,
+    pub(crate) done: bool,
+}
+
+impl Running {
+    pub(crate) fn of(handle: Box<dyn agent_engine::RunHandle>) -> Running {
+        Running { run: Arc::new(Mutex::new(handle)), done: false }
+    }
 }
 
 impl Drop for Running {
@@ -399,14 +405,16 @@ impl AgentEffect<'_> {
 
     pub(crate) async fn turn(&self, request: &PromptRequest) -> Result<Collected, Failure> {
         let (sender, receiver) = mpsc::unbounded_channel();
+        let alive = self.shared.ownership.working();
         let sink: Arc<dyn EventSink> = Arc::new(move |_run: RunId, event: EngineEvent| {
+            let _alive = &alive;
             let _ = sender.send(event);
         });
         let crate::spend::Reserved { request, hold } = self.reserved(request).await;
         let request = &request;
         let started = self.shared.config.engine.start(RunId::new(), request, sink);
         let handle = started.map_err(|error| Failure::permanent(error.to_string()))?;
-        let mut running = Running { run: Arc::new(Mutex::new(handle)), done: false };
+        let mut running = Running::of(handle);
         self.reopen(&running.run);
         let planning = request.policy.permission == PermissionMode::Plan;
         let followed = self.follow(receiver, &running.run, request.host.credentials.client, planning).await;
@@ -679,11 +687,13 @@ pub async fn rewind_session(shared: &Shared, cwd: PathBuf, session: &str, checkp
     request.session.resume = Some(SessionId(session.to_owned()));
     request.session.command = Some(SessionCommand::Rewind(checkpoint));
     let (sender, mut receiver) = mpsc::unbounded_channel();
+    let alive = shared.ownership.working();
     let sink: Arc<dyn EventSink> = Arc::new(move |_run: RunId, event: EngineEvent| {
+        let _alive = &alive;
         let _ = sender.send(event);
     });
     let Ok(handle) = shared.config.engine.start(RunId::new(), &request, sink) else { return false };
-    let _running = Running { run: Arc::new(Mutex::new(handle)), done: true };
+    let mut running = Running::of(handle);
     let waited = tokio::time::timeout(Duration::from_secs(60), async {
         while let Some(event) = receiver.recv().await {
             match event {
@@ -694,5 +704,7 @@ pub async fn rewind_session(shared: &Shared, cwd: PathBuf, session: &str, checkp
         }
         false
     });
-    waited.await.unwrap_or(false)
+    let waited = waited.await;
+    running.done = waited.is_ok();
+    waited.unwrap_or(false)
 }

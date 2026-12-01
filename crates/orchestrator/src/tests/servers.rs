@@ -429,6 +429,8 @@ async fn a_server_that_loses_the_claim_stops_and_another_goes_on(cloud: &Cloud) 
     let item = ended(&b.kernel, &id).await;
     assert!(item.is_finished());
     assert_eq!(item.status, None);
+    assert_eq!(a.engine.state.cancels.load(Ordering::SeqCst), a.engine.runs(), "every run of the former owner was stopped");
+    soon(|| (a.engine.state.live.load(Ordering::SeqCst) == 0).then_some(())).await;
     let requests = [a.engine.requests(), b.engine.requests()].concat();
     let resumed = requests.iter().filter(|request| request.prompt.text == crate::agent::RESUME).count();
     assert_eq!((requests.len(), resumed), (2, 1), "the second run resumes the first");

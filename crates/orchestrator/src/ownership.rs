@@ -23,6 +23,13 @@ const PLACE_WAIT: Duration = Duration::from_millis(300);
 pub struct Owned {
     pub claim: Arc<Claim>,
     pub lost: CancellationToken,
+    pub working: Arc<()>,
+}
+
+impl Owned {
+    fn of(claim: Claim) -> Owned {
+        Owned { claim: Arc::new(claim), lost: CancellationToken::new(), working: Arc::default() }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -52,6 +59,23 @@ impl Ownership {
         let mut known = self.known();
         let at = known.entry(item.clone()).or_default();
         *at = version.max(*at);
+    }
+
+    fn current(&self) -> Option<Owned> {
+        let claim = store::fence::current()?;
+        self.owned().values().find(|owned| *owned.claim == *claim).cloned()
+    }
+
+    pub fn working(&self) -> Option<Arc<()>> {
+        self.current().map(|owned| owned.working)
+    }
+
+    pub fn losing(&self) -> CancellationToken {
+        self.current().map(|owned| owned.lost).unwrap_or_default()
+    }
+
+    pub fn working_for(&self, item: &ItemId) -> usize {
+        self.owned().get(item).map_or(0, |owned| Arc::strong_count(&owned.working).saturating_sub(1))
     }
 
     pub fn wrote(&self, item: &ItemId, before: u64, after: u64) {
@@ -86,11 +110,10 @@ pub fn take(shared: &Shared, item: &ItemId) -> Result<Taken> {
     let kept = owned.entry(item.clone()).and_modify(|kept| {
         if *kept.claim != claim {
             kept.lost.cancel();
-            *kept = Owned { claim: Arc::new(claim.clone()), lost: CancellationToken::new() };
+            *kept = Owned::of(claim.clone());
         }
     });
-    let fresh = || Owned { claim: Arc::new(claim.clone()), lost: CancellationToken::new() };
-    Ok(Taken::Owned(kept.or_insert_with(fresh).clone()))
+    Ok(Taken::Owned(kept.or_insert_with(|| Owned::of(claim.clone())).clone()))
 }
 
 #[cfg(test)]

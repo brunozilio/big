@@ -22,6 +22,8 @@ use crate::started::asked_again;
 use crate::views::item_json;
 
 const QUIET: Duration = Duration::from_secs(10);
+const TURN_TRIES: u32 = 20;
+const TURN_AGAIN: Duration = Duration::from_millis(100);
 const QUIET_POLL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,9 +110,10 @@ pub fn leave(shared: &Arc<Shared>, item: &ItemId, generation: u64) {
     }
 }
 
-async fn quiet(tasks: &[AbortHandle]) {
+async fn quiet(tasks: &[AbortHandle], working: impl Fn() -> bool) {
     let deadline = tokio::time::Instant::now() + QUIET;
-    while tasks.iter().any(|task| !task.is_finished()) && tokio::time::Instant::now() < deadline {
+    let busy = || tasks.iter().any(|task| !task.is_finished()) || working();
+    while busy() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(QUIET_POLL).await;
     }
 }
@@ -192,7 +195,10 @@ impl Runner {
             () = self.looped() => {}
         }
         self.abort_all();
-        quiet(&std::mem::take(&mut self.ending)).await;
+        let stopping = token.is_cancelled() || lost.is_cancelled();
+        let others = usize::from(self.owned.is_some());
+        let working = || stopping && self.shared.ownership.working_for(&self.id) > others;
+        quiet(&std::mem::take(&mut self.ending), working).await;
         if lost.is_cancelled()
             && let Ok(state) = self.shared.item(&self.id)
         {
@@ -210,12 +216,19 @@ impl Runner {
     }
 
     async fn looped(&mut self) {
+        let mut tried = 0;
         loop {
             match self.turn().await {
-                Ok(Turned::Waits) => {}
+                Ok(Turned::Waits) => tried = 0,
                 Ok(Turned::Again) => continue,
                 Ok(Turned::Ended) => break,
                 Err(error) if error.lost() => return,
+                Err(error @ (Error::Store(_) | Error::Contended(_))) if tried < TURN_TRIES => {
+                    tried += 1;
+                    tracing::warn!(%error, item = %self.id, tried, "the store did not answer an activation; it goes again");
+                    tokio::time::sleep(TURN_AGAIN.saturating_mul(tried)).await;
+                    continue;
+                }
                 Err(error) => {
                     tracing::warn!(%error, item = %self.id, "an activation failed");
                     if let Ok(ledger) = Ledger::load(&self.shared.store, &self.id) {

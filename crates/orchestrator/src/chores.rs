@@ -50,10 +50,13 @@ pub async fn answer(shared: &Shared, chore: Chore) -> Option<ChoreAnswer> {
     request.host.owner = chore.owner;
     request.session.language = shared.store.language().ok();
     let (sender, mut receiver) = mpsc::unbounded_channel();
+    let alive = shared.ownership.working();
     let sink: Arc<dyn EventSink> = Arc::new(move |_run: RunId, event: EngineEvent| {
+        let _alive = &alive;
         let _ = sender.send(event);
     });
-    let _handle = shared.config.engine.start(RunId::new(), &request, sink).ok()?;
+    let handle = shared.config.engine.start(RunId::new(), &request, sink).ok()?;
+    let mut running = crate::agent::Running::of(handle);
     let waited = tokio::time::timeout(waited_for(chore.command), async {
         while let Some(event) = receiver.recv().await {
             match event {
@@ -67,7 +70,9 @@ pub async fn answer(shared: &Shared, chore: Chore) -> Option<ChoreAnswer> {
         }
         None
     });
-    waited.await.ok().flatten()
+    let waited = waited.await;
+    running.done = waited.is_ok();
+    waited.ok().flatten()
 }
 
 pub struct Ran {

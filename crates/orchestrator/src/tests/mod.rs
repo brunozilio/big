@@ -215,6 +215,7 @@ pub struct EngineState {
     pub limited: AtomicBool,
     pub cancels: std::sync::atomic::AtomicUsize,
     pub hold_resumed: AtomicBool,
+    pub live: std::sync::atomic::AtomicUsize,
     pub write: Mutex<Option<String>>,
     pub answers: Mutex<Vec<(AskId, Decision)>>,
 }
@@ -244,6 +245,14 @@ impl FakeEngine {
 
     pub fn runs(&self) -> usize {
         self.requests().iter().filter(|request| request.session.command.is_none()).count()
+    }
+}
+
+struct Over(Arc<EngineState>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.live.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -292,7 +301,10 @@ impl AgentEngine for FakeEngine {
         let cancelled = Arc::new(AtomicBool::new(false));
         let (answer, answers) = std::sync::mpsc::channel();
         let (state, request, stop) = (Arc::clone(&self.state), request.clone(), Arc::clone(&cancelled));
+        state.live.fetch_add(1, Ordering::SeqCst);
+        let over = Over(Arc::clone(&state));
         std::thread::spawn(move || {
+            let _over = over;
             let run = RunId::new();
             let session = request.session.resume.clone().unwrap_or_else(|| SessionId(format!("s{number}")));
             sink.emit(run, EngineEvent::SessionStarted(session));

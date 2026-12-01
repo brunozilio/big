@@ -25,7 +25,7 @@ use crate::matching::event_matches;
 use crate::repos::{self, Checkout};
 use crate::resources::Resources;
 
-const TRIES: u32 = 12;
+const TRIES: u32 = 40;
 const AGAIN: Duration = Duration::from_millis(4);
 
 type ScriptKey = (Vec<PathBuf>, String);
@@ -206,7 +206,7 @@ impl Shared {
     ) -> Result<Option<WorkItem>> {
         for tried in 0..TRIES {
             if tried > 0 {
-                std::thread::sleep(AGAIN * tried + Duration::from_millis(u64::from(uuid::Uuid::new_v4().as_bytes()[0] % 8)));
+                std::thread::sleep(AGAIN * tried.min(10) + Duration::from_millis(u64::from(uuid::Uuid::new_v4().as_bytes()[0] % 8)));
             }
             let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
             let state = self.item(item)?;
@@ -315,10 +315,12 @@ impl Shared {
     }
 
     pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
-        let (token, fence) = (self.token.clone(), store::fence::current());
+        let (token, lost) = (self.token.clone(), self.ownership.losing());
+        let fence = store::fence::current();
         tokio::spawn(store::fence::within(fence, async move {
             tokio::select! {
                 () = token.cancelled() => {}
+                () = lost.cancelled() => {}
                 () = work => {}
             }
         }))
