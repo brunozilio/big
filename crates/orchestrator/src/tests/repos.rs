@@ -187,7 +187,10 @@ export default workflow({ name: "plain", async run(ctx) { const ran = await ctx.
         .expect("write");
     git_repo(&other, "OTHER.txt");
     let kernel = world.start().await;
-    let here = kernel.create_item("plain", json!({ "title": "a" })).expect("item");
+    let repo = world.repo();
+    let own =
+        json!({ "id": "h", "name": "Aqui", "repositories": [{ "id": "h", "directory": repo.to_string_lossy() }] });
+    let here = kernel.create_item("plain", json!({ "title": "a", "application": own })).expect("item");
     let app =
         json!({ "id": "o", "name": "Outra", "repositories": [{ "id": "o", "directory": other.to_string_lossy() }] });
     let there = kernel.create_item("plain", json!({ "title": "b", "application": app })).expect("item");

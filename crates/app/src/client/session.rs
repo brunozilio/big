@@ -34,6 +34,7 @@ pub struct Headless {
     pub owner: Option<String>,
     pub reach: Vec<String>,
     pub circle: Vec<String>,
+    pub add_dirs: Vec<PathBuf>,
 }
 
 impl Session {
@@ -189,6 +190,7 @@ impl Session {
         request.host.owner.clone_from(&self.headless.owner);
         request.host.reach.clone_from(&self.headless.reach);
         request.host.circle.clone_from(&self.headless.circle);
+        request.session.add_dirs.clone_from(&self.headless.add_dirs);
         request.session.append_system.clone_from(&self.headless.append_system);
         request.session.fallback_model.clone_from(&self.headless.fallback_model);
         request.session.teammate.clone_from(&self.headless.teammate);

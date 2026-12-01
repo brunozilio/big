@@ -89,7 +89,7 @@ fn checkout(repository: &Value) -> Checkout {
     }
 }
 
-pub fn of_input(input: &Value, fallback: Option<&Path>) -> Vec<Checkout> {
+pub fn of_input(input: &Value) -> Vec<Checkout> {
     let listed = input["application"]["repositories"].as_array().map(Vec::as_slice).unwrap_or_default();
     let found: Vec<Checkout> = listed.iter().map(checkout).filter(|found| !found.id.is_empty()).collect();
     if !found.is_empty() {
@@ -98,7 +98,7 @@ pub fn of_input(input: &Value, fallback: Option<&Path>) -> Vec<Checkout> {
     vec![Checkout {
         id: String::new(),
         name: String::new(),
-        directory: fallback.map(Path::to_path_buf),
+        directory: None,
         kind: String::new(),
         fields: Value::Null,
         read_only: false,
@@ -201,10 +201,10 @@ mod tests {
     }
 
     #[test]
-    fn an_item_without_an_application_has_the_default_directory_only() {
-        let found = of_input(&json!({ "title": "x" }), Some(Path::new("/padrao")));
+    fn an_item_without_an_application_has_no_directory() {
+        let found = of_input(&json!({ "title": "x" }));
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].id.as_str(), found[0].directory.as_deref()), ("", Some(Path::new("/padrao"))));
+        assert_eq!((found[0].id.as_str(), found[0].directory.as_deref()), ("", None));
     }
 
     #[test]
@@ -216,7 +216,7 @@ mod tests {
             { "id": "app", "directory": "/src/app", "run": ["bun api", " bun web ", ""] },
             { "id": "api", "directory": "/src/api" },
         ] } });
-        let found = of_input(&input, Some(Path::new("/padrao")));
+        let found = of_input(&input);
         assert_eq!(found.iter().map(|found| found.name.as_str()).collect::<Vec<_>>(), ["acme/web", "app", "api"]);
         assert_eq!(found[0].lines("verify"), ["bun test"]);
         assert_eq!(found[0].lines("run"), ["bun dev"]);
@@ -244,7 +244,7 @@ mod tests {
             { "id": "cfg", "directory": "/src/cfg", "readOnly": true },
             { "id": "api", "directory": "/src/api" },
         ] } });
-        let found = of_input(&input, None);
+        let found = of_input(&input);
         assert_eq!(found.iter().map(|found| found.read_only).collect::<Vec<_>>(), [true, false]);
         let worktrees: Vec<Worktree> = found
             .into_iter()

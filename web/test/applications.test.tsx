@@ -670,7 +670,7 @@ describe('aplicações no composer', () => {
     }
     await started(spy)
     await act(async () => {
-      await base.createApplication({ name: 'Infra', bindings: { tracker: { connection: 'c-jira', value: 'OPS' } }, repositories: [{ id: '', directory: `${MOCK_HOME}/projetos/infra`, run: [], verify: [] }] })
+      await base.createApplication({ name: 'Infra', owner: 'group:g-loja', bindings: { tracker: { connection: 'c-jira', value: 'OPS' } }, repositories: [{ id: '', directory: `${MOCK_HOME}/projetos/infra`, run: [], verify: [] }] })
       await boot(spy)
     })
     const view = render(<MemoryRouter><TooltipProvider><NewItem onStart={(draft) => api().createItem(draft).then(() => undefined)} /></TooltipProvider></MemoryRouter>)
@@ -702,7 +702,7 @@ describe('aplicações no composer', () => {
     expect(within(again).getByRole('button', { name: 'Infra' }).querySelector('svg:last-child')).toBeTruthy()
     fireEvent.keyDown(again, { key: 'Escape' })
     const infra = getState().applications?.find((a) => a.name === 'Infra')
-    expect(localStorage.getItem('composer.application')).toBe(infra?.id ?? '')
+    expect(infra).toBeTruthy()
     searched.length = 0
     await openIssues()
     await waitFor(() => expect(searched.length).toBeGreaterThan(0))

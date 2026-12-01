@@ -146,3 +146,55 @@ async fn with_several_people_an_item_without_an_application_works_in_a_place_of_
     let secrets = kernel.shared.home(&json!({ "title": "x" }));
     assert_eq!(secrets, None, "the launch folder is nobody's home");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_without_an_application_never_works_in_the_folder_the_server_was_started_in() {
+    let mut world = World::new();
+    world.workflow("whereabouts", WHEREABOUTS);
+    world.init_git();
+    let kernel = world.start().await;
+    let (at, _) = whereabouts(&kernel, "local").await;
+    let launch = world.repo().canonicalize().expect("repo");
+    assert!(!at.lines().skip(1).any(|line| line.contains("oi")), "the launch folder was brought: {at}");
+    for request in world.engine.requests() {
+        let cwd = request.session.cwd.canonicalize().unwrap_or(request.session.cwd);
+        assert!(!cwd.starts_with(&launch), "{}", cwd.display());
+    }
+    assert_eq!(kernel.shared.home(&json!({ "title": "x" })), None);
+}
+
+const TALK: &str = r#"
+import { workflow } from "sdk";
+export default workflow({ name: "talk", async run(ctx) { return (await ctx.agent("worker", "look", { inPlace: true })).text; } });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_in_a_group_reads_every_application_of_that_group_and_no_other() {
+    let world = World::new();
+    world.workflow("talk", TALK);
+    let folder = |name: &str| {
+        let made = world.dir.path().join(name);
+        std::fs::create_dir_all(&made).expect("folder");
+        made
+    };
+    let (api, portal, other) = (folder("api"), folder("portal"), folder("other"));
+    for (id, group, place) in [("api", "group:shop", &api), ("portal", "group:shop", &portal), ("x", "group:x", &other)]
+    {
+        let repository =
+            store::Repository { id: id.into(), directory: place.to_string_lossy().into(), ..Default::default() };
+        let application =
+            store::Application { id: id.into(), name: id.into(), repositories: vec![repository], ..Default::default() };
+        world.store().save_application(&application).expect("application");
+        world.store().set_owner(store::ownership::APPLICATION, id, group).expect("owner");
+    }
+    let kernel = world.start().await;
+    let id = kernel.create_item("talk", json!({ "title": "x", "inGroup": "group:shop" })).expect("item");
+    ended(&kernel, &id).await;
+    let requests = world.engine.requests();
+    let session = &requests.first().expect("ran").session;
+    let mut seen: Vec<_> = session.add_dirs.iter().cloned().chain([session.cwd.clone()]).collect();
+    seen.sort();
+    assert_eq!(seen, [api, portal]);
+    let told = session.append_system.clone().unwrap_or_default();
+    assert!(told.contains("(`portal`)") && !told.contains("(`x`)"), "{told}");
+}

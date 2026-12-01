@@ -4,6 +4,8 @@ export default namespace(
   'talk',
   {
     list: 'Conversas',
+    group: 'Grupo',
+    manageGroups: 'Gerenciar grupos',
     create: 'Nova conversa',
     search: 'Buscar conversa',
     resize: 'Largura da lista',
@@ -33,6 +35,8 @@ export default namespace(
   },
   {
     list: 'Conversations',
+    group: 'Group',
+    manageGroups: 'Manage groups',
     create: 'New conversation',
     search: 'Search conversations',
     resize: 'List width',
@@ -62,6 +66,8 @@ export default namespace(
   },
   {
     list: 'Conversaciones',
+    group: 'Grupo',
+    manageGroups: 'Gestionar grupos',
     create: 'Nueva conversación',
     search: 'Buscar conversación',
     resize: 'Ancho de la lista',

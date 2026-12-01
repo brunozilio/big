@@ -84,7 +84,7 @@ export interface Held {
   messages: ConversationMessage[]
 }
 
-function heldOf(base: Pick<Conversation, 'id' | 'title' | 'origin' | 'items' | 'task'>, agent: string, lines: Line[], more: Partial<Conversation> = {}): Held {
+function heldOf(base: Pick<Conversation, 'id' | 'inGroup' | 'title' | 'origin' | 'items' | 'task'>, agent: string, lines: Line[], more: Partial<Conversation> = {}): Held {
   const messages = lines.map(([author, minutes, blocks]) => message(base.id, author, blocks, ago(minutes)))
   const last = messages.at(-1) ?? null
   const members = [member('you'), member(agent)]
@@ -93,12 +93,12 @@ function heldOf(base: Pick<Conversation, 'id' | 'title' | 'origin' | 'items' | '
 
 export function seeded(): Held[] {
   return SEEDS.map(({ id, title, agent, messages, unread = 0, pinned = false, muted = false, archived = false }) => {
-    return heldOf({ id, origin: null, task: null, items: [], title: title ?? contact(agent).name }, agent, messages(), { unread, pinned, muted, archived })
+    return heldOf({ id, inGroup: 'group:g-loja', origin: null, task: null, items: [], title: title ?? contact(agent).name }, agent, messages(), { unread, pinned, muted, archived })
   })
 }
 
 export function ofItem(item: Item, at: number): Held {
   const since = item.doneAt ? 1300 + at * 90 : at * at * 3 + 2
   const card: Line = ['ag-iris', since + 4, [{ type: 'item', item: item.id, title: item.title }]]
-  return heldOf({ id: `t-${item.id}`, title: item.title, origin: item.origin, task: item.id, items: [item.id] }, 'ag-iris', [card], { updatedAt: ago(since) })
+  return heldOf({ id: `t-${item.id}`, inGroup: 'group:g-loja', title: item.title, origin: item.origin, task: item.id, items: [item.id] }, 'ag-iris', [card], { updatedAt: ago(since) })
 }

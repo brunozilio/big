@@ -39,7 +39,7 @@ fn person(shared: &Shared, asker: &str) -> ApiResult<Principal> {
     })
 }
 
-fn talk(shared: &Shared, session: &str) -> ApiResult<Option<WorkItem>> {
+pub(crate) fn talk(shared: &Shared, session: &str) -> ApiResult<Option<WorkItem>> {
     let talks = |item: &WorkItem| {
         let within = json!({ "application": item.input["application"] });
         shared.backend.orchestrator.aside(&item.workflow, &within)
@@ -53,7 +53,7 @@ fn asked(talk: &WorkItem, opening: &Opening) -> Value {
     let application = application.unwrap_or_else(|| talk.input["application"]["id"].clone());
     json!({
         "text": format!("{}\n\n{}", opening.title, opening.description).trim(),
-        "application": application, "model": talk.input["model"], "effort": talk.input["effort"],
+        "application": application, "inGroup": talk.input["inGroup"], "model": talk.input["model"], "effort": talk.input["effort"],
         "attachments": [],
     })
 }

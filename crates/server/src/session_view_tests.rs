@@ -201,10 +201,12 @@ fn a_conversation_opened_in_plan_mode_outside_any_item_stays_in_plan_mode() {
         ..Default::default()
     };
     let opened = Shown::of(&[Record::Opened { at_ms: 1, run }]);
-    assert_eq!(free_mode(None, &opened), Some(PermissionMode::Plan));
-    let agent = domain::MainAgentSpec { name: "developer".into(), definition: None };
-    assert_eq!(free_mode(Some(&agent), &opened), None, "an item's agent keeps its own mode");
-    assert_eq!(free_mode(None, &Shown::of(&records())), None);
+    assert_eq!(kept_mode(false, None, &opened), Some(PermissionMode::Plan));
+    assert_eq!(kept_mode(true, None, &opened), None, "an item's agent keeps its own mode");
+    let begun = Shown::of(&records());
+    assert_eq!(kept_mode(true, Some(PermissionMode::Plan), &begun), Some(PermissionMode::Plan));
+    assert_eq!(kept_mode(false, None, &begun), None);
+    assert_eq!(kept_mode(false, Some(PermissionMode::Plan), &begun), Some(PermissionMode::Plan), "a conversation");
 }
 
 #[test]

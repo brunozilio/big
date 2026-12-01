@@ -290,6 +290,20 @@ impl<'a> Origin<'a> {
         Ok(())
     }
 
+    fn follow(&mut self, shared: &Shared, group: Option<&str>, applications: &'a [Application]) -> ApiResult<()> {
+        let Some(group) = group.filter(|_| self.application.is_none()) else { return Ok(()) };
+        let mut held = Vec::new();
+        for application in applications {
+            if shared.backend.store.owns(store::ownership::APPLICATION, &application.id, group)? {
+                held.push(application);
+            }
+        }
+        if let [only] = held.as_slice() {
+            self.application = Some(only);
+        }
+        Ok(())
+    }
+
     fn checked(&self) -> ApiResult<()> {
         let Some(application) = self.application else { return Ok(()) };
         let known = |id: &String| application.repositories.iter().any(|repository| &repository.id == id);
@@ -481,7 +495,12 @@ pub async fn created_within(
     let applications = crate::applications::all(ctx, person.owner()).await?;
     let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
     origin.resolve(ctx, person.owner(), &applications).await?;
+    let group = crate::own_groups::chosen(ctx, person, body)?;
+    origin.follow(ctx, group.as_deref(), &applications)?;
     let mut input = input(ctx, body, &origin)?;
+    if let Some(group) = group {
+        input["inGroup"] = json!(group);
+    }
     input["creator"] = json!(person.owner());
     if let Some(conversation) = conversation {
         input["conversation"] = json!(conversation);

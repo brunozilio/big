@@ -191,6 +191,7 @@ export interface ItemApplication {
 }
 
 export interface NewItem {
+  inGroup?: string | null
   application?: string | null
   text: string
   sources?: NewSource[]
@@ -841,8 +842,16 @@ export interface ApplicationRepository {
   [field: string]: unknown
 }
 
+export interface OwnGroup {
+  id: string
+  name: string
+  logo?: string | null
+  personal?: boolean
+}
+
 export interface Application {
   id: string
+  inGroup?: string | null
   name: string
   bindings?: Bindings
   repositories: ApplicationRepository[]
@@ -850,7 +859,7 @@ export interface Application {
   revision?: string
 }
 
-export type ApplicationDraft = Omit<Application, 'id'> & { id?: string }
+export type ApplicationDraft = Omit<Application, 'id' | 'inGroup'> & { id?: string; owner?: string }
 
 export interface DirEntry {
   name: string
@@ -1101,6 +1110,7 @@ export interface ConversationMessage {
 
 export interface Conversation {
   id: string
+  inGroup?: string | null
   title: string
   origin: OriginRef | null
   members: Member[]
@@ -1213,6 +1223,7 @@ export interface Api extends SettingsApi, ConversationsApi {
   saveBranding(patch: BrandingPatch): Promise<Branding>
   onboarding(): Promise<OnboardingState>
   saveOnboarding(state: OnboardingState): Promise<OnboardingState>
+  ownGroups(): Promise<OwnGroup[]>
   applications(): Promise<Application[]>
   createApplication(application: ApplicationDraft): Promise<Application>
   saveApplication(application: Application): Promise<Application>
@@ -1300,6 +1311,7 @@ export const ROUTES = {
   usageLimits: '/api/usage/limits',
   branding: '/api/branding',
   onboarding: '/api/onboarding',
+  ownGroups: '/api/me/groups',
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   discoverRepository: '/api/repositories/discover',

@@ -343,7 +343,7 @@ pub async fn warm(shared: Arc<Shared>) {
     for application in applications {
         let Ok(value) = serde_json::to_value(&application) else { continue };
         let input = serde_json::json!({ "application": value });
-        for checkout in located(&shared, &input, crate::repos::of_input(&input, None)) {
+        for checkout in located(&shared, &input, crate::repos::of_input(&input)) {
             let known = shared.store.repository_source(&owner(&shared, &input), &checkout.id).ok().flatten();
             let wanted = known.is_some_and(|source| source.resources);
             let missing = checkout.directory.as_deref().is_none_or(|directory| !directory.is_dir());

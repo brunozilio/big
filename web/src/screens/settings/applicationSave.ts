@@ -32,7 +32,7 @@ export function isUnsaved(id: string): boolean {
 }
 
 function sent(draft: ApplicationDraft, original: Application | null): Promise<Application> {
-  return original ? api().saveApplication({ ...draft, id: original.id, revision: original.revision }) : api().createApplication(draft)
+  return original ? api().saveApplication({ ...draft, id: original.id, revision: original.revision }) : api().createApplication({ ...draft, owner: getState().inGroup ?? undefined })
 }
 
 async function refreshed(error: unknown) {

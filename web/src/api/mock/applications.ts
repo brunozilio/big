@@ -91,6 +91,7 @@ export function initialApplications(): Application[] {
   return [
     {
       id: 'app-checkout',
+      inGroup: 'group:g-loja',
       name: 'Checkout',
       bindings: { tracker: { connection: 'c-jira', value: 'APP', label: 'App' } },
       repositories: [

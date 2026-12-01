@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Conversation, InboxSection } from '@/api/contract'
 import { useStore } from '@/api/store'
@@ -11,13 +11,14 @@ import { screenPath } from '@/plugins/host'
 import { Button } from '@/ui/button'
 import { cn } from '@/ui/cn'
 import { ListSkeleton } from '@/ui/display'
-import { ProductMark, StatusIcon, type StatusGlyph } from '@/ui/domain'
+import { StatusIcon, type StatusGlyph } from '@/ui/domain'
 import { Input } from '@/ui/form'
 import { Icon, isIconName, NamedIcon, type IconName } from '@/ui/icon'
 import { Collapse, tween } from '@/ui/motion'
 import { Tooltip } from '@/ui/overlay'
-import { closedSections, grouped, keepClosed, type View } from './inbox'
+import { closedSections, grouped, keepClosed, ofGroup, type View } from './inbox'
 import { Row } from './Row'
+import { GroupPick } from './GroupPick'
 
 function HeadButton({ label, icon, onClick }: { label: string; icon: IconName; onClick: () => void }) {
   return (
@@ -35,7 +36,7 @@ function Head({ onPalette }: { onPalette: () => void }) {
   const navigate = useNavigate()
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-3">
-      <button aria-label={t('talk.create')} onClick={() => navigate('/')} className="mr-auto flex rounded-control-sm"><ProductMark /></button>
+      <GroupPick onHome={() => navigate('/')} />
       <ConnectionIndicator />
       <HeadButton label={t('app.paletteOpen', { keys: hotkeyLabel('k') })} icon="search" onClick={onPalette} />
       {plugins().screens.map((one) => <HeadButton key={one.id} label={one.label(language)} icon={isIconName(one.icon) ? one.icon : 'apps'} onClick={() => navigate(screenPath(one.id))} />)}
@@ -89,7 +90,10 @@ function Archived({ count, on, onChange }: { count: number; on: boolean; onChang
 
 export function List({ active, onOpen, onNew, onPalette, className }: { active: string | null; onOpen: (conversation: Conversation) => void; onNew: () => void; onPalette: () => void; className?: string }) {
   const t = useT()
-  const inbox = useStore((s) => s.inbox)
+  const whole = useStore((s) => s.inbox)
+  const inGroup = useStore((s) => s.inGroup)
+  const ownGroups = useStore((s) => s.ownGroups)
+  const inbox = useMemo(() => whole && ofGroup(whole, inGroup, ownGroups), [whole, inGroup, ownGroups])
   const items = useStore((s) => s.items)
   const [view, setView] = useState<View>({ query: '', archived: false })
   const patch = (next: Partial<View>) => setView((now) => ({ ...now, ...next }))

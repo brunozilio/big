@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Application, NewGit, NewItem as Draft } from '@/api/contract'
 import { errorText, useStore } from '@/api/store'
+import { belongs } from '@/api/groups'
 import { Composer, type ComposerImport } from '@/chat/Composer'
 import type { Mentionable } from '@/chat/mentions'
 import { useRememberedModel, useRememberedTuning } from '@/chat/remembered'
@@ -12,7 +13,6 @@ import { cn } from '@/ui/cn'
 import { Icon } from '@/ui/icon'
 import { importsOf, InlinePick, OfferChip, SETTLE_MS } from './offerChips'
 import { offersOf, PickPanel, sourcesOf, type Chosen, type Offer, type Place } from './picks'
-import { rememberApplication, rememberedApplication } from './projects'
 
 function ApplicationList({ applications, chosen, onChoose, onAdd }: { applications: Application[]; chosen: Application | null; onChoose: (application: Application) => void; onAdd: () => void }) {
   const t = useT()
@@ -64,14 +64,14 @@ export function excludedBy(chosen: Chosen[]): Set<string> {
 type Picking = Offer | 'application' | null
 
 function useApplication(): [Application | null, Application[], (next: Application | null) => void] {
-  const applications = useStore((s) => s.applications)
-  const [chosenId, setChosenId] = useState<string | null>(() => rememberedApplication())
-  const chosen = useMemo(() => (applications ?? []).find((a) => a.id === chosenId) ?? null, [applications, chosenId])
-  const choose = (next: Application | null) => {
-    setChosenId(next?.id ?? null)
-    rememberApplication(next?.id ?? null)
-  }
-  return [chosen, applications ?? [], choose]
+  const all = useStore((s) => s.applications)
+  const inGroup = useStore((s) => s.inGroup)
+  const ownGroups = useStore((s) => s.ownGroups)
+  const applications = useMemo(() => (all ?? []).filter((one) => belongs(one, inGroup, ownGroups)), [all, inGroup, ownGroups])
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const chosen = useMemo(() => applications.find((a) => a.id === chosenId) ?? null, [applications, chosenId])
+  const choose = (next: Application | null) => setChosenId(next?.id ?? null)
+  return [chosen, applications, choose]
 }
 
 function useComposerModel() {
@@ -151,6 +151,7 @@ export function NewItem({ onStart, mentions, seed }: { onStart: (draft: Draft) =
   const { model, setModel, defaultModel, tuning, setTuning } = useComposerModel()
   const connections = useStore((s) => s.connections)
   const offers = useMemo(() => offersOf(connections), [connections])
+  const inGroup = useStore((s) => s.inGroup)
   const [application, applications, chooseApplication] = useApplication()
   const places = useMemo(() => placesOf(application), [application])
   const hidden = excludedBy(chosen)
@@ -175,7 +176,7 @@ export function NewItem({ onStart, mentions, seed }: { onStart: (draft: Draft) =
     setBusy(true)
     setError(null)
     const git = baseOffer ? gitOf(bases, places) : undefined
-    onStart({ application: application?.id ?? null, text, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
+    onStart({ inGroup, application: application?.id ?? null, text, sources: sourcesOf(chosen), git, model: chosenModel, ...tuning, attachments })
       .then(reset)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setBusy(false))

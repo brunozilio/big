@@ -122,7 +122,7 @@ export class TalkWorld {
     const asked = first.text.trim() || (first.sources ?? []).map((one) => one.subject).join(', ')
     const id = `c-${now()}-${this.held.length}`
     const named = asked || contact(routed).name
-    const conversation: Conversation = { id, origin: null, task: null, items: [], session: null, says: true, last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you'), member(routed)], updatedAt: new Date(now()).toISOString() }
+    const conversation: Conversation = { id, inGroup: first.inGroup, origin: null, task: null, items: [], session: null, says: true, last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you'), member(routed)], updatedAt: new Date(now()).toISOString() }
     this.held.push({ conversation, messages: [] })
     this.host.publish({ type: 'conversation', conversation })
     this.say(id, { text: asked, model: first.model, effort: first.effort, attachments: first.attachments }, first)

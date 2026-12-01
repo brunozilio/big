@@ -3,6 +3,7 @@ import { currentLanguage } from '@/i18n'
 import { ApiError } from '../http'
 import type { Api, Application, BindingOption, Branding, CallArgs, CallResult, Connection, Connections, HumanInput, Item, LiveEvent, Models, NewItem, OnboardingState, SessionEvent, SignInPoll, SignInStart } from '../contract'
 import { trackerProjects } from './calls'
+import { OWN_GROUPS } from './groups'
 import { CODE_REPOS, checkedApplication, discoveredRepository, fieldOptions, initialApplications, listDirs, workflowsOf } from './applications'
 import { initialConnections, MCP_TOOLS, MODELS, providers as allProviders, repositoryFields, repositoryKinds, usageFixture, usageLimitsFixture } from './fixtures'
 import { mockLibrary, stepsOf } from './library'
@@ -268,7 +269,8 @@ export function mockApi(options: MockOptions = {}): Api {
     })
 
   const makeItem = (input: NewItem): Item => {
-    const app = applications.find((x) => x.id === input.application)
+    const ofGroup = applications.filter((x) => input.inGroup && x.inGroup === input.inGroup)
+    const app = applications.find((x) => x.id === input.application) ?? (ofGroup.length === 1 ? ofGroup[0] : undefined)
     if (input.application && !app) throw new Error(say('appGone'))
     if (ownedElsewhere(input.workflow, ownOf(input.application))) throw new Error(say('noSuchWorkflow', { workflow: input.workflow ?? '' }))
     const space = app?.bindings?.tracker?.value ?? null
@@ -365,9 +367,10 @@ export function mockApi(options: MockOptions = {}): Api {
     }),
     onboarding: () => wait(() => onboarding),
     saveOnboarding: (state) => wait(() => (onboarding = { skipped: state.skipped })),
+    ownGroups: () => wait(() => OWN_GROUPS.map((one) => ({ ...one }))),
     applications: () => wait(() => applications.map(revised)),
     createApplication: (draft) => wait(() => {
-      const made = checkedApplication(draft, `app-${Date.now()}-${applications.length}`)
+      const made: Application = { ...checkedApplication(draft, `app-${Date.now()}-${applications.length}`), inGroup: draft.owner ?? 'local' }
       applications = [...applications, made]
       return revised(made)
     }),

@@ -383,7 +383,9 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let nudged = Arc::clone(ctx);
     let notify: Notify = Arc::new(move |session: &str| nudged.follow(session));
     let agent = shared.backend.orchestrator.session_agent(session)?;
-    let mode = session_view::free_mode(agent.as_ref(), &shown);
+    let declared = agent.as_ref().and_then(|agent| shared.backend.orchestrator.session_mode(agent));
+    let talk = crate::conversations::desk::talk(shared, session)?;
+    let mode = session_view::kept_mode(agent.is_some() && talk.is_none(), declared, &shown);
     let owner = crate::scope::session_owner(shared, session);
     let reach = crate::scope::viewer_of(shared, owner.as_deref())?.reach;
     let circle = circle(shared, owner.as_deref())?;
@@ -391,6 +393,8 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let style = shared.backend.store.output_style_for(mine);
     let language = shared.backend.store.language_for(mine).ok();
     let folder = row.folder;
+    let mut more = talk.map(|talk| shared.backend.orchestrator.talk_folders(&talk)).unwrap_or_default();
+    more.retain(|other| *other != folder);
     let stay = staying(shared, &folder, mine)?;
     let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
     let chosen = model.clone();
@@ -412,6 +416,7 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
         owner,
         reach,
         circle,
+        more,
         from,
         stay,
         told,
@@ -464,6 +469,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         owner: crate::scope::session_owner(shared, session),
         reach: crate::scope::viewer_of(shared, crate::scope::session_owner(shared, session).as_deref())?.reach,
         circle: Vec::new(),
+        more: Vec::new(),
         from: None,
         stay: None,
         told: None,

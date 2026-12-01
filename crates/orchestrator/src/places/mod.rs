@@ -587,7 +587,7 @@ impl crate::api::Orchestrator {
         let shared = &self.shared;
         let Ok(value) = serde_json::to_value(application) else { return Ok(None) };
         let input = serde_json::json!({ "application": value });
-        let listed = repository::located(shared, &input, crate::repos::of_input(&input, None));
+        let listed = repository::located(shared, &input, crate::repos::of_input(&input));
         let Some(checkout) = listed.into_iter().find(|checkout| checkout.id == id) else { return Ok(None) };
         match repository::ready(shared, &input, &checkout).await.map_err(Failure::text)? {
             Some(ready) => Ok(Some(ready.folder)),
@@ -602,7 +602,7 @@ impl crate::api::Orchestrator {
         }
         let Ok(value) = serde_json::to_value(application) else { return };
         let input = serde_json::json!({ "application": value });
-        for checkout in repository::located(shared, &input, crate::repos::of_input(&input, None)) {
+        for checkout in repository::located(shared, &input, crate::repos::of_input(&input)) {
             let kept = async {
                 let Some(ready) = repository::ready(shared, &input, &checkout).await? else { return Ok(()) };
                 let Some(name) = ready.kept.place.clone().filter(|_| ready.alone()) else { return Ok(()) };

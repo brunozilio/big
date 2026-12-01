@@ -1,4 +1,5 @@
-import type { Conversation, Inbox, InboxSection, Item, TalkBlock } from '@/api/contract'
+import type { Conversation, Inbox, InboxSection, Item, TalkBlock, OwnGroup } from '@/api/contract'
+import { belongs } from '@/api/groups'
 import { fold } from '@/app/palette'
 
 export interface View {
@@ -22,6 +23,10 @@ export function shown(inbox: Inbox, { query, archived }: View): Conversation[] {
 export interface Grouped {
   section: InboxSection | null
   rows: Conversation[]
+}
+
+export function ofGroup(inbox: Inbox, inGroup: string | null, ownGroups: OwnGroup[]): Inbox {
+  return { ...inbox, conversations: inbox.conversations.filter((one) => belongs(one, inGroup, ownGroups)) }
 }
 
 export function grouped(inbox: Inbox, view: View): Grouped[] {

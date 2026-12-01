@@ -94,6 +94,7 @@ mod state;
 pub mod storage;
 mod storage_access;
 pub mod supply;
+mod own_groups;
 mod terminal;
 mod ui_modules;
 mod usage;

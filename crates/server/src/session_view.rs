@@ -33,9 +33,9 @@ pub fn mode_named(permission: &str) -> &'static str {
     }
 }
 
-pub fn free_mode(agent: Option<&domain::MainAgentSpec>, shown: &Shown) -> Option<PermissionMode> {
+pub fn kept_mode(of_agent: bool, declared: Option<PermissionMode>, shown: &Shown) -> Option<PermissionMode> {
     let mode = domain::command::mode_named(&shown.mode).filter(|mode| *mode != PermissionMode::Auto);
-    mode.filter(|_| agent.is_none())
+    if of_agent { declared } else { declared.or(mode) }
 }
 
 impl Shown {

@@ -142,11 +142,13 @@ async fn rewinding_a_step_restores_the_worktree_and_the_session_and_runs_it_agai
     world.workflow("steps", STEPS);
     *world.engine.state.write.lock().expect("lock") = Some("feito.txt".into());
     let kernel = world.start().await;
-    let id = kernel.create_item("steps", json!({})).expect("item");
+    let repo = world.repo();
+    let app = json!({ "id": "a", "name": "A", "repositories": [{ "id": "a", "directory": repo.to_string_lossy() }] });
+    let id = kernel.create_item("steps", json!({ "application": app })).expect("item");
     let first = ended(&kernel, &id).await;
     assert_eq!(first.status.as_deref(), Some("Fazendo"));
-    let branch = git::head_of(&first, "");
-    let worktree = world.dir.path().join("data/worktrees").join(git::folder_for(&branch));
+    let branch = git::head_of(&first, "a");
+    let worktree = world.dir.path().join("data/worktrees").join(crate::repos::folder(&branch, "a"));
     eventually(|| (!worktree.exists()).then_some(())).await;
     assert!(!worktree.exists(), "an ended item gives its clean worktree back");
     *world.engine.state.write.lock().expect("lock") = None;

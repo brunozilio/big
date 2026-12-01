@@ -85,6 +85,10 @@ impl Profile {
     }
 }
 
+pub(crate) fn mode_declared(definition: &str) -> Option<domain::PermissionMode> {
+    Profile::parse(definition).mode
+}
+
 pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Failure> {
     tokio::task::spawn_blocking(work).await.map_err(|error| Failure::Class(ErrorClass::Transient, error.to_string()))
 }
@@ -246,7 +250,7 @@ pub fn in_place(command: &Command) -> bool {
 
 async fn folders(shared: &Arc<Shared>, item: &ItemId) -> Result<(Vec<Worktree>, Stay), Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
-    let checkouts = shared.checkouts(&state);
+    let checkouts = shared.consulted(&state);
     if repos::unbound(&checkouts) {
         let (path, stay) = crate::scripts::scratch(shared, &state).await?;
         return Ok((vec![Worktree { checkout: Checkout::scratch(&path), path, branch: String::new() }], stay));

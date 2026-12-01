@@ -36,6 +36,7 @@ pub struct Standing {
     pub said: Option<Said>,
     pub within: Option<String>,
     pub agent: Option<Value>,
+    pub in_group: Option<String>,
 }
 
 #[derive(Debug)]
@@ -53,6 +54,14 @@ fn talked(shared: &Shared, item: &WorkItem) -> Option<Value> {
     orchestrator.talker(&name).map(|found| super::people::agent(&found))
 }
 
+fn in_group(shared: &Shared, item: &WorkItem) -> Option<String> {
+    let kept = item.input["inGroup"].as_str().map(str::to_owned);
+    kept.or_else(|| {
+        let id = item.input["application"]["id"].as_str()?;
+        shared.backend.store.owner_of(store::ownership::APPLICATION, id).ok()
+    })
+}
+
 fn standing(shared: &Shared, summary: &ItemSummary, item: Option<&WorkItem>) -> Standing {
     let session = item.and_then(|item| orchestrator::talk_sessions(item).pop());
     let live = summary.live || session.as_deref().is_some_and(|session| shared.chats.running(session));
@@ -64,6 +73,7 @@ fn standing(shared: &Shared, summary: &ItemSummary, item: Option<&WorkItem>) -> 
         group: crate::item_view::group(summary.group),
         within: item.and_then(|item| item.input["conversation"].as_str().map(str::to_owned)),
         agent: item.and_then(|item| talked(shared, item)),
+        in_group: item.and_then(|item| in_group(shared, item)),
         asked: item.map(|item| asked_of(item).to_owned()),
         said: None,
         session,
@@ -167,7 +177,7 @@ impl Shown {
             if aside { (Value::Null, json!(self.opened(&id))) } else { (item["id"].clone(), json!([item["id"]])) };
         let last = if aside { self.spoken(&id, item, &standing, &worker) } else { opening(&id, item, &worker) };
         json!({
-            "id": id, "title": item["title"], "origin": item["origin"], "task": task, "items": items,
+            "id": id, "inGroup": standing.in_group, "title": item["title"], "origin": item["origin"], "task": task, "items": items,
             "session": if aside { json!(standing.session) } else { Value::Null }, "says": false,
             "members": [member(&self.you), member(&worker)], "last": last, "unread": i64::from(unread),
             "muted": marks.muted, "pinned": marks.pinned, "archived": !item["archivedAt"].is_null(),

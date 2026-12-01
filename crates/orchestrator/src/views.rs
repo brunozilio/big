@@ -11,7 +11,7 @@ use crate::protocol::{AGENT, CALL, EXEC, WAIT_HUMAN, kind_of};
 use crate::repos;
 
 fn repositories(item: &WorkItem) -> Vec<String> {
-    repos::of_input(&item.input, None).into_iter().map(|checkout| checkout.id).collect()
+    repos::of_input(&item.input).into_iter().map(|checkout| checkout.id).collect()
 }
 
 pub fn branch(item: &WorkItem) -> String {

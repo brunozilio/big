@@ -12,6 +12,16 @@ pub fn id_of(input: &Value) -> Option<String> {
     input["application"]["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
+pub fn group_of(input: &Value) -> Option<String> {
+    input["inGroup"].as_str().filter(|group| !group.is_empty()).map(str::to_owned)
+}
+
+pub fn of_group(store: &Store, group: &str) -> Vec<Application> {
+    let owned =
+        |application: &Application| store.owns(store::ownership::APPLICATION, &application.id, group).unwrap_or(false);
+    store.applications().unwrap_or_default().into_iter().filter(owned).collect()
+}
+
 pub const TARGETED: &str = domain::workflow::TARGETED;
 
 fn targeted(input: &Value) -> Option<Vec<&str>> {

@@ -16,6 +16,7 @@ use crate::{applications, attachments, branding, connections, folders, items, le
 fn groups() -> Router<Ctx> {
     Router::new()
         .route("/api/admin/service-accounts", get(crate::groups::services).put(crate::groups::assign_service))
+        .route("/api/me/groups", get(crate::own_groups::list))
         .route("/api/groups", post(crate::groups::create))
         .route("/api/ai/routing", get(crate::ai_routing::get).put(crate::ai_routing::put))
         .route("/api/ai/routing/values", get(crate::ai_routing::values))

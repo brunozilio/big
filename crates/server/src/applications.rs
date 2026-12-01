@@ -250,12 +250,13 @@ pub fn snapshot(shared: &Shared, application: &Application) -> ApiResult<Value> 
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
     let found = all(&ctx, person.owner()).await?;
-    Ok(reply(found.iter().map(shown).collect::<ApiResult<Vec<Value>>>()?))
+    Ok(reply(found.iter().map(|application| shown(&ctx, application)).collect::<ApiResult<Vec<Value>>>()?))
 }
 
-fn shown(application: &Application) -> ApiResult<Value> {
+fn shown(shared: &Shared, application: &Application) -> ApiResult<Value> {
     let mut told = serde_json::to_value(application).map_err(ApiError::failed)?;
     told["revision"] = application.revision().into();
+    told["inGroup"] = shared.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?.into();
     Ok(told)
 }
 
@@ -290,7 +291,7 @@ pub async fn create(
     ctx.backend.store.save_application(&application)?;
     ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
     keep(&ctx, &application);
-    Ok(reply(shown(&application)?))
+    Ok(reply(shown(&ctx, &application)?))
 }
 
 pub async fn update(
@@ -315,7 +316,7 @@ pub async fn update(
         return Err(changed_meanwhile());
     }
     keep(&ctx, &application);
-    Ok(reply(shown(&application)?))
+    Ok(reply(shown(&ctx, &application)?))
 }
 
 pub async fn remove(State(ctx): State<Ctx>, UrlPath(id): UrlPath<String>) -> ApiResult<Response> {

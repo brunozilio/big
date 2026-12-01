@@ -10,6 +10,7 @@
       "BASE_URL": "http://localhost:3000"
     },
     "id": "app-0",
+    "inGroup": "local",
     "name": "Loja nova",
     "repositories": [
       {

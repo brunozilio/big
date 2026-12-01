@@ -24,7 +24,7 @@ fn declared(shared: &Shared, wanted: impl Fn(&KeptRepository, &Path) -> bool) ->
         let Ok(value) = serde_json::to_value(&application) else { continue };
         let input = serde_json::json!({ "application": value });
         let owner = repository::owner(shared, &input);
-        for checkout in repository::located(shared, &input, crate::repos::of_input(&input, None)) {
+        for checkout in repository::located(shared, &input, crate::repos::of_input(&input)) {
             let (Some(place), Some(directory)) = (repository::name_of(&checkout, &owner), checkout.directory.as_deref())
             else {
                 continue;

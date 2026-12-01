@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '.'
+import { rememberedGroup, rememberGroup } from './groups'
 import { currentLanguage, translate } from '@/i18n'
-import type { Api, Conversation, ConversationMessage, Inbox, Thread, Application, Branding, Language, OnboardingState, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
+import type { Api, Conversation, ConversationMessage, Inbox, Thread, Application, OwnGroup, Branding, Language, OnboardingState, Connections, Item, LiveEvent, Models, Session, SessionEvent, StepView } from './contract'
 
 export interface State {
   ready: boolean
@@ -12,6 +13,8 @@ export interface State {
   models: Models | null
   branding: Branding | null
   language: Language | null
+  ownGroups: OwnGroup[]
+  inGroup: string | null
   applications: Application[] | null
   onboarding: OnboardingState | null
   sessions: Record<string, Session>
@@ -19,7 +22,7 @@ export interface State {
   threads: Record<string, Thread>
 }
 
-const initial = (): State => ({ ready: false, connected: false, error: null, items: [], connections: null, models: null, branding: null, language: null, applications: null, onboarding: null, sessions: {}, inbox: null, threads: {} })
+const initial = (): State => ({ ready: false, connected: false, error: null, items: [], connections: null, models: null, branding: null, language: null, ownGroups: [], inGroup: null, applications: null, onboarding: null, sessions: {}, inbox: null, threads: {} })
 
 let state: State = initial()
 const listeners = new Set<() => void>()
@@ -179,10 +182,20 @@ function applyStatus(id: string, status: Session['status']) {
   set((s) => ({ sessions: { ...s.sessions, [id]: { ...before, status, suggestion } } }))
 }
 
+function settledGroup(ownGroups: OwnGroup[]): string | null {
+  const wanted = rememberedGroup()
+  return (ownGroups.find((one) => one.id === wanted) ?? ownGroups[0])?.id ?? null
+}
+
+export function chooseGroup(id: string) {
+  rememberGroup(id)
+  set({ inGroup: id })
+}
+
 async function reload(a: Api) {
   try {
-    const [items, connections, models, branding, applications, onboarding] = await Promise.all([a.items(), a.connections(), a.models(), a.branding(), a.applications().catch(() => []), a.onboarding().catch(() => ({ skipped: false }))])
-    set({ items, connections, models, branding, applications, onboarding, ready: true, error: null })
+    const [items, connections, models, branding, ownGroups, applications, onboarding] = await Promise.all([a.items(), a.connections(), a.models(), a.branding(), a.ownGroups().catch(() => []), a.applications().catch(() => []), a.onboarding().catch(() => ({ skipped: false }))])
+    set({ items, connections, models, branding, ownGroups, inGroup: settledGroup(ownGroups), applications, onboarding, ready: true, error: null })
     await loadInbox()
     const ids = Object.keys(state.sessions)
     const sessions = await Promise.all(ids.map((id) => a.session(id).catch(() => null)))

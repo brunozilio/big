@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -334,24 +334,32 @@ impl Shared {
         .abort_handle()
     }
 
-    pub fn fallback(&self) -> Option<&Path> {
-        self.config.repo.as_deref().filter(|_| !crate::area::enforced())
-    }
-
     pub fn checkouts(&self, item: &WorkItem) -> Vec<Checkout> {
         let live = crate::application::live(&self.store, &item.input);
-        let found = repos::of_input(&live, self.fallback());
+        let found = repos::of_input(&live);
         crate::places::repository::located(self, &item.input, found)
     }
 
+    pub fn consulted(&self, item: &WorkItem) -> Vec<Checkout> {
+        let group = crate::application::group_of(&item.input);
+        let Some(group) = group.filter(|_| crate::application::id_of(&item.input).is_none()) else {
+            return self.checkouts(item);
+        };
+        let held = crate::application::of_group(&self.store, &group);
+        let found = held
+            .into_iter()
+            .flat_map(|application| repos::of_input(&serde_json::json!({ "application": application })));
+        crate::places::repository::located(self, &item.input, found.filter(|found| !found.id.is_empty()).collect())
+    }
+
     pub fn home(&self, input: &Value) -> Option<PathBuf> {
-        let found = repos::of_input(&crate::application::live(&self.store, input), self.fallback());
+        let found = repos::of_input(&crate::application::live(&self.store, input));
         crate::places::repository::located(self, input, found).into_iter().next().and_then(|first| first.directory)
     }
 
     pub fn homes(&self, input: &Value) -> Vec<PathBuf> {
         let live = crate::application::whole(&self.store, input);
-        let listed = crate::places::repository::located(self, input, repos::of_input(&live, None));
+        let listed = crate::places::repository::located(self, input, repos::of_input(&live));
         let mut found: Vec<PathBuf> = Vec::new();
         for directory in listed.into_iter().filter_map(|checkout| checkout.directory) {
             if !found.contains(&directory) {
