@@ -96,6 +96,20 @@ fn wants_usage(shared: &Shared, timing: UsageTiming, last: Option<Instant>) -> b
     })
 }
 
+const USAGE: &str = "usage";
+
+fn polls_usage(shared: &Shared, timing: UsageTiming) -> bool {
+    let Some(together) = shared.backend.peers.together() else { return true };
+    let lasts = i64::try_from((timing.check * 3).as_millis()).unwrap_or(i64::MAX);
+    match database::Claim::take(together.store.database(), USAGE, &together.id, lasts) {
+        Ok(taken) => taken.is_some(),
+        Err(error) => {
+            tracing::warn!(%error, "whose turn it is to read the plan usage is unknown");
+            false
+        }
+    }
+}
+
 pub async fn usage_loop(shared: Ctx) {
     let timing = UsageTiming::from_brand();
     let mut last: Option<Instant> = None;
@@ -103,7 +117,7 @@ pub async fn usage_loop(shared: Ctx) {
         tokio::time::sleep(timing.check).await;
         let held = Arc::clone(&shared);
         let read = tokio::task::spawn_blocking(move || {
-            let wanted = wants_usage(&held, timing, last);
+            let wanted = polls_usage(&held, timing) && wants_usage(&held, timing, last);
             if wanted {
                 held.backend.client.plan_limits(held.language());
             }
@@ -180,6 +194,7 @@ fn account_json(seen: &Seen, account: &app::RoutingAccount) -> Value {
 fn catalog(shared: &Shared) -> Catalog<'_> {
     Catalog {
         store: &shared.backend.store,
+        data: &shared.backend.data,
         workflows: shared.backend.orchestrator.workflows(),
         language: shared.language(),
     }

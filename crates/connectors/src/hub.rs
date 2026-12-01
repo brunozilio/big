@@ -127,6 +127,11 @@ impl Connectors {
         self
     }
 
+    pub fn with_limiter(mut self, limiter: RateLimiter) -> Connectors {
+        self.limiter = limiter;
+        self
+    }
+
     pub fn with_calls(mut self, calls: Arc<dyn CallSink>) -> Connectors {
         self.calls = Some(calls);
         self

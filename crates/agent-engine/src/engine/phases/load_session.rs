@@ -55,8 +55,8 @@ impl Job {
     fn hold_the_new_session(&mut self, id: &SessionId) -> Result<(), Stop> {
         let new = self.sessions.hold_new(&self.request.session.cwd, id).map_err(Stop::failed)?;
         if new.held() {
-            let before = self.held.locked().take();
-            self.hold(Some(crate::sessions::Hold::until_dropped((before, new))));
+            let before = self.held.locked().take().unwrap_or_default();
+            self.hold(Some(before.with(new)));
         }
         Ok(())
     }

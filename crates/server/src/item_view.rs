@@ -2,6 +2,7 @@ use connectors::ProviderDescriptor;
 use domain::Language;
 use domain::board::Group;
 use domain::workflow::{ItemId, Output, StepState, WorkItem};
+use orchestrator::places::Trouble;
 use orchestrator::{ItemSummary, NEEDS_CONNECTION, NEEDS_RECONNECT, StepSummary};
 use serde_json::{Value, json};
 use store::ConnectionRecord;
@@ -15,6 +16,7 @@ pub struct Known<'a> {
     pub described: &'a Value,
     pub output: Option<&'a Output>,
     pub language: Language,
+    pub trouble: Option<Trouble>,
 }
 
 fn language_of(known: &Known<'_>, item: Option<&WorkItem>) -> Language {
@@ -302,6 +304,19 @@ fn attention(summary: &ItemSummary, language: Language) -> Value {
     Value::Null
 }
 
+fn troubled(trouble: Trouble, language: Language) -> (&'static str, Value) {
+    match trouble {
+        Trouble::Unsaved => (
+            language.pick("Work not saved", "Trabajo sin guardar", "Trabalho não salvo"),
+            key("work_unsaved", json!({})),
+        ),
+        Trouble::Lost => (
+            language.pick("Work was lost", "Se perdió trabajo", "Trabalho perdido"),
+            key("work_lost", json!({})),
+        ),
+    }
+}
+
 fn activity(known: &Known<'_>, summary: &ItemSummary, language: Language) -> Value {
     if let Some(found) = &summary.impediment {
         let since = iso(summary.updated_at);
@@ -310,6 +325,10 @@ fn activity(known: &Known<'_>, summary: &ItemSummary, language: Language) -> Val
             |reason| short_reason(known, reason, language),
         );
         return json!({ "text": text, "since": since, "tone": "danger", "said": said });
+    }
+    if let Some(trouble) = known.trouble {
+        let (text, said) = troubled(trouble, language);
+        return json!({ "text": text, "since": iso(summary.updated_at), "tone": "danger", "said": said });
     }
     let Some(current) = summary.steps.iter().find(|step| Some(&step.id) == summary.current.as_ref()) else {
         return Value::Null;
@@ -441,6 +460,7 @@ mod tests {
             described: &Value::Null,
             output: None,
             language: Language::default(),
+            trouble: None,
         };
         let reason = format!("{NEEDS_RECONNECT}refresh_token is invalid");
         assert_eq!(reconnect(&known, &reason).map(|found| found["provider"].clone()), Some(json!("jira")));

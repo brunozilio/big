@@ -15,7 +15,7 @@ use store::{Application, Store};
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::scope::viewer_of;
-use crate::state::Ctx;
+use crate::state::{Ctx, Shared};
 
 #[derive(Deserialize)]
 #[serde(tag = "scope", rename_all = "snake_case")]
@@ -38,15 +38,18 @@ struct Move {
     to: Shelf,
 }
 
-fn same_folder(directory: &str, checkout: &Path) -> bool {
-    Path::new(directory.trim_end_matches('/')) == checkout
+fn same_folder(repository: &store::Repository, checkout: &Path) -> bool {
+    use orchestrator::places::names::clone_of;
+    let directory = Path::new(repository.directory.trim_end_matches('/'));
+    let managed = || clone_of(directory, &repository.id).zip(clone_of(checkout, &repository.id));
+    directory == checkout || managed().is_some_and(|(one, other)| one == other)
 }
 
 pub fn applications(store: Arc<Store>) -> ApplicationOf {
     Arc::new(move |checkout: &Path| {
         let applications = store.applications().ok()?;
         let owner =
-            applications.into_iter().find(|it| it.repositories.iter().any(|r| same_folder(&r.directory, checkout)))?;
+            applications.into_iter().find(|it| it.repositories.iter().any(|r| same_folder(r, checkout)))?;
         Some(ApplicationRef { id: owner.id, name: owner.name })
     })
 }
@@ -59,8 +62,26 @@ fn unknown() -> ApiError {
     ))
 }
 
-fn checked(store: &Store, shelf: Shelf) -> ApiResult<MemoryShelf> {
-    let applications = store.applications()?;
+fn within_area(shared: &Shared, application: &mut Application) -> ApiResult<()> {
+    if !orchestrator::area::enforced() {
+        return Ok(());
+    }
+    let owner = shared.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+    application.repositories.retain(|repository| {
+        let directory = Path::new(&repository.directory);
+        orchestrator::area::holds(&shared.backend.data, &owner, directory)
+            || orchestrator::area::elsewhere(&owner, &repository.id, directory)
+    });
+    Ok(())
+}
+
+fn visible(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
+    let mut found = crate::applications::reached(shared, person)?;
+    found.iter_mut().try_for_each(|application| within_area(shared, application))?;
+    Ok(found)
+}
+
+fn checked(applications: &[Application], shelf: Shelf) -> ApiResult<MemoryShelf> {
     let known = match &shelf {
         Shelf::Global => true,
         Shelf::Application { id } => applications.iter().any(|it| &it.id == id),
@@ -102,13 +123,26 @@ fn application(client: &app::Client, application: &Application, reach: &[String]
     listed
 }
 
-fn tree(client: &app::Client, store: &Store, reach: &[String]) -> ApiResult<Value> {
-    let applications: Vec<Value> = store.applications()?.iter().map(|it| application(client, it, reach)).collect();
-    Ok(json!({ "global": kept(&client.memory_shelf(&MemoryShelf::Global, reach)), "applications": applications }))
+struct Seen<'a> {
+    client: &'a app::Client,
+    applications: Vec<Application>,
+    reach: Vec<String>,
 }
 
-fn visible_to(shared: &crate::state::Shared, owner: &str) -> ApiResult<Vec<String>> {
-    Ok(viewer_of(shared, Some(owner))?.reach)
+impl<'a> Seen<'a> {
+    fn by(shared: &'a Shared, person: &Principal) -> ApiResult<Seen<'a>> {
+        let reach = viewer_of(shared, Some(person.owner()))?.reach;
+        Ok(Seen { client: &shared.backend.client, applications: visible(shared, person)?, reach })
+    }
+
+    fn shelf(&self, shelf: &MemoryShelf) -> MemoryListing {
+        self.client.memory_shelf(shelf, &self.reach)
+    }
+
+    fn tree(&self) -> Value {
+        let listed: Vec<Value> = self.applications.iter().map(|it| application(self.client, it, &self.reach)).collect();
+        json!({ "global": kept(&self.shelf(&MemoryShelf::Global)), "applications": listed })
+    }
 }
 
 fn scoped(edit: MemoryEdit, shelf: &app::api::memory::MemoryListing) -> ApiResult<Vec<MemoryEdit>> {
@@ -144,8 +178,7 @@ fn parsed<T: for<'de> Deserialize<'de>>(body: Value) -> ApiResult<T> {
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    let reach = visible_to(&ctx, person.owner())?;
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
+    Ok(reply(Seen::by(&ctx, &person)?.tree()))
 }
 
 pub async fn edit(
@@ -154,13 +187,13 @@ pub async fn edit(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     let change: Change = parsed(body)?;
-    let shelf = checked(&ctx.backend.store, change.shelf)?;
-    let reach = visible_to(&ctx, person.owner())?;
-    let listing = ctx.backend.client.memory_shelf(&shelf, &reach);
+    let seen = Seen::by(&ctx, &person)?;
+    let shelf = checked(&seen.applications, change.shelf)?;
+    let listing = seen.shelf(&shelf);
     for edit in scoped(change.edit, &listing)? {
         ctx.backend.client.edit_memory(&shelf, edit, Some(person.owner().to_owned())).map_err(ApiError::failed)?;
     }
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
+    Ok(reply(seen.tree()))
 }
 
 pub async fn moved(
@@ -169,12 +202,12 @@ pub async fn moved(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     let wanted: Move = parsed(body)?;
-    let from = checked(&ctx.backend.store, wanted.from)?;
-    let to = checked(&ctx.backend.store, wanted.to)?;
-    let reach = visible_to(&ctx, person.owner())?;
-    ensure_visible(wanted.id, &ctx.backend.client.memory_shelf(&from, &reach))?;
+    let seen = Seen::by(&ctx, &person)?;
+    let from = checked(&seen.applications, wanted.from)?;
+    let to = checked(&seen.applications, wanted.to)?;
+    ensure_visible(wanted.id, &seen.shelf(&from))?;
     ctx.backend.client.move_memory(&from, wanted.id, &to).map_err(ApiError::bad)?;
-    Ok(reply(tree(&ctx.backend.client, &ctx.backend.store, &reach)?))
+    Ok(reply(seen.tree()))
 }
 
 #[cfg(test)]
@@ -198,8 +231,8 @@ mod tests {
 
     #[test]
     fn only_shelves_the_user_added_can_be_read_or_changed() {
-        let store = store();
-        let shelf = |body: Value| checked(&store, serde_json::from_value(body).expect("shelf"));
+        let known = store().applications().expect("applications");
+        let shelf = |body: Value| checked(&known, serde_json::from_value(body).expect("shelf"));
         assert_eq!(shelf(json!({ "scope": "global" })).ok(), Some(MemoryShelf::Global));
         assert_eq!(
             shelf(json!({ "scope": "application", "id": "a" })).ok(),

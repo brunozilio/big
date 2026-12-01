@@ -53,6 +53,8 @@ fn quoted(commands: &[String]) -> String {
     commands.iter().map(|command| format!("`{command}`")).collect::<Vec<_>>().join(", ")
 }
 
+const PERSON_LETTERS: usize = 16;
+
 const OWN: [&str; 5] = ["id", "directory", "kind", "bindings", "readOnly"];
 
 fn own_fields(repository: &Value) -> Value {
@@ -77,7 +79,7 @@ fn checkout(repository: &Value) -> Checkout {
     let folder = directory.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
     let name = if named.is_empty() { folder.unwrap_or_default() } else { named };
     Checkout {
-        id: text(repository, "id"),
+        id: store::settled_id(&text(repository, "id")),
         name,
         directory,
         kind: text(repository, "kind"),
@@ -108,16 +110,20 @@ pub fn unbound(checkouts: &[Checkout]) -> bool {
     checkouts.iter().all(|checkout| checkout.id.is_empty() && checkout.directory.is_none())
 }
 
-pub fn home(input: &Value, fallback: Option<&Path>) -> Option<PathBuf> {
-    of_input(input, fallback).into_iter().next().and_then(|first| first.directory)
-}
-
 pub fn folder(branch: &str, id: &str) -> String {
     if id.is_empty() {
         git::folder_for(branch)
     } else {
         format!("{}--{}", git::folder_for(branch), git::folder_for(id))
     }
+}
+
+pub fn folder_of(owner: &str, branch: &str, id: &str) -> String {
+    if id.is_empty() && crate::area::enforced() {
+        let person = crate::places::names::digest(owner);
+        return folder(branch, &person.chars().take(PERSON_LETTERS).collect::<String>());
+    }
+    folder(branch, id)
 }
 
 pub fn described(worktrees: &[Worktree]) -> Option<String> {
@@ -199,7 +205,6 @@ mod tests {
         let found = of_input(&json!({ "title": "x" }), Some(Path::new("/padrao")));
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].id.as_str(), found[0].directory.as_deref()), ("", Some(Path::new("/padrao"))));
-        assert_eq!(home(&json!(null), None), None);
     }
 
     #[test]
@@ -217,7 +222,6 @@ mod tests {
         assert_eq!(found[0].lines("run"), ["bun dev"]);
         assert_eq!(found[1].lines("run"), ["bun api", "bun web"]);
         assert!(found[2].lines("run").is_empty());
-        assert_eq!(home(&input, None), Some(PathBuf::from("/src/web")));
         assert_eq!(folder("cmd/i1", "web"), "cmd_i1--web");
         assert_eq!(folder("cmd/i1", ""), "cmd_i1");
         let worktrees: Vec<Worktree> = found

@@ -27,7 +27,7 @@ impl Agent<'_> {
 
     fn steering(&self) -> Option<Message> {
         let steered = self.steered();
-        (!steered.is_empty() && !self.control.is_stopped()).then_some(Message { role: Role::User, blocks: steered })
+        (!steered.is_empty()).then_some(Message { role: Role::User, blocks: steered })
     }
 
     fn background_reports(&self, run: &ThisRun) -> Option<Message> {

@@ -6,6 +6,8 @@ const KEPT_SECS: u64 = 60 * 60;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     pub pid: u32,
+    #[serde(default)]
+    pub process: String,
     pub session: String,
     pub path: String,
     pub at_secs: u64,
@@ -17,7 +19,8 @@ pub struct Claims(pub Vec<Claim>);
 impl Claims {
     pub fn claim(&mut self, claim: Claim, alive: &dyn Fn(u32) -> bool) -> Option<Claim> {
         let now = claim.at_secs;
-        self.0.retain(|kept| alive(kept.pid) && now.saturating_sub(kept.at_secs) < KEPT_SECS);
+        let stands = |kept: &Claim| kept.pid != claim.pid || kept.process == claim.process;
+        self.0.retain(|kept| stands(kept) && alive(kept.pid) && now.saturating_sub(kept.at_secs) < KEPT_SECS);
         let other = self
             .0
             .iter()
@@ -46,13 +49,15 @@ mod tests {
     use super::*;
 
     fn claim(pid: u32, session: &str, path: &str, at_secs: u64) -> Claim {
-        Claim { pid, session: session.into(), path: path.into(), at_secs }
+        Claim { pid, process: format!("p{pid}"), session: session.into(), path: path.into(), at_secs }
     }
 
     #[test]
     fn another_live_session_s_recent_edit_of_the_same_file_is_reported() {
         let mut claims = Claims::default();
         let alive = |_: u32| true;
+        let earlier = Claim { process: "before".into(), ..claim(1, "gone", "src/x.rs", 990) };
+        assert_eq!(claims.claim(earlier, &alive), None, "a process that had this number before is gone");
         assert_eq!(claims.claim(claim(1, "a", "src/x.rs", 1_000), &alive), None);
         assert_eq!(claims.claim(claim(1, "a", "src/x.rs", 1_100), &alive), None, "your own edits are not a clash");
         assert_eq!(claims.claim(claim(2, "b", "src/y.rs", 1_150), &alive), None);

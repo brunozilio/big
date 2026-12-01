@@ -44,10 +44,10 @@ pub fn discover(folder: Folder<'_>, home: Option<&Path>) -> Vec<FoundSkill> {
     for dir in folder.extensions.iter().flat_map(|extensions| &extensions.dirs) {
         sources.push((dir.join("skills"), None, true));
     }
-    if let Some(installed) = content::skills()
-        && !sources.iter().any(|(dir, _, _)| *dir == installed)
-    {
-        sources.push((installed, None, true));
+    for installed in content::skill_folders() {
+        if !sources.iter().any(|(dir, _, _)| *dir == installed) {
+            sources.push((installed, None, true));
+        }
     }
     let mut found: Vec<FoundSkill> = Vec::new();
     for (at, (dir, namespace, trusted)) in sources.into_iter().enumerate() {
@@ -94,7 +94,7 @@ fn scan(dir: &Path, namespace: Option<&str>, runs: &dyn Fn(&Path) -> bool) -> Ve
                     body: None,
                 });
             }
-            let text = std::fs::read_to_string(&file).ok()?;
+            let text = written(&file)?;
             let (front, body) = parse_frontmatter(&text);
             let bare = front.get("name").unwrap_or(&folder).trim().to_owned();
             let description = front.get("description").map(str::to_owned).unwrap_or_else(|| {
@@ -155,11 +155,28 @@ fn load(skill: &FoundSkill, args: &str, cwd: &Path, access: &Granted) -> Outcome
             Err(error) => Outcome::error(format!("The skill {name} failed: {error}")),
         };
     }
-    let Ok(text) = std::fs::read_to_string(&skill.file) else {
+    let Some(text) = written(&skill.file) else {
         return Outcome::error(format!("The skill {name} could not be read."));
     };
+    opened(&skill.file);
     let (_, body) = parse_frontmatter(&text);
     Outcome::ok(loaded(skill, body, args))
+}
+
+fn installed(file: &Path) -> bool {
+    content::skill_folders().iter().any(|folder| file.starts_with(folder))
+}
+
+fn written(file: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    Some(if installed(file) { brand::text(&text) } else { text })
+}
+
+fn opened(file: &Path) {
+    let Some(folder) = file.parent().filter(|_| installed(file)) else { return };
+    if let Err(error) = platform::confine::open_to_all(folder) {
+        tracing::warn!(%error, folder = %folder.display(), "the files of the skill were not opened to the agents");
+    }
 }
 
 fn loaded(skill: &FoundSkill, body: &str, args: &str) -> String {

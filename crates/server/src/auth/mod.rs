@@ -59,7 +59,7 @@ fn mode_name() -> &'static str {
 }
 
 async fn methods(State(ctx): State<Ctx>) -> ApiResult<Response> {
-    if crate::coordination::draining() {
+    if ctx.drain.began() {
         return Ok(axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response());
     }
     let offered: Vec<&str> =

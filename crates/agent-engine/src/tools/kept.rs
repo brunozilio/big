@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use domain::said::Said;
 use domain::task_board::Board;
 
 pub type BoardChange<'a> = dyn FnMut(&mut Board) -> Result<(), String> + 'a;
@@ -15,6 +16,21 @@ pub trait AgentFolders: Send + Sync {
 
 pub trait AgentFolder: Send + Sync {
     fn dir(&self) -> &Path;
+}
+
+pub trait Spoken: Send + Sync {
+    fn keep(&self, session: &str, said: &Said) -> Result<(), String>;
+    fn waiting(&self, session: &str) -> Result<Vec<Said>, String>;
+    fn heard(&self, session: &str, ids: &[String]) -> Result<(), String>;
+}
+
+#[derive(Clone)]
+pub struct HostSpoken(pub Arc<dyn Spoken>);
+
+impl std::fmt::Debug for HostSpoken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HostSpoken")
+    }
 }
 
 #[derive(Clone)]

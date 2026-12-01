@@ -1,6 +1,5 @@
 pub const AGENTS_AT_ONCE: usize = 4;
 pub const MCP_DEFER_OVER: usize = 20;
-pub const SESSION_MESSAGES: usize = 40;
 
 pub fn count_or(value: &str, default: usize) -> usize {
     value.trim().parse::<usize>().ok().filter(|count| *count > 0).unwrap_or(default)
@@ -12,10 +11,6 @@ pub fn agents_at_once() -> usize {
 
 pub fn mcp_defer_over() -> usize {
     count_or(brand::agent::MCP_DEFER_OVER.get(), MCP_DEFER_OVER)
-}
-
-pub fn session_messages() -> usize {
-    count_or(brand::agent::SESSION_MESSAGES.get(), SESSION_MESSAGES)
 }
 
 #[cfg(test)]

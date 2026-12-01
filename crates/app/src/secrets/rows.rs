@@ -20,6 +20,7 @@ const REFRESH_WAIT: Duration = Duration::from_secs(60);
 const TRIES: usize = 64;
 const WRITTEN_AGAIN: usize = 4;
 const WRITTEN_AFTER: Duration = Duration::from_millis(250);
+const TEXT: &str = "text";
 const CACHED: &str = "secret/";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,19 +206,18 @@ fn follow(kept: &Arc<Kept>) {
     }
     let follower: Weak<Kept> = Arc::downgrade(kept);
     kept.cache.follow(Arc::new(move |key| {
-        let name = match key.map(|key| key.strip_prefix(CACHED)) {
-            Some(None) => return,
-            Some(Some(name)) => Some(name.to_owned()),
-            None => None,
-        };
+        let name = key.map(|key| key.strip_prefix(CACHED).map(str::to_owned));
+        if name == Some(None) {
+            return;
+        }
         let follower = follower.clone();
         platform::named::spawn("reseal", move || {
             let Some(kept) = follower.upgrade() else { return };
-            let done = match &name {
-                Some(name) => kept.resealed(name).map(|_| ()),
+            let resealed = match name.flatten() {
+                Some(name) => kept.resealed(&name).map(drop),
                 None => kept.reseal_everything(),
             };
-            if let Err(error) = done {
+            if let Err(error) = resealed {
                 tracing::warn!(%error, "a secret another server saved was not sealed with the new secrets key");
             }
         });
@@ -297,6 +297,23 @@ impl SecretStore for RowSecretStore {
                  (was the key replaced?); they were left as they are. Give back the key that sealed them"
             )
         })
+    }
+
+    fn sealed(&self, name: &str, text: &str) -> Result<String, String> {
+        let secrets = Secrets::from([(TEXT.to_owned(), text.to_owned())]);
+        let rows = self.kept.sealed(name, &secrets, "")?;
+        serde_json::to_string(&rows).map_err(|error| error.to_string())
+    }
+
+    fn unsealed(&self, name: &str, sealed: &str) -> Result<String, String> {
+        let rows: Vec<Row> = serde_json::from_str(sealed).map_err(|error| error.to_string())?;
+        let opened = self.kept.seals().find_map(|seal| {
+            let row = rows.iter().find(|row| row.seal == seal.named())?;
+            seal.opened(name, &row.sealed)
+        });
+        opened
+            .and_then(|mut secrets| secrets.remove(TEXT))
+            .ok_or_else(|| "this was sealed with another secrets key".to_owned())
     }
 
     fn hold_for_refresh(&self, connection: SecretId) -> Result<Option<RefreshHold>, String> {

@@ -10,10 +10,11 @@ use domain::workflow::WorkItem;
 use serde_json::Value;
 
 use crate::agent::{Failure, blocking};
+use crate::places::names::SCRATCH;
+use crate::places::{self, Make, Stay};
 use crate::protocol::Command;
 use crate::shared::Shared;
 
-const SCRATCH: &str = "scratch";
 
 struct Stopping(Arc<AtomicBool>);
 
@@ -102,20 +103,36 @@ pub fn remember(kept: &Path, value: &Value, keeping: Keeping) {
     }
 }
 
-async fn folder(shared: &Shared, item: &WorkItem, command: &Command) -> Result<PathBuf, Failure> {
+async fn folder(shared: &Arc<Shared>, item: &WorkItem, command: &Command) -> Result<(PathBuf, Stay), Failure> {
     if !shared.checkouts(item).is_empty() {
         return crate::effects::worktree_of(shared, item, command).await;
     }
-    scratch(shared, &item.id)
+    scratch(shared, item).await
 }
 
-pub fn scratch(shared: &Shared, item: &domain::workflow::ItemId) -> Result<PathBuf, Failure> {
-    let scratch = shared.config.data.join(SCRATCH).join(item.to_string());
-    std::fs::create_dir_all(&scratch).map_err(|error| Failure::permanent(error.to_string()))?;
-    Ok(scratch)
+pub async fn scratch(shared: &Arc<Shared>, item: &WorkItem) -> Result<(PathBuf, Stay), Failure> {
+    let mut stay = Stay::default();
+    if shared.config.servers.is_some() {
+        let name = format!("{SCRATCH}/{}", item.id);
+        let spec = places::spec(shared, item, name, Make::Scratch);
+        let path = spec.path.clone();
+        stay.add(places::enter(shared, spec).await?);
+        return Ok((path, stay));
+    }
+    let scratch = shared.config.data.join(SCRATCH).join(item.id.to_string());
+    let owner = crate::owners::of(&shared.store, item);
+    let made = platform::confine::passable_dir(&shared.config.data.join(SCRATCH))
+        .and_then(|()| platform::confine::dir_for(&scratch, Some(&owner)));
+    made.map_err(|error| Failure::permanent(error.to_string()))?;
+    Ok((scratch, stay))
 }
 
-pub async fn run(shared: &Shared, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
+pub async fn run(
+    shared: &Arc<Shared>,
+    item: &WorkItem,
+    command: &Command,
+    key: &IdempotencyKey,
+) -> Result<Value, Failure> {
     let name = command.text("name");
     let input = command.args["input"].clone();
     let kept = match command.args["pure"].as_bool() {
@@ -127,17 +144,28 @@ pub async fn run(shared: &Shared, item: &WorkItem, command: &Command, key: &Idem
         tracing::info!(script = name, "a pure script's result was reused by its fingerprint");
         return Ok(value);
     }
-    let cwd = folder(shared, item, command).await?;
+    let (cwd, stay) = folder(shared, item, command).await?;
+    let done = worked(shared, item, (command, key), (name, input, cwd)).await;
+    stay.settle(shared).await;
+    let value = done?;
+    if let Some(kept) = &kept {
+        remember(kept, &value, keeping);
+    }
+    Ok(value)
+}
+
+async fn worked(
+    shared: &Arc<Shared>,
+    item: &WorkItem,
+    (command, key): (&Command, &IdempotencyKey),
+    (name, input, cwd): (String, Value, PathBuf),
+) -> Result<Value, Failure> {
     crate::started::begin(shared, &item.id, command, key)?;
     let stop = Arc::new(AtomicBool::new(false));
     let _stopping = Stopping(Arc::clone(&stop));
     let host = command.kind.clone();
     let running = move || bank_run::run(Running { host: &host, name: &name, input: &input, cwd: &cwd }, stop);
-    let value = blocking(running).await?.map_err(Failure::permanent)?;
-    if let Some(kept) = &kept {
-        remember(kept, &value, keeping);
-    }
-    Ok(value)
+    blocking(running).await?.map_err(Failure::permanent)
 }
 
 #[cfg(test)]

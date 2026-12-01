@@ -4,9 +4,12 @@ mod support;
 
 use std::time::Duration;
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use support::{SESSION, World, fixture};
+use tower::ServiceExt;
 
 fn keys(value: &Value) -> Vec<String> {
     let mut keys: Vec<String> = value.as_object().map(|fields| fields.keys().cloned().collect()).unwrap_or_default();
@@ -1015,13 +1018,53 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_a_failed_sign_in_says_is_text_and_never_runs() {
+    let world = World::new().await;
+    let uri = "/oauth/callback?error_description=%3Cscript%3Ealert(%27x%27)%3C%2Fscript%3E%22%26";
+    let request = Request::builder().uri(uri).body(Body::empty()).expect("request");
+    let response = world.router.clone().oneshot(request).await.expect("response");
+    let policy = response.headers().get("content-security-policy").and_then(|value| value.to_str().ok());
+    assert!(policy.is_some_and(|policy| policy.contains("default-src 'none'")), "{policy:?}");
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    let page = String::from_utf8_lossy(&bytes);
+    assert!(!page.contains("<script"), "{page}");
+    assert!(page.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&quot;&amp;"), "{page}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn git_asks_the_code_connection_for_the_credential_of_a_clone() {
     let world = World::new().await;
     let owner = world.store.owner_of(store::ownership::CONNECTION, "c1").expect("owner");
-    world.store.put_git_token("tok", &owner, "c1").expect("token");
-    let (status, body) = world.send(Method::GET, "/api/git/credentials/tok?url=https://code.test/acme/web", None).await;
+    let lent = store::Lent { owner: &owner, connection: "c1", expires: 4_000_000_000 };
+    world.store.put_loan("tok", lent, 0).expect("token");
+    let asked = async |token: &str, peer: &str, forwarded: bool| {
+        let mut request = Request::builder()
+            .uri("/api/git/credentials?url=https://code.test/acme/web")
+            .header("authorization", format!("Bearer {token}"))
+            .extension(axum::extract::ConnectInfo(peer.parse::<std::net::SocketAddr>().expect("peer")));
+        if forwarded {
+            request = request.header("x-forwarded-for", "1.2.3.4");
+        }
+        let request = request.body(Body::empty()).expect("request");
+        let response = world.router.clone().oneshot(request).await.expect("response");
+        let status = response.status();
+        let bytes = response.into_body().collect().await.expect("body").to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let (status, body) = asked("tok", "127.0.0.1:50000", false).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, Value::String("username=x-access-token\npassword=segredo\n".into()));
+    assert_eq!(body, "username=x-access-token\npassword=segredo\n");
+    for (token, peer, forwarded) in
+        [("nope", "127.0.0.1:1", false), ("tok", "10.0.0.9:1", false), ("tok", "127.0.0.1:1", true)]
+    {
+        assert_eq!(asked(token, peer, forwarded).await.0, StatusCode::NOT_FOUND, "{token} {peer} {forwarded}");
+    }
+    let (status, _) = world.send(Method::GET, "/api/git/credentials/tok?url=https://code.test/acme/web", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a token is never part of the address");
+    world.store.set_owner(store::ownership::CONNECTION, "c1", "somebody-else").expect("given away");
+    assert_eq!(asked("tok", "127.0.0.1:1", false).await.0, StatusCode::NOT_FOUND);
+    world.store.set_owner(store::ownership::CONNECTION, "c1", &owner).expect("given back");
+    assert_eq!(asked("tok", "127.0.0.1:1", false).await.0, StatusCode::NOT_FOUND, "it was taken back for good");
     let sent = world.provider.calls.lock().expect("calls").clone();
     assert!(sent.iter().any(|(action, args)| action == "code.git_credentials" && args["url"] == "https://code.test/acme/web"));
 }
@@ -1037,30 +1080,20 @@ async fn asked(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_wakes_the_idle_conversation_it_was_sent_to() {
-    use agent_engine::tools::peers;
+async fn a_message_from_another_task_wakes_the_idle_conversation() {
     let world = World::new().await;
-    let item = json!({ "text": "x", "issue": null, "model": "auto", "attachments": [] });
-    world.send(Method::POST, "/api/items", Some(item)).await;
-    world.until("the agent ran", |item| item["group"] == "you").await;
-    let body = json!({ "text": "continue", "model": null, "attachments": [] });
-    let sent = world.send(Method::POST, &format!("/api/sessions/{SESSION}/messages"), Some(body)).await;
-    assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
-    let chat = asked(&world, |request| request.prompt.text == "continue").await.host.credentials.client;
-    let step = world.engine.requests().iter().map(|request| request.host.credentials.client).find(|id| *id != chat);
-    assert!(step.is_some(), "the conversation has a client of its own");
-
-    let other = agent_engine::tools::clients::fresh();
-    let circle = [domain::principal::LOCAL_USER.to_owned()];
-    let joining = peers::Joining { cwd: std::path::Path::new("/work/reset"), owner: None, circle: &circle };
-    peers::register(other, &joining);
-    let name = peers::visible(other).into_iter().find(|peer| peer.client == chat).expect("listed while idle").name;
-    peers::send(other, &name, "qual branch do login?").expect("sent");
+    let item = |text: &str| json!({ "text": text, "issue": null, "model": "auto", "attachments": [] });
+    world.send(Method::POST, "/api/items", Some(item("login"))).await;
+    let login = world.until("the agent ran", |item| item["group"] == "you").await["id"].as_str().expect("id").to_owned();
+    let orchestrator = &*world.handle;
+    let reset = orchestrator.create_item("default", json!({ "title": "reset" })).expect("reset");
+    let post = orchestrator.post().expect("messages");
+    let me = domain::mail::Me { item: Some(reset.to_string()), ..domain::mail::Me::default() };
+    let outgoing = domain::mail::Outgoing { to: &login, text: "qual branch do login?", reply_to: None };
+    domain::mail::Mail::send(post.as_ref(), &me, &outgoing).expect("sent");
 
     let woken = asked(&world, |request| request.prompt.text.contains("qual branch do login?")).await;
     assert_eq!(woken.session.resume.as_ref().map(|session| session.0.as_str()), Some(SESSION));
-    assert_eq!(woken.host.credentials.client, chat);
-    let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a session");
-    assert!(from.starts_with("session reset-"), "{from}");
-    agent_engine::tools::clients::release(other);
+    let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a task");
+    assert_eq!(from, "session reset");
 }

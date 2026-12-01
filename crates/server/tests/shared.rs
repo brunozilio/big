@@ -71,13 +71,62 @@ async fn without_a_session_only_the_sign_in_is_open() {
     assert_eq!(status, StatusCode::OK);
 }
 
+fn own_folder(world: &World, person: &str, name: &str) -> String {
+    let folder = world.dir.path().join("data/workspaces").join(person).join(name);
+    std::fs::create_dir_all(&folder).expect("dir");
+    folder.to_string_lossy().into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_names_only_folders_of_their_own_area() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let own = own_folder(&world, "ana", "loja");
+    let theirs = own_folder(&world, "bia", "segredo");
+    let outside = world.dir.path().join("data/links");
+    std::fs::create_dir_all(&outside).expect("dir");
+    let link = world.dir.path().join("data/workspaces/ana/atalho");
+    std::os::unix::fs::symlink(&theirs, &link).expect("link");
+    let save = async |directory: &str, path: &str, method: Method| {
+        let made = json!({ "name": "Loja", "repositories": [{ "id": "r1", "directory": directory }] });
+        send(&world, Some(&ana), method, path, Some(made)).await
+    };
+    let up = format!("{own}/../../bia/segredo");
+    let (link, outside) = (link.to_string_lossy().into_owned(), outside.to_string_lossy().into_owned());
+    for bad in ["/etc", "/", theirs.as_str(), up.as_str(), link.as_str(), outside.as_str(), "loja"] {
+        let (status, body) = save(bad, "/api/applications", Method::POST).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    let (status, made) = save(&own, "/api/applications", Method::POST).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let path = format!("/api/applications/{}", made["id"].as_str().expect("id"));
+    let (status, body) = save(&theirs, &path, Method::PUT).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_id_of_a_repository_is_never_chosen_by_who_sends_it() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let own = own_folder(&world, "ana", "loja");
+    let long = "a".repeat(300);
+    for id in ["../../links/x", "/etc/x", "..", "a/b", ".git", "r1", long.as_str()] {
+        let made = json!({ "name": "Loja", "repositories": [{ "id": id, "directory": own }] });
+        let (status, made) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        let given = made["repositories"][0]["id"].as_str().expect("id").to_owned();
+        assert!(given != id && store::plain_id(&given), "{id} became {given}");
+        let path = format!("/api/applications/{}", made["id"].as_str().expect("id"));
+        let (_, kept) = send(&world, Some(&ana), Method::PUT, &path, Some(made)).await;
+        assert_eq!(kept["repositories"][0]["id"], given.as_str(), "its own id stays");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_person_sees_only_their_own_applications() {
     let world = shared_world().await;
     let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
-    let folder = world.dir.path().join("loja");
-    std::fs::create_dir_all(&folder).expect("dir");
-    let folder = std::fs::canonicalize(folder).expect("path").to_string_lossy().into_owned();
+    let folder = own_folder(&world, "ana", "loja");
     let made = json!({ "name": "Loja", "repositories": [{ "directory": folder }] });
     let (status, created) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
     assert_eq!(status, StatusCode::OK, "{created}");
@@ -132,12 +181,24 @@ async fn a_request_from_another_site_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_clones_only_https_repositories() {
+    support::declare_repositories();
     let world = shared_world().await;
     let ana = signed(&world, "ana");
-    let made = json!({ "name": "Loja", "repositories": [{ "directory": "", "remote": "file:///etc" }] });
-    let (status, body) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    let (status, _) = send(&world, None, Method::GET, "/api/git/credentials/nope?url=https://x", None).await;
+    let own = own_folder(&world, "ana", "loja");
+    let bad = [
+        "file:///etc", "/etc", "http://code.test/a", "git@code.test:a/b.git", "ssh://git@code.test/a", "https://127.0.0.1/a",
+        "https://localhost:7420/a", "https://169.254.169.254/a", "https://[::1]/a", "ext::sh -c x",
+    ];
+    for remote in bad {
+        for directory in ["", own.as_str()] {
+            let made = json!({ "name": "Loja", "repositories": [{ "directory": directory, "remote": remote }] });
+            let (status, body) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{remote} {directory}: {body}");
+        }
+    }
+    let listed = std::fs::read_dir(world.dir.path().join("data/workspaces/ana")).expect("area").flatten().count();
+    assert_eq!(listed, 1, "nothing was cloned");
+    let (status, _) = send(&world, None, Method::GET, "/api/git/credentials?url=https://x", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -1088,4 +1149,107 @@ async fn the_agent_opens_a_task_inside_its_conversation_and_only_for_its_person(
     let listed: Vec<&str> =
         inbox["conversations"].as_array().expect("listed").iter().filter_map(|one| one["id"].as_str()).collect();
     assert_eq!(listed, [id.as_str()], "the task lives in its conversation: {inbox}");
+}
+
+const GATHERS: &str = r#"
+import { workflow, step } from "sdk";
+const look = step({ name: "look", async run(ctx) { await ctx.waitHuman([]); return ctx.pass({}); } });
+export default workflow({ name: "secretly", groups: { link: "join" }, accepts: ["text"], steps: [look()] });
+"#;
+
+fn written(folder: &str, file: &str, text: &str) {
+    let file = std::path::Path::new(folder).join(brand::DIR).join(file);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(file, text).expect("file");
+}
+
+fn application_of(world: &World, owner: &str, name: &str, folders: &[&str]) -> String {
+    let repository = |(at, folder): (usize, &&str)| store::Repository {
+        id: format!("{name}-{at}"),
+        directory: (*folder).to_owned(),
+        ..store::Repository::default()
+    };
+    let repositories = folders.iter().enumerate().map(repository).collect();
+    let made = store::Application { id: name.into(), name: name.into(), repositories, ..store::Application::default() };
+    world.store.save_application(&made).expect("application");
+    world.store.set_owner(store::ownership::APPLICATION, name, owner).expect("owner");
+    name.to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_memories_of_an_application_are_seen_and_changed_only_by_who_sees_it() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), administrator(&world, "bia"));
+    let own = own_folder(&world, "ana", "loja");
+    written(&own, "memory/own.md", "kept in the store of ana");
+    let outside = world.dir.path().join("outside").to_string_lossy().into_owned();
+    written(&outside, "memory/secret.md", "outside of every area");
+    let of_bia = own_folder(&world, "bia", "segredo");
+    written(&of_bia, "memory/secret.md", "in the area of another person");
+    application_of(&world, "ana", "loja", &[&own, &outside, &of_bia, "/srv/two/workspaces/ana/loja-3"]);
+
+    let (status, listed) = send(&world, Some(&ana), Method::GET, "/api/memories", None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let shown = &listed["applications"][0]["repositories"];
+    assert_eq!(shown.as_array().map(Vec::len), Some(2), "{shown}");
+    assert_eq!(shown[0]["team"][0]["text"], "kept in the store of ana");
+    assert_eq!(shown[1]["directory"], "/srv/two/workspaces/ana/loja-3", "one that only another server has");
+    assert!(!listed.to_string().contains("outside of") && !listed.to_string().contains("another person"), "{listed}");
+
+    let (_, theirs) = send(&world, Some(&bia), Method::GET, "/api/memories", None).await;
+    assert_eq!(theirs["applications"], json!([]), "{theirs}");
+    let remember = json!({ "op": "remember", "kind": "semantic", "text": "x", "tags": [], "touches": [] });
+    for shelf in [json!({ "scope": "application", "id": "loja" }), json!({ "scope": "repository", "directory": own })] {
+        let body = json!({ "shelf": shelf, "edit": remember });
+        let (status, told) = send(&world, Some(&bia), Method::POST, "/api/memories", Some(body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{told}");
+        let body = json!({ "from": { "scope": "global" }, "id": 1, "to": shelf });
+        let (status, told) = send(&world, Some(&bia), Method::POST, "/api/memories/move", Some(body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{told}");
+    }
+    let (status, _) = send(&world, Some(&ana), Method::POST, "/api/memories", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let caio = administrator(&world, "caio");
+    let mine = own_folder(&world, "caio", "mesa");
+    application_of(&world, "caio", "mesa", &[&mine, &outside]);
+    for (folder, expected) in [(&mine, StatusCode::OK), (&outside, StatusCode::NOT_FOUND)] {
+        let body = json!({ "shelf": { "scope": "repository", "directory": folder }, "edit": remember });
+        let (status, told) = send(&world, Some(&caio), Method::POST, "/api/memories", Some(body)).await;
+        assert_eq!(status, expected, "{folder}: {told}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_groups_items_and_what_is_asked_aside_look_only_at_applications_the_person_sees() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let own = own_folder(&world, "ana", "loja");
+    written(&own, "workflows/secretly.ts", GATHERS);
+    application_of(&world, "ana", "loja", &[&own]);
+    let path = "/api/workflows/grouping?application=loja";
+    let (_, mine) = send(&world, Some(&ana), Method::GET, path, None).await;
+    assert_eq!(mine["workflow"], "secretly", "{mine}");
+    let (_, theirs) = send(&world, Some(&bia), Method::GET, path, None).await;
+    assert_ne!(theirs["workflow"], "secretly", "{theirs}");
+    let ask = |id: &str| json!({ "text": "oi?", "application": id });
+    let (_, there) = send(&world, Some(&bia), Method::POST, "/api/btw", Some(ask("loja"))).await;
+    let (_, nowhere) = send(&world, Some(&bia), Method::POST, "/api/btw", Some(ask("nope"))).await;
+    assert_eq!(there, nowhere, "whether it exists is not told");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_reads_where_it_starts_from_only_with_a_connection_of_its_person() {
+    let world = shared_world().await;
+    let bia = signed(&world, "bia");
+    let kept = world.store.connection("c1").expect("read").expect("c1");
+    let of_ana = store::ConnectionRecord { id: "c-ana".into(), ..kept };
+    world.store.save_connection(&of_ana).expect("connection");
+    world.store.set_owner(store::ownership::CONNECTION, "c-ana", "ana").expect("owner");
+    for connection in [json!("c-ana"), json!("c1"), Value::Null] {
+        let source = json!({ "kind": "issue", "subject": "BIG-1", "connection": connection });
+        let body = json!({ "text": "x", "sources": [source], "attachments": [] });
+        let (status, told) = send(&world, Some(&bia), Method::POST, "/api/items", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{connection}: {told}");
+    }
+    assert!(world.provider.calls.lock().expect("calls").is_empty(), "the account of another person was used");
 }

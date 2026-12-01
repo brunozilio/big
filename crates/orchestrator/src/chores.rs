@@ -169,7 +169,7 @@ pub fn ensure_branch(shared: &Shared, item: &WorkItem, current: &str) -> WorkIte
     let started = item
         .effects
         .iter()
-        .any(|(key, entry)| key != current && matches!(entry.request.effect, Effect::AgentRun { .. }));
+        .any(|(key, entry)| key != current && matches!(entry.request.effect, Effect::AgentRun { .. } | Effect::Exec { .. }));
     if crate::bindings::lane(item).is_some() || started {
         return item.clone();
     }

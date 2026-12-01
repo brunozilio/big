@@ -78,8 +78,9 @@ pub(crate) fn settle(home: &Path, program: &Path, fill: impl FnOnce(&Path) -> Re
     let parent = home.parent().ok_or("the install folder has no parent")?;
     let name = home.file_name().ok_or("the install folder has no name")?.to_string_lossy();
     std::fs::create_dir_all(parent).map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-    let staging = parent.join(format!(".{name}.partial-{}", std::process::id()));
-    let replaced = parent.join(format!(".{name}.replaced-{}", std::process::id()));
+    let unique = platform::unique();
+    let staging = parent.join(format!(".{name}.partial-{unique}"));
+    let replaced = parent.join(format!(".{name}.replaced-{unique}"));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|error| format!("cannot create {}: {error}", staging.display()))?;
     let placed = fill(&staging)

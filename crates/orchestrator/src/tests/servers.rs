@@ -28,19 +28,36 @@ impl Drop for Schema {
     }
 }
 
-struct Cloud {
-    world: World,
+pub(super) struct Cloud {
+    pub world: World,
     parallel: std::sync::atomic::AtomicUsize,
+    pub storage: Option<objects::testing::Place>,
+    pub places: Mutex<crate::places::Settings>,
     started: Mutex<Vec<std::sync::Weak<crate::shared::Shared>>>,
     _schema: Option<Schema>,
 }
 
 impl Cloud {
-    fn files() -> Option<Cloud> {
-        Some(Cloud { world: World::new(), parallel: 4.into(), started: Mutex::default(), _schema: None })
+    fn of(world: World, schema: Option<Schema>) -> Cloud {
+        Cloud {
+            world,
+            parallel: 4.into(),
+            storage: None,
+            places: Mutex::new(crate::places::Settings::from_config()),
+            started: Mutex::default(),
+            _schema: schema,
+        }
     }
 
-    fn postgres() -> Option<Cloud> {
+    pub fn data(&self, name: &str) -> PathBuf {
+        self.world.dir.path().join(format!("data-{name}"))
+    }
+
+    pub fn files() -> Option<Cloud> {
+        Some(Cloud::of(World::new(), None))
+    }
+
+    pub fn postgres() -> Option<Cloud> {
         let admin = std::env::var("DATABASE_TEST_URL").ok().filter(|url| !url.trim().is_empty())?;
         let number = SCHEMAS.fetch_add(1, Ordering::Relaxed);
         let name = format!("orq_{}_{}_{number}", std::process::id(), crate::shared::now_ms());
@@ -48,22 +65,28 @@ impl Cloud {
         let joint = if admin.contains('?') { '&' } else { '?' };
         let mut world = World::new();
         world.database = Some(format!("{admin}{joint}options=-csearch_path%3D{name}"));
-        Some(Cloud { world, parallel: 4.into(), started: Mutex::default(), _schema: Some(Schema { admin, name }) })
+        Some(Cloud::of(world, Some(Schema { admin, name })))
     }
 
-    async fn server(&self, name: &str) -> Server {
+    pub async fn server(&self, name: &str) -> Server {
         let engine = FakeEngine::default();
         engine.state.hold.store(self.world.engine.state.hold.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.hold_resumed.store(self.world.engine.state.hold_resumed.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.ask.store(self.world.engine.state.ask.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.keeps_going.store(self.world.engine.state.keeps_going.load(Ordering::SeqCst), Ordering::SeqCst);
         let own = engine.clone();
-        let data = self.world.dir.path().join(format!("data-{name}"));
+        let data = self.data(name);
+        let storage = self.storage.as_ref().map(|place| objects::Objects::remote(&data, place.remote("")));
+        let places = self.places.lock().expect("places").clone();
         let kernel = self
             .world
             .start_with(|config| {
                 config.engine = Arc::new(own);
                 config.data = data;
+                config.places = places;
+                if let Some(storage) = storage {
+                    config.objects = storage;
+                }
                 config.limits.max_parallel_items = self.parallel.load(Ordering::SeqCst);
                 config.servers = Some(sync::Servers {
                     holder: name.to_owned(),
@@ -77,7 +100,7 @@ impl Cloud {
         Server { kernel, engine }
     }
 
-    async fn over(self) {
+    pub async fn over(self) {
         let started = std::mem::take(&mut *self.started.lock().expect("started"));
         let gone = || started.iter().all(|shared| shared.strong_count() == 0);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -87,13 +110,13 @@ impl Cloud {
         assert!(gone(), "a server that stopped never let go of its state");
     }
 
-    fn doomed(&self, name: &str) -> Doomed {
+    pub fn doomed(&self, name: &str) -> Doomed {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
         let server = tokio::task::block_in_place(|| runtime.block_on(self.server(name)));
         Doomed { server, runtime }
     }
 
-    fn lapse(&self, name: &str) {
+    pub fn lapse(&self, name: &str) {
         let store = self.world.store();
         let lapsed = store
             .database()
@@ -103,23 +126,27 @@ impl Cloud {
     }
 }
 
-struct Server {
-    kernel: Handle,
-    engine: FakeEngine,
+pub(super) struct Server {
+    pub kernel: Handle,
+    pub engine: FakeEngine,
 }
 
-struct Doomed {
-    server: Server,
+pub(super) struct Doomed {
+    pub server: Server,
     runtime: tokio::runtime::Runtime,
 }
 
 impl Doomed {
-    fn die(self) -> Handle {
+    pub fn die(self) -> Handle {
         self.runtime.shutdown_background();
         self.server.kernel
     }
 
-    fn create(&self, workflow: &str, input: Value) -> ItemId {
+    pub fn stay(&self, folder: &Path) -> Result<Option<crate::places::Stay>, String> {
+        self.runtime.block_on(self.server.kernel.stay(folder, "ana"))
+    }
+
+    pub fn create(&self, workflow: &str, input: Value) -> ItemId {
         let _inside = self.runtime.enter();
         self.server.kernel.create_item(workflow, input).expect("item")
     }
@@ -154,6 +181,8 @@ macro_rules! scenarios {
     };
 }
 
+pub(super) use scenarios;
+
 scenarios!(
     each_item_runs_on_one_server_whoever_created_it,
     an_item_of_a_dead_server_is_adopted_and_goes_on,
@@ -174,12 +203,13 @@ scenarios!(
     a_rerun_from_another_server_reaches_the_blocked_effect,
     what_an_item_told_before_its_server_died_is_still_followed_up,
     a_server_that_stops_in_order_hands_its_items_over_at_once,
+    a_server_that_is_leaving_starts_nothing_new_and_finishes_what_it_has,
     what_another_server_wrote_before_our_own_write_is_still_heard,
     an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts_it,
     turns_of_two_servers_started_together_do_not_all_pass_the_ceiling,
 );
 
-fn single(name: &str, body: &str) -> String {
+pub(super) fn single(name: &str, body: &str) -> String {
     format!(
         "import {{ workflow, step, actions }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"{name}\", steps: [only()] }});\n"
     )
@@ -198,11 +228,11 @@ fn exec(cloud: &Cloud, name: &str, options: &str) -> (PathBuf, PathBuf) {
     (log, marker)
 }
 
-const HUMAN: &str = "const a = await ctx.waitHuman([actions([\"approve\"])]); return ctx.pass({ chose: a.action });";
+pub(super) const HUMAN: &str = "const a = await ctx.waitHuman([actions([\"approve\"])]); return ctx.pass({ chose: a.action });";
 
 const PATIENT: Duration = Duration::from_secs(60);
 
-async fn soon<T>(mut probe: impl FnMut() -> Option<T>) -> T {
+pub(super) async fn soon<T>(mut probe: impl FnMut() -> Option<T>) -> T {
     let deadline = tokio::time::Instant::now() + PATIENT;
     loop {
         if let Some(found) = probe() {
@@ -338,7 +368,7 @@ async fn two_servers_create_one_item_for_a_schedule_slot_and_one_for_an_event(cl
     }
 }
 
-const AGENT: &str = "const r = await ctx.agent(\"worker\", \"faça\"); return ctx.pass({ session: r.session });";
+pub(super) const AGENT: &str = "const r = await ctx.agent(\"worker\", \"faça\"); return ctx.pass({ session: r.session });";
 
 fn in_session(item: &WorkItem) -> bool {
     item.effects.values().any(|entry| entry.progress["session"].is_string())
@@ -581,6 +611,22 @@ async fn a_server_that_stops_in_order_hands_its_items_over_at_once(cloud: &Cloud
     assert!(!live.contains(&format!("item/{id}")) || b.kernel.shared.running(&id), "the claim was given back");
     assert!(ended(&b.kernel, &id).await.is_finished());
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "runrun");
+}
+
+async fn a_server_that_is_leaving_starts_nothing_new_and_finishes_what_it_has(cloud: &Cloud) {
+    cloud.world.workflow("human", &single("human", HUMAN));
+    let a = cloud.server("a").await;
+    let first = a.kernel.create_item("human", json!({ "title": "t" })).expect("item");
+    until(&a.kernel, &first, WorkItem::waiting_human).await;
+    a.kernel.adopt_no_more();
+    let later = a.kernel.create_item("human", json!({ "title": "t" })).expect("item");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!a.kernel.shared.running(&later) && !a.kernel.item(&later).expect("read").expect("item").waiting_human());
+    let b = cloud.server("b").await;
+    until(&b.kernel, &later, WorkItem::waiting_human).await;
+    assert!(b.kernel.shared.running(&later) && a.kernel.shared.running(&first));
+    b.kernel.human_input(&first, "only", "approve", json!({})).expect("answer");
+    assert!(ended(&a.kernel, &first).await.is_finished());
 }
 
 async fn what_another_server_wrote_before_our_own_write_is_still_heard(cloud: &Cloud) {

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::install::{Installs, Listed, Status, Step, Wanted};
 use super::pool::{Found, Pool};
+use super::saved;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -34,7 +35,8 @@ pub fn which_asked(arguments: &Value) -> Value {
     super::process::which(command).map_or(Value::Null, |found| json!(found))
 }
 
-pub const INSTALL_CALLS: [&str; 6] = ["folder", "private", "list", "status", "run", "remove"];
+pub const INSTALL_CALLS: [&str; 10] =
+    ["folder", "private", "list", "status", "run", "remove", "save", "saved", "discard", "keys"];
 
 pub fn listed_processes(pool: &Pool, prefixes: &[&str]) -> Value {
     let found = prefixes.iter().flat_map(|prefix| pool.list_under(prefix).into_iter().map(|found| process_shown(&found, prefix)));
@@ -70,6 +72,28 @@ pub fn stop_call(pool: &Pool, arguments: &Value, stopping: &Stopping<'_>) -> Val
     json!(stopping.keys.iter().all(|key| pool.stop_unused(key, unused, left(), stopping.stop)))
 }
 
+fn saved_call(installs: &Installs, call: &str, arguments: &Value, plugin: &str) -> Result<Value, String> {
+    let (keeper, plugin) = installs.keeper(plugin)?;
+    if call == "keys" {
+        return keeper.keys(&plugin).map(|keys| json!(keys));
+    }
+    let key = saved::checked(text(arguments, "key")?)?;
+    let seen = arguments.get("revision").and_then(Value::as_str);
+    match call {
+        "saved" => Ok(keeper.saved(&plugin, key)?.map_or(Value::Null, |saved| json!(saved))),
+        "discard" => keeper.discard(&plugin, key, seen).map(|()| Value::Null),
+        _ => {
+            let given = text(arguments, "text")?;
+            if given.len() > saved::MOST_BYTES {
+                return Err(format!("a saved text has at most {} bytes", saved::MOST_BYTES));
+            }
+            let secret = arguments.get("secret").and_then(Value::as_bool).unwrap_or(false);
+            let revision = keeper.save(&plugin, key, &saved::Saving { text: given, secret, seen })?;
+            Ok(json!({ "revision": revision }))
+        }
+    }
+}
+
 pub fn install_call(installs: &Installs, call: &str, arguments: &Value, asked: &Asked<'_>) -> Result<Value, String> {
     if !INSTALL_CALLS.contains(&call) {
         return Err(format!("ctx.install.{call} is not a function"));
@@ -81,6 +105,7 @@ pub fn install_call(installs: &Installs, call: &str, arguments: &Value, asked: &
     match call {
         "folder" => Ok(json!(installs.folder(plugin)?)),
         "private" => Ok(json!(installs.private(plugin, text(arguments, "name")?)?)),
+        "save" | "saved" | "discard" | "keys" => saved_call(installs, call, arguments, plugin),
         "list" => Ok(Value::Array(installs.list(plugin)?.iter().map(listed).collect())),
         "status" => installs.status(&wanted()?).map(|status| shown(&status)),
         "remove" => {

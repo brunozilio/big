@@ -50,3 +50,7 @@ pub use oauth::{
 pub use provider::{
     AccountOption, Args, Credentials, EventBatch, EventSource, ExternalEvent, ObjectSource, Provider, SecretSource, SettingsSink,
 };
+
+pub fn content_installed() -> bool {
+    content::sdk_installed() && content::content_installed()
+}

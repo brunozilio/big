@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -67,35 +67,45 @@ fn heard_by(id: &ItemId) -> Heard {
 
 type Spoken = (String, EngineEvent);
 
-fn sessions_told() -> &'static broadcast::Sender<Spoken> {
-    static SENDER: OnceLock<broadcast::Sender<Spoken>> = OnceLock::new();
-    SENDER.get_or_init(|| broadcast::channel(KEPT_EVENTS).0)
+#[derive(Debug)]
+pub struct Runs {
+    told: broadcast::Sender<Spoken>,
+    kept: Mutex<VecDeque<(ItemId, broadcast::Receiver<Spoken>)>>,
 }
 
-pub fn session_told(session: &str, event: &EngineEvent) {
-    if sessions_told().receiver_count() > 0 {
-        let _ = sessions_told().send((session.to_owned(), event.clone()));
+impl Default for Runs {
+    fn default() -> Self {
+        Runs { told: broadcast::channel(KEPT_EVENTS).0, kept: Mutex::default() }
     }
 }
 
-fn kept_sessions() -> std::sync::MutexGuard<'static, VecDeque<(ItemId, broadcast::Receiver<Spoken>)>> {
-    static KEPT: Mutex<VecDeque<(ItemId, broadcast::Receiver<Spoken>)>> = Mutex::new(VecDeque::new());
-    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn keep_sessions(id: &ItemId, heard: broadcast::Receiver<Spoken>) {
-    let mut kept = kept_sessions();
-    if kept.len() >= KEPT_STARTS {
-        kept.pop_front();
+impl Runs {
+    pub fn session_told(&self, session: &str, event: &EngineEvent) {
+        if self.told.receiver_count() > 0 {
+            let _ = self.told.send((session.to_owned(), event.clone()));
+        }
     }
-    kept.push_back((id.clone(), heard));
+
+    fn keep(&self, id: &ItemId, heard: broadcast::Receiver<Spoken>) {
+        let mut kept = crate::state::held(&self.kept);
+        if kept.len() >= KEPT_STARTS {
+            kept.pop_front();
+        }
+        kept.push_back((id.clone(), heard));
+    }
+
+    fn heard_by(&self, id: &ItemId) -> broadcast::Receiver<Spoken> {
+        let mut kept = crate::state::held(&self.kept);
+        let at = kept.iter().position(|(known, _)| known == id);
+        at.and_then(|at| kept.remove(at)).map_or_else(|| self.told.subscribe(), |(_, heard)| heard)
+    }
 }
 
-fn sessions_of(kernel: Orchestrator, id: &ItemId) -> impl Stream<Item = Told> + use<> {
-    let mut kept = kept_sessions();
-    let at = kept.iter().position(|(known, _)| known == id);
-    let heard = at.and_then(|at| kept.remove(at)).map_or_else(|| sessions_told().subscribe(), |(_, heard)| heard);
-    drop(kept);
+pub fn spoken_here(ctx: &Ctx, id: &ItemId) -> impl Stream<Item = Told> + use<> {
+    sessions_of(ctx.backend.orchestrator.clone(), id, ctx.runs.heard_by(id))
+}
+
+fn sessions_of(kernel: Orchestrator, id: &ItemId, heard: broadcast::Receiver<Spoken>) -> impl Stream<Item = Told> + use<> {
     let (id, runs) = (id.clone(), HashMap::<String, RunId>::new());
     let told = stream::unfold((heard, kernel, id, runs), |(mut heard, kernel, id, mut runs)| async move {
         loop {
@@ -144,6 +154,9 @@ fn refused(data: &Path) -> Response {
 }
 
 pub fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
+    if ctx.backend.peers.verified(headers) {
+        return true;
+    }
     let token = token(&ctx.backend.data).unwrap_or_default();
     crate::auth::settings::mode() != crate::auth::settings::Mode::Shared && crate::mcp::authorized(headers, &token)
 }
@@ -224,10 +237,13 @@ async fn start(State(ctx): State<Ctx>, headers: HeaderMap, Json(asked): Json<Sta
             Err(error) => return failed(StatusCode::BAD_REQUEST, error),
         }
     }
-    let heard = traced().subscribe();
+    let (heard, spoken) = (traced().subscribe(), ctx.runs.told.subscribe());
     match ctx.backend.orchestrator.create_item(&asked.workflow, item) {
         Ok(id) => {
-            keep(&id, heard);
+            match ctx.backend.peers.together() {
+                Some(_) => ctx.runs.keep(&id, spoken),
+                None => keep(&id, heard),
+            }
             Json(json!({ "item": id })).into_response()
         }
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
@@ -261,10 +277,10 @@ async fn shared_start(ctx: Ctx, person: Principal, asked: Started) -> Response {
             Err(error) => return failed(StatusCode::BAD_REQUEST, error),
         }
     }
-    let heard = sessions_told().subscribe();
+    let heard = ctx.runs.told.subscribe();
     match crate::items::created(&ctx, &person, &body).await {
         Ok(id) => {
-            keep_sessions(&id, heard);
+            ctx.runs.keep(&id, heard);
             Json(json!({ "item": id })).into_response()
         }
         Err(error) => error.into_response(),
@@ -279,10 +295,7 @@ fn caught_up(kernel: &Orchestrator, id: &ItemId) -> (Vec<Told>, bool) {
     let mut told: Vec<Told> = snapshot(kernel, id).into_iter().collect();
     let ended = matches!(told.first(), Some(Told::Item { item }) if item.is_ended());
     let kernel_event = |event| Told::Kernel { event };
-    for found in kernel.item_sessions(id).unwrap_or_default() {
-        let event = OrchestratorEvent::Session { item: id.clone(), step: found.step, session: found.session };
-        told.push(kernel_event(event));
-    }
+    told.extend(sessions_begun(kernel, id));
     for found in kernel.asks().into_iter().filter(|found| &found.item == id) {
         let (item, step, session, ask) = (found.item, found.step, found.session, found.ask);
         told.push(kernel_event(OrchestratorEvent::Asked { item, step, session, ask }));
@@ -296,7 +309,10 @@ fn caught_up(kernel: &Orchestrator, id: &ItemId) -> (Vec<Told>, bool) {
 pub fn followed(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
     let receiver = kernel.subscribe();
     let (told, ended) = caught_up(&kernel, &id);
-    let following = stream::unfold((receiver, kernel, id, ended), |(mut receiver, kernel, id, ended)| async move {
+    let mut known = HashSet::new();
+    let told = fresh(&mut known, told);
+    let state = (receiver, kernel, id, ended, known);
+    let following = stream::unfold(state, |(mut receiver, kernel, id, ended, mut known)| async move {
         if ended {
             return None;
         }
@@ -305,7 +321,7 @@ pub fn followed(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
                 Ok(event) => event,
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     let (told, ended) = caught_up(&kernel, &id);
-                    return Some((stream::iter(told), (receiver, kernel, id, ended)));
+                    return Some((stream::iter(told), (receiver, kernel, id, ended, known)));
                 }
                 Err(broadcast::error::RecvError::Closed) => return None,
             };
@@ -314,11 +330,35 @@ pub fn followed(kernel: Orchestrator, id: ItemId) -> impl Stream<Item = Told> {
             }
             let ends = matches!(event, OrchestratorEvent::ItemEnded { .. });
             let mut told: Vec<Told> = snapshot(&kernel, &id).into_iter().collect();
+            if matches!(event, OrchestratorEvent::ItemChanged { .. }) {
+                told.extend(sessions_begun(&kernel, &id));
+            }
             told.push(Told::Kernel { event });
-            return Some((stream::iter(told), (receiver, kernel, id, ends)));
+            let told = fresh(&mut known, told);
+            return Some((stream::iter(told), (receiver, kernel, id, ends, known)));
         }
     });
     stream::iter(told).chain(following.flatten())
+}
+
+fn sessions_begun(kernel: &Orchestrator, id: &ItemId) -> Vec<Told> {
+    let begun = kernel.item_sessions(id).unwrap_or_default().into_iter();
+    let event = |found: orchestrator::ItemSession| OrchestratorEvent::Session {
+        item: id.clone(),
+        step: found.step,
+        session: found.session,
+    };
+    begun.map(|found| Told::Kernel { event: event(found) }).collect()
+}
+
+fn fresh(known: &mut HashSet<(String, String)>, told: Vec<Told>) -> Vec<Told> {
+    let new = |told: &Told| match told {
+        Told::Kernel { event: OrchestratorEvent::Session { step, session, .. } } => {
+            known.insert((step.clone(), session.clone()))
+        }
+        _ => true,
+    };
+    told.into_iter().filter(new).collect()
 }
 
 fn concerns(event: &OrchestratorEvent, id: &ItemId) -> bool {
@@ -352,19 +392,26 @@ async fn events(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<Str
     if kernel.item(&id).ok().flatten().is_none() {
         return failed(StatusCode::NOT_FOUND, format!("there is no item {id}"));
     }
-    let engine = if scope::shared_mode() {
-        sessions_of(kernel.clone(), &id).boxed()
-    } else {
-        engine_told(heard_by(&id)).boxed()
+    let together = ctx.backend.peers.together().is_some();
+    let engine = match (together, scope::shared_mode()) {
+        (true, _) => crate::runs_elsewhere::engine(&ctx, &id).boxed(),
+        (false, true) => spoken_here(&ctx, &id).boxed(),
+        (false, false) => engine_told(heard_by(&id)).boxed(),
     };
-    let ending = followed(kernel, id).map(Some).chain(stream::iter([None]));
+    let last = stream::once(async move {
+        if together {
+            tokio::time::sleep(crate::runs_elsewhere::LAST_WORDS).await;
+        }
+        None
+    });
+    let ending = followed(kernel, id).map(Some).chain(last);
     let joined = stream::select(ending, engine.map(Some)).take_while(|told| std::future::ready(told.is_some()));
     let sent = joined.filter_map(|told| async move {
         let told = told?;
         serde_json::to_string(&told).ok().map(|data| Ok::<Event, Infallible>(Event::default().data(data)))
     });
     let told = Sse::new(sent).keep_alive(KeepAlive::default()).into_response();
-    crate::auth::session::lasting(&ctx, &headers, told)
+    ctx.drain.ending(crate::auth::session::lasting(&ctx, &headers, told))
 }
 
 async fn cancel(State(ctx): State<Ctx>, headers: HeaderMap, Route(id): Route<String>) -> Response {
@@ -412,7 +459,7 @@ async fn answer(
     Route(ask): Route<String>,
     Json(decision): Json<Decision>,
 ) -> Response {
-    let asked = ctx.backend.orchestrator.asks().into_iter().find(|pending| pending.ask.id.0 == ask);
+    let asked = crate::inbox::pending_ask(&ctx, &ask);
     let item = asked.map_or_else(|| ItemId::from(""), |pending| pending.item);
     if let Err(refused) = item_caller(&ctx, &headers, &item) {
         return *refused;

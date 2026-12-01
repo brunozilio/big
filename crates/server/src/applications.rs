@@ -16,7 +16,8 @@ fn trimmed(text: &str) -> String {
     text.trim().to_owned()
 }
 
-fn repository(found: Repository, declared: &[orchestrator::kinds::RepositoryField]) -> ApiResult<Repository> {
+fn repository(found: Repository, known: &Known) -> ApiResult<Repository> {
+    let declared = &known.fields;
     let directory = trimmed(&found.directory);
     if directory.is_empty() {
         return Err(ApiError::bad(said(
@@ -25,14 +26,15 @@ fn repository(found: Repository, declared: &[orchestrator::kinds::RepositoryFiel
             "Escolha a pasta de cada repositório.",
         )));
     }
-    if !Path::new(&directory).is_dir() {
+    let elsewhere = known.elsewhere.iter().any(|(id, kept)| *id == found.id && *kept == directory);
+    if !elsewhere && !Path::new(&directory).is_dir() {
         return Err(ApiError::bad(said(
             format!("The folder {directory} does not exist."),
             format!("La carpeta {directory} no existe."),
             format!("A pasta {directory} não existe."),
         )));
     }
-    let id = Some(trimmed(&found.id)).filter(|id| !id.is_empty()).map_or_else(random_id, Ok)?;
+    let id = Some(trimmed(&found.id)).filter(|id| store::plain_id(id)).map_or_else(random_id, Ok)?;
     let mut fields: BTreeMap<String, Value> = BTreeMap::new();
     for (name, value) in &found.fields {
         let kept = orchestrator::kinds::normalized(declared, name, value).map_err(|why| ApiError::bad(said(why.clone(), why.clone(), why)))?;
@@ -111,6 +113,13 @@ pub struct Known {
     pub workflows: Vec<String>,
     pub skills: Vec<String>,
     pub fields: Vec<orchestrator::kinds::RepositoryField>,
+    pub elsewhere: Vec<(String, String)>,
+}
+
+fn kept_elsewhere(shared: &Shared, id: &str) -> Vec<(String, String)> {
+    let known = shared.backend.store.shared().then(|| shared.backend.store.application(id).ok().flatten()).flatten();
+    let listed = known.map(|application| application.repositories).unwrap_or_default();
+    listed.into_iter().map(|repository| (repository.id, repository.directory)).collect()
 }
 
 impl Known {
@@ -126,6 +135,7 @@ impl Known {
             workflows: orchestrator.workflows_within(&within),
             skills: orchestrator.skills_within(&within),
             fields: orchestrator::kinds::fields(shared.language()),
+            elsewhere: kept_elsewhere(shared, &application.id),
         }
     }
 }
@@ -176,7 +186,7 @@ pub fn checked(mut application: Application, known: &Known) -> ApiResult<Applica
     application.env = environment(application.env)?;
     let mut kept: Vec<Repository> = Vec::new();
     for found in application.repositories {
-        let mut found = repository(found, &known.fields)?;
+        let mut found = repository(found, known)?;
         if kept.iter().any(|known| known.id == found.id) {
             found.id = random_id()?;
         }
@@ -196,6 +206,33 @@ fn parsed(body: Value) -> ApiResult<Application> {
     })
 }
 
+pub fn visible(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
+    let mut found = Vec::new();
+    for application in shared.backend.store.applications()? {
+        let owner = shared.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+        if !crate::scope::shared_mode() || crate::scope::may_see(shared, person, &owner)? {
+            found.push(application);
+        }
+    }
+    Ok(found)
+}
+
+pub fn reached(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
+    let mut found = visible(shared, person)?;
+    let theirs = shared.backend.store.owned_ids(store::ownership::APPLICATION, person.owner())?;
+    let seen = |application: &Application, found: &[Application]| found.iter().any(|known| known.id == application.id);
+    for application in shared.backend.store.applications()? {
+        if theirs.contains(&application.id) && !seen(&application, &found) {
+            found.push(application);
+        }
+    }
+    Ok(found)
+}
+
+pub fn seen(shared: &Shared, person: &Principal, id: &str) -> ApiResult<Option<Application>> {
+    Ok(reached(shared, person)?.into_iter().find(|application| application.id == id))
+}
+
 pub async fn all(shared: &Shared, owner: &str) -> ApiResult<Vec<Application>> {
     let theirs = shared.backend.store.owned_ids(store::ownership::APPLICATION, owner)?;
     Ok(shared
@@ -212,7 +249,31 @@ pub fn snapshot(shared: &Shared, application: &Application) -> ApiResult<Value> 
 }
 
 pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    Ok(reply(all(&ctx, person.owner()).await?))
+    let found = all(&ctx, person.owner()).await?;
+    Ok(reply(found.iter().map(shown).collect::<ApiResult<Vec<Value>>>()?))
+}
+
+fn shown(application: &Application) -> ApiResult<Value> {
+    let mut told = serde_json::to_value(application).map_err(ApiError::failed)?;
+    told["revision"] = application.revision().into();
+    Ok(told)
+}
+
+fn changed_meanwhile() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "overtaken",
+        said(
+            "This application changed meanwhile. Open it again to see how it is now.",
+            "Esta aplicación cambió mientras tanto. Ábrela de nuevo para ver cómo está ahora.",
+            "Esta aplicação mudou nesse meio tempo. Abra de novo para ver como está agora.",
+        ),
+    )
+}
+
+fn keep(ctx: &Ctx, application: &Application) {
+    let (orchestrator, application) = (ctx.backend.orchestrator.clone(), application.clone());
+    tokio::spawn(async move { orchestrator.keep_repositories(&application).await });
 }
 
 pub async fn create(
@@ -228,29 +289,33 @@ pub async fn create(
     let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;
     ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
-    Ok(reply(application))
+    keep(&ctx, &application);
+    Ok(reply(shown(&application)?))
 }
 
 pub async fn update(
     State(ctx): State<Ctx>,
     UrlPath(id): UrlPath<String>,
-    Extension(person): Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
-    if ctx.backend.store.application(&id)?.is_none() {
-        return Err(ApiError::missing(said(
-            "There is no such application.",
-            "No existe esa aplicación.",
-            "Não há essa aplicação.",
-        )));
+    let kept = ctx.backend.store.application(&id)?.ok_or_else(|| {
+        ApiError::missing(said("There is no such application.", "No existe esa aplicación.", "Não há essa aplicação."))
+    })?;
+    let seen = body["revision"].as_str().map(str::to_owned);
+    if seen.as_ref().is_some_and(|seen| *seen != kept.revision()) {
+        return Err(changed_meanwhile());
     }
     let mut application = parsed(body)?;
     application.id = id;
-    let application = crate::workspaces::cloned(&ctx, person.owner(), application).await?;
+    let owner = ctx.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+    let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
     let known = Known::of(&ctx, &application);
     let application = checked(application, &known)?;
-    ctx.backend.store.save_application(&application)?;
-    Ok(reply(application))
+    if !ctx.backend.store.save_application_at(&application, seen.as_deref())? {
+        return Err(changed_meanwhile());
+    }
+    keep(&ctx, &application);
+    Ok(reply(shown(&application)?))
 }
 
 pub async fn remove(State(ctx): State<Ctx>, UrlPath(id): UrlPath<String>) -> ApiResult<Response> {

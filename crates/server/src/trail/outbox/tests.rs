@@ -154,7 +154,7 @@ async fn with_the_destination_down_for_five_minutes_no_event_is_lost_nor_kept_tw
         }
         let advance = match outbox.step().await {
             Step::Delivered { .. } => Duration::from_millis(200),
-            Step::Idle => pace().idle,
+            Step::Idle | Step::Elsewhere => pace().idle,
             Step::Failed { wait } => wait,
         };
         destination.clock.fetch_add(u64::try_from(advance.as_millis()).expect("small"), Ordering::SeqCst);
@@ -227,4 +227,88 @@ fn a_sink_without_a_connector_stops_the_boot_and_no_sink_changes_nothing() {
     let folder = tempfile::tempdir().expect("a folder");
     let store = opened(&folder.path().join("app.db"));
     assert_eq!(start(&store, &Arc::new(hub), &[]), Ok(()));
+}
+
+#[derive(Debug, Default)]
+struct Slow {
+    sent: Mutex<Vec<String>>,
+    at_once: AtomicUsize,
+    most: AtomicUsize,
+    hangs: AtomicBool,
+}
+
+#[async_trait]
+impl Sink for Slow {
+    fn name(&self) -> &str {
+        "slow"
+    }
+
+    async fn deliver(&self, events: &[Value], _: &str) -> Result<Ack, ActionError> {
+        let now = self.at_once.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        if self.hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let ids = events.iter().filter_map(|event| event["id"].as_str().map(str::to_owned));
+        self.sent.lock().unwrap_or_else(PoisonError::into_inner).extend(ids);
+        self.at_once.fetch_sub(1, Ordering::SeqCst);
+        Ok(Ack { ack: events.len(), rejected: 0 })
+    }
+}
+
+async fn all_sent(sink: &Slow, count: usize) -> Vec<String> {
+    for _ in 0..600 {
+        let sent = sink.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if sent.len() >= count {
+            return sent;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the events were never sent")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn several_servers_send_each_event_once_and_another_goes_on_when_one_dies_in_the_middle() {
+    let Some(url) = platform::environment::var("DATABASE_TEST_URL").filter(|url| !url.is_empty()) else { return };
+    let schema = format!("a_{}", uuid::Uuid::new_v4().simple());
+    let opened = |schema: &str| {
+        let joined = if url.contains('?') { '&' } else { '?' };
+        let url = format!("{url}{joined}options=-csearch_path%3D{schema}");
+        database::Database::postgres(&database::Target { url, ca_file: String::new() }).expect("connect")
+    };
+    let admin = opened("public");
+    admin.write(|conn| conn.batch(&format!("CREATE SCHEMA {schema}"))).expect("schema");
+    let stores: Vec<Arc<Store>> =
+        (0..3).map(|_| Arc::new(Store::with_database(opened(&schema), 0).expect("store"))).collect();
+    let pace = Pace { offer: 4, idle: Duration::from_millis(20), ..pace() };
+    let dying = Arc::new(Slow::default());
+    dying.hangs.store(true, Ordering::SeqCst);
+    appended(&stores[0], 1, 10);
+    let dead = tokio::spawn(Outbox::new(Arc::clone(&stores[0]), Arc::clone(&dying) as Arc<dyn Sink>, pace).run());
+    while dying.at_once.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let sink = Arc::new(Slow::default());
+    let others: Vec<_> = stores[1..]
+        .iter()
+        .map(|store| tokio::spawn(Outbox::new(Arc::clone(store), Arc::clone(&sink) as Arc<dyn Sink>, pace).run()))
+        .collect();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(sink.sent.lock().expect("sent").is_empty(), "nobody sends what another one is sending");
+    dead.abort();
+    let written = hashes(&stores[0]);
+    assert_eq!(all_sent(&sink, 10).await.into_iter().collect::<BTreeSet<_>>(), written, "nothing is lost");
+    appended(&stores[1], 2, 40);
+    let sent = all_sent(&sink, 50).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(sink.sent.lock().expect("sent").len(), 50, "and nothing is sent twice");
+    assert_eq!(sent.into_iter().collect::<BTreeSet<_>>(), hashes(&stores[0]));
+    assert_eq!(sink.most.load(Ordering::SeqCst), 1, "one batch at a time");
+    assert_eq!(stores[2].audit_delivery("slow").expect("delivery").dropped, 0);
+    others.iter().for_each(tokio::task::JoinHandle::abort);
+    drop(stores);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    admin.write(|conn| conn.batch(&format!("DROP SCHEMA {schema} CASCADE"))).expect("dropped");
 }

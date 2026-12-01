@@ -54,6 +54,10 @@ pub fn active() -> bool {
     ACTIVE.get().is_some()
 }
 
+pub fn homes() -> Option<PathBuf> {
+    ACTIVE.get().map(|active| active.rules.homes.clone())
+}
+
 pub fn person(owner: Option<&str>) -> io::Result<Option<u32>> {
     let Some(active) = ACTIVE.get() else { return Ok(None) };
     let number = (active.identities)(owner.unwrap_or(SYSTEM))?;
@@ -122,6 +126,13 @@ pub fn dir_for(dir: &Path, owner: Option<&str>) -> io::Result<()> {
     crate::system::set_mode(dir, 0o700)
 }
 
+pub fn dir_like(dir: &Path, like: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let Some(uid) = owner_of(like) else { return Ok(()) };
+    crate::system::give(dir, uid)?;
+    crate::system::set_mode(dir, 0o700)
+}
+
 pub fn shared_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     if active() { crate::system::set_mode(dir, 0o1733) } else { Ok(()) }
@@ -146,6 +157,13 @@ pub fn open_to_all(dir: &Path) -> io::Result<()> {
         }
     }
     dir.ancestors().skip(1).filter(|at| at.parent().is_some()).try_for_each(crate::system::passable)
+}
+
+pub fn room_of(dir: &Path) -> io::Result<PathBuf> {
+    let Some((active, uid)) = ACTIVE.get().zip(owner_of(dir)) else { return Ok(std::env::temp_dir()) };
+    let home = active.rules.homes.join(uid.to_string());
+    made_home(&home, uid)?;
+    Ok(home.join("tmp"))
 }
 
 pub fn dirs_like_ancestor(dir: &Path) -> io::Result<()> {

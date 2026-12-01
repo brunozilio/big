@@ -670,6 +670,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "uuid",
  "zip",
 ]
 
@@ -870,6 +871,8 @@ dependencies = [
  "domain",
  "futures-util",
  "jiff",
+ "objects",
+ "packages",
  "platform",
  "ratatui",
  "reqwest",
@@ -1254,12 +1257,14 @@ name = "database"
 version = "0.0.1"
 dependencies = [
  "bytes",
- "postgres",
+ "futures-util",
  "rusqlite",
  "rustls",
  "rustls-pki-types",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
  "tokio-postgres-rustls",
 ]
 
@@ -1638,6 +1643,16 @@ dependencies = [
  "libc",
  "thiserror 1.0.69",
  "winapi",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -3069,6 +3084,7 @@ dependencies = [
  "script",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "store",
  "sync",
  "tempfile",
@@ -3077,6 +3093,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "workspaces",
 ]
 
 [[package]]
@@ -3485,6 +3502,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "packages"
+version = "0.0.1"
+dependencies = [
+ "brand",
+ "content",
+ "database",
+ "flate2",
+ "objects",
+ "platform",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "page"
 version = "0.0.1"
 dependencies = [
@@ -3848,20 +3882,6 @@ dependencies = [
  "embedded-io 0.4.0",
  "embedded-io 0.6.1",
  "serde",
-]
-
-[[package]]
-name = "postgres"
-version = "0.19.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33ad20e0aa0b24f5a394eab4f78c781d248982b22b25cecc7e3aa46a681605bd"
-dependencies = [
- "bytes",
- "fallible-iterator 0.2.0",
- "futures-util",
- "log",
- "tokio",
- "tokio-postgres",
 ]
 
 [[package]]
@@ -4779,10 +4799,13 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "jiff",
  "lettre",
  "objects",
  "orchestrator",
+ "packages",
  "page",
  "platform",
  "reqwest",
@@ -4794,6 +4817,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tower",
  "tower-http",
  "tracing",
@@ -5143,6 +5167,16 @@ dependencies = [
  "ratatui-core",
  "thiserror 2.0.21",
  "unicode-width",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
 ]
 
 [[package]]
@@ -6365,6 +6399,22 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspaces"
+version = "0.0.1"
+dependencies = [
+ "brand",
+ "platform",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "writeable"

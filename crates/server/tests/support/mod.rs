@@ -27,6 +27,14 @@ use tower::ServiceExt;
 
 pub const SESSION: &str = "s-work";
 
+pub fn own_mcp() -> connectors::scripted::ScriptedProvider {
+    let folder = tempfile::tempdir().expect("folder");
+    let dir = folder.path().join("connectors/mcp");
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(dir.join("index.ts"), include_str!("../../../connectors/tests/fixtures/mcp.ts")).expect("mcp");
+    connectors::scripted::ScriptedProvider::load_in(Some(folder.path()), "connectors/mcp/index.ts").expect("mcp")
+}
+
 pub const WORKFLOW: &str = r#"
 import { workflow, step, chat, markdown, actions } from "sdk";
 
@@ -516,7 +524,7 @@ fn open_mcp(http: FakeHttp) -> FakeHttp {
     })
 }
 
-fn http() -> FakeHttp {
+pub fn http() -> FakeHttp {
     open_mcp(FakeHttp::new())
         .always(connectors::Method::Post, "/device", 200, r#"{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"https://login.test/activate","expires_in":900,"interval":1}"#)
         .once(connectors::Method::Post, "/token", 400, r#"{"error":"authorization_pending"}"#)
@@ -601,8 +609,7 @@ impl World {
             .into_iter()
             .map(|provider| Arc::new(connectors::providers::Shared(provider)) as Arc<dyn Provider>)
             .collect();
-        let mcp = connectors::scripted::ScriptedProvider::load_in(None, "connectors/mcp/index.ts").expect("mcp");
-        providers.push(Arc::new(mcp));
+        providers.push(Arc::new(own_mcp()));
         providers.extend(more.providers);
         let connectors = Arc::new(Connectors::from_providers(providers, http, keeper).with_sink(sink));
         let runtime = tokio::runtime::Handle::current();
@@ -624,6 +631,7 @@ impl World {
         let objects = server::storage::guarded(objects, &store);
         let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
             .with_objects(objects.clone())
+            .with_mail(orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors)))
             .with_resources(resources)
             .without_sync();
         config.repo = Some(repo_with(dir.path(), extra));
@@ -638,6 +646,7 @@ impl World {
             browser: browser::Hub::new(),
             screens: screens::Screens::new(),
             objects,
+            peers: server::Peers::alone(),
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);
         World { store, connectors, dir, provider, engine, handle, router, ctx_live, client }

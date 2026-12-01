@@ -85,7 +85,13 @@ fn tagged(notice: &Notice) -> String {
         }
         None => {
             let source = notice.source.replace(['"', '<', '>'], "");
-            format!("<event source=\"{source}\">\n{text}\n</event>")
+            let attributes: String = notice
+                .meta
+                .iter()
+                .filter(|_| notice.from_session())
+                .map(|(key, value)| format!(" {key}=\"{}\"", attribute(value)))
+                .collect();
+            format!("<event source=\"{source}\"{attributes}>\n{text}\n</event>")
         }
     }
 }

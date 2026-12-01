@@ -78,6 +78,7 @@ struct Entry {
     shown: watch::Sender<Shown>,
     watchers: usize,
     used: Instant,
+    frames: u64,
 }
 
 type Changed = Arc<dyn Fn(&str, &[Screen]) + Send + Sync>;
@@ -178,6 +179,7 @@ impl Screens {
             shown: watch::Sender::new(Shown::default()),
             watchers: 0,
             used: Instant::now(),
+            frames: 0,
         };
         state.open.insert(id, entry);
         drop(state);
@@ -251,6 +253,22 @@ impl Screens {
 
     pub fn sweep(&self, idle: Duration) {
         self.end(|entry| entry.used.elapsed() >= idle);
+        for (source, key) in self.still() {
+            source.watch(&key, Some(Quality::configured()));
+        }
+    }
+
+    fn still(&self) -> Vec<(Arc<dyn Source>, String)> {
+        let mut state = self.state();
+        let mut still = Vec::new();
+        for entry in state.open.values_mut() {
+            let frames = entry.shown.borrow().frames;
+            if entry.watchers > 0 && frames == entry.frames {
+                still.push((Arc::clone(&entry.source), entry.key.clone()));
+            }
+            entry.frames = frames;
+        }
+        still
     }
 
     fn end(&self, over: impl Fn(&Entry) -> bool) {

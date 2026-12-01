@@ -121,13 +121,19 @@ fn people_count_their_open_sessions(fresh: Fresh) {
     assert_eq!(store.person_entry(&ana.user, 10).expect("read").expect("ana").1, 0);
 }
 
-fn a_git_token_names_its_owner_and_connection(fresh: Fresh) {
+fn a_git_token_names_its_owner_and_connection_until_it_expires(fresh: Fresh) {
     let place = fresh();
     let store = place.open(0);
-    store.put_git_token("g1", "u-ana", "c1").expect("put");
-    store.put_git_token("g1", "u-ana", "c2").expect("replace");
-    assert_eq!(store.git_token("g1").expect("read"), Some(("u-ana".to_owned(), "c2".to_owned())));
-    assert_eq!(store.git_token("g2").expect("read"), None);
+    let lent = |connection| store::Lent { owner: "u-ana", connection, expires: 1_900_000_000 };
+    store.put_loan("g1", lent("c1"), 1).expect("put");
+    store.put_loan("g1", lent("c2"), 1).expect("replace");
+    assert_eq!(store.loan("g1", 1).expect("read"), Some(("u-ana".to_owned(), "c2".to_owned())));
+    assert!(store.renew_loan("g1", 1_900_000_100, 1).expect("renewed"));
+    assert!(store.loan("g1", 1_900_000_050).expect("read").is_some());
+    assert_eq!(store.loan("g1", 1_900_000_100).expect("read"), None);
+    assert_eq!(store.loan("g2", 1).expect("read"), None);
+    store.revoke_loan("g1").expect("revoked");
+    assert_eq!(store.loan("g1", 1).expect("read"), None);
 }
 
 scenarios!(
@@ -137,5 +143,5 @@ scenarios!(
     a_generation_is_recorded_once_and_loads_back,
     a_paired_browser_is_found_by_its_token_and_pairing_again_replaces_the_old_token,
     people_count_their_open_sessions,
-    a_git_token_names_its_owner_and_connection,
+    a_git_token_names_its_owner_and_connection_until_it_expires,
 );

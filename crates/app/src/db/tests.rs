@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::unbounded;
-use database::Value;
+use database::{Value, args};
 
 use super::schema::MIGRATIONS;
 use super::testing::{Place, on_postgres};
@@ -51,20 +51,23 @@ fn notes_db(place: &Place) -> Db {
 fn holds_every_table_at_the_newest_version(place: &Place) {
     let db = place.open();
 
-    assert_eq!(version(&db), 5);
+    assert_eq!(version(&db), 7);
     let held = [
         "agent_files",
         "imported_files",
         "kept_documents",
+        "learned_edits",
         "memories",
         "memory_books",
         "memory_undo_points",
         "schema_version",
         "sealed_secrets",
+        "session_answers",
         "session_checkpoints",
         "session_contents",
         "session_entries",
         "session_logs",
+        "session_said",
         "sessions",
         "tallies",
     ];
@@ -120,6 +123,19 @@ fn a_newer_database_is_refused(place: &Place) {
     assert_eq!(notes(&newer), 1);
 }
 
+fn a_database_that_only_gained_something_still_opens(place: &Place) {
+    let adds = Steps { all: &[NOTES, UNHEARD_OF], readable_from: 1 };
+    drop(notes_db(place));
+    noted(&place.stepped(WAIT, adds).expect("newer"), "kept");
+
+    let older = notes_db(place);
+
+    noted(&older, "from the older one");
+    assert_eq!((version(&older), notes(&older)), (2, 2));
+    drop(older);
+    assert_eq!(notes(&place.stepped(WAIT, adds).expect("the newer one goes on")), 2);
+}
+
 fn a_failed_change_is_rolled_back_whole(place: &Place) {
     let db = notes_db(place);
 
@@ -149,6 +165,11 @@ fn a_failed_read_leaves_the_connection_usable(place: &Place) {
 #[test]
 fn a_new_database_holds_every_table_at_the_newest_version() {
     holds_every_table_at_the_newest_version(&Place::file());
+}
+
+#[test]
+fn a_file_that_only_gained_something_still_opens() {
+    a_database_that_only_gained_something_still_opens(&Place::file());
 }
 
 #[test]
@@ -196,7 +217,7 @@ fn a_migration_that_fails_leaves_the_database_at_the_version_it_had() {
 #[test]
 fn a_database_from_a_newer_version_is_refused_and_left_as_it_is() {
     a_newer_database_is_refused(&Place::file());
-    assert_eq!(MIGRATIONS.len(), 5, "a new migration is appended to the list, never edited into an old one");
+    assert_eq!(MIGRATIONS.len(), 7, "a new migration is appended to the list, never edited into an old one");
 }
 
 #[test]
@@ -215,6 +236,7 @@ on_postgres! {
     postgres_only_unseen_migrations_are_applied => only_unseen_migrations_are_applied,
     postgres_a_failed_migration_leaves_the_version => a_failed_migration_leaves_the_version,
     postgres_a_newer_database_is_refused => a_newer_database_is_refused,
+    a_shared_database_that_only_gained_something_still_opens => a_database_that_only_gained_something_still_opens,
     postgres_a_failed_change_is_rolled_back_whole => a_failed_change_is_rolled_back_whole,
     postgres_a_failed_read_leaves_the_connection_usable => a_failed_read_leaves_the_connection_usable,
     postgres_memories_of_teams_belong_to_groups => memories_of_teams_belong_to_groups,
@@ -227,11 +249,11 @@ fn two_opening_at_once_migrate_once(place: &Place) {
         for _ in 0..4 {
             scope.spawn(|| {
                 start.wait();
-                assert_eq!(version(&place.open()), 5);
+                assert_eq!(version(&place.open()), 7);
             });
         }
     });
-    assert_eq!(version(&place.open()), 5);
+    assert_eq!(version(&place.open()), 7);
 }
 
 #[test]
@@ -280,7 +302,7 @@ fn a_database_in_memory_has_the_same_tables_and_is_its_own() {
 fn a_database_handed_over_is_migrated_like_one_opened_from_a_file() {
     let db = Db::with_database(Database::sqlite_in_memory().expect("database")).expect("migrated");
 
-    assert_eq!(version(&db), 5);
+    assert_eq!(version(&db), 7);
     assert_eq!(tables(&db), tables(&Db::in_memory().expect("in memory")));
 }
 
@@ -288,7 +310,7 @@ fn a_database_handed_over_is_migrated_like_one_opened_from_a_file() {
 fn a_reader_is_not_stopped_by_a_writer_and_sees_what_was_committed() {
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join(FILE);
-    let (writer, reader) = (Db::opened(&file, WAIT, &[NOTES]).expect("writer"), Db::open_beside(&file, SHORT));
+    let (writer, reader) = (Db::opened(&file, WAIT, Steps::strict(&[NOTES])).expect("writer"), Db::open_beside(&file, SHORT));
     noted(&writer, "committed");
     let (writing, wrote) = unbounded();
     let (read, done) = unbounded::<()>();
@@ -315,7 +337,7 @@ fn a_reader_is_not_stopped_by_a_writer_and_sees_what_was_committed() {
 fn a_writer_kept_waiting_past_the_timeout_gets_an_error_that_says_so() {
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join(FILE);
-    let (holder, waiter) = (Db::opened(&file, WAIT, &[NOTES]).expect("holder"), Db::open_beside(&file, SHORT));
+    let (holder, waiter) = (Db::opened(&file, WAIT, Steps::strict(&[NOTES])).expect("holder"), Db::open_beside(&file, SHORT));
     let (holding, held) = unbounded();
     let (gave_up, release) = unbounded::<()>();
 
@@ -347,6 +369,6 @@ fn a_writer_kept_waiting_past_the_timeout_gets_an_error_that_says_so() {
 
 impl Db {
     fn open_beside(file: &Path, wait: Duration) -> Self {
-        Self::opened(file, wait, &[NOTES]).expect("beside")
+        Self::opened(file, wait, Steps::strict(&[NOTES])).expect("beside")
     }
 }

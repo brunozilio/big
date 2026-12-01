@@ -82,4 +82,20 @@ describe('cliente HTTP', () => {
     expect(got).toHaveLength(1)
     stop()
   })
+
+  test('se a primeira conexão do feed não abre, a próxima pede tudo de novo em vez de perder o que houve', async () => {
+    const urls: string[] = []
+    const sources: LiveSource[] = []
+    const open = (url: string) => {
+      const s: LiveSource = { onmessage: null, onopen: null, onerror: null, close: () => undefined }
+      sources.push(s)
+      urls.push(url)
+      return s
+    }
+    const stop = followLive(open, () => undefined, () => undefined)
+    sources[0].onerror?.()
+    await new Promise((done) => setTimeout(done, 600))
+    expect(urls).toEqual(['/api/live', '/api/live?after=0'])
+    stop()
+  })
 })

@@ -139,21 +139,63 @@ CREATE TABLE imported_files (
 );
 ";
 
+const SAID_AND_LEARNED: &str = "
+CREATE TABLE session_said (
+    id TEXT PRIMARY KEY NOT NULL,
+    session TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    wakeup INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL,
+    due INTEGER NOT NULL DEFAULT 0,
+    wakes INTEGER NOT NULL DEFAULT 1,
+    tried INTEGER NOT NULL DEFAULT 0,
+    again INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+);
+CREATE INDEX session_said_by_session ON session_said (session, seq);
+
+CREATE TABLE session_answers (
+    session TEXT NOT NULL,
+    id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (session, id)
+);
+
+CREATE TABLE learned_edits (
+    session TEXT PRIMARY KEY NOT NULL,
+    edits TEXT NOT NULL,
+    reads TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+";
+
+const STORED_FILES: &str = "ALTER TABLE agent_files ADD COLUMN stored TEXT NOT NULL DEFAULT '';";
+
 pub(super) const MIGRATIONS: &[&str] =
-    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE];
+    &[SESSIONS_AND_MEMORY, MEMORY_LINEAGE, MEMORY_OWNER, MEMORY_GROUPS, SHARED_STATE, SAID_AND_LEARNED, STORED_FILES];
+
+const READABLE_FROM: usize = 5;
+
+pub(super) const STEPS: database::Steps<'static> = database::Steps { all: MIGRATIONS, readable_from: READABLE_FROM };
 
 #[cfg(test)]
 mod tests {
-    use super::MIGRATIONS;
+    use super::{MIGRATIONS, STEPS};
 
     const PUBLISHED: &[u64] = &[
         0x3952_518d_4f81_a884, 0x0f5b_9087_3602_8deb, 0xfe2c_403d_c259_e9fd, 0xc7c2_aca4_fed1_220d,
-        0x6a9d_b803_3051_24a6,
+        0x6a9d_b803_3051_24a6, 0x5ab2_cffa_5b99_7020, 0x582f_8828_0911_2501,
     ];
 
     #[test]
     fn a_published_migration_is_never_edited() {
         let written: Vec<u64> = MIGRATIONS.iter().map(|migration| database::fingerprint(migration)).collect();
         assert_eq!(written, PUBLISHED, "add a migration at the end, with its fingerprint; the others stay as published");
+    }
+
+    #[test]
+    fn a_step_that_does_more_than_add_is_declared_as_one_an_older_server_cannot_read() {
+        assert!(STEPS.declared_right(), "set READABLE_FROM to the number of steps an instance must know");
     }
 }

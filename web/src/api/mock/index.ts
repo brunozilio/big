@@ -93,6 +93,7 @@ export function mockApi(options: MockOptions = {}): Api {
   setClock(() => EPOCH + store.clock * TICK_MS + (tickMs > 0 ? Math.min(TICK_MS, ((Date.now() - lastTick) / tickMs) * TICK_MS) : 0))
   let branding: Branding = { name: 'Entregas', logo: '/api/branding/logo', favicon: '/api/branding/favicon', editor: 'Editor', theme: 'system', language: currentLanguage(), output_style: null, output_styles: [{ key: 'concise', name: say('styleConcise'), description: say('shortReplies') }] }
   let applications: Application[] = initialApplications()
+  const revised = ({ revision: _, ...application }: Application): Application => ({ ...application, revision: JSON.stringify(application) })
   const ownOf = (id?: string | null) => workflowsOf(applications.find((x) => x.id === id))
   let onboarding: OnboardingState = { skipped: false }
   const flows = new Map<string, Flow>()
@@ -364,17 +365,19 @@ export function mockApi(options: MockOptions = {}): Api {
     }),
     onboarding: () => wait(() => onboarding),
     saveOnboarding: (state) => wait(() => (onboarding = { skipped: state.skipped })),
-    applications: () => wait(() => applications),
+    applications: () => wait(() => applications.map(revised)),
     createApplication: (draft) => wait(() => {
       const made = checkedApplication(draft, `app-${Date.now()}-${applications.length}`)
       applications = [...applications, made]
-      return made
+      return revised(made)
     }),
     saveApplication: (application) => wait(() => {
-      if (!applications.some((x) => x.id === application.id)) throw new Error(say('noSuchApp'))
+      const kept = applications.find((x) => x.id === application.id)
+      if (!kept) throw new Error(say('noSuchApp'))
+      if (application.revision !== undefined && application.revision !== revised(kept).revision) throw new ApiError(409, 'overtaken', say('overtaken'))
       const saved = checkedApplication(application, application.id)
       applications = applications.map((x) => (x.id === saved.id ? saved : x))
-      return saved
+      return revised(saved)
     }),
     deleteApplication: (id) => wait(() => {
       applications = applications.filter((x) => x.id !== id)
@@ -383,15 +386,15 @@ export function mockApi(options: MockOptions = {}): Api {
     discoverRepository: (directory) => wait(() => discoveredRepository(directory), 900),
     library: () => wait(() => library.list()),
     libraryItem: (path) => wait(() => library.shown(path)),
-    saveLibraryItem: (path, change) => wait(() => library.save(path, change)),
+    saveLibraryItem: (path, change, revision) => wait(() => library.save(path, change, revision)),
     createLibraryItem: (section, name) => wait(() => library.create(section, name)),
-    restoreLibraryItem: (path) => wait(() => library.restore(path)),
+    restoreLibraryItem: (path, revision) => wait(() => library.restore(path, revision)),
     createLibraryFile: (item, name) => wait(() => library.createFile(item, name)),
     outlineLibrary: (_path, source) => wait(() => ({ steps: stepsOf(source), triggers: library.triggers(source) }), 30),
     events: () => wait(() => mockEvents(), 40),
     libraryTools: () => wait(() => library.tools(), 60),
     libraryHints: (path, source) => wait(() => library.hints(path, source), 30),
-    actLibrary: (path, action) => wait(() => library.act(path, action)),
+    actLibrary: (path, action, revision) => wait(() => library.act(path, action, revision)),
     assistLibrary: async (path, draft, messages, ask) => {
       const answer = await wait(() => library.assist(path, draft, messages, ask), delay * 2)
       const words = answer.reply.split(' ')

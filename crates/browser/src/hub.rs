@@ -1,13 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserInfo {
     pub device_id: String,
@@ -24,7 +24,18 @@ struct Linked {
     outbox: UnboundedSender<String>,
 }
 
-type Pairing = (Sender<(String, String)>, Vec<String>);
+#[derive(Debug)]
+struct Pairing {
+    ask: String,
+    devices: Vec<String>,
+    picked: Sender<(String, String)>,
+}
+
+#[derive(Debug)]
+struct Caster {
+    device: String,
+    server: String,
+}
 
 pub type OwnerOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
@@ -34,6 +45,30 @@ struct Scope(OwnerOf);
 impl std::fmt::Debug for Scope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Scope")
+    }
+}
+
+pub type Paired = Sender<Result<BrowserInfo, String>>;
+
+pub trait Elsewhere: Send + Sync {
+    fn linked(&self, info: &BrowserInfo, owner: Option<&str>);
+    fn unlinked(&self, device: &str);
+    fn browsers(&self) -> Vec<(BrowserInfo, Option<String>)>;
+    fn call(&self, device: &str, message: &Value, wait: Duration) -> Option<Result<Value, String>>;
+    fn tell(&self, device: &str, message: &Value) -> bool;
+    fn pair(&self, session: &str, ask: &str, wait: Duration, paired: &Paired) -> usize;
+    fn unpair(&self, ask: &str);
+    fn screen(&self, server: &str, device: &str, message: &Value);
+    fn captured(&self, flow: &str, found: &Value) -> bool;
+    fn take_captured(&self, flow: &str) -> Option<Value>;
+}
+
+#[derive(Clone)]
+struct Others(Arc<dyn Elsewhere>);
+
+impl std::fmt::Debug for Others {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Others")
     }
 }
 
@@ -56,6 +91,9 @@ struct State {
     screens: Option<screens::Screens>,
     names: HashMap<String, String>,
     casting: HashMap<String, String>,
+    casters: HashMap<String, Caster>,
+    withdrawn: VecDeque<String>,
+    others: Option<Others>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +105,10 @@ pub enum Resolved {
 
 #[derive(Debug, Clone, Default)]
 pub struct Hub(Arc<Mutex<State>>);
+
+const PAIRED_WITHIN: Duration = Duration::from_secs(5);
+const MOST_WITHDRAWN: usize = 64;
+const WATCH: &str = "watch";
 
 pub const DISCONNECTED: &str = "The browser extension disconnected before it answered. Check that Chrome is still open, then call tabs_context_mcp and try again.";
 
@@ -88,6 +130,7 @@ impl Hub {
         state.next += 1;
         let connection = state.next;
         let device = info.device_id.clone();
+        let told = (info.clone(), owner.clone());
         let stale: Vec<u64> = state
             .browsers
             .iter()
@@ -100,7 +143,36 @@ impl Hub {
         for old in stale {
             self.fail_pending(old);
         }
+        if let Some(others) = self.others() {
+            others.linked(&told.0, told.1.as_deref());
+        }
         connection
+    }
+
+    pub fn among(&self, others: Arc<dyn Elsewhere>) {
+        self.state().others = Some(Others(others));
+    }
+
+    fn others(&self) -> Option<Arc<dyn Elsewhere>> {
+        self.state().others.as_ref().map(|others| Arc::clone(&others.0))
+    }
+
+    pub fn links(&self) -> Vec<(BrowserInfo, Option<String>)> {
+        self.state().browsers.iter().map(|linked| (linked.info.clone(), linked.owner.clone())).collect()
+    }
+
+    pub fn linked_here(&self, device: &str) -> bool {
+        self.state().browsers.iter().any(|linked| linked.info.device_id == device)
+    }
+
+    fn all(&self) -> Vec<(BrowserInfo, Option<String>)> {
+        let mut all = self.links();
+        for (info, owner) in self.others().map(|others| others.browsers()).unwrap_or_default() {
+            if !all.iter().any(|(known, _)| known.device_id == info.device_id) {
+                all.push((info, owner));
+            }
+        }
+        all
     }
 
     pub fn expect(&self, build: &str) {
@@ -137,19 +209,15 @@ impl Hub {
     }
 
     pub fn visible(&self, key: &str) -> Vec<BrowserInfo> {
-        let state = self.state();
-        let sees = Self::sees(&state, key);
-        state.browsers.iter().filter(|linked| sees(linked)).map(|linked| linked.info.clone()).collect()
+        let scope = self.state().scope.clone();
+        let wanted = scope.map(|scope| (scope.0)(&self.conversation(key)));
+        let sees = |owner: &Option<String>| wanted.as_ref().is_none_or(|wanted| wanted.is_some() && owner == wanted);
+        self.all().into_iter().filter(|(_, owner)| sees(owner)).map(|(info, _)| info).collect()
     }
 
     pub fn owned_by(&self, owner: &str) -> Vec<BrowserInfo> {
-        let state = self.state();
-        state
-            .browsers
-            .iter()
-            .filter(|linked| linked.owner.as_deref() == Some(owner))
-            .map(|linked| linked.info.clone())
-            .collect()
+        let all = self.all().into_iter();
+        all.filter(|(_, linked)| linked.as_deref() == Some(owner)).map(|(info, _)| info).collect()
     }
 
     pub fn unlink_device(&self, owner: &str, device: &str) {
@@ -165,9 +233,32 @@ impl Hub {
         }
     }
 
+    pub fn leave(&self, device: &str) {
+        let gone: Vec<u64> = self
+            .state()
+            .browsers
+            .iter()
+            .filter(|linked| linked.info.device_id == device)
+            .map(|linked| linked.connection)
+            .collect();
+        for connection in gone {
+            self.unlink(connection);
+        }
+    }
+
     pub fn unlink(&self, connection: u64) {
-        self.state().browsers.retain(|linked| linked.connection != connection);
+        let gone = {
+            let mut state = self.state();
+            let at = state.browsers.iter().position(|linked| linked.connection == connection);
+            at.map(|at| state.browsers.remove(at).info.device_id)
+        };
+        if let Some(device) = &gone {
+            self.state().casters.retain(|_, caster| caster.device != *device);
+        }
         self.fail_pending(connection);
+        if let Some((device, others)) = gone.zip(self.others()) {
+            others.unlinked(&device);
+        }
     }
 
     fn fail_pending(&self, connection: u64) {
@@ -182,7 +273,7 @@ impl Hub {
     }
 
     pub fn browsers(&self) -> Vec<BrowserInfo> {
-        self.state().browsers.iter().map(|linked| linked.info.clone()).collect()
+        self.all().into_iter().map(|(info, _)| info).collect()
     }
 
     pub fn rename(&self, device: &str, name: &str) {
@@ -193,20 +284,16 @@ impl Hub {
     }
 
     pub fn choose(&self, session: &str, device: &str) -> bool {
-        let mut state = self.state();
-        let sees = Self::sees(&state, session);
-        let known = state.browsers.iter().any(|linked| sees(linked) && linked.info.device_id == device);
+        let known = self.visible(session).iter().any(|info| info.device_id == device);
         if known {
-            state.chosen.insert(session.to_owned(), device.to_owned());
+            self.state().chosen.insert(session.to_owned(), device.to_owned());
         }
         known
     }
 
     pub fn chosen(&self, session: &str) -> Option<String> {
-        let state = self.state();
-        let device = state.chosen.get(session)?;
-        let sees = Self::sees(&state, session);
-        state.browsers.iter().any(|linked| sees(linked) && &linked.info.device_id == device).then(|| device.clone())
+        let device = self.state().chosen.get(session).cloned()?;
+        self.visible(session).iter().any(|info| info.device_id == device).then_some(device)
     }
 
     pub fn resolve(&self, session: &str) -> Resolved {
@@ -234,6 +321,15 @@ impl Hub {
     }
 
     pub fn call(&self, device: &str, message: Value, wait: Duration) -> Result<Value, String> {
+        if !self.linked_here(device)
+            && let Some(answer) = self.others().and_then(|others| others.call(device, &message, wait))
+        {
+            return answer;
+        }
+        self.call_here(device, message, wait)
+    }
+
+    pub fn call_here(&self, device: &str, message: Value, wait: Duration) -> Result<Value, String> {
         let (id, receiver) = self.send(device, message)?;
         let answer = receiver.recv_timeout(wait);
         self.state().pending.remove(&id);
@@ -267,16 +363,61 @@ impl Hub {
     }
 
     pub fn pair(&self, session: &str, wait: Duration) -> Result<BrowserInfo, String> {
-        let (sender, receiver) = channel();
+        let Some(others) = self.others() else { return self.pair_here(session, wait) };
+        let ask = uuid::Uuid::new_v4().simple().to_string();
+        let (paired, first) = channel();
+        let asked = others.pair(session, &ask, wait, &paired);
+        if asked == 0 {
+            return self.pair_here(session, wait);
+        }
+        let (hub, asking, own) = (self.clone(), session.to_owned(), ask.clone());
+        std::thread::spawn(move || {
+            let _ = paired.send(hub.pair_asked(&asking, &own, wait));
+        });
+        let mut refused = no_browser();
+        for _ in 0..=asked {
+            match first.recv_timeout(wait + PAIRED_WITHIN) {
+                Ok(Ok(info)) => {
+                    self.choose(session, &info.device_id);
+                    self.unpair(&ask);
+                    others.unpair(&ask);
+                    return Ok(info);
+                }
+                Ok(Err(error)) if error != no_browser() => refused = error,
+                Ok(Err(_)) => {}
+                Err(_) => break,
+            }
+        }
+        Err(refused)
+    }
+
+    pub fn pair_here(&self, session: &str, wait: Duration) -> Result<BrowserInfo, String> {
+        self.pair_asked(session, "", wait)
+    }
+
+    pub fn unpair(&self, ask: &str) {
+        let mut state = self.state();
+        if state.withdrawn.len() >= MOST_WITHDRAWN {
+            state.withdrawn.pop_front();
+        }
+        state.withdrawn.push_back(ask.to_owned());
+        state.pairing.retain(|_, pairing| pairing.ask != ask);
+    }
+
+    pub fn pair_asked(&self, session: &str, ask: &str, wait: Duration) -> Result<BrowserInfo, String> {
+        let (picked, receiver) = channel();
         let (id, outboxes) = {
             let mut state = self.state();
+            if state.withdrawn.iter().any(|gone| gone == ask) {
+                return Err(no_browser());
+            }
             state.next += 1;
             let id = state.next;
             let sees = Self::sees(&state, session);
             let asked: Vec<&Linked> = state.browsers.iter().filter(|linked| sees(linked)).collect();
             let devices = asked.iter().map(|linked| linked.info.device_id.clone()).collect();
             let outboxes = asked.iter().map(|linked| linked.outbox.clone()).collect::<Vec<_>>();
-            state.pairing.insert(id, (sender, devices));
+            state.pairing.insert(id, Pairing { ask: ask.to_owned(), devices, picked });
             (id, outboxes)
         };
         if outboxes.is_empty() {
@@ -308,20 +449,66 @@ impl Hub {
     }
 
     pub fn watch_renaming(&self, device: &str, flow: &str, url: &str, capture: &[String], rename: &[Value]) -> bool {
-        let state = self.state();
-        let Some(linked) = state.browsers.iter().find(|linked| linked.info.device_id == device) else { return false };
         let mut message = json!({ "type": "watch", "flow": flow, "url": url, "capture": capture });
         if !rename.is_empty() {
             message["rename"] = json!(rename);
         }
-        linked.outbox.send(message.to_string()).is_ok()
+        self.tell(device, &message)
     }
 
     pub fn watch_listening(&self, device: &str, flow: &str, url: &str, port: u16) -> bool {
+        self.tell(device, &json!({ "type": "watch", "flow": flow, "url": url, "listen": port }))
+    }
+
+    fn tell(&self, device: &str, message: &Value) -> bool {
+        if self.linked_here(device) {
+            return self.tell_here(device, message);
+        }
+        self.others().is_some_and(|others| others.tell(device, message))
+    }
+
+    pub fn tell_here(&self, device: &str, message: &Value) -> bool {
         let state = self.state();
-        let Some(linked) = state.browsers.iter().find(|linked| linked.info.device_id == device) else { return false };
-        let message = json!({ "type": "watch", "flow": flow, "url": url, "listen": port });
-        linked.outbox.send(message.to_string()).is_ok()
+        let linked = state.browsers.iter().find(|linked| linked.info.device_id == device);
+        linked.is_some_and(|linked| linked.outbox.send(message.to_string()).is_ok())
+    }
+
+    pub fn tell_for(&self, server: &str, device: &str, message: &Value) -> bool {
+        if message["type"] == WATCH
+            && let Some(key) = message["session"].as_str()
+        {
+            match message["screen"].as_str() {
+                Some("start") => {
+                    let mut state = self.state();
+                    state.casting.remove(key);
+                    let caster = Caster { device: device.to_owned(), server: server.to_owned() };
+                    state.casters.insert(key.to_owned(), caster);
+                }
+                Some("stop") if !self.uncast(key, server) => return true,
+                _ => {}
+            }
+        }
+        self.tell_here(device, message)
+    }
+
+    pub fn uncast(&self, key: &str, server: &str) -> bool {
+        let mut state = self.state();
+        let its = state.casters.get(key).is_some_and(|caster| caster.server == server);
+        if its {
+            state.casters.remove(key);
+        }
+        its
+    }
+
+    pub(crate) fn caster(&self, key: &str, device: &str) -> Option<String> {
+        let state = self.state();
+        state.casters.get(key).filter(|caster| caster.device == device).map(|caster| caster.server.clone())
+    }
+
+    pub(crate) fn pass_screen(&self, server: &str, device: &str, message: &Value) {
+        if let Some(others) = self.others() {
+            others.screen(server, device, message);
+        }
     }
 
     pub fn showing(&self, screens: screens::Screens) {
@@ -346,7 +533,11 @@ impl Hub {
 
     pub(crate) fn used_by(&self, key: &str, device: &str) {
         let Some(screens) = self.screens() else { return };
-        self.state().casting.insert(key.to_owned(), device.to_owned());
+        {
+            let mut state = self.state();
+            state.casters.remove(key);
+            state.casting.insert(key.to_owned(), device.to_owned());
+        }
         screens.used(crate::screen::KIND, key, &self.conversation(key), crate::screen::source(self, device));
     }
 
@@ -355,35 +546,33 @@ impl Hub {
     }
 
     pub(crate) fn may_focus(&self, device: &str, person: &str) -> bool {
-        let state = self.state();
-        state
-            .browsers
-            .iter()
-            .any(|linked| linked.info.device_id == device && linked.owner.as_deref().is_none_or(|owner| owner == person))
+        let allowed = |owner: &Option<String>| owner.as_deref().is_none_or(|owner| owner == person);
+        self.all().iter().any(|(info, owner)| info.device_id == device && allowed(owner))
     }
 
     pub(crate) fn post(&self, device: &str, message: &Value) {
-        let state = self.state();
-        if let Some(linked) = state.browsers.iter().find(|linked| linked.info.device_id == device) {
-            let _ = linked.outbox.send(message.to_string());
-        }
+        self.tell(device, message);
     }
 
     pub fn captured(&self, flow: &str, found: Value) {
+        if self.others().is_some_and(|others| others.captured(flow, &found)) {
+            return;
+        }
         self.state().captured.insert(flow.to_owned(), found);
     }
 
     pub fn take_captured(&self, flow: &str) -> Option<Value> {
-        self.state().captured.remove(flow)
+        let elsewhere = self.others().and_then(|others| others.take_captured(flow));
+        elsewhere.or_else(|| self.state().captured.remove(flow))
     }
 
     pub fn paired(&self, id: u64, device: &str, name: &str) {
         let mut state = self.state();
-        if !state.pairing.get(&id).is_some_and(|(_, asked)| asked.iter().any(|known| known == device)) {
+        if !state.pairing.get(&id).is_some_and(|pairing| pairing.devices.iter().any(|known| known == device)) {
             return;
         }
-        if let Some((sender, _)) = state.pairing.remove(&id) {
-            let _ = sender.send((device.to_owned(), name.to_owned()));
+        if let Some(Pairing { picked, .. }) = state.pairing.remove(&id) {
+            let _ = picked.send((device.to_owned(), name.to_owned()));
         }
     }
 }
@@ -466,6 +655,8 @@ mod tests {
         assert_eq!(hub.resolve("of-bia"), Resolved::Browser("b".into()));
         assert_eq!(hub.resolve("nobody"), Resolved::NoneConnected);
         assert!(!hub.choose("of-ana", "b"));
+        hub.named("run", Some("of-ana"));
+        assert_eq!(hub.resolve("run"), Resolved::Browser("a".into()), "a first run sees what its conversation does");
         assert_eq!(hub.owned_by("bia").len(), 1);
         hub.unlink_device("ana", "a");
         assert_eq!(hub.resolve("of-ana"), Resolved::NoneConnected);

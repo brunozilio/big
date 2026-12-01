@@ -29,8 +29,8 @@ pub use run::{
 pub use safety::{label, operation, permission, redact, shell};
 pub use session::{catalog, chat, conversation, repeats, usage};
 pub use tools::{
-    agents, brief_edits, browser_sites, channel_relay, client, code_mode, executable, extensions, hooks, inbox, mcp,
-    mcp_config, mcp_oauth, output, schedule, site, skill, tool_name, watch, web_reading,
+    agents, brief_edits, browser_sites, channel_relay, client, code_mode, executable, extensions, hooks, inbox, mail, mcp,
+    mcp_config, mcp_oauth, output, said, schedule, site, skill, tool_name, watch, web_reading,
 };
 
 pub use command::Command;

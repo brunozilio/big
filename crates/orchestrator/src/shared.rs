@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -65,11 +65,13 @@ pub struct Shared {
     runners: Mutex<HashMap<ItemId, (u64, mpsc::UnboundedSender<Wake>)>>,
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
-    pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
+    pub(crate) pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
+    pub(crate) started_code: crate::content_pin::StartedCode,
     shadowed: Mutex<HashSet<(String, PathBuf)>>,
     appending: Mutex<()>,
     pub notices: crate::notices::Notices,
     pub ownership: crate::ownership::Ownership,
+    pub places: crate::places::Places,
 }
 
 pub fn now_ms() -> i64 {
@@ -115,10 +117,12 @@ impl Shared {
             generation: AtomicU64::new(0),
             scripts: Mutex::default(),
             pinned: Mutex::default(),
+            started_code: crate::content_pin::StartedCode::default(),
             shadowed: Mutex::default(),
             appending: Mutex::default(),
             notices: crate::notices::Notices::default(),
             ownership: crate::ownership::Ownership::default(),
+            places: crate::places::Places::default(),
         }
     }
 
@@ -140,6 +144,7 @@ impl Shared {
         let notices = crate::notices::of(&self.config, item, 0, events);
         let made = self.store.create(item, &Appending { events, notices: &notices, link: None });
         let Some(state) = self.kept(made)? else { return Ok(false) };
+        self.begin_code(&state);
         self.appended(item, events, &notices, &state)?;
         Ok(true)
     }
@@ -327,18 +332,26 @@ impl Shared {
         .abort_handle()
     }
 
+    pub fn fallback(&self) -> Option<&Path> {
+        self.config.repo.as_deref().filter(|_| !crate::area::enforced())
+    }
+
     pub fn checkouts(&self, item: &WorkItem) -> Vec<Checkout> {
-        repos::of_input(&crate::application::live(&self.store, &item.input), self.config.repo.as_deref())
+        let live = crate::application::live(&self.store, &item.input);
+        let found = repos::of_input(&live, self.fallback());
+        crate::places::repository::located(self, &item.input, found)
     }
 
     pub fn home(&self, input: &Value) -> Option<PathBuf> {
-        repos::home(&crate::application::live(&self.store, input), self.config.repo.as_deref())
+        let found = repos::of_input(&crate::application::live(&self.store, input), self.fallback());
+        crate::places::repository::located(self, input, found).into_iter().next().and_then(|first| first.directory)
     }
 
     pub fn homes(&self, input: &Value) -> Vec<PathBuf> {
         let live = crate::application::whole(&self.store, input);
+        let listed = crate::places::repository::located(self, input, repos::of_input(&live, None));
         let mut found: Vec<PathBuf> = Vec::new();
-        for directory in repos::of_input(&live, None).into_iter().filter_map(|checkout| checkout.directory) {
+        for directory in listed.into_iter().filter_map(|checkout| checkout.directory) {
             if !found.contains(&directory) {
                 found.push(directory);
             }
@@ -381,23 +394,21 @@ impl Shared {
 
     pub fn script_for(&self, item: &WorkItem) -> Result<Arc<Script>> {
         let pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner).get(&item.id).cloned();
-        pinned.map_or_else(|| self.script_within(&item.input, &item.workflow), Ok)
+        pinned.map_or_else(|| self.script_started(item), Ok)
     }
 
     pub fn refresh_scripts(&self) -> Result<()> {
         let mut pinned = HashMap::new();
-        for item in self.store.active_items()? {
+        let alone = content::generation::pins().is_none();
+        for item in self.store.active_items()?.into_iter().filter(|_| alone) {
             if let Ok(script) = self.script_for(&item) {
                 pinned.insert(item.id, script);
             }
         }
         *self.pinned.lock().unwrap_or_else(PoisonError::into_inner) = pinned;
         self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.started_code.clear();
         Ok(())
-    }
-
-    pub fn unpin(&self, id: &ItemId) {
-        self.pinned.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 
     pub fn script_within(&self, input: &Value, workflow: &str) -> Result<Arc<Script>> {
@@ -415,6 +426,10 @@ impl Shared {
         let loaded = Arc::new(loaded);
         let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(Arc::clone(scripts.entry(key).or_insert(loaded)))
+    }
+
+    pub fn forget_scripts(&self) {
+        self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn forget_script(&self, workflow: &str) {

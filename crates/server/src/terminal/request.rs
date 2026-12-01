@@ -85,7 +85,11 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
         if shared.chats.running(&session.0) {
             return Err(answering());
         }
+        crate::supply::turn_begins(&shared.backend.store, &session.0, true)?;
         made.session.resume = Some(session);
+    }
+    for folder in std::iter::once(&made.session.cwd).chain(&line.more) {
+        line.stay(folder, || crate::sessions::staying(shared, folder, person.owner()))?;
     }
     if let Some(agent) = sent.session.agent {
         made.session.agent = Some(crate::headless::content_agent(&line.folder, &agent.name).ok_or_else(no_agent)?);
@@ -93,8 +97,10 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
     let owner = person.owner();
     made.session.output_style = shared.backend.store.output_style_for(owner);
     made.session.language = shared.backend.store.language_for(owner).ok();
+    made.session.append_system = line.moved(&shared.backend.data);
     if let Some(lent) = &line.lent {
-        made.session.append_system = Some(lent.told());
+        let moved = made.session.append_system.take().map(|moved| format!("\n\n{moved}")).unwrap_or_default();
+        made.session.append_system = Some(format!("{}{moved}", lent.told()));
         made.host.credentials.computer = super::computer::of(line);
     }
     made.policy.permission = sent.policy.permission;
@@ -121,6 +127,7 @@ pub fn admitted(shared: &Shared, person: &Principal, line: &Arc<Line>, command: 
         ClientCommand::CancelRun { .. }
         | ClientCommand::AnswerAsk { .. }
         | ClientCommand::SteerRun { .. }
+        | ClientCommand::TellRun { .. }
         | ClientCommand::ListModels
         | ClientCommand::CancelRequest { .. }
         | ClientCommand::BackgroundJobs

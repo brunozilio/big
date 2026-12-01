@@ -123,7 +123,7 @@ pub fn stated(state: &State) -> serde_json::Value {
 }
 
 pub fn plain(name: &str) -> bool {
-    if name == PRIVATE {
+    if name == PRIVATE || name == super::saved::FOLDER {
         return false;
     }
     let mut parts = Path::new(name).components();
@@ -177,6 +177,14 @@ impl Installs {
             platform::make_private_dir(at).map_err(failed)?;
         }
         Ok(folder)
+    }
+
+    pub(crate) fn keeper(&self, plugin: &str) -> Result<(Arc<dyn super::saved::Keeper>, String), String> {
+        if !plain(plugin) {
+            return Err(format!("{plugin:?} is not a plugin's name"));
+        }
+        let layer = self.root.file_name().unwrap_or_default().to_string_lossy();
+        Ok((super::saved::keeper(&self.root), format!("{layer}.{plugin}")))
     }
 
     fn private_home(&self, plugin: &str, name: &str) -> Result<PathBuf, String> {

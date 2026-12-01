@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
@@ -40,7 +40,7 @@ impl Body {
     }
 
     pub fn into_stream(self) -> impl Stream<Item = Result<Bytes>> + Send + 'static {
-        futures_util::stream::unfold(self, |mut body| async move { body.next().await.map(|chunk| (chunk, body)) })
+        futures_util::stream::unfold(self, |mut body| async move { body.next().await.map(|chunk| (chunk, body)) }).fuse()
     }
 }
 

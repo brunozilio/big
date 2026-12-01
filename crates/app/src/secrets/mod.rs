@@ -59,6 +59,14 @@ pub trait SecretStore: Send + Sync {
         None
     }
 
+    fn sealed(&self, _name: &str, _text: &str) -> Result<String, String> {
+        Err("this vault seals nothing for the other servers".to_owned())
+    }
+
+    fn unsealed(&self, _name: &str, _sealed: &str) -> Result<String, String> {
+        Err("this vault opens nothing the other servers sealed".to_owned())
+    }
+
     fn hold_for_refresh(&self, _connection: SecretId) -> Result<Option<domain::provider::RefreshHold>, String> {
         Ok(None)
     }
@@ -82,6 +90,10 @@ fn on_this_machine() -> Arc<dyn SecretStore> {
             file => given_key(dir.as_deref(), Path::new(file)),
         }
     }))
+}
+
+pub(crate) fn rows_with(shared: &crate::shared::Shared, key: [u8; 32]) -> Result<Arc<dyn SecretStore>, String> {
+    Ok(Arc::new(RowSecretStore::open(shared, key, None)?))
 }
 
 fn system_keeper<'a>(choice: Option<&str>, keychain: &'a dyn platform::keychain::Keychain) -> Keeper<'a> {

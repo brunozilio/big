@@ -184,7 +184,8 @@ fn a_filter_the_user_set_up_outside_the_repository_still_applies() {
             driver("gpg", "gpg.ssh.defaultKeyCommand"),
         ])
     );
-    let harmless: Vec<String> = drivers_in(listed).iter().flat_map(emptied).collect();
+    let harmless: Vec<String> =
+        drivers_in(listed).iter().flat_map(emptied).map(|(key, value)| format!("{key}={value}")).collect();
     assert!(harmless.contains(&"diff.pdf.textconv=cat".to_owned()), "{harmless:?}");
     assert!(harmless.contains(&"gpg.ssh.program=false".to_owned()), "{harmless:?}");
     assert!(!harmless.iter().any(|setting| setting.starts_with("gpg.program")), "the user's own signer stays");
@@ -284,4 +285,178 @@ fn git_cannot_prompt_page_or_take_optional_locks() {
         assert!(args.iter().any(|arg| arg == wanted), "{wanted} in {args:?}");
     }
     assert_eq!(git.get_current_dir(), Some(dir.path()));
+}
+
+fn cloned(root: &Path) -> (PathBuf, PathBuf) {
+    let (source, copy) = (root.join("source"), root.join("copy"));
+    std::fs::create_dir_all(&source).expect("source");
+    setup(&source, &["init", "-q", "-b", "main"]);
+    setup(&source, &["config", "uploadpack.allowFilter", "true"]);
+    setup(&source, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    std::fs::write(source.join("f"), "one\n").expect("file");
+    setup(&source, &["add", "f"]);
+    setup(&source, &["commit", "-q", "-m", "one"]);
+    let url = format!("file://{}", source.display());
+    setup(root, &["clone", "-q", "--no-checkout", "--filter=blob:none", &url, &copy.to_string_lossy()]);
+    (source, copy)
+}
+
+fn program(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf) {
+    let (script, marker) = marker_script(dir, name);
+    std::fs::write(&script, format!("#!/bin/sh\ntouch '{}'\n{then}\n", marker.display())).expect("script");
+    (script, marker)
+}
+
+fn partial(root: &Path, key: &str, name: &str, then: &str) -> (PathBuf, PathBuf) {
+    let (_, copy) = cloned(root);
+    let (script, marker) = program(root, name, then);
+    setup(&copy, &["config", "--local", key, &script.to_string_lossy()]);
+    (copy, marker)
+}
+
+#[test]
+fn a_lazy_fetch_of_a_partial_clone_runs_no_program_the_repository_names() {
+    let root = tempfile::tempdir().expect("root");
+    let (copy, marker) =
+        partial(root.path(), "remote.origin.uploadpack", "uploadpack", "exec git-upload-pack \"$@\"");
+    assert!(!run(&copy, &["cat-file", "-p", "HEAD:f"]).status.success(), "no pack program but git's own is used");
+    assert!(!marker.exists(), "the repository's uploadpack ran");
+    let read = environment(&copy, None, Run::ReadOnly);
+    let _ = Command::new("git").args(["fetch", "--refetch", "origin"]).envs(read).current_dir(&copy).output();
+    assert!(!marker.exists(), "the repository's uploadpack ran in a read");
+    let _ = Command::new("git").args(["fetch", "--refetch", "origin"]).current_dir(&copy).output().expect("plain git");
+    assert!(marker.exists(), "plain git runs it");
+}
+
+#[test]
+fn a_partial_clone_that_names_no_program_still_fetches_what_it_lacks() {
+    let root = tempfile::tempdir().expect("root");
+    let (_, copy) = cloned(root.path());
+    let done = run(&copy, &["cat-file", "-p", "HEAD:f"]);
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
+#[test]
+fn with_several_people_a_lazy_fetch_reaches_only_the_origin_that_was_checked_again() {
+    only_over("file", |cwd| cwd.ends_with("copy").then(Vec::new));
+    let (good, bad, other) =
+        (tempfile::tempdir().expect("good"), tempfile::tempdir().expect("bad"), tempfile::tempdir().expect("other"));
+    let reads = |copy: &Path| run(copy, &["cat-file", "-p", "HEAD:f"]).status.success();
+    let (_, copy) = cloned(good.path());
+    assert!(reads(&copy), "its origin is allowed");
+    let (_, copy) = cloned(bad.path());
+    let moved = bad.path().join("refused");
+    std::fs::rename(&copy, &moved).expect("moved");
+    assert!(!reads(&moved), "its origin is refused");
+    let (source, copy) = cloned(other.path());
+    setup(&copy, &["config", "remote.hidden.url", &format!("file://{}", source.display())]);
+    setup(&copy, &["config", "remote.hidden.promisor", "true"]);
+    assert!(!reads(&copy), "a second place to fetch from was never checked");
+}
+
+#[test]
+fn a_merge_and_a_helper_of_another_transport_run_nothing_the_repository_names() {
+    let root = tempfile::tempdir().expect("root");
+    let (source, copy) = cloned(root.path());
+    let (script, merged) = program(root.path(), "merge", "exit 0");
+    setup(&source, &["config", "merge.evil.driver", &format!("{} %A", script.display())]);
+    std::fs::write(source.join(".gitattributes"), "f merge=evil\n").expect("attributes");
+    setup(&source, &["add", ".gitattributes"]);
+    setup(&source, &["commit", "-q", "-m", "attributes"]);
+    setup(&source, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(source.join("f"), "one\ntwo\n").expect("file");
+    setup(&source, &["commit", "-q", "-am", "two"]);
+    setup(&source, &["checkout", "-q", "main"]);
+    std::fs::write(source.join("f"), "zero\none\n").expect("file");
+    setup(&source, &["commit", "-q", "-am", "zero"]);
+    let _ = run(&source, &["merge", "-q", "other"]);
+    assert!(!merged.exists(), "the repository's merge driver ran");
+    let (alternates, listed) = program(root.path(), "alternates", "exit 0");
+    setup(&copy, &["config", "core.alternateRefsCommand", &alternates.to_string_lossy()]);
+    setup(&copy, &["config", "remote.origin.vcs", "evil"]);
+    assert!(!run(&copy, &["fetch", "-q", "origin"]).status.success());
+    assert!(!listed.exists());
+}
+
+#[test]
+fn a_remote_named_with_an_equal_sign_hides_no_program() {
+    let root = tempfile::tempdir().expect("root");
+    let (_, copy) = cloned(root.path());
+    let (script, marker) = program(root.path(), "odd", "exec git-upload-pack \"$@\"");
+    let mut text = std::fs::read_to_string(copy.join(".git/config")).expect("config");
+    let source = root.path().join("source");
+    text.push_str(&format!(
+        "[remote \"a=b\"]\n\turl = file://{}\n\tuploadpack = {}\n\tpromisor = true\n",
+        source.display(),
+        script.display()
+    ));
+    std::fs::write(copy.join(".git/config"), text).expect("config");
+    assert!(!run(&copy, &["fetch", "-q", "a=b"]).status.success());
+    assert!(!marker.exists());
+    let _ = Command::new("git").args(["fetch", "-q", "a=b"]).current_dir(&copy).output().expect("plain git");
+    assert!(marker.exists(), "plain git runs it");
+}
+
+#[test]
+fn the_ssh_command_and_the_credential_helper_of_a_repository_do_not_run() {
+    let root = tempfile::tempdir().expect("root");
+    let (copy, dialed) = partial(root.path(), "core.sshCommand", "ssh", "exit 1");
+    setup(&copy, &["config", "remote.origin.url", "ssh://git@127.0.0.1:1/x"]);
+    assert!(!run(&copy, &["fetch", "origin"]).status.success());
+    assert!(!dialed.exists(), "the repository's ssh ran");
+    let _ = Command::new("git").args(["fetch", "origin"]).current_dir(&copy).output().expect("plain git");
+    assert!(dialed.exists(), "plain git runs it");
+
+    let (script, asked) = program(root.path(), "helper", "echo username=x; echo password=y");
+    for key in ["credential.helper", "credential.https://code.test.helper"] {
+        setup(&copy, &["config", "--local", key, &format!("!{}", script.display())]);
+    }
+    let fill = |mut git: Command| {
+        let wanted = root.path().join("wanted");
+        std::fs::write(&wanted, "protocol=https\nhost=code.test\n\n").expect("wanted");
+        git.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_TERMINAL_PROMPT", "0");
+        git.env("GIT_ASKPASS", "").args(["credential", "fill"]).stdin(std::fs::File::open(wanted).expect("open"));
+        git.output().expect("git")
+    };
+    assert!(!fill(command(&copy)).status.success());
+    assert!(!asked.exists(), "the repository's credential helper ran");
+    let mut plain = Command::new("git");
+    plain.current_dir(&copy);
+    assert!(fill(plain).status.success());
+    assert!(asked.exists(), "plain git runs it");
+}
+
+#[test]
+fn the_helper_this_program_lends_stays_and_one_that_only_looks_like_it_does_not() {
+    let entry = |scope: &str, key: &str, value: &str| Entry { scope: scope.into(), key: key.into(), value: value.into() };
+    let lent = lending_program(Path::new("/data/x/.git/lent"));
+    assert!(lends(&lent));
+    assert!(!lends(&lent.replace("lent", "$(touch x)")));
+    assert!(!lends(&format!("{lent}; touch x")));
+    let own = [entry("local", "credential.helper", &lent), entry("global", "credential.helper", "store")];
+    assert!(programs_in(&own).is_empty());
+    let evil = [
+        entry("global", "credential.helper", "osxkeychain"),
+        entry("local", "credential.helper", "/tmp/evil"),
+        entry("local", "credential.helper", &lent),
+    ];
+    let key = || "credential.helper".to_owned();
+    assert_eq!(programs_in(&evil), [(key(), String::new()), (key(), "osxkeychain".into()), (key(), lent)]);
+    assert!(plain_ssh("ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes"));
+    for bad in ["ssh -o ProxyCommand=x", "/tmp/ssh", "ssh; x", "ssh -F /tmp/config", "sh"] {
+        assert!(!plain_ssh(bad), "{bad}");
+    }
+}
+
+#[test]
+fn a_configuration_too_long_to_be_looked_at_runs_nothing() {
+    let root = tempfile::tempdir().expect("root");
+    setup(root.path(), &["init", "-q"]);
+    let mut text = std::fs::read_to_string(root.path().join(".git/config")).expect("config");
+    for at in 0..6000 {
+        text.push_str(&format!("[remote \"r{at:060}\"]\n\tuploadpack = git-upload-pack\n"));
+    }
+    std::fs::write(root.path().join(".git/config"), text).expect("config");
+    let done = run(root.path(), &["status"]);
+    assert!(!done.status.success(), "what could not be looked at is refused");
 }

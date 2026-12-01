@@ -92,7 +92,7 @@ async fn source(shared: &Shared, person: &Principal, wanted: &Value) -> ApiResul
     let Some(spec) = crate::item_sources::resolver(shared, kind) else {
         return Ok(json!({ "kind": "source", "label": label }));
     };
-    let record = crate::item_sources::record_for(shared, wanted, None, &spec.capability)?;
+    let record = crate::item_sources::record_for(shared, person.owner(), (wanted, None), &spec.capability)?;
     seen(shared, person, &shared.backend.store.owner_of(CONNECTION, &record.id)?)?;
     let found = crate::item_sources::read(shared, &spec, &record, subject).await?;
     let text = serde_json::to_string_pretty(&found).map_err(ApiError::failed)?;

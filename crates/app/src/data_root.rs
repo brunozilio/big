@@ -15,6 +15,7 @@ use crate::providers::{
 use crate::secrets::{InMemorySecretStore, SecretStore};
 use crate::shared::Shared;
 use crate::shared::sessions::DbSessions;
+use crate::spoken::Spoken;
 use crate::settings::{DbSettingsStore, FileSettingsStore, InMemorySettingsStore, SettingsStore};
 
 const SESSIONS: &str = "native-sessions";
@@ -231,6 +232,7 @@ impl DataRoot {
         if let Some(db) = db.clone().filter(|_| shared && database.reason().is_none()) {
             return self.on_every_server(db, database);
         }
+        let spoken = db.clone().map(|db| Arc::new(Spoken::on(db)));
         let (catalog, memories): (Arc<dyn SessionCatalog>, Memories) = match db {
             Some(db) => (Arc::new(SqliteSessionCatalog::new(db.clone())), Memories::kept_in(db)),
             None => (Arc::new(InMemorySessionCatalog::default()), Memories::only_in_the_process()),
@@ -242,6 +244,7 @@ impl DataRoot {
             return Stores {
                 tallies: Arc::new(InMemoryTallies::default()),
                 shared: None,
+                spoken,
                 history,
                 readers,
                 settings: Arc::new(InMemorySettingsStore::default()),
@@ -262,6 +265,7 @@ impl DataRoot {
             readers,
             tallies: Arc::new(InMemoryTallies::default()),
             shared: None,
+            spoken,
             settings: Arc::new(FileSettingsStore::new(self.users())),
             catalog,
             memories,
@@ -276,6 +280,7 @@ impl DataRoot {
 impl DataRoot {
     fn on_every_server(&self, db: Db, database: Degraded) -> Stores {
         let shared = Shared::on(db.clone(), &self.data());
+        let spoken = Some(Arc::new(Spoken::on(db.clone())));
         let readers = ReadBy::default();
         Stores {
             settings: Arc::new(DbSettingsStore::on(&shared)),
@@ -289,6 +294,7 @@ impl DataRoot {
             readers,
             tallies: Arc::new(DbTallies::on(&shared)),
             shared: Some(shared),
+            spoken,
         }
     }
 }
@@ -309,6 +315,7 @@ pub(crate) struct Stores {
     pub readers: ReadBy,
     pub tallies: Arc<dyn Tallies>,
     pub shared: Option<Shared>,
+    pub spoken: Option<Arc<Spoken>>,
 }
 
 #[cfg(test)]

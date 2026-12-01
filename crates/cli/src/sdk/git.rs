@@ -73,6 +73,11 @@ pub fn commit_of(tree: &Path, reference: &str) -> Result<String, String> {
     Err(format!("Revision not found: {}", if reference.is_empty() { "HEAD" } else { reference }))
 }
 
+pub fn archived(tree: &Path, commit: &str, path: &str, to: &Path) -> Result<(), String> {
+    let wanted = if path.is_empty() { commit.to_owned() } else { format!("{commit}:{path}") };
+    git(tree, &["archive", "--format=tar.gz", "-o", shown(to)?, &wanted]).map(drop)
+}
+
 pub fn checkout(tree: &Path, commit: &str) -> Result<(), String> {
     git(tree, &["checkout", "--quiet", "--detach", commit]).map(drop)?;
     let kept = tree.join(".git");

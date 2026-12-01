@@ -847,6 +847,7 @@ export interface Application {
   bindings?: Bindings
   repositories: ApplicationRepository[]
   env?: Record<string, string>
+  revision?: string
 }
 
 export type ApplicationDraft = Omit<Application, 'id'> & { id?: string }
@@ -977,6 +978,7 @@ export interface LibraryItem {
   triggers?: LibraryTrigger[]
   actions?: LibraryAction[] | null
   editable: boolean
+  revision?: number | null
 }
 
 export interface LibraryAction {
@@ -1224,15 +1226,15 @@ export interface Api extends SettingsApi, ConversationsApi {
   discoverRepository(directory: string): Promise<RepositoryFound>
   library(): Promise<Library>
   libraryItem(path: string): Promise<LibraryItem>
-  saveLibraryItem(path: string, change: LibraryChange): Promise<LibraryItem>
+  saveLibraryItem(path: string, change: LibraryChange, revision?: number | null): Promise<LibraryItem>
   createLibraryItem(section: string, name: string): Promise<LibraryItem>
-  restoreLibraryItem(path: string): Promise<void>
+  restoreLibraryItem(path: string, revision?: number | null): Promise<void>
   createLibraryFile(item: string, name: string): Promise<LibraryItem>
   outlineLibrary(path: string, source: string): Promise<LibraryOutline>
   libraryTools(): Promise<LibraryTool[]>
   libraryHints(path: string, source: string): Promise<LibraryHint[]>
   events(): Promise<EventCatalog>
-  actLibrary(path: string, action: string): Promise<LibraryItem>
+  actLibrary(path: string, action: string, revision?: number | null): Promise<LibraryItem>
   assistLibrary(path: string, draft: LibraryDraft, messages: LibraryTurn[], ask?: LibraryAsk): Promise<LibraryAssist>
   upload(file: File): Promise<{ id: string; name: string; size: number }>
   watchScreen(session: string, screen: string, onEvent: (event: ScreenEvent) => void): () => void
@@ -1314,7 +1316,7 @@ export const ROUTES = {
   libraryHints: '/api/library/hints',
   events: '/api/events',
   libraryAct: '/api/library/act',
-  libraryItem: (path: string | null) => (path ? `/api/library/item?path=${encodeURIComponent(path)}` : '/api/library/item'),
+  libraryItem: (path: string | null, revision?: number | null) => (path ? `/api/library/item?path=${encodeURIComponent(path)}${typeof revision === 'number' ? `&revision=${revision}` : ''}` : '/api/library/item'),
   attachments: '/api/attachments',
   attachment: (id: string) => `/api/attachments/${encodeURIComponent(id)}`,
   artifactContent: (id: string, download = false) => `/api/artifacts/${encodeURIComponent(id)}/content${download ? '?download=1' : ''}`,

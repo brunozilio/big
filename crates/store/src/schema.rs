@@ -519,6 +519,89 @@ const MIGRATIONS: &[&str] = &[
     );
 ",
     "
+    CREATE TABLE server_rows (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        body TEXT NOT NULL,
+        until INTEGER NOT NULL,
+        PRIMARY KEY (kind, id)
+    );
+    CREATE INDEX server_rows_by_holder ON server_rows (holder);
+",
+    "
+    CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        sender TEXT NOT NULL,
+        sender_title TEXT NOT NULL,
+        target TEXT NOT NULL,
+        text TEXT NOT NULL,
+        reply_to TEXT,
+        exposure TEXT NOT NULL,
+        person TEXT,
+        state TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        held_until INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        expires INTEGER NOT NULL,
+        seq INTEGER NOT NULL
+    );
+    CREATE INDEX messages_by_target ON messages (target, state);
+    CREATE INDEX messages_by_sender ON messages (sender, target);
+    CREATE TABLE message_marks (
+        address TEXT PRIMARY KEY,
+        heard INTEGER NOT NULL,
+        wakes INTEGER NOT NULL,
+        since INTEGER NOT NULL
+    );
+    CREATE TABLE message_blocks (
+        one TEXT NOT NULL,
+        other TEXT NOT NULL,
+        person TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (one, other)
+    );
+",
+    "
+    CREATE TABLE work_places (
+        place TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        item TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        epoch INTEGER NOT NULL,
+        disk TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX work_places_by_item ON work_places (item);
+    CREATE TABLE repository_sources (
+        id TEXT PRIMARY KEY,
+        remote TEXT NOT NULL,
+        resources INTEGER NOT NULL
+    );
+",
+    "
+    DROP TABLE git_tokens;
+    CREATE TABLE git_lends (
+        hash TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        connection TEXT NOT NULL,
+        expires INTEGER NOT NULL
+    );
+    CREATE INDEX git_lends_by_connection ON git_lends (connection);
+    CREATE INDEX git_lends_by_owner ON git_lends (owner);
+    CREATE TABLE sources_by_owner (
+        owner TEXT NOT NULL,
+        id TEXT NOT NULL,
+        remote TEXT NOT NULL,
+        resources INTEGER NOT NULL,
+        PRIMARY KEY (owner, id)
+    );
+",
+    "
+    DROP TABLE message_blocks;
+",
+    "
     CREATE TABLE conversation_marks (
         conversation TEXT NOT NULL,
         \"user\" TEXT NOT NULL,
@@ -529,6 +612,10 @@ const MIGRATIONS: &[&str] = &[
     );
 ",
 ];
+
+const READABLE_FROM: usize = 42;
+
+pub(crate) const STEPS: database::Steps<'static> = database::Steps { all: MIGRATIONS, readable_from: READABLE_FROM };
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
     BEGIN SELECT RAISE(ABORT, 'the audit trail only grows'); END;";
@@ -566,8 +653,9 @@ fn audit_application(conn: &mut dyn database::Conn) -> database::Result<()> {
 }
 
 pub fn migrate(database: &Database) -> database::Result<()> {
-    database.migrate("store_schema", MIGRATIONS)?;
+    database.migrate_steps("store_schema", STEPS)?;
     database.write(crate::directory_pages::fold_what_was_written_before)?;
+    database.write(crate::work_places::sources_take_their_owner)?;
     if database.dialect() != Dialect::Sqlite {
         database.write(|conn| conn.batch(APPLICATION_COLUMN_ON_POSTGRES))?;
         return database.write(guarded_on_postgres);

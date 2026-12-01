@@ -24,6 +24,7 @@ pub fn install(ctx: &Ctx) {
     ctx.backend.screens.on_change(move |session, screens| {
         if let Some(shared) = weak.upgrade() {
             shared.live.session_screens(session, screens);
+            crate::news::session(&shared, session);
         }
     });
 }
@@ -32,7 +33,8 @@ pub async fn sweep_loop(ctx: Ctx) {
     let mut every = tokio::time::interval(SWEEP_EVERY);
     loop {
         every.tick().await;
-        ctx.backend.screens.sweep(screens::idle());
+        let screens = ctx.backend.screens.clone();
+        let _ = tokio::task::spawn_blocking(move || screens.sweep(::screens::idle())).await;
     }
 }
 

@@ -128,8 +128,9 @@ struct Asked {
     fields: Value,
 }
 
-fn run(client: &app::Client, asked: Asked, flow: &AiFlow, language: Language) {
+fn run(client: &app::Client, asked: Asked, flow: &AiFlow, shared: &Shared) {
     let Asked { provider, back, fields } = asked;
+    let language = shared.language();
     let progress = Arc::clone(&flow.progress);
     let signed = client.sign_in_returning(provider, &back, fields, |url, code| {
         held(&progress).authorize = Some((url.to_owned(), code.map(str::to_owned)));
@@ -144,7 +145,7 @@ fn run(client: &app::Client, asked: Asked, flow: &AiFlow, language: Language) {
         Err(error) => Err(error.to_string()),
     };
     if let Some((url, _)) = held(&flow.progress).authorize.clone() {
-        crate::relay::forget(&url);
+        crate::relay::forget(shared, &url);
     }
     held(&flow.progress).ended = Some(ended);
 }
@@ -179,7 +180,7 @@ pub struct Asking<'a> {
     pub host: Option<&'a str>,
 }
 
-pub fn start(shared: &Shared, provider: &str, asking: Asking<'_>) -> ApiResult<Value> {
+pub fn start(shared: &Arc<Shared>, provider: &str, asking: Asking<'_>) -> ApiResult<Value> {
     let Asking { fields, method, host } = asking;
     let summary = known(shared, provider)?;
     let way = crate::ai_ways::chosen(&summary, shared.language(), method)?;
@@ -192,12 +193,11 @@ pub fn start(shared: &Shared, provider: &str, asking: Asking<'_>) -> ApiResult<V
     let back = format!("{}{}", origin(shared, host), crate::sign_in::back_to(provider, &id));
     let running = flow.clone();
     let asked = Asked { provider: summary.provider, back, fields };
-    let language = shared.language();
+    let with = Arc::clone(shared);
     std::thread::Builder::new()
         .name("ai-sign-in".into())
-        .spawn(move || run(&client, asked, &running, language))
+        .spawn(move || run(&client, asked, &running, &with))
         .map_err(ApiError::failed)?;
-    let shared_port = shared.port;
     let began = Instant::now();
     while began.elapsed() < FIRST_STEP {
         let (authorize, ended) = {
@@ -217,7 +217,7 @@ pub fn start(shared: &Shared, provider: &str, asking: Asking<'_>) -> ApiResult<V
                 None => {
                     let mut answer =
                         json!({ "flow": id, "kind": "redirect", "url": url, "returns": true, "paste": false });
-                    if let Some(relay) = crate::relay::for_ai(shared_port, &url) {
+                    if let Some(relay) = crate::relay::for_ai(shared, &url) {
                         answer["relay"] = relay;
                     }
                     answer

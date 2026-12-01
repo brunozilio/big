@@ -45,9 +45,7 @@ fn replace_through(
 }
 
 fn temporary_beside(path: &Path) -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let unique = format!(".{name}.{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let unique = format!(".{name}.{}.tmp", crate::unique());
     path.with_file_name(unique)
 }

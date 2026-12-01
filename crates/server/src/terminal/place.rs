@@ -2,10 +2,8 @@ use std::path::{Path, PathBuf};
 
 use domain::principal::Principal;
 use store::Application;
-use store::ownership::APPLICATION;
 
 use crate::error::{ApiError, ApiResult, said};
-use crate::scope;
 use crate::state::Shared;
 
 const SCRATCH_LETTERS: usize = 24;
@@ -41,19 +39,8 @@ pub fn folder(given: &str) -> ApiResult<Places> {
     if found.is_dir() { Ok((found, Vec::new(), Vec::new())) } else { Err(no_folder()) }
 }
 
-fn visible(shared: &Shared, person: &Principal) -> ApiResult<Vec<Application>> {
-    let mut found = Vec::new();
-    for application in shared.backend.store.applications()? {
-        let owner = shared.backend.store.owner_of(APPLICATION, &application.id)?;
-        if !scope::shared_mode() || scope::may_see(shared, person, &owner)? {
-            found.push(application);
-        }
-    }
-    Ok(found)
-}
-
 pub fn application(shared: &Shared, person: &Principal, wanted: &str) -> ApiResult<Application> {
-    let known = visible(shared, person)?;
+    let known = crate::applications::visible(shared, person)?;
     if let Some(found) = known.iter().find(|application| application.id == wanted) {
         return Ok(found.clone());
     }
@@ -74,6 +61,12 @@ pub fn scratch(shared: &Shared, person: &Principal, label: &str) -> ApiResult<Pl
     Ok((made, Vec::new(), Vec::new()))
 }
 
+fn brought(shared: &Shared, application: &Application, id: &str) -> ApiResult<Option<PathBuf>> {
+    let runtime = tokio::runtime::Handle::try_current().map_err(ApiError::failed)?;
+    let found = runtime.block_on(shared.backend.orchestrator.repository_folder(application, id));
+    found.map_err(|why| ApiError::busy(said(why.clone(), why.clone(), why)))
+}
+
 pub fn workspace(shared: &Shared, person: &Principal, id: &str, wanted: Option<&str>) -> ApiResult<Places> {
     let data = &shared.backend.data;
     let owner = person.owner();
@@ -86,10 +79,7 @@ pub fn workspace(shared: &Shared, person: &Principal, id: &str, wanted: Option<&
     let application = application(shared, person, wanted)?;
     let (mut places, mut read) = (Vec::new(), Vec::new());
     for (at, repository) in application.repositories.iter().enumerate() {
-        let directory = PathBuf::from(&repository.directory);
-        if !directory.is_dir() {
-            continue;
-        }
+        let Some(directory) = brought(shared, &application, &repository.id)? else { continue };
         if repository.read_only {
             let copy = orchestrator::detached_copy(&directory, data, &format!("{name}-{at}")).map_err(ApiError::failed)?;
             read.push(copy.unwrap_or(directory));

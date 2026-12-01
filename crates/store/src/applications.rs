@@ -127,9 +127,16 @@ pub struct Application {
     pub workflow: String,
 }
 
+const MOST_ID: usize = 64;
+const SETTLED_LETTERS: usize = 31;
+
 pub type Environment = BTreeMap<String, String>;
 
 impl Application {
+    pub fn revision(&self) -> String {
+        format!("{:016x}", database::fingerprint(&serde_json::to_string(self).unwrap_or_default()))
+    }
+
     pub fn bound(&self, capability: &str) -> Option<&Binding> {
         self.bindings.get(capability).filter(|binding| binding.is_set())
     }
@@ -193,8 +200,24 @@ fn migrated(mut value: Value) -> Value {
     value
 }
 
+pub fn plain_id(id: &str) -> bool {
+    let letter = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    !id.is_empty() && id.len() <= MOST_ID && id.bytes().all(letter) && id.starts_with(|first: char| first.is_ascii_alphanumeric())
+}
+
+pub fn settled_id(id: &str) -> String {
+    if id.is_empty() || plain_id(id) {
+        return id.to_owned();
+    }
+    format!("r{}", crate::loans::hashed(id).chars().take(SETTLED_LETTERS).collect::<String>())
+}
+
 fn read(data: &str) -> Result<Application> {
-    Ok(serde_json::from_value(migrated(serde_json::from_str(data)?))?)
+    let mut found: Application = serde_json::from_value(migrated(serde_json::from_str(data)?))?;
+    for repository in &mut found.repositories {
+        repository.id = settled_id(&repository.id);
+    }
+    Ok(found)
 }
 
 impl Store {
@@ -211,8 +234,20 @@ impl Store {
     }
 
     pub fn save_application(&self, application: &Application) -> Result<()> {
+        self.save_application_at(application, None).map(drop)
+    }
+
+    pub fn save_application_at(&self, application: &Application, revision: Option<&str>) -> Result<bool> {
         let data = serde_json::to_string(application)?;
         self.write(|conn| {
+            if let Some(revision) = revision {
+                let kept: Option<String> =
+                    conn.one("SELECT data FROM applications WHERE id = ?1", args![application.id])?;
+                let kept = kept.map(|data| read(&data)).transpose()?;
+                if kept.is_none_or(|kept| kept.revision() != revision) {
+                    return Ok(false);
+                }
+            }
             let next: i64 = conn.one("SELECT COALESCE(MAX(position), -1) + 1 FROM applications", &[])?.unwrap_or(0);
             conn.execute(
                 &format!(
@@ -222,7 +257,7 @@ impl Store {
                 ),
                 args![application.id, next, data],
             )?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -233,7 +268,24 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use super::{Binding, Choice, read, watched};
+    use super::{Binding, Choice, plain_id, read, settled_id, watched};
+
+    #[test]
+    fn a_stored_repository_id_that_is_not_plain_is_settled_the_same_way_every_time() {
+        let long = "a".repeat(65);
+        for bad in ["..", "../x", "/etc", "a/b", "a\\b", ".git", "a.b", "a b", "-x", "é", long.as_str(), "a\0b"] {
+            assert!(!plain_id(bad), "{bad}");
+            let data = serde_json::json!({ "id": "a", "name": "n", "repositories": [{ "id": bad, "directory": "" }] });
+            let found = read(&data.to_string()).expect("parsed").repositories[0].id.clone();
+            assert!(plain_id(&found), "{bad} became {found}");
+            assert_eq!(found, settled_id(bad));
+            assert_eq!(settled_id(&found), found);
+        }
+        for good in ["r1", "0b5f7d70-28c1-4a3f-8b1e-2f6f8d1c9a10", "5f_a"] {
+            assert_eq!(settled_id(good), good);
+        }
+        assert_eq!(settled_id(""), "");
+    }
 
     #[test]
     fn the_choices_saved_before_the_bindings_become_bindings_by_capability() {
@@ -272,6 +324,23 @@ mod tests {
         assert_eq!(saved["requires"], serde_json::json!({ "regions": ["eu"], "noTraining": true }));
         let plain = serde_json::to_value(read(r#"{"name":"Web","repositories":[]}"#).expect("parsed")).expect("saved");
         assert!(plain.get("requires").is_none());
+    }
+
+    #[test]
+    fn a_change_made_over_another_version_is_refused() {
+        let store = crate::Store::in_memory(0).expect("store");
+        let mut first = read(r#"{"id":"a","name":"Web","repositories":[]}"#).expect("parsed");
+        store.save_application(&first).expect("saved");
+        let seen = first.revision();
+        first.name = "Site".into();
+        assert!(store.save_application_at(&first, Some(&seen)).expect("asked"));
+        let mut late = first.clone();
+        late.name = "Loja".into();
+        assert!(!store.save_application_at(&late, Some(&seen)).expect("asked"));
+        assert_eq!(store.application("a").expect("read").expect("kept").name, "Site");
+        assert!(store.save_application_at(&late, Some(&first.revision())).expect("asked"));
+        late.id = "gone".into();
+        assert!(!store.save_application_at(&late, Some(&seen)).expect("asked"), "nor is a removed one brought back");
     }
 
     #[test]

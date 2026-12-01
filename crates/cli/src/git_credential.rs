@@ -8,7 +8,7 @@ const WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    url: String,
+    lent: std::path::PathBuf,
     operation: String,
 }
 
@@ -34,6 +34,20 @@ pub fn asked(lines: impl Iterator<Item = String>) -> String {
     format!("{protocol}://{host}{path}")
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Lent {
+    server: String,
+    token: String,
+}
+
+fn lent(kept: &str) -> Option<Lent> {
+    let (scheme, rest) = kept.lines().next()?.split_once("://")?;
+    let (person, host) = rest.split_once('@')?;
+    let (_, token) = person.split_once(':')?;
+    let token = token.to_owned();
+    Some(Lent { server: format!("{scheme}://{}", host.trim().replace("%3a", ":").replace("%3A", ":")), token })
+}
+
 pub fn run(args: Args) -> Result<ExitCode, String> {
     if args.operation != "get" {
         return Ok(ExitCode::SUCCESS);
@@ -41,8 +55,12 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
     let stdin = std::io::stdin();
     let lines = stdin.lock().lines().map_while(Result::ok).take_while(|line| !line.is_empty());
     let wanted = asked(lines);
-    let url = format!("{}?url={}", args.url, encoded(&wanted));
-    let reply = exchange(&place(&url)?, "GET", &[], "", WAIT)?;
+    let Some(lent) = lent(&std::fs::read_to_string(&args.lent).unwrap_or_default()) else {
+        return Ok(ExitCode::SUCCESS);
+    };
+    let url = format!("{}{}?url={}", lent.server, server::CREDENTIALS_PATH, encoded(&wanted));
+    let bearer = format!("Bearer {}", lent.token);
+    let reply = exchange(&place(&url)?, "GET", &[("Authorization", &bearer)], "", WAIT)?;
     if reply.code != 200 {
         return Ok(ExitCode::SUCCESS);
     }
@@ -54,6 +72,16 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_lent_is_read_from_the_file() {
+        let wanted = Lent { server: "http://127.0.0.1:7420".into(), token: "abc".into() };
+        assert_eq!(lent("http://big:abc@127.0.0.1:7420\nhttp://big:old@127.0.0.1:1\n"), Some(wanted));
+        let encoded = lent("http://big:abc@127.0.0.1%3a7420\n").map(|lent| lent.server);
+        assert_eq!(encoded.as_deref(), Some("http://127.0.0.1:7420"));
+        assert_eq!(lent(""), None);
+        assert_eq!(lent("http://127.0.0.1"), None);
+    }
 
     #[test]
     fn what_git_asks_becomes_an_address() {

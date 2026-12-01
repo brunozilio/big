@@ -16,7 +16,7 @@ use orchestrator::{ItemSummary, PendingAsk};
 use serde_json::{Value, json};
 use store::{Claim, ConnectionRecord};
 
-pub use answer::{batch, respond};
+pub use answer::{batch, pending_ask, respond};
 pub use step::human;
 pub use claims::{claim, release};
 
@@ -93,6 +93,7 @@ impl<'a> Inbox<'a> {
             described,
             output: None,
             language: Language::default(),
+            trouble: None,
         };
         let meta = item_view::meta(&known, found);
         json!(meta["label"].as_str().unwrap_or(step))

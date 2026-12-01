@@ -4,7 +4,7 @@ use database::{Conn, Row, args};
 use domain::memory::scorecard::{Scorecard, Tally};
 use domain::{Forgotten, Memory, MemoryBook, MemoryId};
 
-use super::{MemoryStore, Revised};
+use super::{Change, Learned, MemoryStore, Revised};
 use crate::db::codec::{from_json, json, name, named, small, stored};
 use crate::db::{Db, alone};
 
@@ -27,6 +27,8 @@ const KEEP_MEMORY: &str = "INSERT INTO memories (project, id, position, forgotte
      kind = excluded.kind, author = excluded.author, text = excluded.text, tags = excluded.tags, \
      touches = excluded.touches, history = excluded.history, created = excluded.created, origin = excluded.origin, \
      uses = excluded.uses, last_used = excluded.last_used, credit = excluded.credit, lineage = excluded.lineage, owner = excluded.owner";
+
+const KEPT_FOR: i64 = 90 * 24 * 60 * 60;
 
 #[derive(Debug, Clone)]
 pub struct SqliteMemoryStore {
@@ -57,13 +59,47 @@ impl MemoryStore for SqliteMemoryStore {
     fn update(&self, key: &str, change: &mut (dyn FnMut(&mut MemoryBook) + Send)) -> std::io::Result<Revised> {
         let changed = self.db.write(|conn| {
             alone(conn, "memory_books")?;
-            let before = stored_book(conn, key)?;
-            let mut after = before.kept.book.clone();
-            change(&mut after);
-            let revision = keep(conn, key, &before, &after)?;
-            Ok(Revised { revision, book: after })
+            changed(conn, key, change)
         });
         Ok(changed?)
+    }
+
+    fn keep_learned(&self, session: &str, learned: &Learned) -> std::io::Result<()> {
+        let kept = self.db.write(|conn| {
+            conn.execute("DELETE FROM learned_edits WHERE at < ?1", args![learned.at - KEPT_FOR])?;
+            conn.execute(
+                "INSERT INTO learned_edits (session, edits, reads, at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (session) DO UPDATE SET edits = excluded.edits, reads = excluded.reads, at = excluded.at",
+                args![session, learned.edits, json(&learned.reads)?, learned.at],
+            )
+        });
+        Ok(kept.map(drop)?)
+    }
+
+    fn learned(&self, session: &str) -> std::io::Result<Option<Learned>> {
+        let found = self.db.read(|conn| {
+            let row = conn.row("SELECT edits, reads, at FROM learned_edits WHERE session = ?1", args![session])?;
+            row.map(|row| {
+                let reads = from_json(1, &row.get::<String>(1)?)?;
+                Ok(Learned { edits: row.get(0)?, reads, at: row.get(2)? })
+            })
+            .transpose()
+        });
+        Ok(found?)
+    }
+
+    fn update_learned(&self, session: &str, changes: &mut [Change<'_>]) -> std::io::Result<bool> {
+        let done = self.db.write(|conn| {
+            alone(conn, "memory_books")?;
+            if conn.execute("DELETE FROM learned_edits WHERE session = ?1", args![session])? == 0 {
+                return Ok(false);
+            }
+            for (key, change) in changes.iter_mut() {
+                changed(conn, key, change.as_mut())?;
+            }
+            Ok(true)
+        });
+        Ok(done?)
     }
 
     fn undo_point(&self, key: &str) -> Option<MemoryBook> {
@@ -92,6 +128,18 @@ impl MemoryStore for SqliteMemoryStore {
         });
         Ok(set.map(drop)?)
     }
+}
+
+fn changed(
+    conn: &mut dyn Conn,
+    key: &str,
+    change: &mut (dyn FnMut(&mut MemoryBook) + Send),
+) -> database::Result<Revised> {
+    let before = stored_book(conn, key)?;
+    let mut after = before.kept.book.clone();
+    change(&mut after);
+    let revision = keep(conn, key, &before, &after)?;
+    Ok(Revised { revision, book: after })
 }
 
 #[derive(Debug, Default)]

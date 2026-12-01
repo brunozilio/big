@@ -58,8 +58,6 @@ pub async fn start(
     let task = members.is_empty() && from_outside(&first);
     let body = if task { first } else { talking(&ctx, &members, &first)? };
     let id = crate::items::created(&ctx, &person, &body).await?;
-    if let Some(item) = crate::items::changed(&ctx, &id)? {
-        ctx.live.item(item);
-    }
+    crate::items::tell(&ctx, &id)?;
     super::told(&ctx, &person, &super::of_item(id.as_str()))
 }

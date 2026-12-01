@@ -124,6 +124,8 @@ fn forget_items(conn: &mut dyn Conn, cutoff: i64) -> Result<usize> {
             "DELETE FROM snapshots WHERE item = ?1",
             "DELETE FROM item_links WHERE item = ?1",
             "DELETE FROM pending_notices WHERE item = ?1",
+            "DELETE FROM messages WHERE sender = ?1 OR target = ?1",
+            "DELETE FROM message_marks WHERE address = ?1",
         ] {
             conn.execute(table, args![id])?;
         }

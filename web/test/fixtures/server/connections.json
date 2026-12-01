@@ -260,17 +260,17 @@
       "site": "do Handoff"
     },
     {
-      "accountDescription": "Customizado",
+      "accountDescription": "Own",
       "alternatives": [],
       "bindings": [],
-      "button": "Conectar",
+      "button": "Connect",
       "custom": true,
-      "description": "Conecte o seu próprio servidor MCP",
+      "description": "Own server",
       "fields": [
         {
-          "help": "Por exemplo, https://mcp.exemplo.com/mcp.",
+          "help": null,
           "kind": "text",
-          "label": "Endereço do servidor MCP",
+          "label": "Address",
           "mono": true,
           "name": "url",
           "optional": false,
@@ -279,9 +279,9 @@
           "value": null
         },
         {
-          "help": "Os agentes veem as ferramentas como mcp__nome__ferramenta.",
+          "help": null,
           "kind": "text",
-          "label": "Nome",
+          "label": "Name",
           "mono": true,
           "name": "label",
           "optional": false,
@@ -323,12 +323,12 @@
           "value": null
         }
       ],
-      "group": "customization",
-      "groupLabel": "Customização",
+      "group": "own",
+      "groupLabel": "Own",
       "key": "mcp",
-      "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 2v5M15 2v5\"/><path d=\"M6 7h12v4a6 6 0 0 1-12 0z\"/><path d=\"M12 17v5\"/></g></svg>",
+      "logo": "",
       "multiple": true,
-      "name": "MCP server",
+      "name": "Own server",
       "offers": {
         "actions": 1,
         "capabilities": [
@@ -337,7 +337,7 @@
       },
       "picks": [],
       "signIn": "oauth",
-      "site": "do servidor MCP"
+      "site": "do Own server"
     }
   ],
   "repositoryFields": [],

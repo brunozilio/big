@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use connectors::{Http, Provider, ReqwestHttp};
-use database::{Database, Target};
+use database::{Database, Limits, Target};
 use store::Store;
 
 fn configured(text: &str) -> Option<String> {
@@ -95,12 +96,33 @@ fn password(providers: &[Arc<dyn Provider>]) -> Result<Option<database::Password
     Ok(Some(read_with(provider, reference, field, Arc::new(reached))))
 }
 
+fn seconds(text: &str, fallback: Duration) -> Duration {
+    text.trim().parse().map_or(fallback, Duration::from_secs)
+}
+
+fn some_seconds(text: &str, fallback: Duration) -> Duration {
+    Some(seconds(text, fallback)).filter(|given| !given.is_zero()).unwrap_or(fallback)
+}
+
+pub fn limits() -> Limits {
+    use brand::database as kept;
+    let built = Limits::default();
+    Limits {
+        connect: some_seconds(kept::CONNECT_SECONDS.get(), built.connect),
+        silent: some_seconds(kept::SILENT_SECONDS.get(), built.silent),
+        keepalive: some_seconds(kept::KEEPALIVE_SECONDS.get(), built.keepalive),
+        idle_check: some_seconds(kept::IDLE_CHECK_SECONDS.get(), built.idle_check),
+        ping: some_seconds(kept::PING_SECONDS.get(), built.ping),
+        wait: some_seconds(kept::WAIT_SECONDS.get(), built.wait),
+        lock: seconds(kept::LOCK_SECONDS.get(), built.lock),
+        idle_transaction: seconds(kept::IDLE_TRANSACTION_SECONDS.get(), built.idle_transaction),
+        read: seconds(kept::READ_SECONDS.get(), built.read),
+        write: seconds(kept::WRITE_SECONDS.get(), built.write),
+    }
+}
+
 pub fn opened(target: &Target, password: Option<database::Password>) -> Result<Database, String> {
-    let opened = match password {
-        Some(password) => Database::postgres_with_password(target, password),
-        None => Database::postgres(target),
-    };
-    opened.map_err(|error| format!("the database could not be opened: {error}"))
+    Database::postgres_within(target, password, limits()).map_err(|error| format!("the database could not be opened: {error}"))
 }
 
 fn url_in(direct: &str, file: &str) -> Result<String, String> {
@@ -110,9 +132,27 @@ fn url_in(direct: &str, file: &str) -> Result<String, String> {
     }
 }
 
+pub fn url() -> Result<String, String> {
+    url_in(brand::database::URL.get(), brand::database::URL_FILE.get())
+}
+
+pub fn most_connections(handles: &[&Database]) -> usize {
+    const LISTENING: usize = 1;
+    const LOOKING: usize = 1;
+    handles.iter().map(|handle| handle.connections() + LOOKING).sum::<usize>() + LISTENING
+}
+
+pub fn counted(store: &Database, app: &Database) {
+    tracing::info!(
+        store = store.connections(),
+        app = app.connections(),
+        most = most_connections(&[store, app]),
+        "database connections this server opens at most"
+    );
+}
+
 pub fn connect(providers: &[Arc<dyn Provider>], scope: &str) -> Result<Database, String> {
-    let url = url_in(brand::database::URL.get(), brand::database::URL_FILE.get())?;
-    let target = Target { url, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
+    let target = Target { url: url()?, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
     let most = brand::database::CONNECTIONS.trim().parse().unwrap_or(database::CONNECTIONS);
     opened(&target, password(providers)?).map(|opened| opened.scoped(scope, most))
 }
@@ -148,6 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn the_configured_limits_are_the_ones_the_database_has_by_itself() {
+        assert_eq!(limits(), Limits::default());
+        assert_eq!(some_seconds("0", Duration::from_secs(3)), Duration::from_secs(3));
+        assert_eq!(seconds("0", Duration::from_secs(3)), Duration::ZERO);
+        assert_eq!(seconds("x", Duration::from_secs(3)), Duration::from_secs(3));
+    }
+
+    #[test]
     fn a_failed_migration_is_reported_and_keeps_the_original_data() {
         let data = tempfile::tempdir().expect("data");
         let source = Store::open(&data.path().join("app.db"), 0).expect("source");
@@ -173,7 +221,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
-    async fn the_local_file_is_copied_and_the_turn_moves_to_the_new_server() {
+    async fn the_local_file_is_copied_into_the_shared_database() {
         let Some(url) = platform::environment::var("DATABASE_TEST_URL") else { return };
         let data = tempfile::tempdir().unwrap_or_else(|_| unreachable!());
         let local = Store::open(&data.path().join("app.db"), 0).unwrap_or_else(|error| panic!("{error}"));
@@ -182,19 +230,5 @@ mod tests {
         let store = Arc::new(Store::with_database(fresh_postgres(&url), 0).unwrap_or_else(|error| panic!("{error}")));
         copy_local(data.path(), &store).expect("copy");
         assert_eq!(store.preference("kept").ok().flatten(), Some(serde_json::json!("from the file")));
-        let old = crate::coordination::lease();
-        crate::coordination::take_turn(&store, &old).await;
-        let stepped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let seen = Arc::clone(&stepped);
-        crate::coordination::keep_turn(Arc::clone(&store), old, move || {
-            seen.store(true, std::sync::atomic::Ordering::SeqCst)
-        });
-        let new = database::Lease::new(brand::coordination::NAME.get(), "new", 15);
-        let waited =
-            tokio::time::timeout(std::time::Duration::from_secs(20), crate::coordination::take_turn(&store, &new))
-                .await;
-        assert!(waited.is_ok(), "the new server never got the turn");
-        assert!(stepped.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(crate::coordination::draining());
     }
 }

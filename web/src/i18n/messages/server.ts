@@ -18,6 +18,8 @@ export default namespace(
     waiting_you: 'Esperando você',
     open: 'Abrir',
     untitled: 'Item sem título',
+    work_unsaved: 'Trabalho não salvo',
+    work_lost: 'Trabalho perdido',
   },
   {
     reconnect_account: 'Reconnect the account',
@@ -35,6 +37,8 @@ export default namespace(
     waiting_you: 'Waiting for you',
     open: 'Open',
     untitled: 'Untitled item',
+    work_unsaved: 'Work not saved',
+    work_lost: 'Work was lost',
   },
   {
     reconnect_account: 'Vuelve a conectar la cuenta',
@@ -52,5 +56,7 @@ export default namespace(
     waiting_you: 'Esperando por ti',
     open: 'Abrir',
     untitled: 'Elemento sin título',
+    work_unsaved: 'Trabajo sin guardar',
+    work_lost: 'Se perdió trabajo',
   },
 )

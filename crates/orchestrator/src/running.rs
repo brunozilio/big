@@ -4,7 +4,7 @@ use crate::ledger::Ledger;
 use crate::protocol::{AGENT, kind_of};
 
 impl Orchestrator {
-    pub fn steer(&self, session: &str, text: &str) -> bool {
+    pub fn steer(&self, session: &str, text: &str) -> std::result::Result<bool, String> {
         self.shared.steering.steer(session, text)
     }
 

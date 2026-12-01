@@ -68,13 +68,18 @@ impl Workspace {
     pub fn bounds(&self) -> domain::permission::Bounds {
         let roots = std::iter::once(self.project_root()).chain(self.added_dirs.iter().map(|dir| settled(dir)));
         let saved = settled(&super::persisted::results_dir(&self.session_id));
-        let own = content::skills().map(|skills| settled(&skills));
+        let own = content::skill_folders().into_iter().map(|folder| settled(&folder));
         let shared = self.home.as_ref().map(|home| home.join(brand::DIR)).into_iter().flat_map(|folder| {
             std::iter::once(brand::INSTRUCTIONS).chain(SHARED_FOLDERS).map(move |part| settled(&folder.join(part)))
         });
-        domain::permission::Bounds::of(roots.collect(), std::iter::once(saved).chain(own).chain(shared).collect())
-            .consulting(self.read_dirs.iter().chain(&self.services.attached.folders()).map(|dir| settled(dir)).collect())
+        let roots: Vec<_> = roots.collect();
+        let consulted: Vec<_> =
+            self.read_dirs.iter().chain(&self.services.attached.folders()).map(|dir| settled(dir)).collect();
+        let kept: Vec<_> = roots.iter().chain(&consulted).cloned().collect();
+        domain::permission::Bounds::of(roots, std::iter::once(saved).chain(own).chain(shared).collect())
+            .consulting(consulted)
             .hardened(super::hard_floor::floor(self.home.as_deref()))
+            .hardened(super::hard_floor::of_one(self.owner.as_deref(), &kept))
     }
 
     pub fn place(&self, path: &str) -> domain::permission::Place {

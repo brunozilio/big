@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -9,9 +9,18 @@ use tokio::time::Instant;
 use crate::error::{ActionError, ErrorClass, retry_after};
 use crate::http::{Http, HttpRequest, HttpResponse};
 
+const LOOKED_EVERY: Duration = Duration::from_secs(2);
+
+pub trait Holds: Send + Sync + std::fmt::Debug {
+    fn hold(&self, connection: &ConnectionId, wait: Duration);
+    fn left(&self, connection: &ConnectionId) -> Option<Duration>;
+}
+
 #[derive(Debug, Default)]
 pub struct RateLimiter {
     until: Mutex<HashMap<ConnectionId, Instant>>,
+    looked: Mutex<HashMap<ConnectionId, Instant>>,
+    together: Option<Arc<dyn Holds>>,
 }
 
 impl RateLimiter {
@@ -19,7 +28,37 @@ impl RateLimiter {
         RateLimiter::default()
     }
 
+    pub fn among(holds: Arc<dyn Holds>) -> RateLimiter {
+        RateLimiter { together: Some(holds), ..RateLimiter::default() }
+    }
+
     pub fn hold(&self, connection: &ConnectionId, wait: Duration) {
+        self.hold_here(connection, wait);
+        let Some(holds) = self.together.clone() else { return };
+        let connection = connection.clone();
+        let told = move || holds.hold(&connection, wait);
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(told)),
+            Err(_) => told(),
+        }
+    }
+
+    async fn look(&self, connection: &ConnectionId) {
+        let Some(holds) = self.together.clone() else { return };
+        {
+            let mut looked = self.looked.lock().unwrap_or_else(PoisonError::into_inner);
+            if looked.get(connection).is_some_and(|at| at.elapsed() < LOOKED_EVERY) {
+                return;
+            }
+            looked.insert(connection.clone(), Instant::now());
+        }
+        let asked = connection.clone();
+        if let Ok(Some(left)) = tokio::task::spawn_blocking(move || holds.left(&asked)).await {
+            self.hold_here(connection, left);
+        }
+    }
+
+    fn hold_here(&self, connection: &ConnectionId, wait: Duration) {
         let until = Instant::now() + wait;
         let mut all = self.until.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = all.entry(connection.clone()).or_insert(until);
@@ -36,7 +75,9 @@ impl RateLimiter {
     }
 
     pub async fn acquire(&self, connection: &ConnectionId) {
-        while let Some(wait) = self.waiting(connection) {
+        loop {
+            self.look(connection).await;
+            let Some(wait) = self.waiting(connection) else { return };
             tokio::time::sleep(wait).await;
         }
     }
@@ -90,6 +131,38 @@ mod tests {
         limiter.acquire(&one).await;
         assert!(started.elapsed() >= Duration::from_secs(30));
         assert_eq!(limiter.waiting(&one), None);
+    }
+
+    #[derive(Debug, Default)]
+    struct Told(Mutex<HashMap<ConnectionId, std::time::Instant>>);
+
+    impl Holds for Told {
+        fn hold(&self, connection: &ConnectionId, wait: Duration) {
+            let until = std::time::Instant::now() + wait;
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(connection.clone(), until);
+        }
+
+        fn left(&self, connection: &ConnectionId) -> Option<Duration> {
+            let until = *self.0.lock().unwrap_or_else(PoisonError::into_inner).get(connection)?;
+            until.checked_duration_since(std::time::Instant::now())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wait_one_server_was_told_holds_the_others_too() {
+        let told = Arc::new(Told::default());
+        let (one, two) = (RateLimiter::among(told.clone()), RateLimiter::among(told));
+        let id = ConnectionId::from("c");
+        one.hold(&id, Duration::from_millis(600));
+        let heard = std::time::Instant::now();
+        while one.together.as_ref().is_some_and(|holds| holds.left(&id).is_none()) {
+            assert!(heard.elapsed() < Duration::from_secs(5), "the others are never told");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let started = std::time::Instant::now();
+        two.acquire(&id).await;
+        assert!(started.elapsed() >= Duration::from_millis(300), "{:?}", started.elapsed());
+        two.acquire(&ConnectionId::from("d")).await;
     }
 
     #[tokio::test(start_paused = true)]

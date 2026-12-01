@@ -88,6 +88,7 @@ impl Store {
         self.write(|conn| {
             conn.execute("DELETE FROM group_members WHERE group_id = ?1", args![id])?;
             conn.execute("DELETE FROM owner_grants WHERE grantor = ?1 OR grantee = ?1", args![owner.as_str()])?;
+            conn.execute("DELETE FROM git_lends WHERE owner = ?1", args![owner.as_str()])?;
             let org = Owner::Org.key();
             conn.execute("UPDATE service_accounts SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
             conn.execute("UPDATE ownership SET owner = ?2 WHERE owner = ?1", args![owner.as_str(), org.as_str()])?;
@@ -111,6 +112,7 @@ impl Store {
     pub fn remove_member(&self, group: &str, user: &UserId) -> Result<()> {
         self.write(|conn| {
             conn.execute("DELETE FROM group_members WHERE group_id = ?1 AND \"user\" = ?2", args![group, user.as_str()])?;
+            conn.execute("DELETE FROM git_lends WHERE owner = ?1", args![user.as_str()])?;
             Ok(())
         })
     }

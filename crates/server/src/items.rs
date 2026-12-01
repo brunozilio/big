@@ -71,13 +71,13 @@ impl Context {
             described: &described,
             output: output.as_ref(),
             language: shared.language(),
+            trouble: shared.backend.orchestrator.work_trouble(&summary.id),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
         with_roles(&mut value, self.roles(shared, &summary.workflow, &within));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
-        let (value, _) = shared.stamps.stamp(value);
-        Ok(value)
+        Ok(shared.stamps.stamp(value, summary.updated_at))
     }
 }
 
@@ -204,7 +204,7 @@ impl<'a> Origin<'a> {
         self.sources.first().and_then(|source| source["kind"].as_str()).unwrap_or("text")
     }
 
-    async fn resolve(&mut self, shared: &Shared, applications: &'a [Application]) -> ApiResult<()> {
+    async fn resolve(&mut self, shared: &Shared, owner: &str, applications: &'a [Application]) -> ApiResult<()> {
         for at in 0..self.sources.len() {
             let kind = self.sources[at]["kind"].as_str().unwrap_or_default().to_owned();
             if kind == BRANCH {
@@ -212,7 +212,7 @@ impl<'a> Origin<'a> {
                 continue;
             }
             let Some(spec) = crate::item_sources::resolver(shared, &kind) else { continue };
-            let found = crate::item_sources::resolve(shared, &spec, &self.sources[at], self.application).await?;
+            let found = crate::item_sources::resolve(shared, owner, &spec, (&self.sources[at], self.application)).await?;
             if let Some(found) = found {
                 self.adopt(applications, at, found)?;
             }
@@ -303,7 +303,24 @@ pub fn all(shared: &Shared) -> ApiResult<Vec<Value>> {
     Ok(listed)
 }
 
-pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
+pub fn tell(shared: &Shared, id: &ItemId) -> ApiResult<()> {
+    let _turn = shared.stamps.in_turn();
+    match shown(shared, id)? {
+        Some(item) => {
+            if shared.stamps.news(&item) {
+                shared.live.item(item);
+            }
+        }
+        None => {
+            if shared.backend.orchestrator.item(id)?.is_none() && shared.stamps.forget(id.as_str()) {
+                shared.live.removed(id.as_str());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn shown(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
     let Some(summary) = shared.backend.orchestrator.summary(id)? else { return Ok(None) };
     if summary.parent.is_some() {
         return Ok(None);
@@ -320,13 +337,13 @@ pub fn changed(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         described: &described,
         output: output.as_ref(),
         language: shared.language(),
+        trouble: shared.backend.orchestrator.work_trouble(id),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
     with_roles(&mut value, context.roles(shared, &summary.workflow, &within));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));
-    let (value, moved) = shared.stamps.stamp(value);
-    Ok(moved.then_some(value))
+    Ok(Some(shared.stamps.stamp(value, summary.updated_at)))
 }
 
 pub async fn list(
@@ -452,7 +469,7 @@ pub async fn created_within(
 ) -> ApiResult<ItemId> {
     let applications = crate::applications::all(ctx, person.owner()).await?;
     let mut origin = Origin::read(body, chosen(&applications, body)?, &declared_kinds(ctx))?;
-    origin.resolve(ctx, &applications).await?;
+    origin.resolve(ctx, person.owner(), &applications).await?;
     let mut input = input(ctx, body, &origin)?;
     input["creator"] = json!(person.owner());
     if let Some(conversation) = conversation {
@@ -489,7 +506,7 @@ pub async fn create(
         )
     })?;
     let item = Context::load(&ctx)?.item(&ctx, &summary)?;
-    ctx.live.item(item.clone());
+    tell(&ctx, &id)?;
     Ok(reply(item))
 }
 
@@ -504,9 +521,15 @@ fn known(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     }
 }
 
-pub async fn grouping(State(ctx): State<Ctx>, Query(query): Query<HashMap<String, String>>) -> ApiResult<Response> {
+pub async fn grouping(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Response> {
     let orchestrator = &ctx.backend.orchestrator;
-    let within = within(query.get("application").map(String::as_str));
+    let asked = query.get("application").map(String::as_str).filter(|id| !id.is_empty());
+    let seen = asked.map(|id| crate::applications::seen(&ctx, &person, id)).transpose()?.flatten();
+    let within = within(seen.as_ref().map(|application| application.id.as_str()));
     let workflow = orchestrator.grouping_workflow(&within);
     let commands = workflow.as_deref().and_then(|workflow| orchestrator.groups(workflow, &within));
     Ok(reply(json!({ "workflow": workflow, "commands": commands })))

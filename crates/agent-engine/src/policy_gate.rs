@@ -44,6 +44,12 @@ pub fn starting() -> domain::permission::Starting {
     starting
 }
 
+pub use crate::tools::hard_floor::{Sealed, seal};
+
+pub fn floor() -> Floor {
+    crate::tools::hard_floor::floor(None)
+}
+
 pub fn decide(asked: Asked<'_>, call: &Call<'_>) -> Verdict {
     decide_under(&crate::tools::hard_floor::floor(None), asked, call)
 }

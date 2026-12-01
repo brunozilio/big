@@ -2,7 +2,7 @@ use domain::Language;
 use domain::connection::Capability;
 use serde_json::{Value, json};
 
-use super::{creds, loaded, now};
+use super::{creds, now, own_mcp};
 use crate::descriptor::AuthSpec;
 use crate::error::ErrorClass;
 use crate::http::{FakeHttp, HttpResponse, Method};
@@ -29,7 +29,7 @@ fn named(token: &str) -> crate::provider::Credentials {
 }
 
 fn generic() -> Loopback {
-    let AuthSpec::Loopback(generic) = loaded("mcp").descriptor().auth else { panic!("not loopback") };
+    let AuthSpec::Loopback(generic) = own_mcp().descriptor().auth else { panic!("not loopback") };
     generic
 }
 
@@ -46,11 +46,11 @@ fn the_person_enters_the_server_address_and_a_name_and_only_safe_addresses_pass(
     assert_eq!(declared[..2], [("url", false, true), ("label", true, false)]);
     assert_eq!(declared[2..], identity);
     assert!(fields[2..].iter().all(|field| field.optional) && fields[..2].iter().all(|field| !field.optional));
-    assert_eq!(loaded("mcp").descriptor().key.0, "mcp");
-    assert_eq!(loaded("mcp").descriptor().capabilities, vec![Capability::from("mcp")]);
-    let look = loaded("mcp").presentation(Language::Portuguese);
+    assert_eq!(own_mcp().descriptor().key.0, "mcp");
+    assert_eq!(own_mcp().descriptor().capabilities, vec![Capability::from("mcp")]);
+    let look = own_mcp().presentation(Language::Portuguese);
     assert!(look.custom && !look.hidden, "{look:?}");
-    assert_eq!(look.account_description, "Customizado");
+    assert_eq!(look.account_description, "Own");
     assert!(entered(json!({})).is_err());
     assert!(entered(json!({ "url": "http://tools.test/mcp" })).is_err());
     assert!(entered(json!({ "url": "http://localhost:3000/mcp" })).is_ok());
@@ -101,7 +101,7 @@ async fn a_refresh_without_its_server_asks_to_sign_in_again() {
 
 #[tokio::test]
 async fn the_account_is_the_named_server_with_its_tool_count_and_its_tools_are_listed() {
-    let provider = loaded("mcp");
+    let provider = own_mcp();
     let http = listing(FakeHttp::new());
     let accounts = provider.accounts(&http, &named("at")).await;
     let Ok([account]) = accounts.as_deref() else { panic!("{accounts:?}") };
@@ -122,6 +122,6 @@ async fn the_account_is_the_named_server_with_its_tool_count_and_its_tools_are_l
 async fn an_unnamed_server_is_named_after_its_host() {
     let http = listing(FakeHttp::new());
     let unnamed = creds("", json!({ "url": SERVER }));
-    let accounts = loaded("mcp").accounts(&http, &unnamed).await.unwrap_or_default();
+    let accounts = own_mcp().accounts(&http, &unnamed).await.unwrap_or_default();
     assert_eq!(accounts.first().map(|account| account.label.as_str()), Some("tools.test"));
 }

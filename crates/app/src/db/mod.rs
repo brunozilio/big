@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use database::{Conn, Database, Dialect, args};
+use database::{Conn, Database, Dialect, Steps};
 
 pub use error::Error;
 
@@ -41,28 +41,28 @@ impl std::fmt::Debug for Db {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self, Error> {
-        Self::opened(path, WAIT, schema::MIGRATIONS)
+        Self::opened(path, WAIT, schema::STEPS)
     }
 
     pub fn in_memory() -> Result<Self, Error> {
         let place = "the database in memory".to_owned();
         let database = Database::sqlite_in_memory().map_err(|source| Error::of(&place, WAIT, source))?;
-        Self::ready(Kept { database, place, wait: WAIT }, schema::MIGRATIONS)
+        Self::ready(Kept { database, place, wait: WAIT }, schema::STEPS)
     }
 
     pub fn with_database(database: Database) -> Result<Self, Error> {
-        Self::given(database, schema::MIGRATIONS)
+        Self::given(database, schema::STEPS)
     }
 
-    pub(crate) fn given(database: Database, migrations: &[&str]) -> Result<Self, Error> {
+    pub(crate) fn given(database: Database, steps: Steps<'_>) -> Result<Self, Error> {
         let place = match database.dialect() {
             Dialect::Sqlite => "the database",
             Dialect::Postgres => "the PostgreSQL database",
         };
-        Self::ready(Kept { database, place: place.to_owned(), wait: WAIT }, migrations)
+        Self::ready(Kept { database, place: place.to_owned(), wait: WAIT }, steps)
     }
 
-    pub(crate) fn opened(path: &Path, wait: Duration, migrations: &[&str]) -> Result<Self, Error> {
+    pub(crate) fn opened(path: &Path, wait: Duration, steps: Steps<'_>) -> Result<Self, Error> {
         let place = path.display().to_string();
         made_private(path).map_err(|source| Error::Io { place: place.clone(), source })?;
         let database = settled(wait, || Database::sqlite(path)).map_err(|source| Error::of(&place, wait, source))?;
@@ -70,24 +70,32 @@ impl Db {
         if let Some(Err(source)) = timed {
             return Err(Error::of(&place, wait, source.into()));
         }
-        Self::ready(Kept { database, place, wait }, migrations)
+        Self::ready(Kept { database, place, wait }, steps)
     }
 
-    fn ready(kept: Kept, migrations: &[&str]) -> Result<Self, Error> {
+    fn ready(kept: Kept, steps: Steps<'_>) -> Result<Self, Error> {
         let db = Self { kept: Arc::new(kept) };
-        db.migrated(migrations)?;
+        db.migrated(steps)?;
         Ok(db)
     }
 
-    fn migrated(&self, migrations: &[&str]) -> Result<(), Error> {
-        let known = i64::try_from(migrations.len()).unwrap_or(i64::MAX);
-        let count = format!("SELECT COUNT(*) FROM {VERSIONS}");
-        let found = match self.read(|conn| conn.one::<i64>(&count, &[])) {
-            Ok(found) if found.unwrap_or(0) >= known => found.unwrap_or(0),
-            _ => self.write(|conn| migrate(conn, migrations))?,
+    fn migrated(&self, steps: Steps<'_>) -> Result<(), Error> {
+        let known = steps.all.len();
+        let look = |conn: &mut dyn Conn| {
+            let found = database::steps::counted(conn, VERSIONS)?;
+            Ok((found, database::steps::least(conn, VERSIONS)?))
         };
-        if found > known {
-            return Err(Error::Newer { place: self.kept.place.clone(), found, known });
+        let settled = |(found, least): &(usize, Option<usize>)| *found > known || (*found == known && *least == Some(steps.readable_from));
+        let (found, least) = match self.read(look) {
+            Ok(seen) if settled(&seen) => seen,
+            _ => self.write(|conn| {
+                migrate(conn, steps)?;
+                look(conn)
+            })?,
+        };
+        if found > known && least.is_none_or(|least| least > known) {
+            let count = |steps: usize| i64::try_from(steps).unwrap_or(i64::MAX);
+            return Err(Error::Newer { place: self.kept.place.clone(), found: count(found), known: count(known) });
         }
         Ok(())
     }
@@ -141,21 +149,11 @@ impl Db {
     }
 }
 
-fn migrate(conn: &mut dyn Conn, migrations: &[&str]) -> database::Result<i64> {
+fn migrate(conn: &mut dyn Conn, steps: Steps<'_>) -> database::Result<()> {
     if conn.dialect() == Dialect::Postgres {
-        conn.batch(&format!("SELECT pg_advisory_xact_lock({MIGRATING})"))?;
+        conn.batch(&format!("SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0; SELECT pg_advisory_xact_lock({MIGRATING})"))?;
     }
-    conn.batch(&format!("CREATE TABLE IF NOT EXISTS {VERSIONS} (version BIGINT NOT NULL)"))?;
-    let found = conn.one::<i64>(&format!("SELECT COUNT(*) FROM {VERSIONS}"), &[])?.unwrap_or(0);
-    let done = usize::try_from(found).unwrap_or(usize::MAX);
-    for (step, migration) in migrations.iter().enumerate().skip(done) {
-        match conn.dialect() {
-            Dialect::Sqlite => conn.batch(migration)?,
-            Dialect::Postgres => conn.batch(&database::schema_for_postgres(migration))?,
-        }
-        conn.execute(&format!("INSERT INTO {VERSIONS} (version) VALUES (?1)"), args![step + 1])?;
-    }
-    Ok(found)
+    database::steps::run(conn, VERSIONS, steps).map(drop)
 }
 
 pub(crate) fn alone(conn: &mut dyn Conn, table: &str) -> database::Result<()> {

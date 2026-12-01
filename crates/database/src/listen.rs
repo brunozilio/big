@@ -1,10 +1,9 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::ThreadId;
+use std::time::{Duration, Instant};
 
-use postgres::fallible_iterator::FallibleIterator;
-
-use crate::postgres_db::Reach;
+use crate::wire::{Note, Reach, Wire};
 use crate::{Conn, Dialect, Error, Result, args};
 
 const TICK: Duration = Duration::from_millis(500);
@@ -17,17 +16,57 @@ pub enum Heard {
     Again,
 }
 
+pub type Hear = Arc<dyn Fn(Heard) + Send + Sync>;
+
+#[derive(Clone)]
+struct Ear {
+    id: u64,
+    channel: String,
+    open: Arc<Mutex<bool>>,
+    hear: Hear,
+}
+
+impl Ear {
+    fn told(&self, heard: Heard) {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if *open {
+            (self.hear)(heard);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Kept {
+    next: u64,
+    ears: Vec<Ear>,
+    thread: Option<ThreadId>,
+    connected: bool,
+}
+
+#[derive(Default)]
+pub struct Ears(Mutex<Kept>);
+
+impl std::fmt::Debug for Ears {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ears").field("ears", &self.kept().ears.len()).finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug)]
 pub struct Listener {
-    stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    ears: Arc<Ears>,
+    id: u64,
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take().filter(|thread| thread.thread().id() != std::thread::current().id()) {
-            let _ = thread.join();
+        let (gone, thread) = {
+            let mut kept = self.ears.kept();
+            let at = kept.ears.iter().position(|ear| ear.id == self.id);
+            (at.map(|at| kept.ears.remove(at)), kept.thread)
+        };
+        if let Some(ear) = gone.filter(|_| thread != Some(std::thread::current().id())) {
+            *ear.open.lock().unwrap_or_else(PoisonError::into_inner) = false;
         }
     }
 }
@@ -48,46 +87,121 @@ pub fn tell(conn: &mut dyn Conn, channel: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn heard(reach: &Reach, channel: &str, stop: &AtomicBool, hear: &(dyn Fn(Heard) + Send + Sync)) -> Result<()> {
-    let mut client = reach.open()?;
-    let row = client.query_one("SELECT quote_ident(current_schema() || '_' || $1)", &[&channel])?;
-    let name: String = row.try_get(0)?;
-    client.batch_execute(&format!("LISTEN {name}"))?;
-    hear(Heard::Again);
-    while !stop.load(Ordering::SeqCst) {
-        let mut told = Vec::new();
-        {
-            let mut waiting = client.notifications();
-            let mut notes = waiting.timeout_iter(TICK);
-            if let Some(note) = notes.next()? {
-                told.push(note.payload().to_owned());
-            }
-        }
-        {
-            let mut waiting = client.notifications();
-            let mut notes = waiting.iter();
-            while let Some(note) = notes.next()? {
-                told.push(note.payload().to_owned());
-            }
-        }
-        told.into_iter().for_each(|text| hear(Heard::Told(text)));
-        if client.is_closed() {
-            return Err(Error::Setup("the listening connection closed".to_owned()));
-        }
-    }
-    Ok(())
+struct Hearing {
+    wire: Wire,
+    heard: Instant,
+    ping: Duration,
+    named: BTreeMap<String, String>,
+    started: Vec<u64>,
 }
 
-pub fn listen(reach: Reach, channel: &str, hear: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listener> {
-    let channel = plain(channel)?.to_owned();
-    let stop = Arc::new(AtomicBool::new(false));
-    let stopping = Arc::clone(&stop);
-    let thread = std::thread::spawn(move || {
-        while !stopping.load(Ordering::SeqCst) {
-            if heard(&reach, &channel, &stopping, hear.as_ref()).is_err() && !stopping.load(Ordering::SeqCst) {
+impl Hearing {
+    fn begin(&mut self, ears: &[Ear]) -> Result<()> {
+        for ear in ears {
+            if !self.named.values().any(|channel| *channel == ear.channel) {
+                let rows = self.wire.query(
+                    "SELECT current_schema() || '_' || $1, quote_ident(current_schema() || '_' || $1)",
+                    &[&ear.channel],
+                )?;
+                let row = rows.first().ok_or_else(|| Error::decode("a channel has no name"))?;
+                let (name, quoted): (String, String) = (row.try_get(0)?, row.try_get(1)?);
+                self.wire.batch(&format!("LISTEN {quoted}"))?;
+                self.named.insert(name, ear.channel.clone());
+            }
+            if !self.started.contains(&ear.id) {
+                self.started.push(ear.id);
+                ear.told(Heard::Again);
+            }
+        }
+        Ok(())
+    }
+
+    fn told(&mut self) -> Result<Vec<Note>> {
+        let told = self.wire.notes(TICK)?;
+        if !told.is_empty() {
+            self.heard = Instant::now();
+        } else if self.heard.elapsed() >= self.ping {
+            if !self.wire.alive() {
+                return Err(Error::Setup("the listening connection does not answer".to_owned()));
+            }
+            self.heard = Instant::now();
+        }
+        Ok(told)
+    }
+}
+
+impl Ears {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn connections(&self) -> usize {
+        usize::from(self.kept().connected)
+    }
+
+    fn still(&self) -> Option<Vec<Ear>> {
+        let mut kept = self.kept();
+        if kept.ears.is_empty() {
+            kept.thread = None;
+            return None;
+        }
+        Some(kept.ears.clone())
+    }
+
+    fn heard(&self, reach: &Reach) -> Result<()> {
+        let (wire, ping) = (reach.open()?, reach.limits.ping);
+        let mut hearing = Hearing { wire, heard: Instant::now(), ping, named: BTreeMap::new(), started: Vec::new() };
+        self.kept().connected = true;
+        loop {
+            let ears = self.kept().ears.clone();
+            if ears.is_empty() {
+                return Ok(());
+            }
+            hearing.begin(&ears)?;
+            let told = hearing.told()?;
+            if !told.is_empty() {
+                let ears = self.kept().ears.clone();
+                for Note { channel: name, text } in told {
+                    let Some(channel) = hearing.named.get(&name) else { continue };
+                    for ear in ears.iter().filter(|ear| ear.channel == *channel && hearing.started.contains(&ear.id)) {
+                        ear.told(Heard::Told(text.clone()));
+                    }
+                }
+            }
+            if hearing.wire.is_closed() {
+                return Err(Error::Setup("the listening connection closed".to_owned()));
+            }
+        }
+    }
+
+    fn run(&self, reach: &Reach) {
+        while self.still().is_some() {
+            let heard = self.heard(reach);
+            self.kept().connected = false;
+            if heard.is_err() {
                 std::thread::sleep(AGAIN);
             }
         }
-    });
-    Ok(Listener { stop, thread: Some(thread) })
+    }
+}
+
+pub fn listen(ears: &Arc<Ears>, reach: Reach, channel: &str, hear: Hear) -> Result<Listener> {
+    let channel = plain(channel)?.to_owned();
+    let mut kept = ears.kept();
+    kept.next += 1;
+    let id = kept.next;
+    kept.ears.push(Ear { id, channel, open: Arc::new(Mutex::new(true)), hear });
+    if kept.thread.is_none() {
+        let running = Arc::clone(ears);
+        let started = std::thread::Builder::new().name("database-listener".into()).spawn(move || running.run(&reach));
+        match started {
+            Ok(thread) => kept.thread = Some(thread.thread().id()),
+            Err(error) => {
+                kept.ears.retain(|ear| ear.id != id);
+                return Err(Error::Setup(error.to_string()));
+            }
+        }
+    }
+    drop(kept);
+    Ok(Listener { ears: Arc::clone(ears), id })
 }

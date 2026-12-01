@@ -92,16 +92,24 @@ impl Client {
         Ok(Self { link: Link::over(Box::new(backend), woken), services, id })
     }
 
-    pub fn messaged(&self) -> Vec<domain::inbox::Notice> {
-        agent_engine::tools::clients::messaged(self.id)
-    }
-
-    pub fn put_back(&self, notices: Vec<domain::inbox::Notice>) {
-        notices.into_iter().for_each(|notice| agent_engine::tools::inbox::push(self.id, notice));
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     pub fn resting(&self) -> bool {
         agent_engine::tools::clients::resting(self.id)
+    }
+
+    pub fn answering(&self) -> usize {
+        self.services.answering()
+    }
+
+    pub fn spoken(&self) -> Option<&Arc<crate::Spoken>> {
+        self.services.spoken.as_ref()
+    }
+
+    pub fn keeps_secrets(&self) -> bool {
+        self.services.secrets.unkept().is_none()
     }
 
     pub fn link(&self) -> Link {

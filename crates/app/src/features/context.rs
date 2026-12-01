@@ -2,7 +2,13 @@ use crate::api::Unsolicited;
 
 use crate::services::LocalServices;
 
-pub type Finish = Box<dyn FnOnce(&domain::memory::scorecard::RunOutcome) -> Option<Unsolicited> + Send + Sync>;
+#[derive(Debug, Clone, Copy)]
+pub struct Ended<'a> {
+    pub outcome: &'a domain::memory::scorecard::RunOutcome,
+    pub session: Option<&'a domain::SessionId>,
+}
+
+pub type Finish = Box<dyn FnOnce(Ended<'_>) -> Option<Unsolicited> + Send + Sync>;
 
 pub struct Context<'a> {
     pub services: &'a LocalServices,

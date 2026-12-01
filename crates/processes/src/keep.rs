@@ -66,9 +66,13 @@ fn noted(folder: &Path, note: &Note) {
 
 fn leftovers(folder: &Path) {
     let Some((parent, name)) = folder.parent().zip(folder.file_name().and_then(|name| name_of(name.to_str()?))) else { return };
-    let staged = format!(".{name}.partial-");
+    let staged = [format!(".{name}.partial-"), format!(".{name}.replaced-")];
     let Ok(entries) = std::fs::read_dir(parent) else { return };
-    for entry in entries.flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with(&staged)) {
+    let left = |entry: &std::fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        staged.iter().any(|prefix| name.starts_with(prefix))
+    };
+    for entry in entries.flatten().filter(left) {
         let _ = std::fs::remove_dir_all(entry.path());
     }
 }

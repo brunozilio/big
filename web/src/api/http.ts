@@ -122,8 +122,11 @@ export function followLive(open: (url: string) => LiveSource, onEvent: (e: LiveE
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   let last = ''
+  let again = false
   const connect = () => {
-    source = open(at(last ? `${ROUTES.live}?after=${encodeURIComponent(last)}` : ROUTES.live))
+    const after = last || (again ? '0' : '')
+    source = open(at(after ? `${ROUTES.live}?after=${encodeURIComponent(after)}` : ROUTES.live))
+    again = true
     source.onopen = () => {
       delay = 500
       onState(true)
@@ -217,15 +220,15 @@ export function httpApi(fetcher: Fetcher = (input, init) => fetch(input, init), 
     discoverRepository: (directory) => call('POST', ROUTES.discoverRepository, { directory }),
     library: () => call('GET', ROUTES.library),
     libraryItem: (path) => call('GET', ROUTES.libraryItem(path)),
-    saveLibraryItem: (path, change) => call('PUT', ROUTES.libraryItem(null), { path, ...change }),
+    saveLibraryItem: (path, change, revision) => call('PUT', ROUTES.libraryItem(null), { path, ...change, revision: revision ?? null }),
     createLibraryItem: (section, name) => call('POST', ROUTES.libraryItem(null), { section, name }),
-    restoreLibraryItem: (path) => call('DELETE', ROUTES.libraryItem(path)),
+    restoreLibraryItem: (path, revision) => call('DELETE', ROUTES.libraryItem(path, revision)),
     createLibraryFile: (item, name) => call('POST', ROUTES.libraryItem(null), { item, name }),
     outlineLibrary: (path, source) => call('POST', ROUTES.libraryOutline, { path, source }),
     libraryTools: () => call('GET', ROUTES.libraryTools),
     libraryHints: (path, source) => call('POST', ROUTES.libraryHints, { path, source }),
     events: () => call('GET', ROUTES.events),
-    actLibrary: (path, action) => call('POST', ROUTES.libraryAct, { path, action }),
+    actLibrary: (path, action, revision) => call('POST', ROUTES.libraryAct, { path, action, revision: revision ?? null }),
     assistLibrary: (path, draft, messages, ask) => streamed(fetcher, ROUTES.libraryAssist, { path, ...draft, messages, model: ask?.model ?? null, effort: ask?.effort ?? null, attachments: ask?.attachments ?? [], sources: ask?.sources ?? [], items: ask?.items ?? [] }, ask?.onReply, ask?.signal),
     upload: async (file) => {
       const form = new FormData()

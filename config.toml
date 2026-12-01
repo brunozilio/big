@@ -40,6 +40,13 @@ disabled = ""
 [content]
 install = true
 reload_seconds = "2"
+shared_seconds = "30"
+package_most_mb = "1024"
+package_most_entries = "50000"
+package_download_most_mb = "512"
+package_lists_kept = "50"
+edits_kept = "20"
+session_days = "180"
 
 [commands]
 dirs = ""
@@ -53,6 +60,10 @@ open_browser = true
 idle_seconds = 120
 assets_dir = ""
 max_parallel_items = 4
+body_most_mb = "32"
+live_events = "1024"
+opened_minutes = "30"
+terminals_per_person = "32"
 
 [auth]
 mode = "local"
@@ -101,6 +112,16 @@ password_connector = ""
 password_field = "password"
 password_blocked = ""
 connections = "8"
+connect_seconds = "5"
+silent_seconds = "10"
+keepalive_seconds = "10"
+idle_check_seconds = "15"
+ping_seconds = "10"
+wait_seconds = "30"
+lock_seconds = "30"
+idle_transaction_seconds = "120"
+read_seconds = "120"
+write_seconds = "0"
 
 [storage]
 connector = ""
@@ -110,6 +131,32 @@ blocked = ""
 cache_days = "7"
 orphan_days = "30"
 loose_days = "30"
+
+[workspaces]
+save_seconds = "120"
+save_most_mb = "512"
+save_most_files = "50000"
+wait_seconds = "600"
+drain_seconds = "12"
+clone = "partial"
+remote_hosts = ""
+credential_hours = "24"
+clone_seconds = "1800"
+sweep_seconds = "600"
+idle_hours = "24"
+disk_most_gb = "0"
+keep_days = "30"
+orphan_hours = "24"
+leftover_hours = "24"
+temporary_days = "7"
+repositories_most = "64"
+git_seconds = "600"
+saves_at_once = "2"
+saves_at_once_stopping = "4"
+quiet_seconds = "10"
+quiet_stopping_seconds = "4"
+last_call_seconds = "7"
+soon_seconds = "8"
 
 [browser]
 call_seconds = "150"
@@ -202,7 +249,19 @@ stream_idle_seconds = "300"
 undeclared_window = "200000"
 parallel_agents = "4"
 mcp_defer_over = "20"
-session_messages = "40"
+memory_file_mb = "16"
+memory_folder_mb = "64"
+
+[messages]
+exchange = "40"
+wakes = "20"
+keep_days = "7"
+listed = "40"
+text_kb = "64"
+hold_seconds = "1800"
+wake_retry_seconds = "60"
+wake_tries = "8"
+answers_days = "90"
 
 [terminal]
 theme = "auto"
@@ -293,7 +352,18 @@ retention_days = ""
 
 [coordination]
 enabled = false
-name = "server"
+address = ""
 lease_seconds = 15
 renew_seconds = 3
 poll_seconds = 1
+drain_seconds = 12
+linger_seconds = 5
+forward_seconds = 900
+forward_silent_seconds = 60
+forward_most_mb = 64
+signature_seconds = 60
+connect_seconds = 3
+wait_most_seconds = 600
+place_linger_seconds = 60
+key_days = 0
+key_previous_minutes = 10

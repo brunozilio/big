@@ -9,11 +9,9 @@ use axum::routing::{any, delete, get, patch, post, put};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
-use crate::error::{ApiError, said};
+use crate::error::{ApiError, most_body, said};
 use crate::state::Ctx;
 use crate::{applications, attachments, branding, connections, folders, items, lease, models, sessions, usage};
-
-const MOST_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 fn groups() -> Router<Ctx> {
     Router::new()
@@ -64,7 +62,7 @@ fn work() -> Router<Ctx> {
 }
 
 fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes()).merge(crate::terminal::routes())
+    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes()).merge(crate::terminal::routes()).merge(crate::peers::routes())
         .route("/api/sessions/{id}", get(sessions::open))
         .route("/api/sessions/{id}/messages", post(sessions::send))
         .route("/api/sessions/{id}/respond", post(sessions::respond))
@@ -99,7 +97,7 @@ fn api() -> Router<Ctx> {
         .route("/api/applications", get(applications::list).post(applications::create))
         .route("/api/applications/{id}", put(applications::update).delete(applications::remove))
         .route(&lease::route(), get(lease::callback))
-        .route(&crate::workspaces::route(), get(crate::workspaces::credentials))
+        .route(crate::workspaces::CREDENTIALS_PATH, get(crate::workspaces::credentials))
         .route("/api/fs/dirs", get(folders::dirs))
         .route("/api/attachments", post(attachments::upload))
         .route("/api/attachments/{id}", get(attachments::download))
@@ -166,11 +164,16 @@ async fn live(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let after = query.get("after").map(String::as_str);
+    let opened = std::sync::Arc::clone(&ctx);
     if !crate::scope::shared_mode() {
-        return ctx.live.response(after);
+        let told = ctx.live.response(after);
+        tokio::task::spawn_blocking(move || crate::news::catch_up(&opened, domain::principal::LOCAL_USER));
+        return ctx.drain.ending(told);
     }
-    let told = ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after);
-    crate::auth::session::lasting(&ctx, &headers, told)
+    let told = ctx.live.response_for(person.owner(), crate::scope::live_filter(&ctx, &person), after);
+    let viewer = person.owner().to_owned();
+    tokio::task::spawn_blocking(move || crate::news::catch_up(&opened, &viewer));
+    ctx.drain.ending(crate::auth::session::lasting(&ctx, &headers, told))
 }
 
 fn chosen_folder() -> Option<PathBuf> {
@@ -209,9 +212,13 @@ pub fn router(ctx: Ctx) -> Router {
         }
         None => api.fallback(|| async { (StatusCode::SERVICE_UNAVAILABLE, Html(page::MISSING)).into_response() }),
     };
-    app.layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::auth::gate))
+    app.merge(crate::ready::routes())
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::drain::refused))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::peers::routed))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::auth::gate))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::peers::received))
         .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::error::localized))
-        .layer(DefaultBodyLimit::max(MOST_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(most_body()))
         .layer(CompressionLayer::new())
         .layer(axum::middleware::from_fn(crate::access::logged))
         .with_state(ctx)

@@ -11,6 +11,7 @@ pub enum Failure {
     Missing,
     ReadOnly,
     Exists,
+    Overtaken,
     Invalid(String),
     Failed(String),
 }
@@ -20,6 +21,18 @@ pub struct Change {
     pub source: Option<String>,
     pub values: Value,
     pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Author {
+    pub name: String,
+    pub seen: Option<i64>,
+}
+
+impl Author {
+    fn started(&self, path: &str) -> Author {
+        Author { name: self.name.clone(), seen: self.seen.or_else(|| super::revision(path)) }
+    }
 }
 
 struct Section {
@@ -207,7 +220,7 @@ fn opened(library: &Library, item: &Item, path: &str, language: &str) -> Result<
         "origin": super::origin(path).name(), "source": source, "files": item.files,
         "mode": shape["mode"], "language": shape["language"], "fields": shape["fields"], "body": shape["body"],
         "assist": shape["assist"], "outline": shape["outline"], "triggers": shape["triggers"], "actions": shape["actions"],
-        "editable": super::editing_root().is_some(),
+        "editable": super::editing_root().is_some(), "revision": super::revision(path),
     }))
 }
 
@@ -234,14 +247,22 @@ fn checked(section: &Section, main: bool, path: &str, source: &str) -> Result<()
     Ok(())
 }
 
-fn written(path: &str, source: &str) -> Result<(), Failure> {
+fn changed(edits: &[super::Edit], by: &Author) -> Result<(), Failure> {
     if super::editing_root().is_none() {
         return Err(Failure::ReadOnly);
     }
-    super::write(path, source).map_err(|error| Failure::Failed(error.to_string()))
+    super::change(edits, &by.name).map_err(|refused| match refused {
+        super::Refused::Overtaken => Failure::Overtaken,
+        super::Refused::Failed(why) => Failure::Failed(why),
+    })
 }
 
-pub fn save(path: &str, change: &Change, language: &str) -> Result<Value, Failure> {
+fn added(path: &str, source: &str, by: &Author) -> Result<(), Failure> {
+    changed(&[super::Edit::of(path, Some(source)).seen(super::revision(path))], by)
+}
+
+pub fn save(path: &str, change: &Change, by: &Author, language: &str) -> Result<Value, Failure> {
+    let by = by.started(path);
     let library = library(language)?;
     let item = owner(&library, path)?;
     let section = &library.sections[item.section];
@@ -259,28 +280,28 @@ pub fn save(path: &str, change: &Change, language: &str) -> Result<Value, Failur
             (word(&answer["source"]), word(&answer["path"]))
         }
     };
-    kept(&library, item, (path, &moved), (&current, &source), language)
+    kept((&library, item, &by), (path, &moved), (&current, &source), language)
 }
 
 fn kept(
-    library: &Library,
-    item: &Item,
+    (library, item, by): (&Library, &Item, &Author),
     (path, moved): (&str, &str),
     (current, source): (&str, &str),
     language: &str,
 ) -> Result<Value, Failure> {
     let section = &library.sections[item.section];
     if !moved.is_empty() && moved != path {
-        return moved_to(section, (path, moved), source, language);
+        return moved_to((section, by), (path, moved), source, language);
     }
     checked(section, item.path == path, path, source)?;
     if source != current {
-        written(path, source)?;
+        changed(&[super::Edit::of(path, Some(source)).seen(by.seen)], by)?;
     }
     opened(library, item, path, language)
 }
 
-pub fn act(path: &str, action: &str, language: &str) -> Result<Value, Failure> {
+pub fn act(path: &str, action: &str, by: &Author, language: &str) -> Result<Value, Failure> {
+    let by = by.started(path);
     let library = library(language)?;
     let item = owner(&library, path)?;
     let current = super::editable(path).ok_or(Failure::Missing)?;
@@ -291,10 +312,15 @@ pub fn act(path: &str, action: &str, language: &str) -> Result<Value, Failure> {
         return Err(Failure::Invalid(error.to_owned()));
     }
     let source = answer["source"].as_str().unwrap_or(&current).to_owned();
-    kept(&library, item, (path, &word(&answer["path"])), (&current, &source), language)
+    kept((&library, item, &by), (path, &word(&answer["path"])), (&current, &source), language)
 }
 
-fn moved_to(section: &Section, (from, to): (&str, &str), source: &str, language: &str) -> Result<Value, Failure> {
+fn moved_to(
+    (section, by): (&Section, &Author),
+    (from, to): (&str, &str),
+    source: &str,
+    language: &str,
+) -> Result<Value, Failure> {
     if !to.starts_with(section.folder.as_str()) || super::override_path(std::path::Path::new(""), to).is_none() {
         return Err(Failure::Invalid(to.to_owned()));
     }
@@ -302,8 +328,8 @@ fn moved_to(section: &Section, (from, to): (&str, &str), source: &str, language:
         return Err(Failure::Exists);
     }
     checked(section, true, to, source)?;
-    written(to, source)?;
-    super::restore(from).map_err(|error| Failure::Failed(error.to_string()))?;
+    let there = super::Edit::of(to, Some(source)).seen(super::revision(to));
+    changed(&[there, super::Edit::of(from, None).seen(by.seen)], by)?;
     open(to, language)
 }
 
@@ -374,7 +400,13 @@ pub fn assisted(path: &str, talk: &Talk, answer: &str, language: &str) -> Result
     ask("assisted", &asking)
 }
 
-pub fn create(section: &str, name: &str, template: Option<&str>, language: &str) -> Result<Value, Failure> {
+pub fn create(
+    section: &str,
+    name: &str,
+    template: Option<&str>,
+    by: &Author,
+    language: &str,
+) -> Result<Value, Failure> {
     let before = library(language)?;
     let folder = &before.sections.iter().find(|found| found.key == section).ok_or(Failure::Missing)?.folder;
     let asked = json!({ "section": section, "name": name, "template": template, "language": language });
@@ -386,11 +418,11 @@ pub fn create(section: &str, name: &str, template: Option<&str>, language: &str)
     if super::editable(&path).is_some() {
         return Err(Failure::Exists);
     }
-    written(&path, &word(&made["source"]))?;
+    added(&path, &word(&made["source"]), by)?;
     open(&path, language)
 }
 
-pub fn create_file(item: &str, name: &str, language: &str) -> Result<Value, Failure> {
+pub fn create_file(item: &str, name: &str, by: &Author, language: &str) -> Result<Value, Failure> {
     let library = library(language)?;
     let owner = library.items.iter().find(|found| found.path == item).ok_or(Failure::Missing)?;
     let folder = std::path::Path::new(item).parent().and_then(|parent| parent.to_str()).unwrap_or_default();
@@ -406,17 +438,14 @@ pub fn create_file(item: &str, name: &str, language: &str) -> Result<Value, Fail
     if super::editable(&path).is_some() {
         return Err(Failure::Exists);
     }
-    written(&path, "")?;
+    added(&path, "", by)?;
     open(&path, language)
 }
 
-pub fn restore(path: &str, language: &str) -> Result<(), Failure> {
+pub fn restore(path: &str, by: &Author, language: &str) -> Result<(), Failure> {
     let library = library(language)?;
     owner(&library, path)?;
-    if super::editing_root().is_none() {
-        return Err(Failure::ReadOnly);
-    }
-    super::restore(path).map_err(|error| Failure::Failed(error.to_string()))
+    changed(&[super::Edit::of(path, None).seen(by.seen)], by)
 }
 
 #[cfg(test)]

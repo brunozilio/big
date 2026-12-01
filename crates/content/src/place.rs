@@ -34,6 +34,8 @@ const MANIFEST: &str = "package.json";
 
 const SKIPPED: &str = "node_modules";
 
+const SKILLS: &str = "skills";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layer {
     pub name: String,
@@ -129,11 +131,36 @@ pub fn base_layers() -> &'static [Layer] {
     held_links().map_or(&[], |links| links.base.as_slice())
 }
 
+const PEOPLES: [&str; 3] = ["workspaces", "worktrees", "scratch"];
+
+fn own_folder(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir())
+        && std::fs::symlink_metadata(folder.join(".git")).is_err()
+}
+
+fn linked_by_the_product(folder: &Path, entry: &std::fs::DirEntry) -> bool {
+    let peoples = |target: &Path| {
+        let data = folder.parent().and_then(|data| data.canonicalize().ok());
+        data.is_some_and(|data| PEOPLES.iter().any(|name| target.starts_with(data.join(name))))
+    };
+    let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+    let from_people = || brand::tenants::several() && entry.path().canonicalize().is_ok_and(|target| peoples(&target));
+    let allowed = link && !from_people();
+    if !allowed {
+        tracing::warn!(path = %entry.path().display(), "a folder that was not installed is not content");
+    }
+    allowed
+}
+
 pub fn linked_roots(folder: &Path) -> Vec<Layer> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    if !own_folder(folder) {
+        return Vec::new();
+    }
     let mut found: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .filter(|entry| linked_by_the_product(folder, entry))
         .filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), std::fs::canonicalize(entry.path()).ok()?)))
         .filter(|(_, root)| root.is_dir())
         .collect();
@@ -150,7 +177,7 @@ pub fn linked_roots(folder: &Path) -> Vec<Layer> {
         .collect()
 }
 
-fn linked(path: &str) -> Option<Vec<u8>> {
+pub(crate) fn linked(path: &str) -> Option<Vec<u8>> {
     linked_layers().iter().filter_map(|layer| layer.file(path)).find_map(|file| std::fs::read(file).ok())
 }
 
@@ -237,13 +264,18 @@ pub fn folder() -> Option<PathBuf> {
 
 pub fn skills() -> Option<PathBuf> {
     match mode() {
-        Mode::Live => Some(live_root().join("skills")),
+        Mode::Live => Some(live_root().join(SKILLS)),
         Mode::Installed => {
             super::install_once();
-            folder().map(|folder| folder.join("skills"))
+            folder().map(|folder| folder.join(SKILLS))
         }
         Mode::Embedded => super::install::extracted_skills(),
     }
+}
+
+pub fn skill_folders() -> Vec<PathBuf> {
+    let linked = linked_layers().iter().filter_map(|layer| layer.file(SKILLS)).filter(|folder| folder.is_dir());
+    skills().into_iter().chain(linked).collect()
 }
 
 pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {
@@ -295,6 +327,25 @@ mod tests {
         assert!(shipped(builtin).is_some(), "{builtin} is still shipped");
         assert!(is_linked("agents/linked-only.ts"));
         assert!(!is_linked(builtin), "{builtin} comes from the binary");
+    }
+
+    #[test]
+    fn a_folder_the_product_did_not_link_is_not_content() {
+        let base = tempfile::tempdir().expect("folder");
+        let links = base.path().join("links");
+        for folder in ["links/cloned/agents", "workspaces/ana/r1/agents", "repo/agents"] {
+            std::fs::create_dir_all(base.path().join(folder)).expect("dir");
+        }
+        std::os::unix::fs::symlink(base.path().join("repo"), links.join("repo")).expect("link");
+        std::os::unix::fs::symlink(base.path().join("workspaces/ana/r1"), links.join("theirs")).expect("link");
+        let names = |links: &Path| linked_roots(links).into_iter().map(|layer| layer.name).collect::<Vec<_>>();
+        assert_eq!(names(&links), ["repo", "theirs"], "a folder that is not a link was cloned there by someone");
+        brand::tenants::force(true);
+        assert_eq!(names(&links), ["repo"], "with several people, no one's own folder is content");
+        std::fs::create_dir(links.join(".git")).expect("cloned over");
+        assert!(names(&links).is_empty());
+        std::os::unix::fs::symlink(base.path().join("workspaces/ana"), base.path().join("other")).expect("link");
+        assert!(names(&base.path().join("other")).is_empty());
     }
 
     #[test]

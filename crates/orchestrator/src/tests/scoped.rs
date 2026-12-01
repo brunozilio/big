@@ -301,7 +301,7 @@ async fn a_repository_the_agent_adds_joins_the_scope_of_an_item_limited_to_one_r
     let id = kernel.create_item("settled", input).expect("item");
     let client = clients::fresh();
     let joined = crate::application::joining(&kernel.shared, &id);
-    crate::application::offer(client, &kernel.shared.store, "shop".into(), Some(joined));
+    crate::application::offer(client, (&kernel.shared.store, None), "shop".into(), Some(joined));
     let tools = hosted::tools(client);
     let tool = tools.iter().find(|tool| tool.spec().name == crate::application::ADD_REPOSITORY).expect("offered");
     let mut workspace = Workspace::new(&first);

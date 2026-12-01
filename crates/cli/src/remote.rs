@@ -2,9 +2,17 @@ use domain::workflow::ItemId;
 use domain::{AskId, Decision};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use server::{Answer, Told};
+use server::{Answer, OrchestratorEvent, Told};
 use crate::servers::Api;
 use tokio::sync::mpsc::UnboundedSender;
+
+const MOST_MISSED: u32 = 5;
+const AGAIN: std::time::Duration = std::time::Duration::from_secs(1);
+
+enum Heard {
+    All,
+    Cut { some: bool, why: String },
+}
 
 #[derive(Debug, Clone)]
 pub struct Remote {
@@ -43,18 +51,45 @@ impl Remote {
     }
 
     pub async fn follow(&self, id: &ItemId, sender: UnboundedSender<Told>) -> Result<(), String> {
-        let reply = self.api.stream(&format!("/api/cli/runs/{id}/events")).await?;
+        let mut missed = 0;
+        loop {
+            let cut = match self.heard(id, &sender).await {
+                Heard::All => return Ok(()),
+                Heard::Cut { some, why } => {
+                    missed = if some { 1 } else { missed + 1 };
+                    why
+                }
+            };
+            if missed > MOST_MISSED {
+                return Err(cut);
+            }
+            tracing::debug!(cut, missed, "the item's events are asked for again");
+            tokio::time::sleep(AGAIN * missed).await;
+        }
+    }
+
+    async fn heard(&self, id: &ItemId, sender: &UnboundedSender<Told>) -> Heard {
+        let mut some = false;
+        let reply = match self.api.stream(&format!("/api/cli/runs/{id}/events")).await {
+            Ok(reply) => reply,
+            Err(refused) => return Heard::Cut { some, why: refused.message },
+        };
         let mut body = reply.bytes_stream();
         let mut buffer = Vec::new();
         while let Some(chunk) = body.next().await {
-            buffer.extend_from_slice(&chunk.map_err(|error| error.to_string())?);
+            match chunk {
+                Ok(chunk) => buffer.extend_from_slice(&chunk),
+                Err(error) => return Heard::Cut { some, why: error.to_string() },
+            }
             for told in events_of(&mut buffer) {
-                if sender.send(told).is_err() {
-                    return Ok(());
+                some = true;
+                let last = matches!(told, Told::Kernel { event: OrchestratorEvent::ItemEnded { .. } });
+                if sender.send(told).is_err() || last {
+                    return Heard::All;
                 }
             }
         }
-        Ok(())
+        Heard::Cut { some, why: "the server stopped telling before the item ended".to_owned() }
     }
 
     pub async fn answer(&self, ask: &AskId, decision: &Decision) -> Result<(), String> {

@@ -21,6 +21,40 @@ fn the_schema_uses_postgres_types() {
     );
 }
 
+fn upgraded(db: &Database) {
+    let added = ["CREATE TABLE u (id TEXT PRIMARY KEY)", "ALTER TABLE u ADD COLUMN more TEXT"];
+    let (old, new) = (Steps::strict(&added[..1]), Steps { all: &added, readable_from: 1 });
+    assert!(new.declared_right());
+    assert_eq!(db.migrate_steps("upgrades", old).ok(), Some(0));
+    assert_eq!(db.migrate_steps("upgrades", new).ok(), Some(1));
+    assert_eq!(db.migrate_steps("upgrades", old).ok(), Some(2), "an older one starts again: what came only adds");
+    assert_eq!(db.migrate_steps("upgrades", new).ok(), Some(2));
+    assert!(db.migrate_steps("upgrades", Steps::strict(&[])).is_err(), "one that does not know the first step does not");
+    let broken = [added[0], added[1], "ALTER TABLE u DROP COLUMN more"];
+    let breaking = Steps { all: &broken, readable_from: 2 };
+    assert!(!breaking.declared_right());
+    assert_eq!(db.migrate_steps("upgrades", Steps::strict(&broken)).ok(), Some(2));
+    assert!(db.migrate_steps("upgrades", new).is_err(), "nor one from before a step that takes something away");
+}
+
+#[test]
+fn a_step_that_only_adds_leaves_an_older_server_able_to_start_and_another_does_not() {
+    upgraded(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+    for step in ["CREATE TABLE a (b TEXT); CREATE INDEX c ON a (b);", "ALTER TABLE a ADD COLUMN d TEXT NOT NULL DEFAULT ''"] {
+        assert!(steps::only_adds(step), "{step}");
+    }
+    for step in ["CREATE UNIQUE INDEX c ON a (b)", "ALTER TABLE a ADD COLUMN d TEXT NOT NULL", "UPDATE a SET b = 1", "ALTER TABLE a RENAME TO b", "DROP TABLE a"] {
+        assert!(!steps::only_adds(step), "{step}");
+    }
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn a_step_that_only_adds_leaves_an_older_server_able_to_start_on_postgres() {
+    let Some((_, db)) = on_schema("steps") else { return };
+    upgraded(&db);
+}
+
 fn exercised(db: &Database) {
     let steps = ["CREATE TABLE t (id TEXT PRIMARY KEY, n INTEGER NOT NULL, b BLOB, r REAL)"];
     assert_eq!(db.migrate("schema_steps", &steps).ok(), Some(0));
@@ -101,33 +135,6 @@ fn a_sqlite_database_is_copied_once_into_postgres_parents_first() {
     assert_eq!(n, Some(3));
 }
 
-fn handed_over(db: &Database) {
-    let old = Lease::new("leader", "old", 10);
-    let new = Lease::new("leader", "new", 10);
-    assert_eq!(old.take(db, 100).ok(), Some(Turn { held: true, wanted: false }));
-    assert_eq!(new.take(db, 101).ok(), Some(Turn { held: false, wanted: false }));
-    assert_eq!(old.take(db, 102).ok(), Some(Turn { held: true, wanted: true }));
-    assert!(old.release(db).is_ok());
-    assert_eq!(new.take(db, 103).ok(), Some(Turn { held: true, wanted: false }));
-    assert_eq!(old.take(db, 104).ok(), Some(Turn { held: false, wanted: false }));
-    assert_eq!(new.take(db, 105).ok(), Some(Turn { held: true, wanted: true }));
-    assert_eq!(old.take(db, 200).ok(), Some(Turn { held: true, wanted: false }));
-}
-
-#[test]
-fn the_turn_is_handed_over_when_asked_and_taken_when_it_lapses() {
-    handed_over(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
-}
-
-#[test]
-#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
-fn the_turn_is_handed_over_on_postgres_too() {
-    let Ok(url) = std::env::var("DATABASE_TEST_URL") else { return };
-    let db = Database::postgres(&Target { url, ca_file: String::new() }).unwrap_or_else(|error| panic!("{error}"));
-    db.write(|conn| conn.batch("DROP TABLE IF EXISTS leases")).unwrap_or_else(|error| panic!("{error}"));
-    handed_over(&db);
-}
-
 #[test]
 #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
 fn the_password_is_asked_on_every_new_connection() {
@@ -169,6 +176,34 @@ fn claimed(db: &Database) {
     assert_eq!(Claim::forget(db, "item/", 0).ok(), Some(1));
 }
 
+fn left_behind(db: &Database) {
+    let taken = |server: &str| Claim::take(db, "session:a", &format!("{server}.run"), 60_000).ok().flatten();
+    let first = taken("one").unwrap_or_else(|| panic!("free"));
+    let behind = || db.write(|conn| Claim::behind(conn, "session:a")).unwrap_or_else(|error| panic!("{error}"));
+    let holder = || db.write(|conn| Claim::holder_of(conn, "session:a")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(behind(), Behind::Unknown, "a holder that never said it serves keeps its claim");
+    assert!(Claim::serving(db, "one", 100).is_ok_and(|claim| claim.is_some()));
+    assert!(matches!(behind(), Behind::Serving(_)));
+    assert_eq!((taken("two"), holder()), (None, Some("one.run".to_owned())));
+    std::thread::sleep(std::time::Duration::from_millis(130));
+    assert_eq!(holder(), None, "nobody answers for a server that is gone");
+    assert_eq!(behind(), Behind::Freed);
+    assert_eq!(db.write(|conn| first.stands(conn)).ok(), Some(false));
+    assert_eq!(taken("two").map(|claim| claim.epoch), Some(2));
+}
+
+#[test]
+fn what_a_server_that_is_gone_held_is_free() {
+    left_behind(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn what_a_server_that_is_gone_held_is_free_on_postgres() {
+    let Some((_, db)) = on_schema("behind") else { return };
+    left_behind(&db);
+}
+
 fn counted(db: &Database) {
     let take = |name: &str, holder: &str| {
         Claim::take_among(db, ("work/", 2), name, holder, 60_000).unwrap_or_else(|error| panic!("{error}"))
@@ -205,7 +240,7 @@ fn a_claim_has_one_holder_and_a_new_epoch_for_each_one() {
     claimed(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
 }
 
-fn on_schema(name: &str) -> Option<(Target, Database)> {
+pub(super) fn on_schema(name: &str) -> Option<(Target, Database)> {
     let url = std::env::var("DATABASE_TEST_URL").ok()?;
     let admin = Database::postgres(&Target { url: url.clone(), ca_file: String::new() }).unwrap_or_else(|error| panic!("{error}"));
     let schema = format!("db_{name}_{}", std::process::id());
@@ -296,4 +331,36 @@ fn a_slow_read_does_not_hold_the_others_and_an_error_leaves_the_connection_usabl
         assert!(db.write(|conn| conn.batch("SELECT nothing FROM nowhere")).is_err());
     }
     assert_eq!(db.read(|conn| conn.one::<i64>("SELECT 1::BIGINT", &[])).ok().flatten(), Some(1));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn every_channel_of_a_server_is_heard_on_one_connection_and_a_dropped_one_is_silent() {
+    let Some((target, first)) = on_schema("ears") else { return };
+    let second = Database::postgres(&target).unwrap_or_else(|error| panic!("{error}")).hearing_with(&first);
+    let wait = std::time::Duration::from_secs(10);
+    let listen = |db: &Database, channel: &str| {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let hear: std::sync::Arc<dyn Fn(Heard) + Send + Sync> = std::sync::Arc::new(move |heard| {
+            let _ = sender.send(heard);
+        });
+        let listener = db.listen(channel, hear).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(receiver.recv_timeout(wait).ok(), Some(Heard::Again));
+        (listener, receiver)
+    };
+    let (_items, items) = listen(&first, "items");
+    let (state, states) = listen(&second, "state");
+    let (_more, more) = listen(&second, "items");
+    assert_eq!((first.listening(), second.listening()), (1, 1));
+    let named = "SELECT COUNT(*) FROM pg_stat_activity WHERE query LIKE 'LISTEN db_ears_%'";
+    assert_eq!(first.read(|conn| conn.one::<i64>(named, &[])).ok().flatten(), Some(1));
+    first.write(|conn| tell(conn, "state", "s")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(states.recv_timeout(wait).ok(), Some(Heard::Told("s".into())));
+    drop(state);
+    first.write(|conn| tell(conn, "state", "late")).unwrap_or_else(|error| panic!("{error}"));
+    first.write(|conn| tell(conn, "items", "i")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(items.recv_timeout(wait).ok(), Some(Heard::Told("i".into())));
+    assert_eq!(more.recv_timeout(wait).ok(), Some(Heard::Told("i".into())));
+    assert!(states.try_recv().is_err());
+    assert_eq!(first.connections(), CONNECTIONS);
 }

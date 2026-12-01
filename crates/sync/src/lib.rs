@@ -18,7 +18,7 @@ pub use book::Book;
 pub use config::SyncConfig;
 pub use desired::{Desired, Wait, desired_of, references_of};
 pub use error::Error;
-pub use health::{ConnectionState, Health};
+pub use health::{ConnectionState, Health, Shelf};
 pub use policy::{Call, DeclaredField, FieldPolicy, Local, ReconcilePolicy};
 pub use push::{Pushed, push};
 pub use runner::{PollReport, ReconcileReport, Synchronizer, TickReport};

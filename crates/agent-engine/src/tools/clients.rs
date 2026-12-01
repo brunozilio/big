@@ -13,7 +13,6 @@ pub fn fresh() -> u64 {
 }
 
 pub fn release(client: u64) {
-    super::peers::forget(client);
     super::builtin::shell::shells::kill_client(client);
     super::builtin::shell::savings::forget(client);
     super::builtin::schedules::forget_client(client);
@@ -52,20 +51,6 @@ pub fn waiting(client: u64, now: i64) -> Waiting {
         None if crate::team::lead_inbox::teammates_working(client) => Waiting::Later(now + 1),
         None => Waiting::Idle,
     }
-}
-
-pub fn settled(client: u64, now: i64) -> Waiting {
-    match waiting(client, now) {
-        Waiting::Idle => {
-            super::peers::leave(client);
-            waiting(client, now)
-        }
-        other => other,
-    }
-}
-
-pub fn messaged(client: u64) -> Vec<domain::inbox::Notice> {
-    super::inbox::take_where(client, domain::inbox::Notice::from_session)
 }
 
 pub fn resting(client: u64) -> bool {
@@ -137,25 +122,12 @@ mod tests {
     }
 
     #[test]
-    fn a_message_that_arrives_as_the_session_ends_is_still_read_and_later_ones_are_refused() {
-        use crate::tools::peers;
-        let (me, other) = (fresh(), fresh());
-        let circle = ["owner-e".to_owned()];
-        let joining = peers::Joining { cwd: std::path::Path::new("/work/x"), owner: Some("owner-e"), circle: &circle };
-        let (mine, _) = (peers::register(me, &joining), peers::register(other, &joining));
-        peers::send(other, &mine, "one more").expect("sent");
-        let Waiting::Due(text) = settled(me, 0) else { panic!("the message is due") };
-        assert!(text.contains("one more"), "{text}");
-        assert_eq!(settled(me, 0), Waiting::Idle);
-        assert!(peers::send(other, &mine, "late").is_err(), "the sender is told it left");
-        peers::register(me, &joining);
-        assert!(resting(me));
-        peers::send(other, &mine, "back?").expect("sent");
-        crate::tools::inbox::push(me, Notice::new("monitor bash_1", "ready"));
-        assert!(!resting(me));
-        assert_eq!(messaged(me).iter().map(|notice| notice.text.as_str()).collect::<Vec<_>>(), ["back?"]);
-        assert!(messaged(me).is_empty());
-        release(me);
-        release(other);
+    fn a_client_with_something_still_to_hear_is_not_resting() {
+        let client = fresh();
+        assert!(resting(client));
+        crate::tools::inbox::push(client, Notice::new("monitor bash_1", "ready"));
+        assert!(!resting(client));
+        release(client);
+        assert!(resting(client));
     }
 }

@@ -301,6 +301,7 @@ impl Hub {
             browser: browser::Hub::new(),
             screens: screens::Screens::new(),
             objects,
+            peers: server::Peers::alone(),
         };
         let (router, _) = server::app(backend, &[], 7998);
         Server { handle, router, store }

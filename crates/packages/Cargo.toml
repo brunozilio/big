@@ -1,0 +1,26 @@
+[package]
+name = "packages"
+description = "What every server of a deployment runs: the installed packages, the edits of the content and the workflow code each item started with."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+brand.workspace = true
+content.workspace = true
+database.workspace = true
+objects.workspace = true
+platform.workspace = true
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar = { version = "0.4", default-features = false }
+tempfile.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+objects = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

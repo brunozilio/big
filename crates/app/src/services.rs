@@ -92,6 +92,8 @@ pub struct LocalServices {
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
     pub desk: Option<domain::workflow::desk::HostDesk>,
+    pub mail: Option<domain::mail::HostMail>,
+    pub spoken: Option<Arc<crate::Spoken>>,
     pub(crate) shared: Option<crate::shared::Shared>,
     pub(crate) readers: crate::features::history::ReadBy,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
@@ -125,18 +127,28 @@ impl LocalServices {
         crate::shared::import::anything_kept(&self.root, self.home().as_deref())
     }
 
+    pub fn with_secrets_key(mut self, key: [u8; 32]) -> Result<Self, String> {
+        if let Some(shared) = &self.shared {
+            let kept = crate::secrets::rows_with(shared, key)?;
+            self.providers = self.providers.with_secrets(Arc::clone(&kept));
+            self.mcp_auth = self.mcp_auth.with_secrets(Arc::clone(&kept));
+            self.secrets = kept;
+        }
+        Ok(self)
+    }
+
+    pub fn server(&self) -> Option<&str> {
+        self.shared.as_ref().map(|shared| shared.claims.server())
+    }
+
+    pub fn answering(&self) -> usize {
+        self.shared.as_ref().map_or(0, |shared| shared.claims.count(crate::shared::SESSION))
+    }
+
     #[cfg(test)]
     pub(crate) fn on_database(root: DataRoot, database: database::Database, secrets: crate::secrets::Key) -> Self {
-        let mut services = Self::detected(root, Some(database), None);
-        if let Some(shared) = &services.shared {
-            let kept = crate::secrets::RowSecretStore::open(shared, secrets, None).expect("secrets");
-            let kept: Arc<dyn crate::SecretStore> = Arc::new(kept);
-            services.providers = services.providers.with_secrets(Arc::clone(&kept));
-            services.mcp_auth = services.mcp_auth.with_secrets(Arc::clone(&kept));
-            services.secrets = kept;
-        }
-        services.homes = Arc::new(crate::OwnerHome::none());
-        services
+        let services = Self::detected(root, Some(database), None).with_secrets_key(secrets);
+        Self { homes: Arc::new(crate::OwnerHome::none()), ..services.expect("secrets") }
     }
 
     pub fn import_local(&self, owner_of: &crate::shared::import::OwnerOf<'_>) -> Result<(), String> {
@@ -201,7 +213,9 @@ impl LocalServices {
             browser_mcp: BrowserMcp::default(),
             ledger: None,
             desk: None,
+            mail: None,
             readers: stores.readers,
+            spoken: stores.spoken,
             shared: stores.shared,
         }
     }
@@ -231,6 +245,11 @@ impl LocalServices {
         self
     }
 
+    pub fn with_mail(mut self, mail: std::sync::Arc<dyn domain::mail::Mail>) -> Self {
+        self.mail = Some(domain::mail::HostMail(mail));
+        self
+    }
+
     pub fn with_connected_mcp(mut self, connected: ConnectedMcp) -> Self {
         self.connected_mcp = connected;
         self
@@ -254,6 +273,7 @@ impl LocalServices {
             providers: self.providers.with_store(stores.providers).with_secrets(Arc::clone(&stores.secrets)),
             mcp_auth: self.mcp_auth.with_secrets(Arc::clone(&stores.secrets)),
             secrets: stores.secrets,
+            spoken: stores.spoken,
             ..self
         }
     }

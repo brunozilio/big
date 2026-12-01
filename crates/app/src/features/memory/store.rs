@@ -18,7 +18,19 @@ pub struct Revised {
     pub book: MemoryBook,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Learned {
+    pub edits: String,
+    pub reads: Vec<domain::label::Read>,
+    pub at: i64,
+}
+
+pub type Change<'a> = (String, Box<dyn FnMut(&mut MemoryBook) + Send + 'a>);
+
 pub trait MemoryStore: Send + Sync {
+    fn keep_learned(&self, session: &str, learned: &Learned) -> std::io::Result<()>;
+    fn learned(&self, session: &str) -> std::io::Result<Option<Learned>>;
+    fn update_learned(&self, session: &str, changes: &mut [Change<'_>]) -> std::io::Result<bool>;
     fn revision(&self, key: &str) -> u64;
     fn read(&self, key: &str) -> Revised;
     fn update(&self, key: &str, change: &mut (dyn FnMut(&mut MemoryBook) + Send)) -> std::io::Result<Revised>;
@@ -38,9 +50,29 @@ pub trait MemoryStore: Send + Sync {
 pub struct InMemoryStore {
     books: Mutex<HashMap<String, Revised>>,
     undo_points: Mutex<HashMap<String, MemoryBook>>,
+    learned: Mutex<HashMap<String, Learned>>,
 }
 
 impl MemoryStore for InMemoryStore {
+    fn keep_learned(&self, session: &str, learned: &Learned) -> std::io::Result<()> {
+        self.learned.locked().insert(session.to_owned(), learned.clone());
+        Ok(())
+    }
+
+    fn learned(&self, session: &str) -> std::io::Result<Option<Learned>> {
+        Ok(self.learned.locked().get(session).cloned())
+    }
+
+    fn update_learned(&self, session: &str, changes: &mut [Change<'_>]) -> std::io::Result<bool> {
+        if self.learned.locked().remove(session).is_none() {
+            return Ok(false);
+        }
+        for (key, change) in changes {
+            self.update(key, change.as_mut())?;
+        }
+        Ok(true)
+    }
+
     fn revision(&self, key: &str) -> u64 {
         self.books.locked().get(key).map_or(0, |kept| kept.revision)
     }

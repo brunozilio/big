@@ -10,6 +10,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::computer::Lent;
+use crate::error::ApiResult;
 
 const KEPT_EVENTS: usize = 20_000;
 const TICK: Duration = Duration::from_secs(1);
@@ -43,6 +44,7 @@ pub struct Line {
     commands: Mutex<Option<Sender<Envelope<ClientCommand>>>>,
     kept: Mutex<Kept>,
     told: watch::Sender<u64>,
+    stays: Mutex<Vec<(PathBuf, orchestrator::places::Stay)>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Line {
                 alone_since: Instant::now(),
             }),
             told: watch::channel(0).0,
+            stays: Mutex::default(),
         });
         let pumped = Arc::clone(&line);
         std::thread::Builder::new().name("terminal-line".into()).spawn(move || {
@@ -104,6 +107,7 @@ impl Line {
                 tracing::error!("a terminal's connection broke");
             }
             pumped.close();
+            pumped.leave();
             ended();
         })?;
         Ok(line)
@@ -111,6 +115,32 @@ impl Line {
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn stay(
+        &self,
+        folder: &std::path::Path,
+        staying: impl FnOnce() -> ApiResult<Option<orchestrator::places::Stay>>,
+    ) -> ApiResult<()> {
+        let mut stays = self.stays.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.closed() && stays.iter().all(|(known, _)| known != folder)
+            && let Some(stay) = staying()?
+        {
+            stays.push((folder.to_path_buf(), stay));
+        }
+        Ok(())
+    }
+
+    pub fn moved(&self, data: &std::path::Path) -> Option<String> {
+        let stays = self.stays.lock().unwrap_or_else(PoisonError::into_inner);
+        let told: Vec<String> = stays.iter().filter_map(|(_, stay)| stay.told(data)).collect();
+        (!told.is_empty()).then(|| told.join("\n\n"))
+    }
+
+    fn leave(&self) {
+        let stays = std::mem::take(&mut *self.stays.lock().unwrap_or_else(PoisonError::into_inner));
+        stays.iter().for_each(|(_, stay)| stay.heard());
+        drop(stays);
     }
 
     pub fn send(&self, command: Envelope<ClientCommand>) -> bool {
@@ -302,6 +332,15 @@ impl Lines {
 
     pub fn forget(&self, id: &str) {
         self.locked().remove(id);
+    }
+
+    pub fn working(&self) -> usize {
+        self.locked().values().filter(|line| !line.kept().running.is_empty()).count()
+    }
+
+    pub fn close_all(&self) {
+        let open: Vec<Arc<Line>> = self.locked().values().cloned().collect();
+        open.iter().for_each(|line| line.close());
     }
 
     pub fn is_empty(&self) -> bool {

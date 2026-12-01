@@ -48,12 +48,26 @@ fn waiting(shared: &Shared, id: &str) -> ApiResult<Option<Target>> {
     Ok(run.map(|run| Target::Wait { item: item.clone(), step: step.to_owned(), assign: run.assign.clone() }))
 }
 
+fn known_ask(shared: &Shared, id: &str) -> Option<PendingAsk> {
+    shared.backend.orchestrator.asks().into_iter().find(|pending| pending.ask.id.0 == id)
+}
+
+pub fn pending_ask(shared: &Shared, id: &str) -> Option<PendingAsk> {
+    known_ask(shared, id).or_else(|| {
+        if let Err(error) = shared.backend.orchestrator.look_for_asks() {
+            tracing::warn!(%error, "the open requests could not be read again");
+        }
+        known_ask(shared, id)
+    })
+}
+
 pub fn target(shared: &Shared, id: &str) -> ApiResult<Target> {
-    let asks = shared.backend.orchestrator.asks();
-    if let Some(pending) = asks.into_iter().find(|pending| pending.ask.id.0 == id) {
-        return Ok(Target::Ask(Box::new(pending)));
+    let ask = |pending| Target::Ask(Box::new(pending));
+    if let Some(pending) = known_ask(shared, id) {
+        return Ok(ask(pending));
     }
-    waiting(shared, id)?.ok_or_else(gone)
+    let waited = waiting(shared, id)?;
+    waited.or_else(|| pending_ask(shared, id).map(ask)).ok_or_else(gone)
 }
 
 impl Target {

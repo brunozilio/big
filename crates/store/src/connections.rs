@@ -59,7 +59,11 @@ impl Store {
     }
 
     pub fn delete_connection(&self, id: &str) -> Result<bool> {
-        Ok(self.write(|conn| Ok(conn.execute("DELETE FROM connections WHERE id = ?1", args![id])?))? > 0)
+        let gone = self.write(|conn| {
+            conn.execute("DELETE FROM git_lends WHERE connection = ?1", args![id])?;
+            Ok(conn.execute("DELETE FROM connections WHERE id = ?1", args![id])?)
+        })?;
+        Ok(gone > 0)
     }
 }
 

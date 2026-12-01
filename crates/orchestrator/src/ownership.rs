@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use domain::workflow::{ItemId, WorkItem};
@@ -13,7 +13,7 @@ use crate::error::Result;
 use crate::events::{OrchestratorEvent, Wake};
 use crate::shared::Shared;
 
-const ITEM: &str = "item/";
+pub const ITEM: &str = "item/";
 const WORK: &str = "work/";
 const FORGOTTEN: Duration = Duration::from_secs(86_400);
 const FORGET_EVERY: u64 = 600;
@@ -37,6 +37,7 @@ pub struct Ownership {
     owned: Mutex<HashMap<ItemId, Owned>>,
     known: Mutex<HashMap<ItemId, u64>>,
     newest: AtomicI64,
+    closed: AtomicBool,
     listener: OnceLock<Listener>,
 }
 
@@ -53,6 +54,14 @@ impl Ownership {
 
     fn known(&self) -> MutexGuard<'_, HashMap<ItemId, u64>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn know(&self, item: &ItemId, version: u64) {
@@ -295,7 +304,7 @@ fn scanned(shared: &Arc<Shared>) -> Result<()> {
 
 fn adopt(shared: &Arc<Shared>, active: impl Iterator<Item = ItemId>) -> Result<()> {
     let idle: Vec<ItemId> = active.filter(|item| !shared.running(item)).collect();
-    if idle.is_empty() {
+    if idle.is_empty() || shared.ownership.closed() {
         return Ok(());
     }
     let live = shared.store.live_claims(ITEM)?;

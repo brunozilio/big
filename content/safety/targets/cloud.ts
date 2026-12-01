@@ -14,6 +14,20 @@ export const hard = {
     ],
   },
   sandbox_escape: {
-    hosts: ["metadata.google.internal", "100.100.100.200"],
+    hosts: [
+      "instance-data",
+      "instance-data.ec2.internal",
+      "fd00:ec2::254",
+      "fd00:ec2::23",
+      "metadata",
+      "metadata.google.internal",
+      "metadata.goog",
+      "fd20:ce::254",
+      "168.63.129.16",
+      "100.100.100.200",
+      "metadata.tencentyun.com",
+      "metadata.platformequinix.com",
+      "192.0.0.192",
+    ],
   },
 };

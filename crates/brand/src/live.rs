@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
+use std::time::Duration;
 
 use crate::pairs::values;
 
@@ -8,7 +10,7 @@ type Table = HashMap<&'static str, Slice>;
 type Listener = Box<dyn Fn() + Send + Sync>;
 
 const AT_ONCE: &[(&str, &[&str])] = &[
-    ("agent", &["mcp_defer_over", "parallel_agents", "session_messages", "undeclared_window"]),
+    ("agent", &["mcp_defer_over", "parallel_agents", "undeclared_window"]),
     ("attachments", &["limit_mb"]),
     (
         "auth",
@@ -33,6 +35,7 @@ const AT_ONCE: &[(&str, &[&str])] = &[
     ),
     ("directory", &["most_page", "page"]),
     ("log", &["filter", "terminal"]),
+    ("messages", &["exchange", "keep_days", "listed", "wakes"]),
     ("server", &["public_url"]),
     ("web", &["user_agent"]),
 ];
@@ -143,6 +146,18 @@ impl Setting {
     pub fn get(&self) -> &'static str {
         value(self.section, self.key).unwrap_or(self.built)
     }
+
+    pub fn number(&self, within: RangeInclusive<u64>, otherwise: u64) -> u64 {
+        self.get().trim().parse().ok().filter(|number| within.contains(number)).unwrap_or(otherwise)
+    }
+
+    pub fn count(&self, within: RangeInclusive<u64>, otherwise: u64) -> usize {
+        usize::try_from(self.number(within, otherwise)).unwrap_or(usize::MAX)
+    }
+
+    pub fn seconds(&self, within: RangeInclusive<u64>, otherwise: u64) -> Duration {
+        Duration::from_secs(self.number(within, otherwise))
+    }
 }
 
 impl std::ops::Deref for Setting {
@@ -180,6 +195,16 @@ mod tests {
                 assert!(declared, "{section}.{key}");
             }
         }
+    }
+
+    #[test]
+    fn a_number_that_is_not_one_or_is_out_of_its_bounds_is_the_usual_one() {
+        let of = |text: &'static str| Setting::new("nowhere", "none", text);
+        assert_eq!(of(" 12 ").number(1..=20, 5), 12);
+        for bad in ["", "x", "-3", "0", "21", "1.5", "99999999999999999999999"] {
+            assert_eq!(of(bad).number(1..=20, 5), 5, "{bad:?}");
+        }
+        assert_eq!((of("20").count(1..=20, 5), of("1").seconds(1..=20, 5)), (20, Duration::from_secs(1)));
     }
 
     #[test]

@@ -69,9 +69,7 @@ async fn open(ctx: Ctx, asker: String, session: String, opening: Opening) -> Res
     let within = super::of_item(talk.id.as_str());
     let made = crate::items::created_within(&ctx, &person, &asked(&talk, &opening), Some(&within)).await;
     let id = made.map_err(told)?;
-    if let Some(item) = crate::items::changed(&ctx, &id).map_err(told)? {
-        ctx.live.item(item);
-    }
+    crate::items::tell(&ctx, &id).map_err(told)?;
     super::told(&ctx, &person, &within).map_err(told)?;
     let workflow = ctx.backend.store.item(&id).map_err(|error| error.to_string())?.map(|item| item.workflow);
     Ok(Opened { id: id.as_str().to_owned(), title: opening.title, workflow: workflow.unwrap_or_default() })

@@ -35,6 +35,7 @@ mod turns;
 mod two;
 mod watch;
 mod watch_hooks;
+mod mail;
 mod worklog;
 mod write_boundary;
 

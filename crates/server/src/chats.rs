@@ -12,7 +12,6 @@ use crate::marks::now_ms;
 use crate::session_view::{self, Shown};
 
 const IDLE: Duration = Duration::from_secs(1800);
-const RETRY: Duration = Duration::from_secs(60);
 const NOTIFY_GAP: Duration = Duration::from_millis(300);
 
 pub type Notify = Arc<dyn Fn(&str) + Send + Sync>;
@@ -24,18 +23,7 @@ struct Going {
 
 struct Held {
     client: Client,
-    model: app::Model,
-    effort: Option<app::Effort>,
     used: Instant,
-    retry: Option<Instant>,
-}
-
-#[derive(Debug)]
-pub struct Woken {
-    pub session: String,
-    pub notices: Vec<domain::inbox::Notice>,
-    pub model: app::Model,
-    pub effort: Option<app::Effort>,
 }
 
 #[derive(Clone, Default)]
@@ -57,6 +45,7 @@ struct Resumed {
     owner: Option<String>,
     reach: Vec<String>,
     circle: Vec<String>,
+    told: Option<String>,
 }
 
 impl Resumed {
@@ -73,6 +62,7 @@ impl Resumed {
             owner: self.owner.clone(),
             reach: self.reach.clone(),
             circle: self.circle.clone(),
+            append_system: self.told.clone(),
             ..Headless::default()
         });
         session
@@ -85,6 +75,7 @@ struct Started<'a> {
     text: &'a str,
     from: Option<String>,
     shown: Shown,
+    stay: Option<orchestrator::places::Stay>,
 }
 
 impl std::fmt::Debug for Chats {
@@ -93,11 +84,13 @@ impl std::fmt::Debug for Chats {
     }
 }
 
-#[derive(Debug)]
+pub type Offer = Arc<dyn Fn(u64) + Send + Sync>;
+
 pub struct Message<'a> {
     pub session: &'a str,
     pub folder: PathBuf,
     pub text: &'a str,
+    pub marked: Option<&'a str>,
     pub model: app::Model,
     pub effort: Option<app::Effort>,
     pub agent: Option<domain::MainAgentSpec>,
@@ -109,6 +102,9 @@ pub struct Message<'a> {
     pub reach: Vec<String>,
     pub circle: Vec<String>,
     pub from: Option<String>,
+    pub stay: Option<orchestrator::places::Stay>,
+    pub told: Option<String>,
+    pub offer: Option<Offer>,
 }
 
 impl Chats {
@@ -124,40 +120,23 @@ impl Chats {
         self.all_held().get(session).map(|held| held.client.clone())
     }
 
+    pub fn forget(&self, session: &str) {
+        let held = self.all_held().remove(session);
+        drop(held);
+    }
+
     fn client_for(&self, base: &Client, message: &Message<'_>) -> ApiResult<Client> {
         let mut all = self.all_held();
         let client = match all.get(message.session) {
             Some(held) => held.client.clone(),
             None => base.sibling().map_err(ApiError::failed)?,
         };
-        let (model, effort) = (message.model.clone(), message.effort);
-        let held = Held { client: client.clone(), model, effort, used: Instant::now(), retry: None };
+        if let Some(offer) = &message.offer {
+            offer(client.id());
+        }
+        let held = Held { client: client.clone(), used: Instant::now() };
         all.insert(message.session.to_owned(), held);
         Ok(client)
-    }
-
-    pub fn woken(&self) -> Vec<Woken> {
-        let running: Vec<String> = self.locked().keys().cloned().collect();
-        let mut woken = Vec::new();
-        for (session, held) in self.all_held().iter() {
-            let later = held.retry.is_some_and(|at| at > Instant::now());
-            if later || running.contains(session) {
-                continue;
-            }
-            let notices = held.client.messaged();
-            if !notices.is_empty() {
-                let (model, effort) = (held.model.clone(), held.effort);
-                woken.push(Woken { session: session.clone(), notices, model, effort });
-            }
-        }
-        woken
-    }
-
-    pub fn not_woken(&self, woken: Woken) {
-        if let Some(held) = self.all_held().get_mut(&woken.session) {
-            held.client.put_back(woken.notices);
-            held.retry = Some(Instant::now() + RETRY);
-        }
     }
 
     pub fn release_idle(&self) {
@@ -173,8 +152,29 @@ impl Chats {
         drop(released);
     }
 
+    pub fn release_rested(&self) {
+        let running: Vec<String> = self.locked().keys().cloned().collect();
+        let mut all = self.all_held();
+        let rested: Vec<Held> =
+            all.extract_if(|session, _| !running.contains(session)).map(|(_, held)| held).collect();
+        drop(all);
+        drop(rested);
+    }
+
     pub fn running(&self, session: &str) -> bool {
         self.locked().contains_key(session)
+    }
+
+    pub fn count(&self) -> usize {
+        self.locked().len()
+    }
+
+    pub fn stop_all(&self) {
+        for (session, going) in self.locked().iter() {
+            if let Err(error) = going.control.cancel() {
+                tracing::warn!(%error, session, "a run could not be stopped");
+            }
+        }
     }
 
     pub fn view(&self, session: &str) -> Option<(Vec<Value>, &'static str, String, String)> {
@@ -203,6 +203,7 @@ impl Chats {
             owner: message.owner.clone(),
             reach: message.reach.clone(),
             circle: message.circle.clone(),
+            told: message.told.clone(),
         };
         resumed.session().side(message.text).and_then(app::Run::side_answer).map_err(ApiError::failed)
     }
@@ -232,18 +233,24 @@ impl Chats {
             owner: message.owner.clone(),
             reach: message.reach.clone(),
             circle: message.circle.clone(),
+            told: message.told.clone(),
         };
         let mut session = resumed.session();
         if let Some(effort) = message.effort {
             session = session.effort(effort);
         }
-        let run = session.send_from(message.text, message.from.as_deref()).map_err(ApiError::failed)?;
-        let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown };
+        let from = message.from.as_deref();
+        let run = match message.marked {
+            Some(marked) => session.send_told(message.text, marked, from),
+            None => session.send_from(message.text, from),
+        };
+        let run = run.map_err(ApiError::failed)?;
+        let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown, stay: message.stay };
         self.track(started, resumed, notify)
     }
 
     fn track(&self, started: Started<'_>, resumed: Resumed, notify: Notify) -> ApiResult<()> {
-        let Started { run, early, text, from, mut shown } = started;
+        let Started { run, early, text, from, mut shown, stay } = started;
         let session = resumed.session.clone();
         shown.model = resumed.model.id.clone();
         let text = text.to_owned();
@@ -260,7 +267,7 @@ impl Chats {
         notify(&session);
         let chats = self.clone();
         let pumped =
-            std::thread::Builder::new().name("web-chat".into()).spawn(move || chats.pump(run, &resumed, &notify));
+            std::thread::Builder::new().name("web-chat".into()).spawn(move || chats.pump(run, &resumed, &notify, stay));
         if let Err(error) = pumped {
             self.locked().remove(&session);
             return Err(ApiError::failed(error));
@@ -268,7 +275,13 @@ impl Chats {
         Ok(())
     }
 
-    fn pump(&self, run: app::Run, resumed: &Resumed, notify: &Notify) {
+    fn pump(
+        &self,
+        run: app::Run,
+        resumed: &Resumed,
+        notify: &Notify,
+        stay: Option<orchestrator::places::Stay>,
+    ) {
         let session = resumed.session.as_str();
         let mut told = Instant::now();
         let mut completed = false;
@@ -287,6 +300,10 @@ impl Chats {
         if let Some(held) = self.all_held().get_mut(session) {
             held.used = Instant::now();
         }
+        if let Some(stay) = stay.as_ref().filter(|_| completed) {
+            stay.heard();
+        }
+        drop(stay);
         self.locked().remove(session);
         notify(session);
         if completed {
@@ -317,9 +334,9 @@ impl Chats {
     }
 
     pub fn steer(&self, session: &str, text: &str) -> ApiResult<bool> {
-        let runs = self.locked();
-        match runs.get(session) {
-            Some(going) => going.control.steer(text).map(|()| true).map_err(ApiError::failed),
+        let control = self.locked().get(session).map(|going| going.control.clone());
+        match control {
+            Some(control) => control.tell(text).map(|()| true).map_err(ApiError::failed),
             None => Ok(false),
         }
     }

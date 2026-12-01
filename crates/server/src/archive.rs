@@ -24,9 +24,8 @@ fn delivered(shared: &Shared, id: &ItemId) -> ApiResult<()> {
 }
 
 fn told(shared: &Shared, id: &ItemId) -> ApiResult<()> {
-    if let Some(item) = crate::items::changed(shared, id)? {
-        shared.live.item(item);
-    }
+    crate::items::tell(shared, id)?;
+    crate::news::item(shared, id);
     Ok(())
 }
 

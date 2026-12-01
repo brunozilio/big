@@ -28,7 +28,7 @@ impl Source for Cast {
                 "width": quality.width, "height": quality.height, "quality": quality.quality,
                 "framesPerSecond": quality.frames_per_second, "inFlight": quality.in_flight,
             }),
-            None => json!({ "type": "watch", "screen": "stop", "session": key }),
+            None => stop(key),
         };
         self.hub.post(&self.device, &message);
     }
@@ -57,9 +57,29 @@ fn size(value: &Value) -> u32 {
 pub fn received(hub: &Hub, device: &str, message: &Value) {
     let Some(key) = message["session"].as_str() else { return };
     if hub.casting(key).as_deref() != Some(device) {
+        if let Some(server) = hub.caster(key, device) {
+            hub.pass_screen(&server, device, message);
+        }
         return;
     }
-    let Some(screens) = hub.screens() else { return };
+    if shown(hub, device, message) && message["data"].is_string() {
+        hub.post(device, &ack(message));
+    }
+}
+
+pub fn ack(message: &Value) -> Value {
+    json!({ "type": "watch", "screen": "ack", "session": message["session"], "seq": message["seq"] })
+}
+
+pub fn stop(key: &str) -> Value {
+    json!({ "type": "watch", "screen": "stop", "session": key })
+}
+
+pub fn shown(hub: &Hub, device: &str, message: &Value) -> bool {
+    let Some(key) = message["session"].as_str().filter(|key| hub.casting(key).as_deref() == Some(device)) else {
+        return false;
+    };
+    let Some(screens) = hub.screens() else { return false };
     if let Some(data) = message["data"].as_str() {
         screens.frame(
             KIND,
@@ -71,7 +91,6 @@ pub fn received(hub: &Hub, device: &str, message: &Value) {
                 height: size(&message["height"]),
             },
         );
-        hub.post(device, &json!({ "type": "watch", "screen": "ack", "session": key, "seq": message["seq"] }));
     }
     if message["title"].is_string() {
         screens.named(KIND, key, &text(&message["title"]), &text(&message["place"]));
@@ -79,6 +98,7 @@ pub fn received(hub: &Hub, device: &str, message: &Value) {
     if let Some((x, y)) = message["pointer"]["x"].as_f64().zip(message["pointer"]["y"].as_f64()) {
         screens.pointed(KIND, key, x, y);
     }
+    true
 }
 
 #[cfg(test)]
@@ -117,6 +137,82 @@ mod tests {
         assert_eq!((shown.frames, shown.title.as_str(), shown.place.as_str()), (1, "Home", "x.test"));
         drop(watching);
         assert_eq!(sent(&mut inbox)["screen"], "stop");
+    }
+
+    struct Passed(std::sync::Mutex<Vec<(String, Value)>>);
+
+    impl crate::Elsewhere for Passed {
+        fn linked(&self, _: &BrowserInfo, _: Option<&str>) {}
+        fn unlinked(&self, _: &str) {}
+        fn browsers(&self) -> Vec<(BrowserInfo, Option<String>)> {
+            Vec::new()
+        }
+        fn call(&self, _: &str, _: &Value, _: Duration) -> Option<Result<Value, String>> {
+            None
+        }
+        fn tell(&self, _: &str, _: &Value) -> bool {
+            false
+        }
+        fn pair(&self, _: &str, _: &str, _: Duration, _: &crate::Paired) -> usize {
+            0
+        }
+        fn unpair(&self, _: &str) {}
+        fn screen(&self, server: &str, _: &str, message: &Value) {
+            self.0.lock().expect("passed").push((server.to_owned(), message.clone()));
+        }
+        fn captured(&self, _: &str, _: &Value) -> bool {
+            false
+        }
+        fn take_captured(&self, _: &str) -> Option<Value> {
+            None
+        }
+    }
+
+    #[test]
+    fn frames_go_to_the_server_that_last_asked_to_show_them_and_only_it_stops_them() {
+        let hub = Hub::new();
+        let passed = Arc::new(Passed(std::sync::Mutex::default()));
+        hub.among(Arc::clone(&passed) as Arc<dyn crate::Elsewhere>);
+        let (a, mut inbox) = unbounded_channel();
+        hub.link(info("a"), a);
+        let start = json!({ "type": "watch", "screen": "start", "session": "k" });
+        assert!(hub.tell_for("one", "a", &start) && hub.tell_for("two", "a", &start));
+        let frame = json!({ "type": "screen", "session": "k", "seq": 1, "data": "x" });
+        received(&hub, "b", &frame);
+        received(&hub, "a", &frame);
+        let got = std::mem::take(&mut *passed.0.lock().expect("passed"));
+        assert_eq!(got, [("two".to_owned(), frame.clone())]);
+        while inbox.try_recv().is_ok() {}
+        assert!(hub.tell_for("one", "a", &stop("k")));
+        assert!(inbox.try_recv().is_err(), "a server that no longer shows it does not stop the one that does");
+        hub.tell_for("two", "a", &stop("k"));
+        assert_eq!(sent(&mut inbox)["screen"], "stop");
+        received(&hub, "a", &frame);
+        assert!(passed.0.lock().expect("passed").is_empty());
+        hub.showing(screens::Screens::new());
+        hub.tell_for("two", "a", &start);
+        hub.used_by("k", "a");
+        received(&hub, "a", &frame);
+        assert!(passed.0.lock().expect("passed").is_empty(), "the agent came to run here");
+    }
+
+    #[test]
+    fn a_prompt_withdrawn_before_it_arrives_is_not_shown() {
+        let hub = Hub::new();
+        let (a, mut inbox) = unbounded_channel();
+        hub.link(info("a"), a);
+        hub.unpair("p1");
+        assert!(hub.pair_asked("s", "p1", Duration::from_secs(30)).is_err());
+        assert!(inbox.try_recv().is_err());
+        let (asking, waiting) = (hub.clone(), std::time::Instant::now());
+        let pairing = std::thread::spawn(move || asking.pair_asked("s", "p2", Duration::from_secs(30)));
+        while inbox.try_recv().is_err() {
+            assert!(waiting.elapsed() < Duration::from_secs(10));
+        }
+        hub.unpair("p2");
+        assert!(pairing.join().expect("joined").is_err());
+        assert!(waiting.elapsed() < Duration::from_secs(10));
+        assert_eq!(sent(&mut inbox)["type"], "pair_ended");
     }
 
     #[test]

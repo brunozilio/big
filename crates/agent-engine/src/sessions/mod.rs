@@ -161,7 +161,7 @@ mod told;
 
 pub use durable::{Digests, Written};
 pub use file::FileSessions;
-pub use hold::{ANSWERING_ELSEWHERE, Hold};
+pub use hold::{ANSWERING_ELSEWHERE, Hold, Loss};
 pub use log::Entry;
 pub use place::{Places, scoped_id};
 pub use records::records;

@@ -81,6 +81,7 @@ pub async fn put(
 ) -> ApiResult<Response> {
     let branding = apply_for(&ctx.backend.store, person.owner(), &patch)?;
     ctx.live.branding(person.owner(), branding.clone());
+    crate::news::branding(&ctx, person.owner());
     Ok(reply(branding))
 }
 

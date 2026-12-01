@@ -21,13 +21,16 @@ mod execution_numbers;
 mod exposures;
 mod factory;
 pub mod fence;
+mod format;
 mod grants;
 pub mod groups;
 mod identity;
 mod ledger;
 mod legacy;
 mod links;
+mod loans;
 mod log;
+mod messages;
 mod notices;
 pub mod ownership;
 mod passwords;
@@ -36,18 +39,22 @@ mod preferences;
 mod retention;
 mod roles;
 mod schema;
+mod server_rows;
 mod server_tokens;
 mod service_accounts;
 mod spend;
 mod spend_holds;
 mod sync;
+mod work_places;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use database::{Conn, Database};
 
-pub use applications::{Application, Binding, Bindings, Choice, Environment, Fields, Repository, watched};
+pub use applications::{
+    Application, Binding, Bindings, Choice, Environment, Fields, Repository, plain_id, settled_id, watched,
+};
 pub use audit::{AuditFacets, AuditFilter, AuditPage, AuditRecord};
 pub use audit_chain::{AuditVerified, GENESIS};
 pub use audit_delivery::AuditDelivery;
@@ -57,11 +64,13 @@ pub use browser_devices::BrowserDevice;
 pub use changes::{Change, Changed};
 pub use claims::Claim;
 pub use connections::ConnectionRecord;
+pub use loans::Lent;
 pub use connector_calls::{ConnectorCall, ConnectorCalls};
 pub use error::Error;
 pub use factory::Generation;
 pub use links::LinkOf;
 pub use log::{Appending, Standing};
+pub use messages::{Letter, Posted, Posting};
 pub use notices::{Notice, Pending};
 pub use spend_holds::{Ceiling, Hold};
 pub use identity::{CodeCheck, Passkey};
@@ -71,8 +80,10 @@ pub use passwords::FirstAdmin;
 pub use preferences::Preferences;
 pub use retention::{AuditForgotten, Forgotten};
 pub use roles::HeldRole;
+pub use server_rows::ServerRow;
 pub use spend::Spent;
 pub use sync::KeptEvent;
+pub use work_places::{KeptRepository, KeptWork, LostWork, Offer, Opening, RepositorySource, Way, WorkPlace};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -81,6 +92,7 @@ pub struct Store {
     database: Database,
     snapshot_every: u64,
     node: String,
+    unreadable: std::sync::Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Store {
@@ -94,7 +106,7 @@ impl Store {
 
     pub fn with_database(database: Database, snapshot_every: u64) -> Result<Self> {
         schema::migrate(&database)?;
-        Ok(Self { database, snapshot_every, node: changes::node() })
+        Ok(Self { database, snapshot_every, node: changes::node(), unreadable: std::sync::Mutex::default() })
     }
 
     pub fn database(&self) -> &Database {

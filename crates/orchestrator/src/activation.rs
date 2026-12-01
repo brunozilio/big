@@ -59,6 +59,14 @@ impl Script {
         Script::built(bundle(resources, &found.path)?, workflow)
     }
 
+    pub fn of(modules: Vec<(String, String)>, workflow: &str) -> Result<Script, String> {
+        Script::built(Bundle { modules }, workflow)
+    }
+
+    pub fn modules(&self) -> &[(String, String)] {
+        &self.bundle.modules
+    }
+
     fn built(bundle: Bundle, workflow: &str) -> Result<Script, String> {
         let mut script =
             Script { bundle, target: Value::Null, described: Value::Null, output: None, views: Mutex::default() };

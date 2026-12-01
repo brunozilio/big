@@ -5,6 +5,7 @@ use domain::{EngineEvent, ModelOption, SessionId};
 use platform::sync::Locked;
 
 use super::job::Job;
+use super::phases::load_session::LoadedSession;
 use super::record::{Recorder, Session};
 use super::stop::Stop;
 use crate::agent::Keep;
@@ -13,10 +14,21 @@ use crate::meter::{Ledger, Metered};
 use crate::model::ModelApi;
 use crate::prompt::GitSnapshot;
 use crate::sessions::Hold;
+use crate::tools::Workspace;
+use crate::tools::builtin::schedules;
 use crate::transcript::Message;
 
 impl Job {
     pub(super) fn hold(&mut self, held: Option<Hold>) {
+        if let Some(held) = &held {
+            held.when_lost(&|| {
+                let control = Arc::clone(&self.control);
+                Box::new(move || {
+                    tracing::warn!("this server no longer holds the conversation; its run stops");
+                    control.cancel();
+                })
+            });
+        }
         *self.held.locked() = held;
         self.watch();
     }
@@ -52,6 +64,25 @@ impl Job {
         }
     }
 
+    pub(super) fn recover(&self, session: &LoadedSession, workspace: &Workspace) {
+        let Some(spoken) = workspace.services.spoken.clone() else { return };
+        self.control.steered().kept_by(spoken, &session.id.0);
+        let asked = &self.request.prompt.text;
+        let client = workspace.credentials.client;
+        let seen = |said: &domain::said::Said| {
+            let texts = session.history.iter().map(Message::text);
+            let seen = said.shown_in(texts.chain(std::iter::once(asked.clone())));
+            if seen {
+                schedules::forget(client, &said.id);
+            }
+            seen
+        };
+        match self.control.steered().recover(seen) {
+            Ok(wakeups) => wakeups.iter().for_each(|said| schedules::restore(client, said)),
+            Err(error) => tracing::warn!(%error, "what was said to the agent before could not be read"),
+        }
+    }
+
     pub(super) fn signed_in(&self) -> Result<Arc<dyn ModelApi>, Stop> {
         let api = self.source.api(&self.request).map_err(Stop::Model)?;
         if let Some(recorder) = &self.recorder {
@@ -79,15 +110,17 @@ impl Job {
 
     pub(super) fn save(&self, session: &SessionId, history: &[Message]) -> Result<(), String> {
         match &self.recorder {
-            Some(recorder) => recorder.kept(history),
+            Some(recorder) => recorder.kept(history).inspect(|()| self.control.steered().settle()),
             None => self.sessions.save_for(&self.request.session.cwd, session, history),
         }
     }
 
     pub(super) fn kept_at_every_transition(&self) -> Option<Keep> {
         let recorder = self.recorder.clone()?;
-        Some(Arc::new(move |history: &[Message]| {
-            if let Err(error) = recorder.kept(history) {
+        let control = Arc::clone(&self.control);
+        Some(Arc::new(move |history: &[Message]| match recorder.kept(history) {
+            Ok(()) => control.steered().settle(),
+            Err(error) => {
                 tracing::warn!(%error, "the conversation was not saved at this step; it is saved again at the next");
             }
         }))

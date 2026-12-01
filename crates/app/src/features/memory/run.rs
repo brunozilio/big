@@ -20,6 +20,10 @@ pub fn prepare(context: &Context<'_>, run: RunId, request: PromptRequest) -> (Pr
     let host = &mut request.host;
     let shared = host.credentials.reads.get_or_insert_with(|| SessionReads::over(super::reading::fresh(&host.reads)));
     let reads = Arc::clone(&shared.0);
+    let before = memories.learned_before(&request);
+    if let Some(shared) = &request.host.credentials.reads {
+        before.into_iter().for_each(|read| shared.keep(read));
+    }
     if let Some(brief) = &request.host.memory {
         super::reading::Noted { surface, stage: "brief" }.read(Some(&reads), &brief.recalled);
     }
@@ -33,8 +37,8 @@ pub fn prepare(context: &Context<'_>, run: RunId, request: PromptRequest) -> (Pr
         request.host.credentials.mcp.push(endpoint);
     }
     let kept = request.clone();
-    let finish: Finish = Box::new(move |outcome| {
-        Some(match memories.finish(&kept, outcome, &reads)? {
+    let finish: Finish = Box::new(move |ended| {
+        Some(match memories.finish(&kept, ended.outcome, &reads, ended.session)? {
             Ok(applied) => Unsolicited::MemoryApplied(applied),
             Err(message) => Unsolicited::MemoryFailed { path: kept.session.cwd.clone(), message },
         })

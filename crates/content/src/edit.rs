@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::Mode;
+use super::shelf::{Edit, Refused};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -38,12 +39,26 @@ fn base(path: &str, live: bool) -> Option<Vec<u8>> {
     Some(if live { bytes.into_owned() } else { super::install::branded(&bytes) })
 }
 
+fn linked(path: &str, live: bool) -> Option<Vec<u8>> {
+    if super::disabled(path) {
+        return None;
+    }
+    let bytes = super::place::linked(path)?;
+    Some(if live { bytes } else { super::install::branded(&bytes) })
+}
+
+fn given(path: &str, live: bool) -> Option<Vec<u8>> {
+    linked(path, live).or_else(|| base(path, live))
+}
+
 fn on_disk(root: &Path, path: &str) -> Option<Vec<u8>> {
-    std::fs::read(super::override_path(root, path)?).ok()
+    let bytes = std::fs::read(super::override_path(root, path)?).ok()?;
+    let copied = super::is_linked(path) && super::install::untouched(root, path, &bytes);
+    (!copied).then_some(bytes)
 }
 
 pub fn origin_in(root: &Path, path: &str, live: bool) -> Origin {
-    match (base(path, live), on_disk(root, path)) {
+    match (given(path, live), on_disk(root, path)) {
         (None, _) => Origin::Own,
         (Some(base), Some(current)) if base != current => Origin::Edited,
         _ => Origin::Shipped,
@@ -51,7 +66,7 @@ pub fn origin_in(root: &Path, path: &str, live: bool) -> Origin {
 }
 
 pub fn editable_in(root: &Path, path: &str, live: bool) -> Option<String> {
-    on_disk(root, path).or_else(|| base(path, live)).and_then(|bytes| String::from_utf8(bytes).ok())
+    on_disk(root, path).or_else(|| given(path, live)).and_then(|bytes| String::from_utf8(bytes).ok())
 }
 
 pub fn write_in(root: &Path, path: &str, text: &str) -> std::io::Result<()> {
@@ -61,7 +76,7 @@ pub fn write_in(root: &Path, path: &str, text: &str) -> std::io::Result<()> {
 
 pub fn restore_in(root: &Path, path: &str, live: bool) -> std::io::Result<()> {
     let target = super::override_path(root, path).ok_or_else(|| std::io::Error::other("not a plain path"))?;
-    if let Some(base) = base(path, live) {
+    if let Some(base) = base(path, live).filter(|_| !super::is_linked(path)) {
         return super::install::write_atomically(&target, &base);
     }
     match std::fs::remove_file(&target) {
@@ -95,11 +110,38 @@ fn root() -> std::io::Result<PathBuf> {
 }
 
 pub fn write(path: &str, text: &str) -> std::io::Result<()> {
-    write_in(&root()?, path, text)
+    change(&[Edit::of(path, Some(text))], "").map_err(Refused::into_io)
 }
 
-pub fn restore(path: &str) -> std::io::Result<()> {
-    restore_in(&root()?, path, live())
+pub fn revision(path: &str) -> Option<i64> {
+    crate::shelf::kept().map(|shelf| shelf.revision(path))
+}
+
+pub fn change(edits: &[Edit], by: &str) -> Result<(), Refused> {
+    let root = root().map_err(|error| Refused::Failed(error.to_string()))?;
+    if let Some(edit) = edits.iter().find(|edit| super::override_path(&root, &edit.path).is_none()) {
+        return Err(Refused::Failed(format!("{} is not a plain path", edit.path)));
+    }
+    if let Some(shelf) = crate::shelf::kept() {
+        return shelf.change(edits, by);
+    }
+    for edit in edits {
+        let placed = match &edit.text {
+            Some(text) => write_in(&root, &edit.path, text),
+            None => restore_in(&root, &edit.path, live()),
+        };
+        placed.map_err(|error| Refused::Failed(error.to_string()))?;
+    }
+    Ok(())
+}
+
+pub fn place_in(root: &Path, path: &str, text: Option<&str>) -> std::io::Result<()> {
+    match text {
+        Some(text) if on_disk(root, path).as_deref() == Some(text.as_bytes()) => Ok(()),
+        Some(text) => write_in(root, path, text),
+        None if origin_in(root, path, false) == Origin::Shipped => Ok(()),
+        None => restore_in(root, path, false),
+    }
 }
 
 #[cfg(test)]

@@ -22,6 +22,15 @@ pub struct Held {
     pub live: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Behind {
+    Freed,
+    Serving(i64),
+    Unknown,
+}
+
+const SERVING: &str = "serving:";
+
 pub fn now_ms(conn: &mut dyn Conn) -> Result<i64> {
     let sql = match conn.dialect() {
         Dialect::Sqlite => "SELECT CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)",
@@ -35,6 +44,15 @@ pub fn prepare(conn: &mut dyn Conn) -> Result<()> {
         return Ok(());
     }
     conn.batch(TABLE)
+}
+
+fn written_holder(conn: &mut dyn Conn, name: &str, now: i64) -> Result<Option<String>> {
+    conn.one("SELECT holder FROM claims WHERE name = ?1 AND until >= ?2", args![name, now])
+}
+
+fn served_until(conn: &mut dyn Conn, holder: &str) -> Result<Option<i64>> {
+    let server = holder.split('.').next().unwrap_or(holder);
+    conn.one("SELECT until FROM claims WHERE name = ?1", args![format!("{SERVING}{server}")])
 }
 
 impl Claim {
@@ -57,6 +75,31 @@ impl Claim {
         }
         let epoch = conn.one::<i64>("SELECT epoch FROM claims WHERE name = ?1", args![name])?.unwrap_or(0);
         Ok(Some(Claim { name: name.to_owned(), holder: holder.to_owned(), epoch }))
+    }
+
+    pub fn serving(db: &Database, server: &str, milliseconds: i64) -> Result<Option<Claim>> {
+        Claim::take(db, &format!("{SERVING}{server}"), server, milliseconds)
+    }
+
+    pub fn forget_servers(db: &Database, idle_ms: i64) -> Result<u64> {
+        Claim::forget(db, SERVING, idle_ms)
+    }
+
+    pub fn behind(conn: &mut dyn Conn, name: &str) -> Result<Behind> {
+        prepare(conn)?;
+        let now = now_ms(conn)?;
+        let Some(holder) = written_holder(conn, name, now)? else { return Ok(Behind::Freed) };
+        match served_until(conn, &holder)? {
+            None => Ok(Behind::Unknown),
+            Some(until) if until >= now => Ok(Behind::Serving(until)),
+            Some(_) => {
+                conn.execute(
+                    "UPDATE claims SET until = ?3 WHERE name = ?1 AND holder = ?2 AND until >= ?3",
+                    args![name, holder, now - 1],
+                )?;
+                Ok(Behind::Freed)
+            }
+        }
     }
 
     pub fn take_among(
@@ -123,7 +166,9 @@ impl Claim {
     pub fn holder_of(conn: &mut dyn Conn, name: &str) -> Result<Option<String>> {
         prepare(conn)?;
         let now = now_ms(conn)?;
-        conn.one("SELECT holder FROM claims WHERE name = ?1 AND until >= ?2", args![name, now])
+        let Some(holder) = written_holder(conn, name, now)? else { return Ok(None) };
+        let gone = served_until(conn, &holder)?.is_some_and(|until| until < now);
+        Ok((!gone).then_some(holder))
     }
 
     pub fn release(&self, db: &Database) -> Result<()> {

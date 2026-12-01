@@ -19,6 +19,8 @@ pub enum Error {
     #[error("no agent holds this lease token")]
     UnknownLeaseToken,
     #[error("{0}")]
+    Content(String),
+    #[error("{0}")]
     Branch(String),
     #[error("the lease could not answer: {0}")]
     Lease(String),

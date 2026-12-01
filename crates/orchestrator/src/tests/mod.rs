@@ -1,3 +1,4 @@
+mod acting;
 mod anchored;
 mod application;
 mod budget;
@@ -17,14 +18,17 @@ mod labels;
 mod lease;
 mod links;
 mod overrun;
+mod places;
 mod policy;
 mod repos;
 mod restart;
 mod scoped;
+mod messages;
 mod servers;
 mod trail;
 pub(crate) mod retired;
 mod space;
+mod started_code;
 mod triggers;
 mod two;
 mod unbound;
@@ -218,6 +222,7 @@ pub struct EngineState {
     pub live: std::sync::atomic::AtomicUsize,
     pub write: Mutex<Option<String>>,
     pub answers: Mutex<Vec<(AskId, Decision)>>,
+    pub unheard: Mutex<Vec<domain::said::Said>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -284,6 +289,10 @@ fn commit_file(cwd: &Path, name: &str) {
 impl AgentEngine for FakeEngine {
     fn models(&self) -> Vec<ModelOption> {
         Vec::new()
+    }
+
+    fn unheard(&self, session: &str) -> Vec<domain::said::Said> {
+        if session == "s1" { self.state.unheard.lock().expect("lock").clone() } else { Vec::new() }
     }
 
     fn start(
@@ -550,6 +559,7 @@ impl World {
             .with_limits(Limits { max_parallel_items: self.parallel, ..limits() })
             .with_server(SERVER)
             .with_schedules(crate::Schedules { enabled: false, ..crate::Schedules::from_config() });
+        config.mail = Some(crate::mail::Post::new(Arc::clone(&config.store), Arc::clone(&config.connectors)));
         config.platform = self.platform;
         if self.git {
             config.repo = Some(self.repo());

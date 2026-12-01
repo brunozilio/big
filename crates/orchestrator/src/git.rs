@@ -38,13 +38,27 @@ pub(crate) fn attempt(dir: &Path, args: &[&str]) -> std::io::Result<String> {
     Err(std::io::Error::other(format!("git {}: {said}", args.join(" "))))
 }
 
+pub(crate) fn fetching(repo: &Path, args: &[&str]) -> std::io::Result<String> {
+    routed(repo, workspaces::reaching(repo), args)
+}
+
+pub(crate) fn pushing(repo: &Path, args: &[&str]) -> std::io::Result<String> {
+    routed(repo, workspaces::pushing(repo), args)
+}
+
+fn routed(repo: &Path, route: workspaces::Result<Vec<String>>, args: &[&str]) -> std::io::Result<String> {
+    let route = route.map_err(std::io::Error::other)?;
+    let all: Vec<&str> = route.iter().map(String::as_str).chain(args.iter().copied()).collect();
+    attempt(repo, &all)
+}
+
 fn started(repo: &Path) -> std::io::Result<()> {
     if run(repo, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_some() {
         return Ok(());
     }
     attempt(repo, &["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initial commit"])?;
     if origin(repo).is_some() {
-        attempt(repo, &["push", "-u", "origin", "HEAD"])?;
+        pushing(repo, &["push", "-u", "origin", "HEAD"])?;
     }
     Ok(())
 }
@@ -63,9 +77,13 @@ pub(crate) fn exists(repo: &Path, reference: &str) -> bool {
     run(repo, &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")]).is_some()
 }
 
+pub fn contains(repo: &Path, commit: &str) -> bool {
+    run(repo, &["merge-base", "--is-ancestor", commit, "HEAD"]).is_some()
+}
+
 pub(crate) fn default_branch(repo: &Path) -> Option<String> {
     let known = || run(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-    let found = known().or_else(|| run(repo, &["remote", "set-head", "origin", "--auto"]).and_then(|_| known()))?;
+    let found = known().or_else(|| fetching(repo, &["remote", "set-head", "origin", "--auto"]).ok().and_then(|_| known()))?;
     found.strip_prefix("refs/remotes/").map(str::to_owned)
 }
 
@@ -122,7 +140,7 @@ pub fn worktree(
     started(repo)?;
     let remote = origin(repo).is_some();
     if remote {
-        run(repo, &["fetch", "--quiet", "origin"]);
+        let _ = fetching(repo, &["fetch", "--quiet", "origin"]);
     }
     let place = path.to_string_lossy().into_owned();
     let remote_head = format!("refs/remotes/origin/{branch}");
@@ -168,7 +186,7 @@ pub fn push(dir: &Path, branch: &str) -> bool {
     if !remote.lines().any(|name| name == "origin") {
         return false;
     }
-    run(dir, &["push", "-u", "origin", branch]).is_some()
+    pushing(dir, &["push", "-u", "origin", branch]).is_ok()
 }
 
 #[cfg(test)]

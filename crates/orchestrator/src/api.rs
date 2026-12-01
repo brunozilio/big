@@ -94,11 +94,15 @@ impl Orchestrator {
     pub fn start(config: Config) -> Result<Handle> {
         let (syncing, focused) = (config.sync, config.focused);
         let shared = Arc::new(Shared::new(config));
+        if let Some(mail) = &shared.config.mail {
+            mail.attach(&shared);
+        }
         if syncing {
             start_sync(&shared);
         }
         crate::ownership::watch(&shared)?;
         crate::notices::watch(&shared);
+        crate::places::watch(&shared);
         if !focused {
             crate::asks::restore(&shared)?;
             crate::schedules::watch(&shared);
@@ -119,10 +123,11 @@ impl Orchestrator {
 
     pub async fn stopped(&self) {
         self.shutdown();
-        let deadline = tokio::time::Instant::now() + STOPPING;
+        let deadline = tokio::time::Instant::now() + STOPPING.max(self.shared.config.places.drain);
         while !self.shared.idle() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(STOPPING_POLL).await;
         }
+        crate::places::all_saved(&self.shared, deadline).await;
     }
 
     pub fn refresh(&self) -> Result<()> {
@@ -187,7 +192,8 @@ impl Orchestrator {
         let named = parent.is_none() && !crate::naming::titled(&input);
         let text = input["text"].as_str().or(input["title"].as_str()).unwrap_or_default().to_owned();
         let wanted = input["model"].as_str().map(str::to_owned);
-        let home = self.shared.home(&input).unwrap_or_else(|| self.shared.config.data.clone());
+        let shared_home = |home: &PathBuf| self.shared.config.servers.is_none() || home.is_dir();
+        let home = self.shared.home(&input).filter(shared_home).unwrap_or_else(|| self.shared.config.data.clone());
         let created = WorkflowEvent::ItemCreated { id: id.clone(), workflow: workflow.to_owned(), parent, input };
         let opened = accepting.then_some(WorkflowEvent::Accepting { on: true });
         let events: Vec<WorkflowEvent> = std::iter::once(created).chain(opened).collect();
@@ -315,12 +321,14 @@ impl Orchestrator {
 
     pub async fn rerun(&self, id: &ItemId) -> Result<()> {
         let item = self.shared.item(id)?;
-        self.shared.unpin(id);
         self.shared.forget_script(&item.workflow);
+        let (shared, owner) = (Arc::clone(&self.shared), item.clone());
+        let _ = tokio::task::spawn_blocking(move || shared.take_new_code(&owner)).await;
         if item.is_ended() {
             let first = item.steps.first().map(|run| run.id.clone()).ok_or_else(|| Error::Ended(id.to_string()))?;
             return self.rewind(id, &first).await;
         }
+        self.went_on(&item)?;
         self.shared.append_if(id, |state| {
             state.impediment.is_some().then(|| vec![WorkflowEvent::ImpedimentSet { on: false, reason: None }])
         })?;
@@ -330,7 +338,16 @@ impl Orchestrator {
         Ok(())
     }
 
+    fn went_on(&self, item: &WorkItem) -> Result<()> {
+        let Some(said) = item.impediment.as_ref().and_then(|found| found.reason.as_deref()) else { return Ok(()) };
+        for row in self.shared.store.offered_work(said)? {
+            self.shared.store.accept_work(&row.place, said)?;
+        }
+        Ok(())
+    }
+
     pub async fn rewind(&self, id: &ItemId, step: &str) -> Result<()> {
+        self.went_on(&self.shared.item(id)?)?;
         rewind::rewind(&self.shared, id, step).await
     }
 

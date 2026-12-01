@@ -12,6 +12,7 @@ mod bundle;
 pub mod config;
 pub mod declarations;
 mod edit;
+pub mod generation;
 #[cfg(test)]
 mod graph_tests;
 mod graphs;
@@ -27,6 +28,7 @@ mod render_graph_tests;
 pub mod retired;
 pub mod schema;
 mod scopes;
+mod shelf;
 #[cfg(test)]
 mod sdk_tests;
 #[cfg(test)]
@@ -35,7 +37,8 @@ pub mod workflow_run;
 #[cfg(test)]
 mod workflow_run_conformance;
 
-pub use edit::{Origin, editable, editing_root, origin, restore, write};
+pub use edit::{Origin, change, editable, editing_root, origin, place_in, revision, write};
+pub use shelf::{Edit, Refused, Shelf, edited_in, keep_edits};
 pub use install::{CACHE, Installed, MANIFEST, install_files, install_once};
 pub use graphs::modules_from;
 pub use scopes::{
@@ -48,7 +51,7 @@ pub use modules::{
 };
 pub use base::repository_roots;
 pub use place::{
-    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, base_layers, shipped, skills, use_folder, use_links,
+    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, base_layers, shipped, skill_folders, skills, use_folder, use_links,
 };
 
 pub use render::{LIMIT, call, call_in, exports, layer_results, layer_values, render, render_export, render_export_in, render_in, value, value_in};

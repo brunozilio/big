@@ -54,13 +54,15 @@ pub fn environment(store: &Store, input: &Value) -> Vec<(String, String)> {
 
 pub type Joined = Arc<dyn Fn(&str) + Send + Sync>;
 
-pub fn offer(client: u64, store: &Arc<Store>, application: String, joined: Option<Joined>) {
+pub type Kept<'a> = (&'a Arc<Store>, Option<std::path::PathBuf>);
+
+pub fn offer(client: u64, (store, data): Kept<'_>, application: String, joined: Option<Joined>) {
     let store = Arc::clone(store);
     tools::hosted::offer(
         client,
         ADD_REPOSITORY,
         Arc::new(move |input, workspace| {
-            let (text, repository) = save(&store, &application, input, workspace)?;
+            let (text, repository) = save(&store, (&application, data.as_deref()), input, workspace)?;
             if let (Some(joined), Some(repository)) = (&joined, repository) {
                 joined(&repository);
             }
@@ -141,6 +143,16 @@ fn original(application: &Application, directory: &str) -> Option<String> {
     application.repositories.iter().find(mine).map(|repository| repository.directory.clone())
 }
 
+fn as_recorded(application: &Application, data: &std::path::Path, directory: &str) -> Option<String> {
+    let name = crate::places::names::named(data, std::path::Path::new(directory))?;
+    let same = |known: &&Repository| {
+        let folder = std::path::Path::new(&known.directory);
+        crate::places::names::clone_of(folder, &known.id).is_some_and(|known| known == name)
+            || name.ends_with(&format!("/{}", known.id))
+    };
+    application.repositories.iter().find(same).map(|known| known.directory.clone())
+}
+
 fn apply(application: &mut Application, mut wanted: Wanted) -> bool {
     if let Some(directory) = original(application, &wanted.directory) {
         wanted.directory = directory;
@@ -211,15 +223,36 @@ fn described(application: &Application, directory: &str, added: bool) -> String 
     text
 }
 
+fn within_area(
+    data: Option<&std::path::Path>,
+    owner: &str,
+    application: &Application,
+    directory: &str,
+) -> Result<(), String> {
+    let folder = std::path::Path::new(directory);
+    let known = application.repositories.iter().any(|repository| repository.directory == directory)
+        || original(application, directory).is_some();
+    let allowed = data.is_some_and(|data| crate::area::allowed(data, owner, folder)) || !crate::area::enforced();
+    if known || allowed {
+        return Ok(());
+    }
+    Err(format!("{directory} is outside the workspaces of this application."))
+}
+
 fn save(
     store: &Store,
-    application: &str,
+    (application, data): (&str, Option<&std::path::Path>),
     input: &Value,
     workspace: &Workspace,
 ) -> Result<(String, Option<String>), String> {
-    let wanted = wanted(input, workspace)?;
+    let mut wanted = wanted(input, workspace)?;
     let found = store.application(application).map_err(|error| error.to_string())?;
     let mut application = found.ok_or("The application of this task no longer exists.")?;
+    let owner = store.owner_of(store::ownership::APPLICATION, &application.id).map_err(|error| error.to_string())?;
+    within_area(data, &owner, &application, &wanted.directory)?;
+    if let Some(known) = data.and_then(|data| as_recorded(&application, data, &wanted.directory)) {
+        wanted.directory = known;
+    }
     let directory = original(&application, &wanted.directory).unwrap_or_else(|| wanted.directory.clone());
     if let Some(refused) = unlocks(&application, &wanted, &directory) {
         return Err(refused);

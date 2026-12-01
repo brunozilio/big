@@ -28,7 +28,8 @@ pub(crate) async fn labelled(shared: &Shared, who: Who<'_>, call: &Call, key: &s
 
 fn known(shared: &Shared, input: &Value) -> Known {
     let live = crate::application::live(&shared.store, input);
-    let checkouts = crate::repos::of_input(&live, shared.config.repo.as_deref());
+    let checkouts = crate::repos::of_input(&live, shared.fallback());
+    let checkouts = crate::places::repository::located(shared, input, checkouts);
     let folders = checkouts.into_iter().filter_map(|checkout| checkout.directory);
     folders.fold(Known::default(), |known, folder| known.joined(&agent_engine::tools::env_secrets(&folder)))
 }

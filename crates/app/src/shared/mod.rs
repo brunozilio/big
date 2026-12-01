@@ -1,3 +1,4 @@
+pub(crate) mod big_files;
 pub(crate) mod boards;
 pub(crate) mod cache;
 pub(crate) mod claims;
@@ -5,6 +6,7 @@ pub(crate) mod documents;
 pub(crate) mod folders;
 pub(crate) mod history;
 pub mod import;
+pub(crate) mod plugin_data;
 pub(crate) mod sessions;
 
 use std::path::Path;
@@ -18,7 +20,7 @@ use self::cache::Cache;
 use self::claims::Claims;
 use self::documents::Documents;
 
-pub(crate) const SESSION: &str = "session:";
+pub const SESSION: &str = "session:";
 pub(crate) const REFRESH: &str = "refresh:";
 
 #[derive(Clone)]

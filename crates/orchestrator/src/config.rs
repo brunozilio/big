@@ -91,6 +91,8 @@ pub struct Config {
     pub platform: crate::platform_events::Table,
     pub objects: objects::Objects,
     pub servers: Option<sync::Servers>,
+    pub mail: Option<Arc<crate::mail::Post>>,
+    pub places: crate::places::Settings,
 }
 
 impl fmt::Debug for Config {
@@ -127,7 +129,15 @@ impl Config {
             watch: Arc::default(),
             focused: false,
             platform: crate::platform_events::EVENTS,
+            mail: None,
+            places: crate::places::Settings::from_config(),
         }
+    }
+
+    #[must_use]
+    pub fn with_mail(mut self, mail: Arc<crate::mail::Post>) -> Config {
+        self.mail = Some(mail);
+        self
     }
 
     #[must_use]

@@ -101,8 +101,18 @@ const PUBLISHED: &[u64] = &[
     0x04d4_7644_e08b_5da7,
     0xb166_996d_0c58_c9a1,
     0x742f_5dcf_8e2a_c9fb,
+    0x5640_ad7b_3973_8efe,
+    0xf6b9_9bf9_983a_febd,
+    0x54fd_8f2e_4b2d_0842,
+    0xad73_3ee2_1b0d_06e8,
+    0x22b5_b25e_db6f_f57f,
     0x9935_0782_e923_7426,
 ];
+
+#[test]
+fn a_step_that_does_more_than_add_is_declared_as_one_an_older_server_cannot_read() {
+    assert!(super::STEPS.declared_right(), "set READABLE_FROM to the number of steps an instance must know");
+}
 
 #[test]
 fn a_published_migration_is_never_edited() {

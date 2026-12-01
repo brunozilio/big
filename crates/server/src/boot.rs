@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ pub(crate) struct Base {
     pub services: app::LocalServices,
     pub redactor: Arc<Redactor>,
     pub objects: objects::Objects,
+    pub supply: Arc<crate::supply::Supply>,
 }
 
 pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) -> Result<Arc<Store>, String> {
@@ -38,15 +39,23 @@ pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) ->
 
 pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let external = crate::database_runtime::configured_database();
-    let providers = connectors::providers::all();
+    let (providers, objects, first) = crate::supply::opened(data)?;
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
-    let objects = crate::storage::configured(data, &providers)?;
     let store = store(data, &providers)?;
     let objects = crate::storage::guarded(objects, &store);
     objects::install(objects.clone());
     confined(data, &store)?;
-    let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
+    crate::several::guard(data);
+    let supply = crate::supply::Supply::started(first, &store)?;
+    let apps = match external {
+        true => Some(crate::database_runtime::connect(&providers, "app")?.hearing_with(store.database())),
+        false => None,
+    };
+    if let Some(apps) = &apps {
+        crate::database_runtime::counted(store.database(), apps);
+    }
     let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;
+    sealed_among_servers(external, services.secrets.unkept())?;
     if external {
         brought_from_this_machine(data, &store, &services)?;
     }
@@ -54,7 +63,15 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
         crate::browser_logic::keep_key_in(Arc::new(crate::vault::VaultKey(Arc::clone(&services.secrets))));
     }
     let services = services.with_readers(Arc::new(crate::readers::StoredReaders(Arc::clone(&store))));
-    Ok(Base { store, services, redactor, objects })
+    Ok(Base { store, services, redactor, objects, supply })
+}
+
+fn sealed_among_servers(shared: bool, unkept: Option<String>) -> Result<(), String> {
+    let Some(reason) = unkept.filter(|_| shared) else { return Ok(()) };
+    Err(format!(
+        "the secrets of the shared database cannot be opened: {reason}; every server needs the same key file, named by \
+         key_file in the [secrets] section of config.toml"
+    ))
 }
 
 fn brought_from_this_machine(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
@@ -91,6 +108,10 @@ pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
         .with_redactor(Arc::clone(redactor))
         .with_sink(sink)
         .with_calls(calls);
+    let connectors = match store.database().shared() {
+        true => connectors.with_limiter(connectors::RateLimiter::among(Arc::new(crate::limits_kept::StoredHolds(Arc::clone(store))))),
+        false => connectors,
+    };
     let connectors = Arc::new(connectors);
     crate::connection_ways::narrow(store, &connectors).await;
     crate::trail::deliver(store, &connectors)?;
@@ -111,15 +132,32 @@ pub(crate) fn for_runs(base: &Base, connectors: &Arc<Connectors>) -> app::LocalS
         .with_ledger(Arc::new(crate::worklog::StoredWorklog::configured(Arc::clone(store), Arc::clone(&base.redactor))))
 }
 
-pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
-    let coordinated = crate::coordination::enabled()?;
-    let base = base(&launch.data)?;
-    let lease = crate::coordination::lease();
-    if coordinated {
-        crate::coordination::take_turn(&base.store, &lease).await;
+const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+const AUDIT_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn gathered(base: &Base, listening: SocketAddr, timing: crate::peers::Timing) -> Result<crate::peers::Peers, String> {
+    if brand::coordination::ENABLED.trim().eq_ignore_ascii_case("true") {
+        tracing::info!(
+            "[coordination] enabled no longer keeps other servers waiting: every server on this database serves and works"
+        );
     }
+    if !base.store.database().shared() {
+        return Ok(crate::peers::Peers::alone());
+    }
+    let database = crate::database_runtime::url().unwrap_or_default();
+    let address = crate::peers::address::reachable(brand::coordination::ADDRESS.get(), listening, &database)?;
+    if address.is_none() {
+        tracing::info!("[coordination] address is empty: what runs on this server is only reached through it");
+    }
+    crate::peers::Peers::among(&base.store, &base.services, address, timing)
+}
+
+pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+    let timing = crate::peers::Timing::configured()?;
+    let base = base(&launch.data)?;
     let connectors = wired(&base).await?;
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
+    let peers = gathered(&base, address, timing)?;
     let hub = browser::Hub::new();
     let screens = screens::Screens::new();
     hub.showing(screens.clone());
@@ -132,7 +170,9 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         browser::Settings::configured(&launch.data, objects.clone()),
     )));
     let store = Arc::clone(&base.store);
+    let post = orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors));
     let services = for_runs(&base, &connectors)
+        .with_mail(Arc::clone(&post) as Arc<dyn domain::mail::Mail>)
         .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, &objects, Arc::clone(&store)));
     crate::browsers::install(&hub, &launch.data, address.port());
     if let Err(error) = crate::mcp::ready(&launch.data, &store) {
@@ -146,11 +186,11 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let config = Config::new(Arc::clone(&store), Arc::clone(&connectors), engine.clone(), launch.data.clone())
         .in_repo(launch.repo.clone())
         .with_objects(objects.clone())
+        .with_mail(post)
         .with_server(format!("http://127.0.0.1:{}", address.port()));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
-    if coordinated {
-        let stopping = (*handle).clone();
-        crate::coordination::keep_turn(Arc::clone(&store), lease.clone(), move || stopping.shutdown());
+    if let Some(health) = handle.health().filter(|_| store.database().shared()) {
+        health.share(Arc::new(crate::limits_kept::StoredHealth(Arc::clone(&store))));
     }
     let remembered = (client.clone(), Arc::clone(&engine));
     std::thread::spawn(move || {
@@ -158,7 +198,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
             remembered.1.remember(models);
         }
     });
-    let kept = Arc::clone(&store);
+    let leaving = peers.clone();
     let backend = Backend {
         orchestrator: (*handle).clone(),
         store,
@@ -169,12 +209,15 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         browser: hub,
         screens,
         objects,
+        peers,
     };
+    let keeping = base.supply.keep(&base.store, backend.clone())?;
     let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;
+    drop(keeping);
+    let _ = tokio::time::timeout(ENDS_WITHIN, handle.stopped()).await;
     drop(handle);
-    if coordinated {
-        crate::coordination::release(&kept, &lease);
-    }
+    leaving.leave();
+    let _ = tokio::task::spawn_blocking(|| crate::trail::finish(AUDIT_WITHIN)).await;
     served.map_err(|error| error.to_string())
 }
 
@@ -191,6 +234,15 @@ fn confined(_data: &Path, _store: &Arc<Store>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_database_whose_secrets_cannot_be_opened_is_refused_and_a_server_of_its_own_is_not() {
+        let unkept = Some("the secrets key file /run/key cannot be read".to_owned());
+        let why = sealed_among_servers(true, unkept.clone()).expect_err("refused");
+        assert!(["[secrets]", "key_file", "config.toml"].iter().all(|key| why.contains(key)), "{why}");
+        assert_eq!(sealed_among_servers(false, unkept), Ok(()));
+        assert_eq!(sealed_among_servers(true, None), Ok(()));
+    }
 
     struct Homeless;
 

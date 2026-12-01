@@ -1,3 +1,4 @@
+mod deployed;
 mod git;
 mod installed;
 
@@ -10,6 +11,7 @@ pub use installed::load;
 use installed::{Sdks, Wanted};
 
 const CONTENT: &str = "content";
+const ONLY_DEPLOYED: &str = "only a deployment that keeps its packages in a shared storage goes back to an earlier list";
 const ENTRY: &str = "sdk/index.js";
 
 #[derive(Debug, clap::Args)]
@@ -40,6 +42,11 @@ enum Action {
     },
     #[command(about = "Uninstall an SDK; a folder read live stays where it is")]
     Uninstall { name: String },
+    #[command(about = "Put back an earlier list of the packages of a deployment with several servers")]
+    Rollback {
+        #[arg(help = "The list to go back to; the one before the current by default")]
+        to: Option<u64>,
+    },
     #[command(about = "Write the workflow SDK into a folder as a local package, to depend on it with `file:`")]
     Package { folder: PathBuf },
     #[command(
@@ -50,6 +57,12 @@ enum Action {
 
 pub fn run(args: Args) -> Result<ExitCode, String> {
     let sdks = || crate::data_dir().map(|data| Sdks::at(&data));
+    if !matches!(args.action, Action::Package { .. } | Action::Init { .. })
+        && let Some(deployment) = server::supply::deployed(&crate::data_dir()?)?
+    {
+        let told = || deployment.tell();
+        return deployed_run(args.action, &deployed::Deployed::on(&deployment.kept, &told));
+    }
     match args.action {
         Action::Install { source, reference, name, path } => {
             let (reference, path) = (reference.unwrap_or_default(), path.unwrap_or_default());
@@ -58,6 +71,7 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
         Action::List => said(Ok(sdks()?.list())),
         Action::Update { name } => changed(sdks()?.update(name.as_deref())),
         Action::Uninstall { name } => changed(sdks()?.uninstall(&name)),
+        Action::Rollback { .. } => Err(ONLY_DEPLOYED.to_owned()),
         Action::Package { folder } => {
             said(package(&folder).map(|name| format!("installed {name} into {}", folder.display())))
         }
@@ -65,6 +79,20 @@ pub fn run(args: Args) -> Result<ExitCode, String> {
             said(init(&folder).map(|()| format!("created the workflow folder {}", folder.display())))
         }
     }
+}
+
+fn deployed_run(action: Action, sdk: &deployed::Deployed<'_>) -> Result<ExitCode, String> {
+    said(match action {
+        Action::Install { source, reference, name, path } => {
+            let (reference, path) = (reference.unwrap_or_default(), path.unwrap_or_default());
+            sdk.install(&Wanted { source, reference, name, path })
+        }
+        Action::List => sdk.list(),
+        Action::Update { name } => sdk.update(name.as_deref()),
+        Action::Uninstall { name } => sdk.uninstall(&name),
+        Action::Rollback { to } => sdk.back(to),
+        Action::Package { .. } | Action::Init { .. } => Err("this writes a folder of this machine".to_owned()),
+    })
 }
 
 fn said(told: Result<String, String>) -> Result<ExitCode, String> {

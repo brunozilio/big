@@ -6,7 +6,7 @@ use agent_engine::EventSink;
 use agent_engine::tools::builtin::schedules;
 use agent_engine::tools::clients::{self, Waiting};
 use domain::effect::{ErrorClass, IdempotencyKey};
-use domain::workflow::{ItemId, WorkflowEvent};
+use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use domain::{
     AgentAsk, AskId, AskKind, Decision, EngineEvent, FailureKind, MainAgentSpec, ModelOption, PermissionMode, Prompt,
     PromptRequest, RunId, SessionCommand, SessionId,
@@ -17,6 +17,8 @@ use tokio::sync::mpsc;
 use crate::asks::{PendingAsk, SharedRun};
 use crate::events::OrchestratorEvent;
 use crate::git;
+use crate::places::repository::Ready;
+use crate::places::{self, Make, Spec, Stay};
 use crate::protocol::Command;
 use crate::repos::{self, Checkout, Worktree};
 use crate::shared::{Shared, now_ms};
@@ -41,6 +43,12 @@ fn failed(language: domain::Language, kind: Option<FailureKind>, message: String
 }
 
 impl Failure {
+    pub fn text(self) -> String {
+        match self {
+            Failure::Class(_, text) | Failure::Blocked(text) => text,
+        }
+    }
+
     pub fn permanent(message: impl Into<String>) -> Failure {
         Failure::Class(ErrorClass::Permanent, message.into())
     }
@@ -81,32 +89,99 @@ pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stat
     tokio::task::spawn_blocking(work).await.map_err(|error| Failure::Class(ErrorClass::Transient, error.to_string()))
 }
 
-pub async fn worktree(
-    shared: &Shared,
-    checkout: Checkout,
-    branch: &str,
-    base: Option<String>,
-    owner: String,
-) -> Result<Worktree, Failure> {
+pub fn unmade(repository: &str, error: &std::io::Error) -> Failure {
+    match git::missing_base(error) {
+        Some(base) => Failure::Blocked(crate::bases::blocked(repository, base)),
+        None => Failure::Class(ErrorClass::Transient, format!("the worktree could not be made: {error}")),
+    }
+}
+
+pub struct At<'a> {
+    pub item: &'a WorkItem,
+    pub branch: &'a str,
+    pub base: Option<String>,
+    pub wait: Option<Duration>,
+}
+
+impl At<'_> {
+    fn waiting(&self, mut spec: Spec) -> Spec {
+        if let Some(wait) = self.wait {
+            spec.wait = wait;
+        }
+        spec
+    }
+}
+
+pub async fn worktree(shared: &Arc<Shared>, mut checkout: Checkout, at: At<'_>) -> Result<(Worktree, Stay), Failure> {
+    let ready = places::repository::ready(shared, &at.item.input, &checkout).await?;
+    if let Some(ready) = &ready {
+        checkout.directory = Some(ready.folder.clone());
+    }
     if checkout.read_only {
-        return consulted(shared, checkout, branch).await;
+        return Ok((consulted(shared, checkout, at.branch).await?, Stay::default()));
     }
     if checkout.in_place {
-        let folder = checkout.directory.clone().filter(|folder| folder.is_dir()).ok_or_else(|| {
-            Failure::permanent(format!("the place {} has no folder on this machine", checkout.name))
-        })?;
-        return Ok(Worktree { checkout, path: folder, branch: String::new() });
+        return placed(shared, checkout, &at, ready).await;
     }
-    let (data, branch) = (shared.config.data.clone(), branch.to_owned());
-    let folder = repos::folder(&branch, &checkout.id);
-    let (repo, named) = (checkout.directory.clone(), branch.clone());
-    let path = blocking(move || git::worktree(repo.as_deref(), &data, &named, base.as_deref(), &folder, &owner))
-        .await?
-        .map_err(|error| match git::missing_base(&error) {
-            Some(base) => Failure::Blocked(crate::bases::blocked(&checkout.id, base)),
-            None => Failure::Class(ErrorClass::Transient, format!("the worktree could not be made: {error}")),
-        })?;
-    Ok(Worktree { checkout, path, branch })
+    let language = language_of(shared, &at.item.input);
+    if let Some(folder) = checkout.directory.as_deref().filter(|folder| !checkout.id.is_empty() && !folder.is_dir()) {
+        let folder = folder.display().to_string();
+        return Err(Failure::Class(ErrorClass::Transient, crate::texts::no_folder(language, &checkout.name, &folder)));
+    }
+    let folder = repos::folder_of(&crate::owners::of(&shared.store, at.item), at.branch, &checkout.id);
+    let branch = at.branch.to_owned();
+    if shared.config.servers.is_none() {
+        let (data, repo, named) = (shared.config.data.clone(), checkout.directory.clone(), branch.clone());
+        let (base, owner) = (at.base.clone(), crate::owners::of(&shared.store, at.item));
+        let path = blocking(move || git::worktree(repo.as_deref(), &data, &named, base.as_deref(), &folder, &owner))
+            .await?
+            .map_err(|error| unmade(&checkout.id, &error))?;
+        return Ok((Worktree { checkout, path, branch }, Stay::default()));
+    }
+    let mut stay = Stay::default();
+    if let Some(ready) = ready.as_ref().filter(|ready| ready.alone()) {
+        let alone = repository_alone(shared, &at, ready);
+        let entered = places::enter(shared, alone.clone()).await?;
+        entered.settle().await;
+        stay.afterwards(alone);
+    }
+    let expected = ready.as_ref().and_then(|ready| places::expected(at.item, &ready.kept.id, at.branch));
+    let repository = checkout.directory.clone().filter(|folder| git::is_repo(folder));
+    if let Some(ready) = ready.as_ref().filter(|_| repository.is_none()) {
+        return Err(Failure::Blocked(crate::texts::not_git(language, &ready.kept.name)));
+    }
+    let make = Make::Tree { repository, branch: branch.clone(), base: at.base.clone(), expected };
+    let name = format!("{}/{folder}", places::names::WORKTREES);
+    let mut spec = at.waiting(places::spec(shared, at.item, name, make));
+    spec.repository = ready.map(|ready| ready.kept);
+    let path = spec.path.clone();
+    stay.add(places::enter(shared, spec).await?);
+    Ok((Worktree { checkout, path, branch }, stay))
+}
+
+fn repository_alone(shared: &Shared, at: &At<'_>, ready: &Ready) -> Spec {
+    let name = ready.kept.place.clone().unwrap_or_default();
+    let spec = places::spec(shared, at.item, name, Make::Standing);
+    let (owner, path) = (ready.kept.owner.clone(), ready.folder.clone());
+    at.waiting(Spec { owner, path, item: String::new(), repository: Some(ready.kept.clone()), ..spec })
+}
+
+async fn placed(
+    shared: &Arc<Shared>,
+    checkout: Checkout,
+    at: &At<'_>,
+    ready: Option<Ready>,
+) -> Result<(Worktree, Stay), Failure> {
+    let folder = checkout.directory.clone().filter(|folder| folder.is_dir()).ok_or_else(|| {
+        Failure::permanent(format!("the place {} has no folder on this machine", checkout.name))
+    })?;
+    let mut stay = Stay::default();
+    if let Some(ready) = ready {
+        let spec = repository_alone(shared, at, &ready);
+        let spec = Spec { item: at.item.id.as_str().to_owned(), ..spec };
+        stay.add(places::enter(shared, spec).await?);
+    }
+    Ok((Worktree { checkout, path: folder, branch: String::new() }, stay))
 }
 
 async fn consulted(shared: &Shared, checkout: Checkout, branch: &str) -> Result<Worktree, Failure> {
@@ -120,19 +195,43 @@ async fn consulted(shared: &Shared, checkout: Checkout, branch: &str) -> Result<
     Ok(Worktree { checkout, path: copy.unwrap_or(folder), branch: String::new() })
 }
 
-pub async fn worktrees(shared: &Shared, item: &ItemId, wanted: Option<&str>) -> Result<Vec<Worktree>, Failure> {
+pub async fn worktrees(
+    shared: &Arc<Shared>,
+    item: &ItemId,
+    wanted: Option<&str>,
+    wait: Option<Duration>,
+) -> Result<(Vec<Worktree>, Stay), Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
     let checkouts = shared.checkouts(&state);
     let usual = checkouts.first().map_or_else(|| git::head_of(&state, ""), |first| git::head_of(&state, &first.id));
-    let chosen = wanted.filter(|name| *name != usual);
-    let mut made = Vec::new();
-    for checkout in checkouts {
-        let branch = chosen.map_or_else(|| git::head_of(&state, &checkout.id), str::to_owned);
+    let unnamed = [usual, git::branch_name(item.as_str()), item.as_str().to_owned()];
+    let chosen = wanted.filter(|name| !unnamed.iter().any(|own| own == name));
+    let mut asked: Vec<(usize, Checkout, String)> = checkouts
+        .into_iter()
+        .enumerate()
+        .map(|(at, checkout)| {
+            let branch = chosen.map_or_else(|| git::head_of(&state, &checkout.id), str::to_owned);
+            (at, checkout, branch)
+        })
+        .collect();
+    asked.sort_by_key(|(_, checkout, branch)| repos::folder(branch, &checkout.id));
+    let (mut made, mut stay) = (Vec::new(), Stay::default());
+    for (at, checkout, branch) in asked {
         let base = git::base_of(&state, &checkout.id);
-        made.push(worktree(shared, checkout, &branch, base, crate::owners::of(&shared.store, &state)).await?);
+        let place = At { item: &state, branch: &branch, base, wait };
+        match worktree(shared, checkout, place).await {
+            Ok((tree, more)) => {
+                made.push((at, tree));
+                stay.join(more);
+            }
+            Err(error) => {
+                stay.settle(shared).await;
+                return Err(error);
+            }
+        }
     }
-    made.sort_by_key(|tree| tree.checkout.read_only);
-    Ok(made)
+    made.sort_by_key(|(at, tree)| (tree.checkout.read_only, *at));
+    Ok((made.into_iter().map(|(_, tree)| tree).collect(), stay))
 }
 
 async fn heads(worktrees: &[Worktree]) -> Result<Vec<Option<String>>, Failure> {
@@ -145,18 +244,25 @@ pub fn in_place(command: &Command) -> bool {
     command.args["inPlace"].as_bool() == Some(true)
 }
 
-fn folders(shared: &Shared, item: &ItemId) -> Result<Vec<Worktree>, Failure> {
+async fn folders(shared: &Arc<Shared>, item: &ItemId) -> Result<(Vec<Worktree>, Stay), Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
     let checkouts = shared.checkouts(&state);
     if repos::unbound(&checkouts) {
-        let path = crate::scripts::scratch(shared, item)?;
-        return Ok(vec![Worktree { checkout: Checkout::scratch(&path), path, branch: String::new() }]);
+        let (path, stay) = crate::scripts::scratch(shared, &state).await?;
+        return Ok((vec![Worktree { checkout: Checkout::scratch(&path), path, branch: String::new() }], stay));
     }
-    let found = checkouts.into_iter().filter_map(|checkout| {
-        let path = checkout.directory.clone().filter(|folder| folder.is_dir())?;
-        Some(Worktree { checkout, path, branch: String::new() })
-    });
-    Ok(found.collect())
+    let (mut found, mut stay) = (Vec::new(), Stay::default());
+    for mut checkout in checkouts {
+        if let Some(ready) = places::repository::ready(shared, &state.input, &checkout).await? {
+            checkout.directory = Some(ready.folder.clone());
+            let at = At { item: &state, branch: "", base: None, wait: None };
+            let spec = Spec { item: item.as_str().to_owned(), ..repository_alone(shared, &at, &ready) };
+            stay.add(places::enter(shared, spec).await?);
+        }
+        let Some(path) = checkout.directory.clone().filter(|folder| folder.is_dir()) else { continue };
+        found.push(Worktree { checkout, path, branch: String::new() });
+    }
+    Ok((found, stay))
 }
 
 pub fn branch_of(command: &Command) -> Option<&str> {
@@ -297,6 +403,28 @@ pub struct AgentEffect<'a> {
 
 impl AgentEffect<'_> {
     pub async fn run(self) -> Result<Value, Failure> {
+        let mut value = self.settled().await?;
+        let item = self.shared.item(self.item).map_err(|error| Failure::permanent(error.to_string()))?;
+        let directions = crate::acting::directions(&item, self.key);
+        if !directions.is_null() {
+            value[crate::acting::DIRECT] = directions;
+        }
+        Ok(value)
+    }
+
+    async fn settled(&self) -> Result<Value, Failure> {
+        let mut stay = Stay::default();
+        let done = self.worked(&mut stay).await;
+        if done.is_ok() {
+            stay.heard();
+        }
+        if let Some(why) = stay.settle(self.shared).await {
+            self.note(json!({ "unsaved": why }));
+        }
+        done
+    }
+
+    async fn worked(&self, stay: &mut Stay) -> Result<Value, Failure> {
         let name = self.command.text("name");
         let state = self.shared.item(self.item).map_err(|error| Failure::permanent(error.to_string()))?;
         let here = in_place(self.command);
@@ -305,11 +433,12 @@ impl AgentEffect<'_> {
         let definition =
             resources.agent(&name).ok_or_else(|| Failure::permanent(format!("there is no agent named {name}")))?;
         let profile = Profile::parse(&definition.text);
-        let trees = if here {
-            folders(self.shared, self.item)?
+        let (trees, staying) = if here {
+            folders(self.shared, self.item).await?
         } else {
-            worktrees(self.shared, self.item, branch_of(self.command)).await?
+            worktrees(self.shared, self.item, branch_of(self.command), None).await?
         };
+        stay.join(staying);
         let first = trees.first().ok_or_else(|| Failure::permanent("the item has no repository"))?;
         let cwd = first.path.clone();
         let bases = heads(&trees).await?;
@@ -327,8 +456,10 @@ impl AgentEffect<'_> {
         if let Some(application) = crate::application::id_of(&state.input) {
             let joined = crate::application::is_targeted(&state.input)
                 .then(|| crate::application::joining(self.shared, self.item));
-            crate::application::offer(client.0, &self.shared.store, application, joined);
+            let managed = (self.shared.config.servers.is_some() || crate::area::enforced()).then(|| self.shared.config.data.clone());
+            crate::application::offer(client.0, (&self.shared.store, managed), application, joined);
         }
+        crate::acting::offer(self.shared, client.0, (self.item, self.key), &name);
         let hub = &self.shared.config.connectors;
         request.session.requires =
             crate::data_policy::requires(&self.shared.store, hub, &state.input, &self.command.args);
@@ -356,6 +487,8 @@ impl AgentEffect<'_> {
             crate::space::brief::append(&mut request, text);
         }
         crate::space::brief::brief(&self.shared.store, &state.input, &mut request);
+        self.mailed(&state, &mut request).await?;
+        self.told_of(stay, &mut request);
         self.note(json!({ "worktree": cwd.to_string_lossy() }));
         let collected = self.drive(&request).await?;
         let pushed: Vec<(PathBuf, String)> = trees
@@ -389,16 +522,55 @@ impl AgentEffect<'_> {
         }))
     }
 
+    fn told_of(&self, stay: &Stay, request: &mut PromptRequest) {
+        if let Some(text) = stay.told_person() {
+            self.note(json!({ "lost": text }));
+            if let Some(shown) = request.prompt.shown.as_mut() {
+                shown.text = format!("{}\n\n{text}", shown.text);
+            }
+        }
+        if let Some(text) = stay.told(&self.shared.config.data) {
+            crate::space::brief::append(request, text);
+        }
+    }
+
+    async fn mailed(&self, state: &domain::workflow::WorkItem, request: &mut PromptRequest) -> Result<(), Failure> {
+        let Some(post) = &self.shared.config.mail else { return Ok(()) };
+        request.host.mail = Some(domain::mail::HostMail(Arc::clone(post) as Arc<dyn domain::mail::Mail>));
+        let owner = request.host.owner.clone().unwrap_or_else(|| domain::principal::LOCAL_USER.to_owned());
+        let (post, state) = (Arc::clone(post), state.clone());
+        let related = blocking(move || post.related(&state, &owner)).await?;
+        if !related.is_empty() {
+            crate::space::brief::append(request, domain::mail::related(&related));
+        }
+        Ok(())
+    }
+
     async fn drive(&self, request: &PromptRequest) -> Result<Collected, Failure> {
         let mut collected = self.bounded(request).await?;
         let mut next = request.clone();
+        let holder = uuid::Uuid::new_v4().to_string();
+        let client = request.host.credentials.client;
+        let mut told = Vec::new();
         while !collected.approved
-            && let Some(prompt) = self.woken(request.host.credentials.client, &collected).await
+            && let Some((prompt, letters)) = self.woken(client, &collected, &holder, &mut told).await
         {
-            next.prompt = Prompt::typed(prompt);
+            next.prompt = prompt;
             next.session.resume = collected.session.clone().map(SessionId).or(next.session.resume);
-            let later = self.bounded(&next).await?;
-            collected.absorb(later);
+            if let Some(session) = &next.session.resume
+                && let Err(error) = crate::mail::exposed(&session.0, &letters)
+            {
+                if let Some(post) = &self.shared.config.mail {
+                    post.released(&holder);
+                }
+                return Err(Failure::Class(ErrorClass::Transient, error));
+            }
+            let later = self.bounded(&next).await;
+            if let Some(post) = self.shared.config.mail.as_ref().filter(|_| !letters.is_empty()) {
+                let ids: Vec<String> = letters.into_iter().map(|letter| letter.id).collect();
+                domain::mail::Mail::read(post.as_ref(), &holder, &ids);
+            }
+            collected.absorb(later?);
         }
         Ok(collected)
     }
@@ -584,12 +756,47 @@ impl AgentEffect<'_> {
         }
     }
 
-    async fn woken(&self, client: u64, collected: &Collected) -> Option<String> {
+    async fn letters(&self, holder: &str) -> Vec<domain::mail::Letter> {
+        let Some(post) = self.shared.config.mail.clone() else { return Vec::new() };
+        let (item, holder) = (self.item.clone(), holder.to_owned());
+        blocking(move || post.taken(item.as_str(), &holder)).await.unwrap_or_default()
+    }
+
+    async fn unheard(&self, collected: &Collected, before: &mut Vec<String>) -> Option<Prompt> {
+        let session = collected.session.clone()?;
+        let engine = Arc::clone(&self.shared.config.engine);
+        let mut said = blocking(move || engine.unheard(&session)).await.unwrap_or_default();
+        said.retain(|said| !before.contains(&said.id));
+        before.extend(said.iter().map(|said| said.id.clone()));
+        if said.is_empty() {
+            return None;
+        }
+        let (told, shown) = domain::said::together(&said);
+        let mut prompt = Prompt::typed(told);
+        prompt.shown = Some(domain::request::Shown { text: shown, attached: Vec::new(), from: None });
+        Some(prompt)
+    }
+
+    async fn woken(
+        &self,
+        client: u64,
+        collected: &Collected,
+        holder: &str,
+        told: &mut Vec<String>,
+    ) -> Option<(Prompt, Vec<domain::mail::Letter>)> {
         loop {
             self.teammates_asked(client, collected);
-            match clients::settled(client, schedules::now()) {
+            if let Some(prompt) = self.unheard(collected, told).await {
+                return Some((prompt, Vec::new()));
+            }
+            let letters = self.letters(holder).await;
+            if !letters.is_empty() {
+                let notices: Vec<domain::inbox::Notice> = letters.iter().map(domain::mail::Letter::notice).collect();
+                return Some((Prompt::typed(domain::inbox::as_message(&notices)), letters));
+            }
+            match clients::waiting(client, schedules::now()) {
                 Waiting::Idle => return None,
-                Waiting::Due(prompt) => return Some(prompt),
+                Waiting::Due(prompt) => return Some((Prompt::typed(prompt), Vec::new())),
                 Waiting::Later(_) => tokio::time::sleep(WAKE_POLL).await,
             }
         }

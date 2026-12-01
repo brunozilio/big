@@ -16,6 +16,7 @@ pub struct Backend {
     pub browser: browser::Hub,
     pub screens: screens::Screens,
     pub objects: objects::Objects,
+    pub peers: crate::peers::Peers,
 }
 
 impl std::fmt::Debug for Backend {

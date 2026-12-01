@@ -35,6 +35,8 @@ export const hard = {
       "~/.docker/config.json",
       "~/.password-store",
       "/etc/shadow",
+      "/run/secrets",
+      "/var/run/secrets",
     ],
     apps: ["security", "secret-tool"],
   },
@@ -74,6 +76,6 @@ export const hard = {
   },
   sandbox_escape: {
     paths: ["/var/run/docker.sock", "/run/docker.sock", "/proc/1", "/dev/mem", "/dev/kmem"],
-    hosts: ["169.254.169.254", "fd00:ec2::254"],
+    hosts: ["169.254.0.0/16", "fe80::/10"],
   },
 };

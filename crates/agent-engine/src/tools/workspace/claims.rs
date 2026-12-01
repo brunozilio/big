@@ -13,7 +13,13 @@ impl Workspace {
         let Some(registry) = registry(&self.cwd) else { return String::new() };
         let relative = path.strip_prefix(&self.cwd).unwrap_or(path).display().to_string();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        let mine = Claim { pid: std::process::id(), session: self.session_id.clone(), path: relative, at_secs: now };
+        let mine = Claim {
+            pid: std::process::id(),
+            process: platform::this_process().to_owned(),
+            session: self.session_id.clone(),
+            path: relative,
+            at_secs: now,
+        };
         match claimed(&registry, mine) {
             Ok(Some(other)) => warning(&other, now),
             Ok(None) => String::new(),

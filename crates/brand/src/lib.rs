@@ -1,5 +1,6 @@
 pub mod live;
 pub mod pairs;
+pub mod tenants;
 
 include!(concat!(env!("OUT_DIR"), "/brand.rs"));
 

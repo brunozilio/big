@@ -29,7 +29,7 @@ impl Agent<'_> {
         let steered = self.steered();
         let handed_off = steered.is_empty() && handed_off(calls, &results);
         results.extend(steered);
-        results.extend(self.notices());
+        results.extend(self.notices(turn.history));
         turn.history.push(Message { role: Role::User, blocks: results });
         if let Some(why) = self.workspace.tracking.refusals_stop() {
             return Err(Ending::Failed(ModelError::Provider(why)));
@@ -84,21 +84,24 @@ impl Agent<'_> {
         self.control
             .take_steered()
             .into_iter()
-            .flat_map(|text| {
-                (self.emit)(EngineEvent::Steered(text.clone()));
-                let attached = crate::materials::arrived(self.workspace, &text).map(Block::Reminder);
-                let told = Block::Text(format!("The user sent this message while you were working:\n{text}"));
-                std::iter::once(told).chain(attached)
+            .flat_map(|heard| {
+                (self.emit)(EngineEvent::Steered(heard.text().to_owned()));
+                let attached = crate::materials::arrived(self.workspace, heard.text()).map(Block::Reminder);
+                std::iter::once(Block::Text(heard.told())).chain(attached)
             })
             .collect()
     }
 
-    fn notices(&self) -> Option<Block> {
+    fn notices(&self, history: &[Message]) -> Option<Block> {
         if self.depth > 0 {
             return None;
         }
         let client = self.workspace.credentials.client;
-        let notices = crate::tools::inbox::take(client);
+        let mut notices = crate::tools::inbox::take(client);
+        if let Some(mailbox) = &self.workspace.services.mail {
+            let seen = |id: &str| domain::mail::shown_in(history.iter().map(Message::text), id);
+            notices.extend(mailbox.arrived(self.workspace, seen));
+        }
         if notices.is_empty() {
             return None;
         }

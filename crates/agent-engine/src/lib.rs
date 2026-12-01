@@ -27,6 +27,7 @@ pub mod spend_sink;
 pub mod prompt;
 pub mod scope;
 pub mod sessions;
+pub mod steered;
 pub mod team;
 pub mod tiers;
 pub mod tools;

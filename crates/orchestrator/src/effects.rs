@@ -14,12 +14,13 @@ use sync::Pushed;
 use tokio::io::AsyncWriteExt;
 use tokio::task::AbortHandle;
 
-use crate::agent::{AgentEffect, Failure, blocking, worktree};
+use crate::agent::{AgentEffect, At, Failure, blocking, worktree};
 use crate::error::Error;
 use crate::events::Wake;
 use crate::git;
 use crate::ledger::Listened;
 use crate::matching::event_matches;
+use crate::places::Stay;
 use crate::policy::Gated;
 use crate::protocol::{
     AGENT, CALL, CHILD, Command, EVENT, EXEC, IMPEDIMENT, SCRIPT, SLEEP, STATUS, WAIT_HUMAN, WAIT_POLL,
@@ -100,7 +101,11 @@ fn listen(shared: &Shared, item: &ItemId, launch: &Launch, unheard: &BTreeSet<u6
     match seen_before(shared, &wait, listened)? {
         Some(value) => {
             shared.forget_waits(item, Some(&launch.key));
+            let message = (kind == crate::mail::RECEIVED).then(|| value["id"].as_str().map(str::to_owned)).flatten();
             shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
+            if let Some(id) = message {
+                shared.store.settle_message(&id)?;
+            }
         }
         None => shared.hurry(),
     }
@@ -120,6 +125,9 @@ fn seen_before(shared: &Shared, wait: &EventWait, listened: Listened) -> crate::
     if let Some(logged) = crate::platform_events::logged(shared.config.platform, &wait.kind) {
         let told = crate::progress::told_since(shared, logged, listened.since)?;
         seen.extend(told.into_iter().map(|(at, event)| (at, serde_json::to_value(event).unwrap_or(Value::Null))));
+    }
+    if wait.kind == crate::mail::RECEIVED {
+        seen.extend(crate::mail::unread(shared, &wait.item)?);
     }
     seen.retain(|(_, event)| !event["id"].as_str().is_some_and(|id| listened.taken.contains(id)));
     seen.extend(listened.lost.into_iter().filter(|lost| crate::anchored::still_new(&wait.anchors, lost)));
@@ -253,40 +261,53 @@ fn prepare(shared: &Shared, item: &ItemId, command: &Command) -> crate::error::R
     }
 }
 
+fn here(shared: &Shared, state: &WorkItem, command: &Command) -> Command {
+    let mut command = command.clone();
+    if shared.config.servers.is_some() && matches!(command.kind.as_str(), AGENT | EXEC | SCRIPT) {
+        let roots = crate::places::roots(shared, state);
+        crate::places::names::translated(&mut command.args, &roots, &shared.config.data);
+    }
+    command
+}
+
 async fn once(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Value, Failure> {
     let state = shared.item(item).map_err(|error| Failure::permanent(error.to_string()))?;
+    let command = here(shared, &state, &launch.command);
     let key = format!("{}:{}", brand::connectors::MARKER.get(), launch.key);
     let owner = crate::owners::of(&shared.store, &state);
     let charged = Attribution::of_step(launch.key.item.clone(), launch.key.step.clone(), Origin::Step);
     let language = crate::agent::language_of(shared, &state.input);
     let who = Who { owner: &owner, language, charged: &charged, space: &state.input };
-    match launch.command.kind.as_str() {
+    match command.kind.as_str() {
         AGENT => {
             let effect = AgentEffect {
                 shared,
                 item,
-                command: &launch.command,
+                command: &command,
                 key: &launch.key,
                 resume: launch.resume.clone(),
                 charge: std::sync::OnceLock::new(),
             };
             effect.run().await
         }
-        EXEC => exec(shared, &state, &launch.command, &launch.key).await,
-        SCRIPT => crate::scripts::run(shared, &state, &launch.command, &launch.key).await,
-        CALL if launch.command.call().capability == crate::links::CAPABILITY => {
-            crate::links::call(shared, item, &launch.command.call())
+        EXEC => exec(shared, &state, &command, &launch.key).await,
+        SCRIPT => crate::scripts::run(shared, &state, &command, &launch.key).await,
+        CALL if command.call().action == crate::mail::SEND => {
+            crate::mail::called(shared, item, &command.call(), &launch.key)
+        }
+        CALL if command.call().capability == crate::links::CAPABILITY => {
+            crate::links::call(shared, item, &command.call())
         }
         CALL => {
             let gated = Gated { shared, item: &state, key: &launch.key, owner: &owner };
-            call(who, &gated, &launch.command, &key).await
+            call(who, &gated, &command, &key).await
         }
         WAIT_POLL => {
             let gated = Gated { shared, item: &state, key: &launch.key, owner: &owner };
-            gated.check(&launch.command.call()).await?;
-            crate::reading::poll(&gated, who, &launch.command, &key).await
+            gated.check(&command.call()).await?;
+            crate::reading::poll(&gated, who, &command, &key).await
         }
-        STATUS | IMPEDIMENT => push(shared, &state, &launch.command, &launch.key).await,
+        STATUS | IMPEDIMENT => push(shared, &state, &command, &launch.key).await,
         other => Err(Failure::permanent(format!("the kernel does not know the command {other}"))),
     }
 }
@@ -354,17 +375,34 @@ async fn call(who: Who<'_>, gated: &Gated<'_>, command: &Command, key: &str) -> 
     done
 }
 
-pub(crate) async fn worktree_of(shared: &Shared, item: &WorkItem, command: &Command) -> Result<PathBuf, Failure> {
+pub(crate) async fn worktree_of(
+    shared: &Arc<Shared>,
+    item: &WorkItem,
+    command: &Command,
+) -> Result<(PathBuf, Stay), Failure> {
     let wanted = command.args["repository"].as_str().unwrap_or_default();
     let checkouts = shared.checkouts(item);
     let chosen = checkouts.iter().find(|checkout| checkout.id == wanted).or(checkouts.first()).cloned();
     let checkout = chosen.ok_or_else(|| Failure::permanent("the item has no repository"))?;
     let (branch, base) = (git::head_of(item, &checkout.id), git::base_of(item, &checkout.id));
-    Ok(worktree(shared, checkout, &branch, base, crate::owners::of(&shared.store, item)).await?.path)
+    let (tree, stay) = worktree(shared, checkout, At { item, branch: &branch, base, wait: None }).await?;
+    Ok((tree.path, stay))
 }
 
-async fn exec(shared: &Shared, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
-    let worktree = worktree_of(shared, item, command).await?;
+async fn exec(shared: &Arc<Shared>, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
+    let named = crate::chores::ensure_branch(shared, item, &key.to_string());
+    let (worktree, stay) = worktree_of(shared, &named, command).await?;
+    let done = ran(shared, item, (command, key), worktree).await;
+    stay.settle(shared).await;
+    done
+}
+
+async fn ran(
+    shared: &Shared,
+    item: &WorkItem,
+    (command, key): (&Command, &IdempotencyKey),
+    worktree: PathBuf,
+) -> Result<Value, Failure> {
     let cwd = command.args["cwd"].as_str().map_or_else(|| worktree.clone(), |dir| worktree.join(dir));
     let mut shell = platform::shell(&command.text("command"));
     platform::confine::as_owner(&mut shell, Some(&crate::owners::of(&shared.store, item)))
