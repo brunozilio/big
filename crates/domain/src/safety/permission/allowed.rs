@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub use super::installed::{change, everything, global, install, now, within};
+pub use super::installed::{Change, Shelf, change, everything, global, install, install_shelf, now, settle, within};
 use super::reach::Reach;
 pub use super::rule::{Behavior, Grant, Rule};
 use super::{Call, Effect};
@@ -62,6 +62,23 @@ impl Allowed {
 
     pub fn kept(&self, now: u64) -> Self {
         Self { rules: self.rules.iter().filter(|rule| rule.kept() && !rule.expired(now)).cloned().collect() }
+    }
+
+    pub fn lasting(&self, now: u64, longest: u64) -> Self {
+        let until = now.saturating_add(longest);
+        let bounded = |rule: &Rule| match rule.kept() {
+            true => rule.clone(),
+            false => Rule { expires_at: Some(rule.expires_at.unwrap_or(until).min(until)), ..rule.clone() },
+        };
+        Self { rules: self.rules.iter().filter(|rule| !rule.expired(now)).map(bounded).collect() }
+    }
+
+    pub fn fleeting(&self) -> Vec<Rule> {
+        self.rules.iter().filter(|rule| !rule.kept()).cloned().collect()
+    }
+
+    pub fn unconfirmed(&self) -> Self {
+        Self { rules: self.rules.iter().filter(|rule| rule.behavior != Behavior::Allow).cloned().collect() }
     }
 
     fn put(&mut self, rule: Rule, first: bool) -> bool {

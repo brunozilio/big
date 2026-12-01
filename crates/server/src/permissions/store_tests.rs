@@ -76,14 +76,22 @@ fn a_saved_grant_for_everything_is_left_out_and_named_in_the_problem() {
     assert_eq!(store.preference(KEY).expect("read"), Some(saved_list), "kept as it was until the user saves");
 }
 
+fn kept_by(store: &Store, rules: &Allowed) {
+    let mut apply = |kept: &mut Allowed| {
+        kept.clone_from(rules);
+        true
+    };
+    changed(store, NOW, false, Vec::new(), &mut apply).expect("changed");
+}
+
 #[test]
 fn nothing_is_written_while_the_list_is_closed() {
     let store = store();
     store.set_preference(KEY, &json!("broken")).expect("broken");
-    let closed = loaded(&store).problem.expect("closed");
-    assert!(!persisted(&store, Some(&closed), &denied_push(), NOW));
+    kept_by(&store, &denied_push());
     assert_eq!(store.preference(KEY).expect("read"), Some(json!("broken")), "the broken copy stays for repair");
-    let last_good = Problem { fallback: Some(Fallback::LastGood), ..Problem::default() };
-    assert!(persisted(&store, Some(&last_good), &denied_push(), NOW));
-    assert_eq!(kept(&store), denied_push());
+    saved(&store, &Allowed::default(), NOW).expect("mended");
+    store.set_preference(KEY, &json!("broken")).expect("broken again");
+    kept_by(&store, &denied_push());
+    assert_eq!(kept(&store), denied_push(), "with a last good copy the change is kept");
 }

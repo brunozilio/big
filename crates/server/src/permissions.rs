@@ -1,16 +1,19 @@
+mod shelf;
 mod store;
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::Response;
+use domain::permission::allowed::Change;
 use domain::permission::{Allowed, Clock, Grant, Rule, Source, Via, allowed};
 use serde_json::{Value, json};
 use ::store::Store;
 
 pub use self::store::kept;
-use self::store::{Kept, persisted, problem, saved, seeded, set_problem};
+use self::store::{changed, problem, seeded, set_problem};
 use crate::error::{ApiError, ApiResult, json as reply, said};
 use crate::state::Ctx;
 
@@ -24,19 +27,8 @@ impl Clock for Wall {
 }
 
 pub fn install(store: Arc<Store>, clock: Arc<dyn Clock>) {
-    let Kept { allowed: initial, problem: told } = seeded(&store, clock.now_ms());
-    if told.is_none() {
-        persisted(&store, None, &initial, clock.now_ms());
-    }
-    set_problem(told);
-    let saving = Arc::clone(&clock);
-    allowed::install(
-        initial,
-        Arc::new(move |changed: &Allowed| {
-            persisted(&store, problem().as_ref(), changed, saving.now_ms());
-        }),
-        clock,
-    );
+    set_problem(seeded(&store, clock.now_ms()).problem);
+    allowed::install_shelf(Arc::new(shelf::StoredShelf::new(store, Arc::clone(&clock))), clock);
 }
 
 fn now() -> u64 {
@@ -44,7 +36,31 @@ fn now() -> u64 {
 }
 
 fn listed(allowed: &Allowed, now: u64) -> Value {
-    json!({ "grants": allowed.current(now), "problem": problem() })
+    json!({ "grants": allowed.current(now), "problem": problem(), "version": version(allowed) })
+}
+
+fn version(allowed: &Allowed) -> String {
+    let text = serde_json::to_string(allowed).unwrap_or_default();
+    platform::crypto::hex(&platform::crypto::sha256(text.as_bytes()))
+}
+
+fn overtaken() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "overtaken",
+        said(
+            "Someone else changed this list. Check it and save again.",
+            "Otra persona cambió esta lista. Revísala y guarda de nuevo.",
+            "Outra pessoa mudou esta lista. Confira e salve de novo.",
+        ),
+    )
+}
+
+fn settled(store: &Store, now: u64, mended: bool, apply: Change<'_>) -> ApiResult<Allowed> {
+    match allowed::settle(mended, apply) {
+        Some(allowed) => Ok(allowed),
+        None => Ok(changed(store, now, mended, Vec::new(), apply)?.allowed),
+    }
 }
 
 fn current(store: &Store) -> Allowed {
@@ -86,16 +102,20 @@ pub fn replaced(store: &Store, body: &Value, now: u64) -> ApiResult<Allowed> {
         ))
     })?;
     refused_loose(&grants)?;
-    let wanted = Allowed::of(stamped(grants, &current(store), now));
-    set_problem(None);
-    let changed = allowed::change(|allowed| *allowed = wanted.clone());
-    match changed {
-        Some(changed) => Ok(changed),
-        None => {
-            saved(store, &wanted, now)?;
-            Ok(wanted)
+    let seen = body["version"].as_str().map(str::to_owned);
+    let mut late = false;
+    let left = settled(store, now, true, &mut |kept| {
+        late = seen.as_ref().is_some_and(|seen| *seen != version(kept));
+        if !late {
+            *kept = Allowed::of(stamped(grants.clone(), kept, now));
         }
+        !late
+    })?;
+    if late {
+        return Err(overtaken());
     }
+    set_problem(None);
+    Ok(left)
 }
 
 pub fn revoked(store: &Store, body: &Value, now: u64) -> ApiResult<Allowed> {
@@ -106,17 +126,10 @@ pub fn revoked(store: &Store, body: &Value, now: u64) -> ApiResult<Allowed> {
             "Envie a permissão a revogar como { kind, value, scope }.",
         ))
     })?;
-    match allowed::change(|allowed| {
-        allowed.revoke(&rule);
-    }) {
-        Some(changed) => Ok(changed),
-        None => {
-            let mut kept = kept(store);
-            kept.revoke(&rule);
-            saved(store, &kept, now)?;
-            Ok(kept)
-        }
-    }
+    settled(store, now, false, &mut |kept| {
+        kept.revoke(&rule);
+        true
+    })
 }
 
 pub async fn revoke(State(ctx): State<Ctx>, Json(body): Json<Value>) -> ApiResult<Response> {

@@ -122,3 +122,17 @@ fn an_expired_grant_is_neither_listed_nor_saved_again() {
     assert_eq!(listed(&saved, NOW)["grants"], json!([]));
     assert!(kept(&store).rules().is_empty());
 }
+
+#[test]
+fn a_save_made_from_an_older_list_is_refused_and_brings_nothing_back() {
+    let store = Store::in_memory(0).expect("store");
+    let grants = json!([{ "kind": "command", "value": "make" }, { "kind": "site", "value": "example.org" }]);
+    replaced(&store, &json!({ "grants": grants }), NOW).expect("saved");
+    let seen = listed(&kept(&store), NOW)["version"].clone();
+    let left = revoked(&store, &json!({ "kind": "command", "value": "make" }), NOW).expect("revoked");
+    let late = replaced(&store, &json!({ "grants": grants, "version": seen }), NOW);
+    assert_eq!(late.map_err(|error| error.status).err(), Some(StatusCode::CONFLICT));
+    assert_eq!(kept(&store), left);
+    let now = listed(&kept(&store), NOW)["version"].clone();
+    assert!(replaced(&store, &json!({ "grants": grants, "version": now }), NOW).is_ok());
+}

@@ -25,6 +25,11 @@ impl<'a> Preferences<'a> {
         kept.map(|text| Ok(serde_json::from_str(&text)?)).transpose()
     }
 
+    pub fn mark(&mut self, key: &str) -> Result<Option<String>> {
+        let mark = marking(self.0.dialect());
+        Ok(self.0.one(&format!("SELECT {mark} FROM preferences WHERE key = ?1"), args![key])?)
+    }
+
     pub fn set(&mut self, key: &str, value: &Value) -> Result<()> {
         self.0.execute(PUT, args![key, serde_json::to_string(value)?])?;
         Ok(())
@@ -48,9 +53,14 @@ impl Store {
     }
 
     pub fn preference_mark(&self, key: &str) -> Result<Option<String>> {
+        self.read(|conn| Preferences(conn).mark(key))
+    }
+
+    pub fn preference_marked(&self, key: &str) -> Result<Option<(String, String)>> {
         self.read(|conn| {
             let mark = marking(conn.dialect());
-            Ok(conn.one(&format!("SELECT {mark} FROM preferences WHERE key = ?1"), args![key])?)
+            let row = conn.row(&format!("SELECT {mark}, value FROM preferences WHERE key = ?1"), args![key])?;
+            Ok(row.map(|row| Ok::<_, database::Error>((row.get(0)?, row.get(1)?))).transpose()?)
         })
     }
 

@@ -1,14 +1,16 @@
 use std::sync::{PoisonError, RwLock};
 
+use ::store::{Preferences, Store};
+use domain::permission::allowed::Change;
 use domain::permission::{Allowed, Behavior, Grant, Rule, Source, Via};
 use serde::Serialize;
 use serde_json::{Value, json};
-use ::store::Store;
 
 pub(super) const KEY: &str = "permissions.allowed";
 const GOOD: &str = "permissions.allowed.good";
 const SEEDED: &str = "permissions.defaults";
 const VERSION: u64 = 1;
+const SESSION_LASTS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -81,15 +83,47 @@ fn encoded(allowed: &Allowed) -> Value {
     json!({ "schema_version": VERSION, "grants": allowed })
 }
 
-fn read(store: &Store, key: &str) -> Read {
-    match store.preference(key) {
+trait Origin {
+    fn found(&mut self, key: &str) -> store::Result<Option<Value>>;
+}
+
+struct Seen<'a> {
+    store: &'a Store,
+    text: Option<&'a str>,
+}
+
+impl Origin for Seen<'_> {
+    fn found(&mut self, key: &str) -> store::Result<Option<Value>> {
+        if key != KEY {
+            return self.store.preference(key);
+        }
+        Ok(self.text.map(serde_json::from_str).transpose()?)
+    }
+}
+
+struct Reading<'a>(&'a Store);
+
+impl Origin for Reading<'_> {
+    fn found(&mut self, key: &str) -> store::Result<Option<Value>> {
+        self.0.preference(key)
+    }
+}
+
+impl Origin for Preferences<'_> {
+    fn found(&mut self, key: &str) -> store::Result<Option<Value>> {
+        self.get(key)
+    }
+}
+
+fn read(source: &mut dyn Origin, key: &str) -> Read {
+    match source.found(key) {
         Ok(None) => Read::Missing,
         Ok(Some(value)) => decoded(value).map_or_else(Read::Broken, Read::Found),
         Err(error) => Read::Broken(error.to_string()),
     }
 }
 
-fn closed() -> Allowed {
+pub(super) fn closed() -> Allowed {
     Allowed::of([
         Rule::new(Grant::Command("*".into()), Behavior::Deny),
         Rule::new(Grant::Site("*".into()), Behavior::Deny),
@@ -101,7 +135,18 @@ fn told(problem: Problem) -> Option<Problem> {
 }
 
 pub fn loaded(store: &Store) -> Kept {
-    let error = match read(store, KEY) {
+    loaded_from(&mut Reading(store))
+}
+
+pub(super) fn marked(store: &Store) -> store::Result<(Option<String>, Kept)> {
+    let found = store.preference_marked(KEY)?;
+    let text = found.as_ref().map(|(_, text)| text.as_str());
+    let kept = loaded_from(&mut Seen { store, text });
+    Ok((found.map(|(mark, _)| mark), kept))
+}
+
+fn loaded_from(source: &mut dyn Origin) -> Kept {
+    let error = match read(source, KEY) {
         Read::Missing => return Kept { allowed: Allowed::default(), problem: None },
         Read::Found(Decoded { allowed, dropped }) => {
             return Kept { allowed, problem: told(Problem { dropped, ..Problem::default() }) };
@@ -110,7 +155,7 @@ pub fn loaded(store: &Store) -> Kept {
     };
     tracing::error!(%error, "the saved permission list does not load");
     let error = Some(error);
-    match read(store, GOOD) {
+    match read(source, GOOD) {
         Read::Found(Decoded { allowed, dropped }) => {
             Kept { allowed, problem: told(Problem { fallback: Some(Fallback::LastGood), error, dropped }) }
         }
@@ -122,36 +167,80 @@ pub fn kept(store: &Store) -> Allowed {
     loaded(store).allowed
 }
 
-pub(super) fn saved(store: &Store, allowed: &Allowed, now: u64) -> store::Result<()> {
-    let value = encoded(&allowed.kept(now));
-    store.set_preference(KEY, &value).and_then(|()| store.set_preference(GOOD, &value))
+fn keepable(allowed: &Allowed, shared: bool, now: u64) -> Allowed {
+    if shared { allowed.lasting(now, SESSION_LASTS) } else { allowed.kept(now) }
 }
 
-pub(super) fn persisted(store: &Store, problem: Option<&Problem>, changed: &Allowed, now: u64) -> bool {
-    if problem.is_some_and(Problem::closes) {
-        return false;
+fn written(kept: &mut Preferences<'_>, allowed: &Allowed) -> store::Result<()> {
+    let value = encoded(allowed);
+    for key in [KEY, GOOD] {
+        if kept.get(key).ok().flatten().as_ref() != Some(&value) {
+            kept.set(key, &value)?;
+        }
     }
-    if let Err(error) = saved(store, changed, now) {
-        tracing::warn!(%error, "the allowed list could not be saved");
-        return false;
-    }
-    true
+    Ok(())
+}
+
+pub(super) struct Settled {
+    pub allowed: Allowed,
+    pub kept: Option<(Option<String>, Allowed)>,
+}
+
+pub(super) fn changed(
+    store: &Store,
+    now: u64,
+    mended: bool,
+    fleeting: Vec<Rule>,
+    apply: Change<'_>,
+) -> store::Result<Settled> {
+    let shared = store.database().shared();
+    store.with_preferences(|kept| {
+        let Kept { allowed, problem } = loaded_from(kept);
+        if !mended && problem.as_ref().is_some_and(Problem::closes) {
+            return Ok(Settled { allowed, kept: None });
+        }
+        let mut allowed = Allowed::of(fleeting.into_iter().chain(allowed.rules().iter().cloned()));
+        if !apply(&mut allowed) {
+            return Ok(Settled { allowed, kept: None });
+        }
+        let lasting = keepable(&allowed, shared, now);
+        written(kept, &lasting)?;
+        let fleeting = if shared { Vec::new() } else { allowed.fleeting() };
+        let allowed = Allowed::of(fleeting.into_iter().chain(lasting.rules().iter().cloned()));
+        Ok(Settled { allowed, kept: Some((kept.mark(KEY)?, lasting)) })
+    })
+}
+
+#[cfg(test)]
+pub(super) fn saved(store: &Store, allowed: &Allowed, now: u64) -> store::Result<()> {
+    changed(store, now, true, Vec::new(), &mut |kept| {
+        kept.clone_from(allowed);
+        true
+    })
+    .map(drop)
 }
 
 pub(super) fn seeded(store: &Store, now: u64) -> Kept {
-    let mut kept = loaded(store);
-    if kept.problem.is_some() || store.preference(SEEDED).ok().flatten().is_some() {
-        return kept;
-    }
-    let source = Source::new(Via::Defaults, now);
-    for grant in orchestrator::starting_commands().grants() {
-        kept.allowed.add(Rule { source: Some(source.clone()), ..Rule::from(grant) });
-    }
-    let written = saved(store, &kept.allowed, now).and_then(|()| store.set_preference(SEEDED, &json!(true)));
-    if let Err(error) = written {
+    let shared = store.database().shared();
+    let made = store.with_preferences(|kept| {
+        let mut found = loaded_from(kept);
+        if found.problem.is_some() {
+            return Ok(found);
+        }
+        if kept.get(SEEDED)?.is_none() {
+            let source = Source::new(Via::Defaults, now);
+            for grant in orchestrator::starting_commands().grants() {
+                found.allowed.add(Rule { source: Some(source.clone()), ..Rule::from(grant) });
+            }
+            kept.set(SEEDED, &json!(true))?;
+        }
+        written(kept, &keepable(&found.allowed, shared, now))?;
+        Ok(found)
+    });
+    made.unwrap_or_else(|error| {
         tracing::warn!(%error, "the default allowed list could not be saved");
-    }
-    kept
+        loaded(store)
+    })
 }
 
 #[cfg(test)]
