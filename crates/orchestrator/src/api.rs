@@ -94,6 +94,9 @@ impl Orchestrator {
     pub fn start(config: Config) -> Result<Handle> {
         let (syncing, focused) = (config.sync, config.focused);
         let shared = Arc::new(Shared::new(config));
+        if let Some(mail) = &shared.config.mail {
+            mail.attach(&shared);
+        }
         if syncing {
             start_sync(&shared);
         }

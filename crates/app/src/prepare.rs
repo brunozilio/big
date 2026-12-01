@@ -56,9 +56,6 @@ fn as_before(providers: &crate::providers::ModelProviders, request: &mut PromptR
 }
 
 pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request: &PromptRequest) -> Prepared {
-    if client != 0 && request.session.command.is_none() {
-        agent_engine::tools::peers::register(client, &agent_engine::tools::peers::Joining::of(request));
-    }
     let providers = &services.providers;
     let mut request = request.clone();
     let applied = crate::routing::apply(providers, &mut request);
@@ -74,6 +71,9 @@ pub(crate) fn prepare(services: &LocalServices, client: u64, run: RunId, request
     credentials.remote_mcp = services.connected_mcp.servers(request.host.owner.as_deref());
     if request.host.ledger.is_none() {
         request.host.ledger.clone_from(&services.ledger);
+    }
+    if request.host.mail.is_none() {
+        request.host.mail.clone_from(&services.mail);
     }
     if request.host.application.is_none() {
         request.host.application = services.memories.application_of(&request.session.cwd).map(|found| found.id);

@@ -256,6 +256,7 @@ pub fn facts(workspace: &Workspace) -> Value {
             "deferred": workspace.services.deferred.is_some(),
             "history": workspace.services.history.is_some(),
             "worklog": workspace.services.ledger.is_some(),
+            "mail": workspace.services.mail.is_some(),
         },
         "plugins": plugin_facts(workspace),
     })

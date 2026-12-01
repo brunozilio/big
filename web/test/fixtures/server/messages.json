@@ -1,0 +1,23 @@
+{
+  "channels": [
+    {
+      "blocked": false,
+      "messages": [
+        {
+          "at": "2026-01-01T00:00:00Z",
+          "by": null,
+          "id": "item-1",
+          "mine": false,
+          "replyTo": null,
+          "state": "read",
+          "text": "qual branch do login?"
+        }
+      ],
+      "task": {
+        "id": "item-1",
+        "open": true,
+        "title": "reset"
+      }
+    }
+  ]
+}

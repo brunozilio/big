@@ -9,6 +9,7 @@ pub mod executable;
 pub mod extensions;
 pub mod hooks;
 pub mod inbox;
+pub mod mail;
 pub mod mcp;
 pub mod mcp_config;
 pub mod mcp_oauth;

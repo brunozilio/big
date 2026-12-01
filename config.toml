@@ -203,7 +203,12 @@ stream_idle_seconds = "300"
 undeclared_window = "200000"
 parallel_agents = "4"
 mcp_defer_over = "20"
-session_messages = "40"
+
+[messages]
+exchange = "40"
+wakes = "20"
+keep_days = "7"
+listed = "40"
 
 [terminal]
 theme = "auto"

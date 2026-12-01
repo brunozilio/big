@@ -54,9 +54,7 @@ fn a_message_whose_reader_died_is_delivered_again(fresh: Fresh) {
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(ids(two.take_messages("reset", "alive", HOLD).expect("again")), ["m1"]);
     two.release_messages("alive").expect("given back");
-    assert_eq!(ids(one.take_messages("reset", "third", Duration::ZERO).expect("again")), ["m1"]);
-    one.hold_messages("third", HOLD).expect("renewed");
-    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(ids(one.take_messages("reset", "third", HOLD).expect("again")), ["m1"]);
     assert!(two.take_messages("reset", "late", HOLD).expect("held").is_empty());
     let gone = Posting { keep: Duration::ZERO, ..asked("m2", "login", "reset") };
     one.post_message(&gone).expect("sent");

@@ -135,6 +135,7 @@ impl AgentEngine for Engine {
         workspace.services.boards.clone_from(&self.boards);
         workspace.services.folders.clone_from(&self.folders);
         workspace.services.ledger.clone_from(&request.host.ledger);
+        workspace.services.mail = crate::tools::mail::Mailbox::of(request);
         let control = Arc::new(
             Control::new(request.policy.permission, workspace.stop.clone()).reviewed_by(request.policy.reviewer),
         );

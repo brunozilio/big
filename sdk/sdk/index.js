@@ -377,6 +377,15 @@ class Ctx {
     return this.call("items", "unlink", { item });
   }
 
+  message(to, text, options) {
+    const { replyTo, ...rest } = options || {};
+    return this.call("items", "message", { to, text, ...(replyTo ? { replyTo } : {}) }, rest);
+  }
+
+  received(filter, options) {
+    return this.event("message.received", { to: this.runtime.item.id, ...(filter || {}) }, options);
+  }
+
   accept(on) {
     return this.call("items", "accept", { on: on !== false });
   }
@@ -1105,6 +1114,7 @@ export function workflow(definition) {
     triggers: definition.triggers || [],
     reconcile: reconcileOf(definition.reconcile),
     accepts: Array.isArray(definition.accepts) ? definition.accepts : [],
+    messages: messagesOf(definition.messages),
     output: definition.output && typeof definition.output === "object" ? plain(definition.output) : delivered(steps, 0) || registered(),
     steps,
     run,
@@ -1113,6 +1123,22 @@ export function workflow(definition) {
   });
   registry.workflows.set(shape.name, shape);
   return shape;
+}
+
+function messagesOf(declared) {
+  const given = objectOf(declared);
+  const names = (value) => (Array.isArray(value) ? value.filter((name) => typeof name === "string" && name) : undefined);
+  const count = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
+  const found = {
+    wake: typeof given.wake === "boolean" ? given.wake : undefined,
+    exchange: count(given.exchange),
+    wakes: count(given.wakes),
+    to: names(given.to),
+    from: names(given.from),
+    related: names(given.related),
+  };
+  const kept = Object.entries(found).filter(([, value]) => value !== undefined);
+  return kept.length > 0 ? Object.fromEntries(kept) : null;
 }
 
 function reconcileOf(declared) {
@@ -1273,6 +1299,7 @@ function describe() {
     triggers: found.triggers.map(toldTrigger),
     reconcile: found.reconcile,
     accepts: found.accepts,
+    messages: found.messages,
     output: found.output,
     steps: tree(found.steps, "", nodes, 0),
     code: found.code,

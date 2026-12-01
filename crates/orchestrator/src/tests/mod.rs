@@ -21,6 +21,7 @@ mod policy;
 mod repos;
 mod restart;
 mod scoped;
+mod messages;
 mod servers;
 mod trail;
 pub(crate) mod retired;
@@ -551,6 +552,7 @@ impl World {
             .with_limits(Limits { max_parallel_items: self.parallel, ..limits() })
             .with_server(SERVER)
             .with_schedules(crate::Schedules { enabled: false, ..crate::Schedules::from_config() });
+        config.mail = Some(crate::mail::Post::new(Arc::clone(&config.store), Arc::clone(&config.connectors)));
         config.platform = self.platform;
         if self.git {
             config.repo = Some(self.repo());

@@ -65,7 +65,7 @@ fn kept_shown(shared: &Shared, session: &str, folder: &std::path::Path) -> ApiRe
     Ok(shown)
 }
 
-fn kernel_asks(shared: &Shared, session: &str) -> Vec<AgentAsk> {
+pub(crate) fn kernel_asks(shared: &Shared, session: &str) -> Vec<AgentAsk> {
     let asks = shared.backend.orchestrator.asks();
     asks.into_iter().filter(|pending| pending.session.as_deref() == Some(session)).map(|pending| pending.ask).collect()
 }
@@ -97,8 +97,6 @@ pub fn watched(shared: &Shared, session: &str, event: &app::EngineEvent) {
     }
 }
 
-const WAKE_POLL: std::time::Duration = std::time::Duration::from_secs(1);
-
 pub fn view(shared: &Shared, session: &str) -> ApiResult<Value> {
     match seen_elsewhere(shared, session) {
         Some(seen) => Ok(seen),
@@ -115,6 +113,13 @@ fn seen_elsewhere(shared: &Shared, session: &str) -> Option<Value> {
 
 fn runs_elsewhere(shared: &Shared, session: &str) -> bool {
     shared.backend.peers.together().is_some_and(|together| together.held_elsewhere(session))
+}
+
+pub(crate) fn kept_away(shared: &Shared, session: &str) -> bool {
+    let there = shared.backend.peers.together().is_some_and(|together| {
+        !matches!(together.session(session), Ok(crate::peers::At::Here | crate::peers::At::Nobody))
+    });
+    there || on_the_server(shared, session).is_err()
 }
 
 fn abandoned(shared: &Shared, session: &str) -> bool {
@@ -215,7 +220,7 @@ pub async fn open(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult<R
     Ok(reply(value))
 }
 
-fn chosen_model(shared: &Shared, wanted: Option<&str>) -> ApiResult<app::Model> {
+pub(crate) fn chosen_model(shared: &Shared, wanted: Option<&str>) -> ApiResult<app::Model> {
     let models = shared.backend.client.models().map_err(ApiError::failed)?;
     domain::model::choose_model(&models, wanted).ok_or_else(|| ApiError::bad(crate::models::none()))
 }
@@ -257,6 +262,9 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
     }
     on_the_server(shared, session)?;
     let text = prompt(shared, person, session, body)?;
+    if let Some(post) = shared.backend.orchestrator.post() {
+        post.heard_from_person(session);
+    }
     if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
         return Ok(());
     }
@@ -265,14 +273,14 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
     turn(ctx, session, Turn { text: &text, model, effort, from: None })
 }
 
-struct Turn<'a> {
-    text: &'a str,
-    model: app::Model,
-    effort: Option<app::Effort>,
-    from: Option<String>,
+pub(crate) struct Turn<'a> {
+    pub text: &'a str,
+    pub model: app::Model,
+    pub effort: Option<app::Effort>,
+    pub from: Option<String>,
 }
 
-fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
+pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let shared = ctx.as_ref();
     let Turn { text, model, effort, from } = asked;
     if let Some(together) = shared.backend.peers.together()
@@ -310,37 +318,6 @@ fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
 
 fn circle(shared: &Shared, owner: Option<&str>) -> ApiResult<Vec<String>> {
     Ok(owner.map(|owner| shared.backend.store.circle_of(owner)).transpose()?.unwrap_or_default())
-}
-
-fn wake(ctx: &Ctx, woken: crate::chats::Woken) {
-    let text = domain::inbox::as_message(&woken.notices);
-    let from = woken.notices.first().map(|notice| notice.source.clone());
-    let asked = Turn { text: &text, model: woken.model.clone(), effort: woken.effort, from };
-    let waiting = !kernel_asks(ctx, &woken.session).is_empty();
-    let begun = if waiting { Ok(false) } else { turn(ctx, &woken.session, asked).map(|()| true) };
-    if let Err(error) = &begun {
-        tracing::warn!(session = %woken.session, error = %error.message, "a message could not wake its conversation");
-    }
-    if !begun.unwrap_or(false) {
-        ctx.chats.not_woken(woken);
-    }
-}
-
-pub async fn wake_loop(ctx: Ctx) {
-    loop {
-        tokio::time::sleep(WAKE_POLL).await;
-        let looked = Arc::clone(&ctx);
-        let done = tokio::task::spawn_blocking(move || {
-            if looked.drain.began() {
-                return;
-            }
-            looked.chats.woken().into_iter().for_each(|woken| wake(&looked, woken));
-            looked.chats.release_idle();
-        });
-        if let Err(error) = done.await {
-            tracing::error!(%error, "the conversations could not be looked at for messages");
-        }
-    }
 }
 
 fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {

@@ -1,14 +1,26 @@
 import { expect, test } from "bun:test";
-import { effects, execute, spec, summary } from "./ListSessions";
+import { effects, execute, offered, spec, summary } from "./ListSessions";
 
-const run = (peers: any[]) => execute({}, { sessions: { peers: () => peers } });
+const reset = {
+  id: "i-2", title: "Password reset", goal: "Send the reset mail", application: "Shop", workflow: "default",
+  branch: "feature/reset", step: "develop", state: "running",
+};
+const run = (tasks: any[], input: any = {}) => {
+  const asked: any[] = [];
+  const said = execute(input, { sessions: { peers: (given: any) => (asked.push(given), tasks) } });
+  return { said, asked };
+};
 
-test("it names this session and the others with their folders", () => {
+test("it names the other tasks with what they do and where", () => {
   expect(effects({})).toEqual([]);
   expect(summary({})).toBe("");
-  expect(spec.description({ brand: { NAME: "Product" } })).toContain("other Product sessions");
-  expect(run([])).toBe("This session is unnamed; no other session is open.");
-  const me = { name: "api-1", cwd: "/work/api", me: true };
-  expect(run([me])).toBe("This session is api-1; no other session is open.");
-  expect(run([me, { name: "web-2", cwd: "/work/web", me: false }])).toBe("This session is api-1. Others:\nweb-2 (/work/web)");
+  expect(summary({ query: "reset" })).toBe("reset");
+  expect(offered({ services: { mail: true } })).toBe(true);
+  expect(offered({ services: {} })).toBe(false);
+  expect(spec.description({ brand: { NAME: "Product" } })).toContain("other Product tasks");
+  expect(run([]).said).toBe("No other task or conversation is open.");
+  expect(run([], { query: " login " })).toEqual({ said: 'No other open task or conversation matches "login".', asked: [{ query: "login" }] });
+  const line = "- Password reset (id i-2; Shop, default, feature/reset, develop, running)\n  Send the reset mail";
+  expect(run([reset]).said).toBe(line);
+  expect(run([{ ...reset, goal: "", step: "" }]).said).toBe("- Password reset (id i-2; Shop, default, feature/reset, running)");
 });

@@ -26,7 +26,6 @@ pub struct CommandHandler {
 
 impl Drop for CommandHandler {
     fn drop(&mut self) {
-        agent_engine::tools::peers::forget(self.client);
         agent_engine::tools::builtin::shell::shells::kill_client(self.client);
         agent_engine::tools::builtin::shell::savings::forget(self.client);
         agent_engine::tools::inbox::forget_client(self.client);
@@ -74,7 +73,6 @@ impl CommandHandler {
                 Self::reached("answer_ask", run, reach)
             }
             ClientCommand::SteerRun { run, text } => {
-                agent_engine::tools::peers::heard_from_user(self.client);
                 let reach = self.runs.control(run, |handle| handle.steer(text));
                 Self::reached("steer_run", run, reach)
             }
@@ -163,10 +161,6 @@ impl CommandHandler {
     fn start(&self, run: RunId, request: &PromptRequest) -> Result<(), String> {
         let mut request = request.clone();
         request.host.credentials.mcp = Vec::new();
-        let typed = request.prompt.shown.as_ref().is_none_or(|shown| shown.from.is_none());
-        if typed && request.session.command.is_none() {
-            agent_engine::tools::peers::heard_from_user(self.client);
-        }
         let prepared = crate::prepare::prepare(&self.services, self.client, run, &request);
         let sink = Arc::new(RunSink {
             runs: Arc::clone(&self.runs),

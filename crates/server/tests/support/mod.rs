@@ -624,6 +624,7 @@ impl World {
         let objects = server::storage::guarded(objects, &store);
         let mut config = Config::new(Arc::clone(&store), Arc::clone(&connectors), keyed.clone(), data.clone())
             .with_objects(objects.clone())
+            .with_mail(orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors)))
             .with_resources(resources)
             .without_sync();
         config.repo = Some(repo_with(dir.path(), extra));

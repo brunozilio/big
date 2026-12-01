@@ -2,7 +2,7 @@ export const spec = {
   name: "drafter",
   label: "Drafter",
   description: "Writes the first version of what an item asks for, from its fields, and rewrites it from the reviewer's feedback. Does not change code.",
-  tools: ["Read", "Grep", "Glob", "History", "WebFetch", "WebSearch", "Skill", "Agent", "SendMessage", "TaskOutput", "BashOutput", "Monitor", "ToolSearch", "ListMcpResources", "ReadMcpResource", "mcp__*", "StructuredOutput"],
+  tools: ["Read", "Grep", "Glob", "History", "WebFetch", "WebSearch", "Skill", "Agent", "SendMessage", "ListSessions", "TaskOutput", "BashOutput", "Monitor", "ToolSearch", "ListMcpResources", "ReadMcpResource", "mcp__*", "StructuredOutput"],
   disallowedTools: ["Edit", "Write", "NotebookEdit"],
   permissionMode: "plan",
   observer: ["observer"],

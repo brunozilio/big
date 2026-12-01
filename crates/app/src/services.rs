@@ -91,6 +91,7 @@ pub struct LocalServices {
     pub connected_mcp: ConnectedMcp,
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
+    pub mail: Option<domain::mail::HostMail>,
     pub(crate) shared: Option<crate::shared::Shared>,
     pub(crate) readers: crate::features::history::ReadBy,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
@@ -209,6 +210,7 @@ impl LocalServices {
             connected_mcp: ConnectedMcp::default(),
             browser_mcp: BrowserMcp::default(),
             ledger: None,
+            mail: None,
             readers: stores.readers,
             shared: stores.shared,
         }
@@ -231,6 +233,11 @@ impl LocalServices {
 
     pub fn with_ledger(mut self, ledger: std::sync::Arc<dyn domain::workflow::ledger::Ledger>) -> Self {
         self.ledger = Some(domain::workflow::ledger::HostLedger(ledger));
+        self
+    }
+
+    pub fn with_mail(mut self, mail: std::sync::Arc<dyn domain::mail::Mail>) -> Self {
+        self.mail = Some(domain::mail::HostMail(mail));
         self
     }
 

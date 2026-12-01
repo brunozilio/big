@@ -23,12 +23,16 @@ export const spec = {
           }
         ]
       },
+      "reply_to": {
+        "description": "For another task: the id of the message this answers (its `message` attribute).",
+        "type": "string"
+      },
       "summary": {
         "description": "For a teammate: what the message is about in 5 to 10 words, shown before it is read.",
         "type": "string"
       },
       "to": {
-        "description": "The agent_id an Agent report gave (agent-1), a teammate's name, team-lead (or main) from a teammate, or another session's name (ListSessions).",
+        "description": "The agent_id an Agent report gave (agent-1), a teammate's name, team-lead (or main) from a teammate, or another task or conversation: its id or title (ListSessions).",
         "type": "string"
       }
     },
@@ -42,11 +46,11 @@ export const spec = {
 
 - An agent still running in the background cannot take a message: collect it with TaskOutput first.
 - Agents last for this request only; start a new one for later requests.
-- \`to\` can also name another of the user's open sessions (ListSessions lists them): the message waits in its inbox and reaches its agent; any answer comes back to you as an event.`,
+- \`to\` can also be another task or conversation the user can see (ListSessions lists them), running or not: the message is kept, reaches its agent and wakes it if it is idle; any answer comes back to you as an event. Write what its agent needs to act without your context: what you are doing, what you ask or what changes for it. Do not answer just to acknowledge.`,
   profile: { effects: ["write"], risk: "low", reversible: false, untrusted: false, sensitive: false },
 };
 
-type Input = { to?: string; message?: unknown; summary?: string };
+type Input = { to?: string; message?: unknown; summary?: string; reply_to?: string };
 
 type Answer = { content: string; isError: boolean };
 

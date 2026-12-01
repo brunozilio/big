@@ -19,7 +19,7 @@ export const spec = {
     "TaskOutput",
     "TaskStop",
     "Agent",
-    "SendMessage",
+    "SendMessage", "ListSessions",
     "ToolSearch",
     "ListMcpResources",
     "ReadMcpResource",

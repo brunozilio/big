@@ -158,7 +158,9 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         browser::Settings::configured(&launch.data, objects.clone()),
     )));
     let store = Arc::clone(&base.store);
+    let post = orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors));
     let services = for_runs(&base, &connectors)
+        .with_mail(Arc::clone(&post) as Arc<dyn domain::mail::Mail>)
         .with_browser_mcp(crate::browsers::for_runs(&hub, &launch.data, &objects, Arc::clone(&store)));
     crate::browsers::install(&hub, &launch.data, address.port());
     if let Err(error) = crate::mcp::ready(&launch.data, &store) {
@@ -172,6 +174,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
     let config = Config::new(Arc::clone(&store), Arc::clone(&connectors), engine.clone(), launch.data.clone())
         .in_repo(launch.repo.clone())
         .with_objects(objects.clone())
+        .with_mail(post)
         .with_server(format!("http://127.0.0.1:{}", address.port()));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
     if let Some(health) = handle.health().filter(|_| store.database().shared()) {

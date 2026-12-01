@@ -1037,30 +1037,38 @@ async fn asked(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_wakes_the_idle_conversation_it_was_sent_to() {
-    use agent_engine::tools::peers;
+async fn a_message_wakes_the_idle_conversation_and_the_person_follows_answers_and_closes_the_channel() {
     let world = World::new().await;
-    let item = json!({ "text": "x", "issue": null, "model": "auto", "attachments": [] });
-    world.send(Method::POST, "/api/items", Some(item)).await;
-    world.until("the agent ran", |item| item["group"] == "you").await;
-    let body = json!({ "text": "continue", "model": null, "attachments": [] });
-    let sent = world.send(Method::POST, &format!("/api/sessions/{SESSION}/messages"), Some(body)).await;
-    assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
-    let chat = asked(&world, |request| request.prompt.text == "continue").await.host.credentials.client;
-    let step = world.engine.requests().iter().map(|request| request.host.credentials.client).find(|id| *id != chat);
-    assert!(step.is_some(), "the conversation has a client of its own");
-
-    let other = agent_engine::tools::clients::fresh();
-    let circle = [domain::principal::LOCAL_USER.to_owned()];
-    let joining = peers::Joining { cwd: std::path::Path::new("/work/reset"), owner: None, circle: &circle };
-    peers::register(other, &joining);
-    let name = peers::visible(other).into_iter().find(|peer| peer.client == chat).expect("listed while idle").name;
-    peers::send(other, &name, "qual branch do login?").expect("sent");
+    let item = |text: &str| json!({ "text": text, "issue": null, "model": "auto", "attachments": [] });
+    world.send(Method::POST, "/api/items", Some(item("login"))).await;
+    let login = world.until("the agent ran", |item| item["group"] == "you").await["id"].as_str().expect("id").to_owned();
+    let orchestrator = &*world.handle;
+    let reset = orchestrator.create_item("default", json!({ "title": "reset" })).expect("reset");
+    let post = orchestrator.post().expect("messages");
+    let me = domain::mail::Me { item: Some(reset.to_string()), ..domain::mail::Me::default() };
+    let outgoing = domain::mail::Outgoing { to: &login, text: "qual branch do login?", reply_to: None };
+    domain::mail::Mail::send(post.as_ref(), &me, &outgoing).expect("sent");
 
     let woken = asked(&world, |request| request.prompt.text.contains("qual branch do login?")).await;
     assert_eq!(woken.session.resume.as_ref().map(|session| session.0.as_str()), Some(SESSION));
-    assert_eq!(woken.host.credentials.client, chat);
-    let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a session");
-    assert!(from.starts_with("session reset-"), "{from}");
-    agent_engine::tools::clients::release(other);
+    let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a task");
+    assert_eq!(from, "session reset");
+
+    let read = world.get(&format!("/api/items/{login}/messages")).await;
+    let channel = &read["channels"][0];
+    assert_eq!((&channel["task"]["title"], &channel["task"]["open"]), (&json!("reset"), &json!(true)));
+    assert_eq!((&channel["messages"][0]["mine"], &channel["blocked"]), (&json!(false), &json!(false)));
+    fixture("messages", &read);
+    let answer = json!({ "to": reset, "text": "feature/login" });
+    let sent = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(answer.clone())).await;
+    assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
+    let closed = json!({ "blocked": true });
+    let path = format!("/api/items/{login}/messages/{reset}");
+    assert_eq!(world.send(Method::POST, &path, Some(closed)).await.0, StatusCode::NO_CONTENT);
+    assert!(domain::mail::Mail::send(post.as_ref(), &me, &outgoing).is_err_and(|error| error.contains("closed")));
+    let refused = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(answer)).await;
+    assert_eq!(refused.0, StatusCode::CONFLICT);
+    let empty = json!({ "to": reset, "text": " " });
+    let bad = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(empty)).await;
+    assert_eq!(bad.0, StatusCode::BAD_REQUEST);
 }

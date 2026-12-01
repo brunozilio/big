@@ -45,6 +45,7 @@ mod ledger;
 pub mod library;
 pub mod linked;
 mod links;
+pub mod mail;
 mod matching;
 mod naming;
 mod operation_trail;

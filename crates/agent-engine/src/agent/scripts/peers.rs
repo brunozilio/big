@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::agents::answer;
 use super::{Script, Within};
 use crate::agent::Agent;
-use crate::tools::peers::SessionMessage;
+use crate::tools::mail::SessionMessage;
 
 pub(super) const SPACE: &str = "peers";
 

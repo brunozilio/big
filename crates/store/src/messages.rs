@@ -83,6 +83,10 @@ fn locked(conn: &mut dyn Conn, address: &str) -> Result<i64> {
 }
 
 fn refused(conn: &mut dyn Conn, asked: &Posting<'_>) -> Result<Option<Posted>> {
+    let known: Option<i64> = conn.one("SELECT seq FROM messages WHERE id = ?1", args![asked.id])?;
+    if known.is_some() {
+        return Ok(Some(Posted::Sent));
+    }
     let (one, other) = pair(asked.sender, asked.target);
     let first = locked(conn, one)?;
     let heard = locked(conn, other)?.max(first);
@@ -162,11 +166,6 @@ impl Store {
         })
     }
 
-    pub fn hold_messages(&self, holder: &str, hold: Duration) -> Result<()> {
-        let hold_on = format!("UPDATE messages SET held_until = ?2 WHERE holder = ?1 AND state = '{DELIVERED}'");
-        self.write(|conn| Ok(conn.execute(&hold_on, args![holder, after(hold)]).map(|_| ())?))
-    }
-
     pub fn read_messages(&self, holder: &str, ids: &[String]) -> Result<()> {
         let read = format!("UPDATE messages SET state = '{READ}', held_until = 0 WHERE id = ?1 AND holder = ?2");
         self.write(|conn| {
@@ -175,6 +174,11 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    pub fn settle_message(&self, id: &str) -> Result<bool> {
+        let read = format!("UPDATE messages SET state = '{READ}', held_until = 0 WHERE id = ?1 AND state <> '{READ}'");
+        self.write(|conn| Ok(conn.execute(&read, args![id])? == 1))
     }
 
     pub fn release_messages(&self, holder: &str) -> Result<()> {

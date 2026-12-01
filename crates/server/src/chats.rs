@@ -12,7 +12,6 @@ use crate::marks::now_ms;
 use crate::session_view::{self, Shown};
 
 const IDLE: Duration = Duration::from_secs(1800);
-const RETRY: Duration = Duration::from_secs(60);
 const NOTIFY_GAP: Duration = Duration::from_millis(300);
 
 pub type Notify = Arc<dyn Fn(&str) + Send + Sync>;
@@ -27,15 +26,6 @@ struct Held {
     model: app::Model,
     effort: Option<app::Effort>,
     used: Instant,
-    retry: Option<Instant>,
-}
-
-#[derive(Debug)]
-pub struct Woken {
-    pub session: String,
-    pub notices: Vec<domain::inbox::Notice>,
-    pub model: app::Model,
-    pub effort: Option<app::Effort>,
 }
 
 #[derive(Clone, Default)]
@@ -136,33 +126,13 @@ impl Chats {
             None => base.sibling().map_err(ApiError::failed)?,
         };
         let (model, effort) = (message.model.clone(), message.effort);
-        let held = Held { client: client.clone(), model, effort, used: Instant::now(), retry: None };
+        let held = Held { client: client.clone(), model, effort, used: Instant::now() };
         all.insert(message.session.to_owned(), held);
         Ok(client)
     }
 
-    pub fn woken(&self) -> Vec<Woken> {
-        let running: Vec<String> = self.locked().keys().cloned().collect();
-        let mut woken = Vec::new();
-        for (session, held) in self.all_held().iter() {
-            let later = held.retry.is_some_and(|at| at > Instant::now());
-            if later || running.contains(session) {
-                continue;
-            }
-            let notices = held.client.messaged();
-            if !notices.is_empty() {
-                let (model, effort) = (held.model.clone(), held.effort);
-                woken.push(Woken { session: session.clone(), notices, model, effort });
-            }
-        }
-        woken
-    }
-
-    pub fn not_woken(&self, woken: Woken) {
-        if let Some(held) = self.all_held().get_mut(&woken.session) {
-            held.client.put_back(woken.notices);
-            held.retry = Some(Instant::now() + RETRY);
-        }
+    pub fn last_used(&self, session: &str) -> Option<(app::Model, Option<app::Effort>)> {
+        self.all_held().get(session).map(|held| (held.model.clone(), held.effort))
     }
 
     pub fn release_idle(&self) {

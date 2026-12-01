@@ -99,6 +99,11 @@ fn listen(shared: &Shared, item: &ItemId, launch: &Launch, unheard: &BTreeSet<u6
     shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
     match seen_before(shared, &wait, listened)? {
         Some(value) => {
+            if kind == crate::mail::RECEIVED
+                && let Some(id) = value["id"].as_str()
+            {
+                shared.store.settle_message(id)?;
+            }
             shared.forget_waits(item, Some(&launch.key));
             shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
         }
@@ -120,6 +125,9 @@ fn seen_before(shared: &Shared, wait: &EventWait, listened: Listened) -> crate::
     if let Some(logged) = crate::platform_events::logged(shared.config.platform, &wait.kind) {
         let told = crate::progress::told_since(shared, logged, listened.since)?;
         seen.extend(told.into_iter().map(|(at, event)| (at, serde_json::to_value(event).unwrap_or(Value::Null))));
+    }
+    if wait.kind == crate::mail::RECEIVED {
+        seen.extend(crate::mail::unread(shared, &wait.item)?);
     }
     seen.retain(|(_, event)| !event["id"].as_str().is_some_and(|id| listened.taken.contains(id)));
     seen.extend(listened.lost.into_iter().filter(|lost| crate::anchored::still_new(&wait.anchors, lost)));
@@ -274,6 +282,9 @@ async fn once(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Va
         }
         EXEC => exec(shared, &state, &launch.command, &launch.key).await,
         SCRIPT => crate::scripts::run(shared, &state, &launch.command, &launch.key).await,
+        CALL if launch.command.call().action == crate::mail::SEND => {
+            crate::mail::called(shared, item, &launch.command.call(), &launch.key)
+        }
         CALL if launch.command.call().capability == crate::links::CAPABILITY => {
             crate::links::call(shared, item, &launch.command.call())
         }

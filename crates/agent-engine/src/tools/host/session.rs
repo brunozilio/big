@@ -3,27 +3,20 @@ use serde_json::{Value, json};
 
 use super::{Reach, text};
 use crate::tools::builtin::schedules;
-use crate::tools::{inbox, peers};
+use crate::tools::inbox;
 
 pub const SPACE: &str = "sessions";
 
 pub fn call(reach: &Reach<'_>, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
         "schedule" => schedule(reach, arguments),
-        "peers" => Ok(listed_peers(reach)),
+        "peers" => listed_peers(reach, arguments),
         "inbox.push" => push(reach, arguments),
         "inbox.withdraw" => withdraw(reach, arguments),
         "deferred" => Ok(deferred(reach)),
         "load" => load(reach, arguments),
         other => Err(format!("ctx.{SPACE}.{other} is not a function")),
     }
-}
-
-fn client(reach: &Reach<'_>, arguments: &Value) -> Result<u64, String> {
-    let me = reach.workspace.credentials.client;
-    let wanted = arguments.get("to").and_then(Value::as_u64).unwrap_or(me);
-    let known = wanted == me || peers::visible(me).iter().any(|peer| peer.client == wanted);
-    if known { Ok(wanted) } else { Err(format!("no session {wanted}")) }
 }
 
 fn schedule(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
@@ -34,30 +27,21 @@ fn schedule(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     Ok(json!({ "id": scheduled.id, "at": scheduled.next, "local": schedules::local_minute(scheduled.next) }))
 }
 
-fn listed_peers(reach: &Reach<'_>) -> Value {
-    let me = reach.workspace.credentials.client;
-    let listed: Vec<Value> = peers::visible(me)
-        .into_iter()
-        .map(|peer| {
-            json!({
-                "client": peer.client,
-                "name": peer.name,
-                "cwd": peer.cwd.display().to_string(),
-                "me": peer.client == me,
-            })
-        })
-        .collect();
-    Value::Array(listed)
+fn listed_peers(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
+    let mailbox = reach.workspace.services.mail.as_ref().ok_or("this session cannot see other tasks")?;
+    let query = arguments.get("query").and_then(Value::as_str).unwrap_or_default();
+    let others = mailbox.others(reach.workspace, query)?;
+    Ok(serde_json::to_value(others).unwrap_or(Value::Null))
 }
 
 fn push(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
     let notice = Notice::new(text(arguments, "source")?, text(arguments, "text")?);
-    inbox::push(client(reach, arguments)?, notice);
+    inbox::push(reach.workspace.credentials.client, notice);
     Ok(Value::Null)
 }
 
 fn withdraw(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
-    inbox::withdraw(client(reach, arguments)?, text(arguments, "source")?);
+    inbox::withdraw(reach.workspace.credentials.client, text(arguments, "source")?);
     Ok(Value::Null)
 }
 
@@ -89,8 +73,6 @@ fn load(reach: &Reach<'_>, arguments: &Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::super::Fence;
     use super::*;
     use crate::model::ToolSpec;
@@ -103,28 +85,16 @@ mod tests {
     }
 
     #[test]
-    fn the_session_primitives_reach_the_peers_the_inbox_and_the_schedule() {
-        for (client, folder, owner) in
-            [(9501, "/work/api", "owner-c"), (9502, "/work/web", "owner-c"), (9503, "/work/far", "owner-d")]
-        {
-            let circle = [owner.to_owned()];
-            let joining = peers::Joining { cwd: Path::new(folder), owner: Some(owner), circle: &circle };
-            peers::register(client, &joining);
-        }
+    fn the_session_primitives_reach_the_inbox_and_the_schedule_and_the_other_tasks_only_with_a_mailbox() {
         let mut workspace = Workspace::new("/work/api");
         workspace.credentials.client = 9501;
         let reach = reach_of(&workspace);
-        let listed = call(&reach, "peers", &Value::Null).expect("peers");
-        let mine: Vec<&Value> = listed.as_array().into_iter().flatten().filter(|peer| peer["me"] == true).collect();
-        assert_eq!(mine.len(), 1);
-        assert_eq!(mine[0]["name"], "api-9501");
-        call(&reach, "inbox.push", &json!({ "to": 9502, "source": "session api-9501", "text": "hi" })).expect("push");
-        call(&reach, "inbox.push", &json!({ "to": 9502, "source": "gone", "text": "x" })).expect("push");
-        call(&reach, "inbox.withdraw", &json!({ "to": 9502, "source": "gone" })).expect("withdraw");
-        let far = json!({ "to": 9503, "source": "session api-9501", "text": "hi" });
-        assert!(call(&reach, "inbox.push", &far).is_err(), "a session out of reach is not written to");
-        assert!(listed.as_array().is_some_and(|all| all.iter().all(|peer| peer["client"] != 9503)), "{listed}");
-        assert_eq!(inbox::take(9502), [Notice::new("session api-9501", "hi")]);
+        assert!(call(&reach, "peers", &Value::Null).is_err());
+        call(&reach, "inbox.push", &json!({ "to": 9502, "source": "monitor", "text": "hi" })).expect("push");
+        call(&reach, "inbox.push", &json!({ "source": "gone", "text": "x" })).expect("push");
+        call(&reach, "inbox.withdraw", &json!({ "source": "gone" })).expect("withdraw");
+        assert!(inbox::take(9502).is_empty(), "only its own inbox");
+        assert_eq!(inbox::take(9501), [Notice::new("monitor", "hi")]);
         let scheduled = call(&reach, "schedule", &json!({ "prompt": "wake", "after": 90 })).expect("schedule");
         assert!(scheduled["id"].as_str().is_some_and(|id| id.starts_with("wakeup_")), "{scheduled}");
         assert_eq!(schedules::list(9501).len(), 1);
@@ -134,9 +104,6 @@ mod tests {
             call(&fenced, "schedule", &json!({ "prompt": "wake", "after": 90 })).is_err_and(|e| e.contains("Schedule"))
         );
         schedules::forget_client(9501);
-        for client in [9501, 9502, 9503] {
-            peers::forget(client);
-        }
         assert!(call(&reach, "teleport", &Value::Null).is_err());
     }
 

@@ -76,7 +76,7 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
     tokio::spawn(crate::pump::orchestrator_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::health_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::reload::watch_loop(Arc::clone(&ctx)));
-    tokio::spawn(crate::sessions::wake_loop(Arc::clone(&ctx)));
+    tokio::spawn(crate::messages::wake_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::sessions::follow_loop(Arc::clone(&ctx), nudges));
     (crate::routes::router(Arc::clone(&ctx)), ctx)
 }

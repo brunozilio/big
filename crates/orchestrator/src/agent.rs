@@ -356,6 +356,7 @@ impl AgentEffect<'_> {
             crate::space::brief::append(&mut request, text);
         }
         crate::space::brief::brief(&self.shared.store, &state.input, &mut request);
+        self.mailed(&state, &mut request);
         self.note(json!({ "worktree": cwd.to_string_lossy() }));
         let collected = self.drive(&request).await?;
         let pushed: Vec<(PathBuf, String)> = trees
@@ -389,16 +390,34 @@ impl AgentEffect<'_> {
         }))
     }
 
+    fn mailed(&self, state: &domain::workflow::WorkItem, request: &mut PromptRequest) {
+        let Some(post) = &self.shared.config.mail else { return };
+        request.host.mail = Some(domain::mail::HostMail(Arc::clone(post) as Arc<dyn domain::mail::Mail>));
+        let owner = request.host.owner.clone().unwrap_or_else(|| domain::principal::LOCAL_USER.to_owned());
+        let related = post.related(state, &owner);
+        if !related.is_empty() {
+            crate::space::brief::append(request, domain::mail::related(&related));
+        }
+    }
+
     async fn drive(&self, request: &PromptRequest) -> Result<Collected, Failure> {
         let mut collected = self.bounded(request).await?;
         let mut next = request.clone();
+        let holder = uuid::Uuid::new_v4().to_string();
         while !collected.approved
-            && let Some(prompt) = self.woken(request.host.credentials.client, &collected).await
+            && let Some((prompt, letters)) = self.woken(request.host.credentials.client, &collected, &holder).await
         {
             next.prompt = Prompt::typed(prompt);
             next.session.resume = collected.session.clone().map(SessionId).or(next.session.resume);
-            let later = self.bounded(&next).await?;
-            collected.absorb(later);
+            if let Some(session) = &next.session.resume {
+                crate::mail::exposed(&session.0, &letters).map_err(Failure::permanent)?;
+            }
+            let later = self.bounded(&next).await;
+            if let Some(post) = self.shared.config.mail.as_ref().filter(|_| !letters.is_empty()) {
+                let ids: Vec<String> = letters.into_iter().map(|letter| letter.id).collect();
+                domain::mail::Mail::read(post.as_ref(), &holder, &ids);
+            }
+            collected.absorb(later?);
         }
         Ok(collected)
     }
@@ -584,12 +603,23 @@ impl AgentEffect<'_> {
         }
     }
 
-    async fn woken(&self, client: u64, collected: &Collected) -> Option<String> {
+    async fn woken(
+        &self,
+        client: u64,
+        collected: &Collected,
+        holder: &str,
+    ) -> Option<(String, Vec<domain::mail::Letter>)> {
         loop {
             self.teammates_asked(client, collected);
-            match clients::settled(client, schedules::now()) {
+            let post = self.shared.config.mail.as_ref();
+            let letters = post.map(|post| post.taken(self.item.as_str(), holder)).unwrap_or_default();
+            if !letters.is_empty() {
+                let notices: Vec<domain::inbox::Notice> = letters.iter().map(domain::mail::Letter::notice).collect();
+                return Some((domain::inbox::as_message(&notices), letters));
+            }
+            match clients::waiting(client, schedules::now()) {
                 Waiting::Idle => return None,
-                Waiting::Due(prompt) => return Some(prompt),
+                Waiting::Due(prompt) => return Some((prompt, Vec::new())),
                 Waiting::Later(_) => tokio::time::sleep(WAKE_POLL).await,
             }
         }

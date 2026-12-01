@@ -28,19 +28,19 @@ impl Drop for Schema {
     }
 }
 
-struct Cloud {
-    world: World,
+pub(super) struct Cloud {
+    pub(super) world: World,
     parallel: std::sync::atomic::AtomicUsize,
     started: Mutex<Vec<std::sync::Weak<crate::shared::Shared>>>,
     _schema: Option<Schema>,
 }
 
 impl Cloud {
-    fn files() -> Option<Cloud> {
+    pub(super) fn files() -> Option<Cloud> {
         Some(Cloud { world: World::new(), parallel: 4.into(), started: Mutex::default(), _schema: None })
     }
 
-    fn postgres() -> Option<Cloud> {
+    pub(super) fn postgres() -> Option<Cloud> {
         let admin = std::env::var("DATABASE_TEST_URL").ok().filter(|url| !url.trim().is_empty())?;
         let number = SCHEMAS.fetch_add(1, Ordering::Relaxed);
         let name = format!("orq_{}_{}_{number}", std::process::id(), crate::shared::now_ms());
@@ -51,7 +51,7 @@ impl Cloud {
         Some(Cloud { world, parallel: 4.into(), started: Mutex::default(), _schema: Some(Schema { admin, name }) })
     }
 
-    async fn server(&self, name: &str) -> Server {
+    pub(super) async fn server(&self, name: &str) -> Server {
         let engine = FakeEngine::default();
         engine.state.hold.store(self.world.engine.state.hold.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.hold_resumed.store(self.world.engine.state.hold_resumed.load(Ordering::SeqCst), Ordering::SeqCst);
@@ -77,7 +77,7 @@ impl Cloud {
         Server { kernel, engine }
     }
 
-    async fn over(self) {
+    pub(super) async fn over(self) {
         let started = std::mem::take(&mut *self.started.lock().expect("started"));
         let gone = || started.iter().all(|shared| shared.strong_count() == 0);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -103,9 +103,9 @@ impl Cloud {
     }
 }
 
-struct Server {
-    kernel: Handle,
-    engine: FakeEngine,
+pub(super) struct Server {
+    pub(super) kernel: Handle,
+    pub(super) engine: FakeEngine,
 }
 
 struct Doomed {
@@ -154,6 +154,8 @@ macro_rules! scenarios {
     };
 }
 
+pub(super) use scenarios;
+
 scenarios!(
     each_item_runs_on_one_server_whoever_created_it,
     an_item_of_a_dead_server_is_adopted_and_goes_on,
@@ -179,7 +181,7 @@ scenarios!(
     turns_of_two_servers_started_together_do_not_all_pass_the_ceiling,
 );
 
-fn single(name: &str, body: &str) -> String {
+pub(super) fn single(name: &str, body: &str) -> String {
     format!(
         "import {{ workflow, step, actions }} from \"sdk\";\nconst only = step({{ name: \"only\", async run(ctx) {{ {body} }} }});\nexport default workflow({{ name: \"{name}\", steps: [only()] }});\n"
     )
@@ -198,11 +200,11 @@ fn exec(cloud: &Cloud, name: &str, options: &str) -> (PathBuf, PathBuf) {
     (log, marker)
 }
 
-const HUMAN: &str = "const a = await ctx.waitHuman([actions([\"approve\"])]); return ctx.pass({ chose: a.action });";
+pub(super) const HUMAN: &str = "const a = await ctx.waitHuman([actions([\"approve\"])]); return ctx.pass({ chose: a.action });";
 
 const PATIENT: Duration = Duration::from_secs(60);
 
-async fn soon<T>(mut probe: impl FnMut() -> Option<T>) -> T {
+pub(super) async fn soon<T>(mut probe: impl FnMut() -> Option<T>) -> T {
     let deadline = tokio::time::Instant::now() + PATIENT;
     loop {
         if let Some(found) = probe() {
@@ -338,7 +340,7 @@ async fn two_servers_create_one_item_for_a_schedule_slot_and_one_for_an_event(cl
     }
 }
 
-const AGENT: &str = "const r = await ctx.agent(\"worker\", \"faça\"); return ctx.pass({ session: r.session });";
+pub(super) const AGENT: &str = "const r = await ctx.agent(\"worker\", \"faça\"); return ctx.pass({ session: r.session });";
 
 fn in_session(item: &WorkItem) -> bool {
     item.effects.values().any(|entry| entry.progress["session"].is_string())
