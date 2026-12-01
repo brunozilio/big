@@ -516,7 +516,7 @@ fn open_mcp(http: FakeHttp) -> FakeHttp {
     })
 }
 
-fn http() -> FakeHttp {
+pub fn http() -> FakeHttp {
     open_mcp(FakeHttp::new())
         .always(connectors::Method::Post, "/device", 200, r#"{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"https://login.test/activate","expires_in":900,"interval":1}"#)
         .once(connectors::Method::Post, "/token", 400, r#"{"error":"authorization_pending"}"#)
@@ -638,6 +638,7 @@ impl World {
             browser: browser::Hub::new(),
             screens: screens::Screens::new(),
             objects,
+            peers: server::Peers::alone(),
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);
         World { store, connectors, dir, provider, engine, handle, router, ctx_live, client }

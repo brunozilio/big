@@ -101,33 +101,6 @@ fn a_sqlite_database_is_copied_once_into_postgres_parents_first() {
     assert_eq!(n, Some(3));
 }
 
-fn handed_over(db: &Database) {
-    let old = Lease::new("leader", "old", 10);
-    let new = Lease::new("leader", "new", 10);
-    assert_eq!(old.take(db, 100).ok(), Some(Turn { held: true, wanted: false }));
-    assert_eq!(new.take(db, 101).ok(), Some(Turn { held: false, wanted: false }));
-    assert_eq!(old.take(db, 102).ok(), Some(Turn { held: true, wanted: true }));
-    assert!(old.release(db).is_ok());
-    assert_eq!(new.take(db, 103).ok(), Some(Turn { held: true, wanted: false }));
-    assert_eq!(old.take(db, 104).ok(), Some(Turn { held: false, wanted: false }));
-    assert_eq!(new.take(db, 105).ok(), Some(Turn { held: true, wanted: true }));
-    assert_eq!(old.take(db, 200).ok(), Some(Turn { held: true, wanted: false }));
-}
-
-#[test]
-fn the_turn_is_handed_over_when_asked_and_taken_when_it_lapses() {
-    handed_over(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
-}
-
-#[test]
-#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
-fn the_turn_is_handed_over_on_postgres_too() {
-    let Ok(url) = std::env::var("DATABASE_TEST_URL") else { return };
-    let db = Database::postgres(&Target { url, ca_file: String::new() }).unwrap_or_else(|error| panic!("{error}"));
-    db.write(|conn| conn.batch("DROP TABLE IF EXISTS leases")).unwrap_or_else(|error| panic!("{error}"));
-    handed_over(&db);
-}
-
 #[test]
 #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
 fn the_password_is_asked_on_every_new_connection() {
@@ -296,4 +269,36 @@ fn a_slow_read_does_not_hold_the_others_and_an_error_leaves_the_connection_usabl
         assert!(db.write(|conn| conn.batch("SELECT nothing FROM nowhere")).is_err());
     }
     assert_eq!(db.read(|conn| conn.one::<i64>("SELECT 1::BIGINT", &[])).ok().flatten(), Some(1));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn every_channel_of_a_server_is_heard_on_one_connection_and_a_dropped_one_is_silent() {
+    let Some((target, first)) = on_schema("ears") else { return };
+    let second = Database::postgres(&target).unwrap_or_else(|error| panic!("{error}")).hearing_with(&first);
+    let wait = std::time::Duration::from_secs(10);
+    let listen = |db: &Database, channel: &str| {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let hear: std::sync::Arc<dyn Fn(Heard) + Send + Sync> = std::sync::Arc::new(move |heard| {
+            let _ = sender.send(heard);
+        });
+        let listener = db.listen(channel, hear).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(receiver.recv_timeout(wait).ok(), Some(Heard::Again));
+        (listener, receiver)
+    };
+    let (_items, items) = listen(&first, "items");
+    let (state, states) = listen(&second, "state");
+    let (_more, more) = listen(&second, "items");
+    assert_eq!((first.listening(), second.listening()), (1, 1));
+    let named = "SELECT COUNT(*) FROM pg_stat_activity WHERE query LIKE 'LISTEN db_ears_%'";
+    assert_eq!(first.read(|conn| conn.one::<i64>(named, &[])).ok().flatten(), Some(1));
+    first.write(|conn| tell(conn, "state", "s")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(states.recv_timeout(wait).ok(), Some(Heard::Told("s".into())));
+    drop(state);
+    first.write(|conn| tell(conn, "state", "late")).unwrap_or_else(|error| panic!("{error}"));
+    first.write(|conn| tell(conn, "items", "i")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(items.recv_timeout(wait).ok(), Some(Heard::Told("i".into())));
+    assert_eq!(more.recv_timeout(wait).ok(), Some(Heard::Told("i".into())));
+    assert!(states.try_recv().is_err());
+    assert_eq!(first.connections(), CONNECTIONS);
 }

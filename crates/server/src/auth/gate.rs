@@ -12,6 +12,7 @@ const ACCOUNT: &str = "/api/account/";
 fn open(method: &Method, path: &str) -> bool {
     let reads = method == Method::GET || method == Method::HEAD;
     path.starts_with("/api/auth/")
+        || path.starts_with(crate::peers::PREFIX)
         || path.starts_with(orchestrator::LEASE_CALLBACK_PATH)
         || path.starts_with(crate::workspaces::CREDENTIALS_PATH)
         || path == crate::mcp::route()
@@ -55,10 +56,26 @@ pub fn signed_out_error() -> ApiError {
     )
 }
 
-pub async fn gate(State(ctx): State<Ctx>, mut request: Request, next: Next) -> Response {
+async fn admitted(
+    ctx: &Ctx,
+    person: domain::principal::Principal,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    if let Err(refused) = crate::scope::check(ctx, &person, request.method(), request.uri().path()) {
+        return refused.into_response();
+    }
+    request.extensions_mut().insert(person);
+    next.run(request).await
+}
+
+pub async fn gate(State(ctx): State<Ctx>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     if !guarded(&path) || open(request.method(), &path) {
         return next.run(request).await;
+    }
+    if let Some(crate::peers::Forwarded { person: Some(person) }) = request.extensions().get().cloned() {
+        return admitted(&ctx, person, request, next).await;
     }
     if settings::mode() == settings::Mode::Shared && !same_origin(&request, &settings::public_origin(ctx.port)) {
         return ApiError::new(
@@ -77,13 +94,7 @@ pub async fn gate(State(ctx): State<Ctx>, mut request: Request, next: Next) -> R
         return page_only().into_response();
     }
     match session::person(&ctx, request.headers()) {
-        Ok(Some(person)) => {
-            if let Err(refused) = crate::scope::check(&ctx, &person, request.method(), &path) {
-                return refused.into_response();
-            }
-            request.extensions_mut().insert(person);
-            next.run(request).await
-        }
+        Ok(Some(person)) => admitted(&ctx, person, request, next).await,
         Ok(None) => signed_out_error().into_response(),
         Err(error) => error.into_response(),
     }

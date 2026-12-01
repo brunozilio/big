@@ -36,6 +36,10 @@ impl Pool {
         self.held().most = most.max(1);
     }
 
+    pub fn most(&self) -> usize {
+        self.held().most
+    }
+
     pub fn take(&self) -> Result<Slot<'_>> {
         let deadline = Instant::now() + WAIT;
         let mut held = self.held();

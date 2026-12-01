@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use connectors::{
@@ -15,9 +14,10 @@ use store::ConnectionRecord;
 use crate::ai::AiFlow;
 use crate::attachments::random_id;
 use crate::error::{ApiError, ApiResult, Spoken, said};
-use crate::state::{Shared, held};
+use crate::flows::Turn;
+use crate::state::Shared;
 
-const FLOW_LASTS: Duration = Duration::from_secs(1800);
+const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub enum Waiting {
@@ -25,6 +25,7 @@ pub enum Waiting {
     Device { app: DeviceApp, code: DeviceCode },
     Steps { sign_in: Stepped, started: Started },
     Ai(AiFlow),
+    Elsewhere(String),
 }
 
 #[derive(Debug, Clone)]
@@ -40,92 +41,11 @@ pub enum Stage {
 pub struct Flow {
     pub provider: String,
     pub stage: Stage,
-    pub started: Instant,
     pub method: Option<String>,
     pub fields: Value,
     pub owner: String,
     pub holder: String,
     pub connection: Option<String>,
-}
-
-#[derive(Debug, Default)]
-pub struct Flows(Mutex<HashMap<String, Flow>>);
-
-impl Flows {
-    pub fn open(&self, provider: &str, waiting: Waiting) -> ApiResult<String> {
-        self.open_with(provider, waiting, None, Value::Null)
-    }
-
-    pub fn open_with(
-        &self,
-        provider: &str,
-        waiting: Waiting,
-        method: Option<&str>,
-        fields: Value,
-    ) -> ApiResult<String> {
-        self.opened(provider, Stage::Waiting(waiting), method, fields)
-    }
-
-    pub fn granted(&self, provider: &str, grant: Grant, method: Option<&str>, fields: Value) -> ApiResult<String> {
-        self.opened(provider, Stage::Granted(grant), method, fields)
-    }
-
-    fn opened(&self, provider: &str, stage: Stage, method: Option<&str>, fields: Value) -> ApiResult<String> {
-        let id = random_id()?;
-        let mut flows = held(&self.0);
-        flows.retain(|_, flow| flow.started.elapsed() < FLOW_LASTS);
-        let flow = Flow {
-            provider: provider.to_owned(),
-            stage,
-            started: Instant::now(),
-            method: method.map(str::to_owned),
-            fields,
-            owner: domain::principal::LOCAL_USER.to_owned(),
-            holder: domain::principal::LOCAL_USER.to_owned(),
-            connection: None,
-        };
-        flows.insert(id.clone(), flow);
-        Ok(id)
-    }
-
-    pub fn get(&self, id: &str) -> Option<Flow> {
-        held(&self.0).get(id).cloned()
-    }
-
-    pub fn own(&self, id: &str, person: &str, holder: &str, connection: Option<&str>) {
-        if let Some(flow) = held(&self.0).get_mut(id) {
-            person.clone_into(&mut flow.owner);
-            holder.clone_into(&mut flow.holder);
-            flow.connection = connection.map(str::to_owned);
-        }
-    }
-
-    pub fn set(&self, id: &str, stage: Stage) {
-        if let Some(flow) = held(&self.0).get_mut(id) {
-            flow.stage = stage;
-        }
-    }
-
-    pub fn by_state(&self, state: &str) -> Option<String> {
-        let flows = held(&self.0);
-        flows
-            .iter()
-            .find(|(_, flow)| {
-                matches!(&flow.stage, Stage::Waiting(Waiting::Redirect { authorization, .. }) if authorization.state == state)
-            })
-            .map(|(id, _)| id.clone())
-    }
-
-    pub fn listening(&self, origin: &str) -> Option<String> {
-        let flows = held(&self.0);
-        flows
-            .iter()
-            .find(|(_, flow)| {
-                matches!(&flow.stage, Stage::Waiting(Waiting::Redirect { sign_in, authorization })
-                    if sign_in.0.listens() && origin_of(&authorization.url).is_some_and(|opened| opened == origin))
-            })
-            .map(|(id, _)| id.clone())
-    }
 }
 
 pub fn origin_of(url: &str) -> Option<String> {
@@ -134,14 +54,14 @@ pub fn origin_of(url: &str) -> Option<String> {
     origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
-fn descriptor(shared: &Shared, provider: &str) -> ApiResult<ProviderDescriptor> {
+pub fn descriptor(shared: &Shared, provider: &str) -> ApiResult<ProviderDescriptor> {
     let key = ProviderKey::from(provider);
     shared.backend.connectors.descriptor(&key).cloned().map_err(|_| {
         ApiError::missing(said("There is no such provider.", "No existe ese proveedor.", "Não há esse provedor."))
     })
 }
 
-fn chosen_auth(shared: &Shared, found: &ProviderDescriptor, method: Option<&str>) -> ApiResult<AuthSpec> {
+pub fn chosen_auth(shared: &Shared, found: &ProviderDescriptor, method: Option<&str>) -> ApiResult<AuthSpec> {
     let connectors = &shared.backend.connectors;
     let (auth, held) = match method.filter(|method| !method.is_empty()) {
         None => (found.auth.clone(), connectors.held(&found.key).map_err(|_| no_such_way())?),
@@ -329,7 +249,7 @@ fn relayed_request(origin: &str, sent: &Value) -> Option<Value> {
 }
 
 pub async fn relayed(shared: &Shared, id: &str, owner: &str, origin: &str, sent: &Value) -> (u16, Value, bool) {
-    let belongs = shared.flows.get(id).is_some_and(|flow| {
+    let belongs = shared.flows.get(shared, id).is_some_and(|flow| {
         flow.owner == owner
             && matches!(&flow.stage, Stage::Waiting(Waiting::Redirect { sign_in, authorization })
                 if sign_in.0.listens() && origin_of(&authorization.url).is_some_and(|opened| opened == origin))
@@ -341,19 +261,21 @@ pub async fn relayed(shared: &Shared, id: &str, owner: &str, origin: &str, sent:
 }
 
 pub async fn answered(shared: &Shared, id: &str, request: &Value) -> (u16, Value, bool) {
-    let Some(Flow { stage: Stage::Waiting(Waiting::Redirect { sign_in, authorization }), .. }) = shared.flows.get(id)
+    let Some(turn) = shared.flows.turn_within(id).await else { return (503, Value::Null, false) };
+    let Some(Flow { stage: Stage::Waiting(Waiting::Redirect { sign_in, authorization }), .. }) =
+        shared.flows.get(shared, id)
     else {
         return (410, Value::Null, false);
     };
     let http = shared.backend.connectors.http();
     match sign_in.0.answer(http, &authorization, request, jiff::Timestamp::now()).await {
         Ok(Answered { status, body, grant: Some(grant) }) => {
-            shared.flows.set(id, Stage::Granted(grant));
+            shared.flows.set(id, Stage::Granted(grant), &turn);
             (status, body, true)
         }
         Ok(Answered { status, body, grant: None }) => (status, body, false),
         Err(error) => {
-            shared.flows.set(id, Stage::Failed(error.message.clone()));
+            shared.flows.set(id, Stage::Failed(error.message.clone()), &turn);
             (400, json!(error.message), true)
         }
     }
@@ -386,26 +308,41 @@ pub fn back_to(provider: &str, id: &str) -> String {
     format!("/settings/connections?connect={provider}&flow={id}")
 }
 
-pub fn refused(shared: &Shared, state: &str, told: &str) -> ApiResult<String> {
+struct Came {
+    id: String,
+    provider: String,
+    sign_in: Loopback,
+    authorization: Authorization,
+    turn: Turn,
+}
+
+async fn came_back(shared: &Shared, state: &str) -> ApiResult<Came> {
     let id = shared.flows.by_state(state).ok_or_else(|| ApiError::missing(expired()))?;
-    let provider = shared.flows.get(&id).map(|flow| flow.provider).unwrap_or_default();
+    let turn = shared.flows.turn_within(&id).await.ok_or_else(|| ApiError::missing(expired()))?;
+    match shared.flows.get(shared, &id) {
+        Some(Flow { provider, stage: Stage::Waiting(Waiting::Redirect { sign_in, authorization }), .. })
+            if authorization.state == state =>
+        {
+            Ok(Came { id, provider, sign_in, authorization, turn })
+        }
+        _ => Err(ApiError::missing(expired())),
+    }
+}
+
+pub async fn refused(shared: &Shared, state: &str, told: &str) -> ApiResult<String> {
+    let Came { id, provider, turn, .. } = came_back(shared, state).await?;
     let message = if told.is_empty() { refused_text(shared.language()) } else { told.to_owned() };
-    shared.flows.set(&id, Stage::Failed(message));
+    shared.flows.set(&id, Stage::Failed(message), &turn);
     Ok(back_to(&provider, &id))
 }
 
 pub async fn callback(shared: &Shared, state: &str, code: &str) -> ApiResult<String> {
-    let id = shared.flows.by_state(state).ok_or_else(|| ApiError::missing(expired()))?;
-    let Some(Flow { provider, stage: Stage::Waiting(Waiting::Redirect { sign_in, authorization }), .. }) =
-        shared.flows.get(&id)
-    else {
-        return Err(ApiError::missing(expired()));
-    };
+    let Came { id, provider, sign_in, authorization, turn } = came_back(shared, state).await?;
     let http = shared.backend.connectors.http();
     let now = jiff::Timestamp::now();
     match sign_in.finish(http, &authorization, state, code, now).await {
-        Ok(grant) => shared.flows.set(&id, Stage::Granted(grant)),
-        Err(error) => shared.flows.set(&id, Stage::Failed(error.message)),
+        Ok(grant) => shared.flows.set(&id, Stage::Granted(grant), &turn),
+        Err(error) => shared.flows.set(&id, Stage::Failed(error.message), &turn),
     }
     Ok(back_to(&provider, &id))
 }
@@ -417,40 +354,55 @@ pub enum Hop {
 }
 
 pub async fn proceeded(shared: &Shared, state: &str, query: &HashMap<String, String>) -> ApiResult<Hop> {
-    let id = shared.flows.by_state(state).ok_or_else(|| ApiError::missing(expired()))?;
-    let Some(Flow { provider, stage: Stage::Waiting(Waiting::Redirect { sign_in, authorization }), .. }) =
-        shared.flows.get(&id)
-    else {
-        return Err(ApiError::missing(expired()));
-    };
+    let Came { id, provider, sign_in, authorization, turn } = came_back(shared, state).await?;
     let http = shared.backend.connectors.http();
     let given = serde_json::to_value(query).unwrap_or_default();
     match sign_in.proceed(http, &authorization, &given, jiff::Timestamp::now()).await {
         Ok(Proceeded::Redirect(next)) => {
             let url = next.url.clone();
-            shared.flows.set(&id, Stage::Waiting(Waiting::Redirect { sign_in, authorization: next }));
+            shared.flows.set(&id, Stage::Waiting(Waiting::Redirect { sign_in, authorization: next }), &turn);
             Ok(Hop::Away(url))
         }
         Ok(Proceeded::Granted(grant)) => {
-            shared.flows.set(&id, Stage::Granted(grant));
+            shared.flows.set(&id, Stage::Granted(grant), &turn);
             Ok(Hop::Back(back_to(&provider, &id)))
         }
         Err(error) => {
-            shared.flows.set(&id, Stage::Failed(error.message));
+            shared.flows.set(&id, Stage::Failed(error.message), &turn);
             Ok(Hop::Back(back_to(&provider, &id)))
         }
     }
 }
 
+fn start_again(shared: &Shared) -> Value {
+    let message = shared.language().pick(
+        "The sign-in expired. Start again.",
+        "El inicio de sesión expiró. Empieza de nuevo.",
+        "A entrada expirou. Comece de novo.",
+    );
+    json!({ "state": "failed", "message": message })
+}
+
+async fn polled_there(shared: &Shared, server: &str, flow: &str, choice: Option<&str>) -> ApiResult<Value> {
+    let Some(together) = shared.backend.peers.together() else { return Ok(start_again(shared)) };
+    let asked = json!({ "flow": flow, "choice": choice });
+    match together.call(server, crate::peers::FLOW, &asked, ANSWERED_WITHIN).await {
+        Ok(told) => Ok(told),
+        Err(crate::peers::Away::Gone) => Ok(start_again(shared)),
+        Err(away) => Err(away.into()),
+    }
+}
+
 pub async fn poll(shared: &Shared, flow_id: &str, choice: Option<&str>) -> ApiResult<Value> {
-    let Some(flow) = shared.flows.get(flow_id) else {
-        let message = shared.language().pick(
-            "The sign-in expired. Start again.",
-            "El inicio de sesión expiró. Empieza de nuevo.",
-            "A entrada expirou. Comece de novo.",
-        );
-        return Ok(json!({ "state": "failed", "message": message }));
-    };
+    if let Some(Flow { stage: Stage::Waiting(Waiting::Elsewhere(server)), .. }) = shared.flows.get(shared, flow_id) {
+        return polled_there(shared, &server, flow_id, choice).await;
+    }
+    polled_here(shared, flow_id, choice).await
+}
+
+pub async fn polled_here(shared: &Shared, flow_id: &str, choice: Option<&str>) -> ApiResult<Value> {
+    let Some(turn) = shared.flows.turn(flow_id) else { return Ok(json!({ "state": "pending" })) };
+    let Some(flow) = shared.flows.get(shared, flow_id) else { return Ok(start_again(shared)) };
     let stage = match flow.stage.clone() {
         Stage::Waiting(waiting @ (Waiting::Device { .. } | Waiting::Steps { .. })) => {
             match device_poll(shared, with_capture(shared, flow_id, waiting)).await {
@@ -468,7 +420,7 @@ pub async fn poll(shared: &Shared, flow_id: &str, choice: Option<&str>) -> ApiRe
         }
         other => other,
     };
-    shared.flows.set(flow_id, stage.clone());
+    shared.flows.set(flow_id, stage.clone(), &turn);
     Ok(shown(shared, &flow.provider, stage))
 }
 
@@ -521,7 +473,7 @@ async fn device_poll(shared: &Shared, waiting: Waiting) -> Stage {
     let polled = match &waiting {
         Waiting::Device { app, code } => app.poll(http, &code.device_code, now).await,
         Waiting::Steps { sign_in, started } => sign_in.0.poll(http, started, now).await,
-        Waiting::Redirect { .. } | Waiting::Ai(_) => Ok(Polled::Pending),
+        Waiting::Redirect { .. } | Waiting::Ai(_) | Waiting::Elsewhere(_) => Ok(Polled::Pending),
     };
     match polled {
         Ok(Polled::Pending | Polled::SlowDown { .. }) => Stage::Waiting(waiting),

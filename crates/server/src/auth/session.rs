@@ -79,6 +79,9 @@ pub fn signed_out(shared: &Shared, headers: &HeaderMap) -> ApiResult<HeaderMap> 
 }
 
 pub fn person(shared: &Shared, headers: &HeaderMap) -> ApiResult<Option<Principal>> {
+    if let Some(person) = shared.backend.peers.person(headers) {
+        return Ok(Some(person));
+    }
     match settings::mode() {
         settings::Mode::Local => Ok(Some(Principal::local(brand::auth::LOCAL_EMAIL.trim()))),
         settings::Mode::Shared => match bearer_in(headers) {
@@ -103,7 +106,7 @@ fn of_device(shared: &Shared, token: &str) -> ApiResult<Option<Principal>> {
 }
 
 pub fn lasting(shared: &crate::state::Ctx, headers: &HeaderMap, response: Response) -> Response {
-    if settings::mode() != settings::Mode::Shared {
+    if settings::mode() != settings::Mode::Shared || shared.backend.peers.verified(headers) {
         return response;
     }
     let (parts, body) = response.into_parts();

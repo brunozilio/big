@@ -1,0 +1,137 @@
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::extract::{Request, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::json;
+use store::{ServerRow, Store};
+use tokio_tungstenite::tungstenite::Message as Sent;
+
+use super::testing::together;
+use super::*;
+
+const THERE: &str = "there";
+
+async fn echo(upgrade: WebSocketUpgrade) -> Response {
+    upgrade
+        .protocols(["echo"])
+        .on_upgrade(|mut socket| async move {
+            while let Some(Ok(message)) = socket.recv().await {
+                let Message::Text(text) = message else { continue };
+                let answer = Message::Text(format!("there: {text}").into());
+                if socket.send(answer).await.is_err() {
+                    return;
+                }
+            }
+        })
+        .into_response()
+}
+
+async fn slowly() -> Response {
+    let parts = futures_util::stream::iter(0..3).then(|at| async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        Ok::<_, std::io::Error>(format!("data: {at}\n\n"))
+    });
+    axum::body::Body::from_stream(parts).into_response()
+}
+
+async fn seen(State(there): State<Arc<Together>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let bytes = axum::body::to_bytes(body, 1_000).await.expect("body");
+    let path = parts.uri.path_and_query().map(ToString::to_string).unwrap_or_default();
+    let verified = sign::verified(b"k", &there.id, &there.nonces, &parts.headers, (&parts.method, &path));
+    let verified = verified.and_then(|digest| if sign::holds(&digest, &bytes) { Ok(()) } else { Err("the body") });
+    let carried: Vec<&str> =
+        ["cookie", "authorization", "origin"].into_iter().filter(|name| parts.headers.contains_key(*name)).collect();
+    let person = sign::person_in(&parts.headers).map(|person| person.email);
+    let told = json!({ "path": path, "refused": verified.err(), "carried": carried, "person": person, "kept": parts.headers.get("x-kept").is_some() });
+    axum::Json(told).into_response()
+}
+
+async fn passed(State(here): State<Arc<Together>>, request: Request) -> Response {
+    match here.forwarded(THERE, Some(&Principal::local("ana@example.com")), request).await {
+        Ok(response) => response,
+        Err(away) => ApiError::from(away).into_response(),
+    }
+}
+
+async fn serving(router: Router) -> SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    address
+}
+
+async fn both(key: &[u8]) -> (SocketAddr, Arc<Store>) {
+    let store = Arc::new(Store::in_memory(0).expect("store"));
+    let there = Arc::new(together(THERE, &store, b"k"));
+    let routes = Router::new()
+        .route("/socket", get(echo))
+        .route("/slow", get(slowly))
+        .fallback(any(seen))
+        .with_state(there);
+    let address = serving(routes).await;
+    let body = json!({ "address": format!("http://{address}") }).to_string();
+    let row = ServerRow { id: THERE.to_owned(), holder: THERE.to_owned(), body };
+    store.put_server_row(SERVER, &row, 60_000).expect("row");
+    let here = Arc::new(together("here", &store, key));
+    (serving(Router::new().fallback(any(passed)).with_state(here)).await, store)
+}
+
+#[tokio::test]
+async fn a_websocket_goes_through_to_the_other_server_and_back() {
+    let (here, _store) = both(b"k").await;
+    let (mut socket, answer) = tokio_tungstenite::connect_async(format!("ws://{here}/socket")).await.expect("connected");
+    assert_eq!(answer.status().as_u16(), 101);
+    for text in ["um", "dois"] {
+        socket.send(Sent::Text(text.into())).await.expect("sent");
+        let told = socket.next().await.expect("open").expect("told");
+        assert_eq!(told.into_text().expect("text").as_str(), format!("there: {text}"));
+    }
+    socket.close(None).await.expect("closed");
+}
+
+#[tokio::test]
+async fn a_stream_comes_as_it_is_told_and_credentials_stay_on_this_server() {
+    let (here, _store) = both(b"k").await;
+    let client = reqwest::Client::new();
+    let answer = client.get(format!("http://{here}/slow")).send().await.expect("asked");
+    let began = Instant::now();
+    let mut chunks = answer.bytes_stream();
+    chunks.next().await.expect("a chunk").expect("bytes");
+    assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
+    let asked = client
+        .post(format!("http://{here}/api/x?y=1"))
+        .header("cookie", "session=secret")
+        .header("authorization", "Bearer secret")
+        .header("origin", "https://app.example.com")
+        .header("x-kept", "1")
+        .body("body");
+    let told: Value = asked.send().await.expect("asked").json().await.expect("json");
+    let expected = json!({ "path": "/api/x?y=1", "refused": null, "carried": [], "person": "ana@example.com", "kept": true });
+    assert_eq!(told, expected);
+}
+
+#[tokio::test]
+async fn another_secret_is_refused_and_a_server_that_is_gone_is_a_clear_answer_to_try_again() {
+    let (here, store) = both(b"another").await;
+    let client = reqwest::Client::new();
+    let told: Value = client.post(format!("http://{here}/x")).send().await.expect("asked").json().await.expect("json");
+    assert_eq!(told["refused"], "the signature does not match");
+    let moved = |address: Value| {
+        let row = ServerRow { id: THERE.to_owned(), holder: THERE.to_owned(), body: json!({ "address": address }).to_string() };
+        store.put_server_row(SERVER, &row, 60_000).expect("row");
+    };
+    let asked = || client.post(format!("http://{here}/x")).send();
+    moved(json!("http://127.0.0.1:1"));
+    let refused = asked().await.expect("asked");
+    assert_eq!((refused.status().as_u16(), refused.headers().contains_key("retry-after")), (503, true));
+    moved(Value::Null);
+    assert_eq!(asked().await.expect("asked").json::<Value>().await.expect("json")["error"]["code"], "elsewhere");
+    store.remove_server_rows_of(THERE).expect("gone");
+    assert_eq!(asked().await.expect("asked").json::<Value>().await.expect("json")["error"]["code"], "retry");
+}

@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use domain::Language;
@@ -8,6 +9,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::state::Ctx;
+
+const RETRY_SECONDS: HeaderValue = HeaderValue::from_static("2");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spoken {
@@ -83,7 +86,12 @@ impl ApiError {
     }
 
     fn answer(&self, message: &str) -> Response {
-        (self.status, Json(json!({ "error": { "code": self.code, "message": message } }))).into_response()
+        let mut response =
+            (self.status, Json(json!({ "error": { "code": self.code, "message": message } }))).into_response();
+        if self.status == StatusCode::SERVICE_UNAVAILABLE {
+            response.headers_mut().insert(RETRY_AFTER, RETRY_SECONDS);
+        }
+        response
     }
 
     pub fn failed(message: impl ToString) -> ApiError {

@@ -124,6 +124,11 @@ impl Chats {
         self.all_held().get(session).map(|held| held.client.clone())
     }
 
+    pub fn forget(&self, session: &str) {
+        let held = self.all_held().remove(session);
+        drop(held);
+    }
+
     fn client_for(&self, base: &Client, message: &Message<'_>) -> ApiResult<Client> {
         let mut all = self.all_held();
         let client = match all.get(message.session) {
@@ -175,6 +180,18 @@ impl Chats {
 
     pub fn running(&self, session: &str) -> bool {
         self.locked().contains_key(session)
+    }
+
+    pub fn count(&self) -> usize {
+        self.locked().len()
+    }
+
+    pub fn stop_all(&self) {
+        for (session, going) in self.locked().iter() {
+            if let Err(error) = going.control.cancel() {
+                tracing::warn!(%error, session, "a run could not be stopped");
+            }
+        }
     }
 
     pub fn view(&self, session: &str) -> Option<(Vec<Value>, &'static str, String, String)> {

@@ -100,6 +100,29 @@ pub fn watched(shared: &Shared, session: &str, event: &app::EngineEvent) {
 const WAKE_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub fn view(shared: &Shared, session: &str) -> ApiResult<Value> {
+    match seen_elsewhere(shared, session) {
+        Some(seen) => Ok(seen),
+        None => view_here(shared, session),
+    }
+}
+
+fn seen_elsewhere(shared: &Shared, session: &str) -> Option<Value> {
+    let together = shared.backend.peers.together()?;
+    let crate::peers::At::There(server) = together.session(session).ok()? else { return None };
+    let seen = together.asked(&server, crate::peers::VIEW, json!({ "session": session }), SEEN_WITHIN);
+    seen.inspect_err(|away| tracing::debug!(?away, session, "a conversation is shown as the database has it")).ok()
+}
+
+fn runs_elsewhere(shared: &Shared, session: &str) -> bool {
+    shared.backend.peers.together().is_some_and(|together| together.held_elsewhere(session))
+}
+
+fn abandoned(shared: &Shared, session: &str) -> bool {
+    let Some(together) = shared.backend.peers.together() else { return false };
+    matches!(together.answering(session), Ok(crate::peers::At::Nobody))
+}
+
+pub fn view_here(shared: &Shared, session: &str) -> ApiResult<Value> {
     let started = std::time::Instant::now();
     let row = row(shared, session)?;
     let live = shared.watched.with(session, |shown| rendered(shared, session, &row, shown));
@@ -124,7 +147,8 @@ fn rendered(shared: &Shared, session: &str, row: &Row, shown: &Shown) -> ApiResu
             }
             let events = session_view::events(shown, &pending);
             let status = session_view::status(&shown.transcript, !pending.is_empty());
-            let orphaned = status == "running" && !shared.backend.orchestrator.runs_session(session).unwrap_or(true);
+            let orphaned = status == "running" && !shared.backend.orchestrator.runs_session(session).unwrap_or(true)
+                && !runs_elsewhere(shared, session);
             (events, if orphaned { "idle" } else { status }, shown.mode.clone(), shown.model.clone())
         }
     };
@@ -251,9 +275,15 @@ struct Turn<'a> {
 fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let shared = ctx.as_ref();
     let Turn { text, model, effort, from } = asked;
+    if let Some(together) = shared.backend.peers.together()
+        && let crate::peers::At::There(_) = together.settled(session)?
+    {
+        return Err(crate::peers::retry());
+    }
     let row = row(shared, session)?;
     let shown = shown(shared, session, &row.folder)?;
-    if !shared.chats.running(session) && session_view::status(&shown.transcript, false) == "running" {
+    let running = session_view::status(&shown.transcript, false) == "running" && !abandoned(shared, session);
+    if !shared.chats.running(session) && running {
         return Err(ApiError::busy(said(
             "The agent is still working in this session.",
             "El agente todavía está trabajando en esta sesión.",
@@ -300,6 +330,9 @@ pub async fn wake_loop(ctx: Ctx) {
         tokio::time::sleep(WAKE_POLL).await;
         let looked = Arc::clone(&ctx);
         let done = tokio::task::spawn_blocking(move || {
+            if looked.drain.began() {
+                return;
+            }
             looked.chats.woken().into_iter().for_each(|woken| wake(&looked, woken));
             looked.chats.release_idle();
         });
@@ -451,6 +484,7 @@ pub async fn follow_loop(ctx: Ctx, mut nudges: tokio::sync::mpsc::UnboundedRecei
     }
 }
 
+const SEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 const FORGET_AFTER: std::time::Duration = std::time::Duration::from_secs(1800);
 
 fn refresh(shared: &Shared, sessions: &[String]) {

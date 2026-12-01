@@ -1,0 +1,308 @@
+pub mod address;
+mod inside;
+mod places;
+mod proxy;
+#[cfg(test)]
+mod proxy_tests;
+mod route;
+pub mod sign;
+#[cfg(test)]
+pub mod testing;
+mod tick;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use axum::http::{HeaderMap, Method};
+use domain::principal::Principal;
+use serde_json::{Value, json};
+use store::{ServerRow, Store};
+
+use crate::error::{ApiError, said};
+
+pub use inside::{BROWSER, FLOW, VIEW, routes};
+pub use places::At;
+pub use route::{DISCOVERY, Forwarded, PREFIX, received, routed};
+pub use tick::run;
+
+const SERVER: &str = "server";
+const SECRET: &str = "servers";
+const KEY: &str = "key";
+const KEY_BYTES: usize = 32;
+const CONNECT_WITHIN: Duration = Duration::from_secs(3);
+
+#[derive(Clone)]
+pub struct Peers(Option<Arc<Together>>);
+
+pub struct Together {
+    pub id: String,
+    pub store: Arc<Store>,
+    secrets: Arc<dyn app::SecretStore>,
+    key: Option<Vec<u8>>,
+    address: Option<String>,
+    http: reqwest::Client,
+    runtime: tokio::runtime::Handle,
+    nonces: sign::Nonces,
+    verified: String,
+    places: Mutex<HashMap<String, places::Place>>,
+    lines: Mutex<Vec<String>>,
+    timing: Timing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    pub lease: Duration,
+    pub renew: Duration,
+}
+
+impl Timing {
+    pub fn configured() -> Result<Timing, String> {
+        Timing::of(brand::coordination::LEASE_SECONDS.get(), brand::coordination::RENEW_SECONDS.get())
+    }
+
+    fn of(lease: &str, renew: &str) -> Result<Timing, String> {
+        let seconds = |text: &str| text.trim().parse::<u64>().ok().filter(|value| (1..=86_400).contains(value));
+        match seconds(lease).zip(seconds(renew)) {
+            Some((lease, renew)) if renew < lease => {
+                Ok(Timing { lease: Duration::from_secs(lease), renew: Duration::from_secs(renew) })
+            }
+            _ => Err("[coordination] lease_seconds and renew_seconds must be positive and renew_seconds less than lease_seconds".into()),
+        }
+    }
+
+    pub fn lease_ms(self) -> i64 {
+        i64::try_from(self.lease.as_millis()).unwrap_or(i64::MAX)
+    }
+}
+
+#[derive(Debug)]
+pub enum Away {
+    Gone,
+    NoAddress,
+    Unreachable(String),
+    Broken(String),
+}
+
+impl From<Away> for ApiError {
+    fn from(away: Away) -> ApiError {
+        tracing::warn!(?away, "what this request needs is on another server that did not answer");
+        match away {
+            Away::Broken(_) => ApiError::upstream("the other server stopped answering halfway"),
+            Away::NoAddress => elsewhere(),
+            Away::Gone | Away::Unreachable(_) => retry(),
+        }
+    }
+}
+
+pub fn elsewhere() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        "elsewhere",
+        said(
+            "This is running on another server that this one cannot reach.",
+            "Esto está corriendo en otro servidor al que este no llega.",
+            "Isto está rodando em outro servidor que este não alcança.",
+        ),
+    )
+}
+
+pub fn retry() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        "retry",
+        said(
+            "The server that was doing this did not answer. Try again in a moment.",
+            "El servidor que hacía esto no respondió. Inténtalo de nuevo en un momento.",
+            "O servidor que fazia isto não respondeu. Tente de novo em instantes.",
+        ),
+    )
+}
+
+impl std::fmt::Debug for Together {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Together").field("id", &self.id).finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Peers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Peers").field(&self.0.as_ref().map(|together| &together.id)).finish()
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn shared_key(secrets: &dyn app::SecretStore) -> Result<Vec<u8>, String> {
+    let id = app::secret_named(SECRET, "");
+    if let Some(key) = secrets.get(id)?.and_then(|mut kept| kept.remove(KEY)) {
+        return Ok(key.into_bytes());
+    }
+    let mut key = String::new();
+    secrets.change(id, &mut |kept| {
+        let kept = kept.get_or_insert_default();
+        if !kept.contains_key(KEY) {
+            kept.insert(KEY.to_owned(), platform::crypto::hex(&platform::crypto::random(KEY_BYTES)?));
+        }
+        key = kept.get(KEY).cloned().unwrap_or_default();
+        Ok(())
+    })?;
+    Ok(key.into_bytes())
+}
+
+impl Peers {
+    pub fn alone() -> Peers {
+        Peers(None)
+    }
+
+    pub fn among(
+        store: &Arc<Store>,
+        services: &app::LocalServices,
+        address: Option<String>,
+        timing: Timing,
+    ) -> Result<Peers, String> {
+        let Some(server) = services.server().filter(|_| store.database().shared()) else { return Ok(Peers::alone()) };
+        let key = shared_key(services.secrets.as_ref())
+            .inspect_err(|error| {
+                tracing::warn!(%error, "the servers have no shared secret; this one does not pass requests to the others");
+            })
+            .ok();
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(CONNECT_WITHIN)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| error.to_string())?;
+        let together = Together {
+            id: server.to_owned(),
+            store: Arc::clone(store),
+            secrets: Arc::clone(&services.secrets),
+            address: address.filter(|_| key.is_some()),
+            key,
+            http,
+            runtime: tokio::runtime::Handle::current(),
+            nonces: sign::Nonces::default(),
+            verified: platform::crypto::hex(&platform::crypto::random(KEY_BYTES)?),
+            places: Mutex::default(),
+            lines: Mutex::default(),
+            timing,
+        };
+        together.announce()?;
+        Ok(Peers(Some(Arc::new(together))))
+    }
+
+    pub fn together(&self) -> Option<&Arc<Together>> {
+        self.0.as_ref()
+    }
+
+    pub fn verified(&self, headers: &HeaderMap) -> bool {
+        self.0.as_ref().is_some_and(|together| {
+            headers.get(sign::VERIFIED).and_then(|value| value.to_str().ok()) == Some(together.verified.as_str())
+        })
+    }
+
+    pub fn person(&self, headers: &HeaderMap) -> Option<Principal> {
+        if self.verified(headers) { sign::person_in(headers) } else { None }
+    }
+
+    pub fn leave(&self) {
+        if let Some(together) = &self.0 {
+            together.leave();
+        }
+    }
+}
+
+impl Together {
+    fn announce(&self) -> Result<(), String> {
+        let body = json!({ "address": self.address }).to_string();
+        let row = ServerRow { id: self.id.clone(), holder: self.id.clone(), body };
+        self.store.put_server_row(SERVER, &row, self.timing.lease_ms()).map_err(|error| error.to_string())
+    }
+
+    fn leave(&self) {
+        let released = self
+            .store
+            .release_claims_of(&self.id)
+            .and_then(|()| self.store.remove_server_rows_of(&self.id));
+        if let Err(error) = released {
+            tracing::warn!(%error, "what this server held was not given back; it lapses by itself");
+        }
+    }
+
+    pub fn lease_ms(&self) -> i64 {
+        self.timing.lease_ms()
+    }
+
+    pub fn secrets(&self) -> &dyn app::SecretStore {
+        self.secrets.as_ref()
+    }
+
+    pub fn stands(&self, server: &str) -> bool {
+        self.store.server_row(SERVER, server).ok().flatten().is_some()
+    }
+
+    pub fn others(&self) -> Vec<String> {
+        let rows = self.store.server_rows(SERVER).unwrap_or_else(|error| {
+            tracing::warn!(%error, "the other servers could not be read");
+            Vec::new()
+        });
+        rows.into_iter().map(|row| row.id).filter(|id| *id != self.id).collect()
+    }
+
+    fn address_of(&self, server: &str) -> Result<String, Away> {
+        let row = self.store.server_row(SERVER, server).map_err(|error| Away::Unreachable(error.to_string()))?;
+        let body: Value = row.and_then(|row| serde_json::from_str(&row.body).ok()).ok_or(Away::Gone)?;
+        body["address"].as_str().map(str::to_owned).ok_or(Away::NoAddress)
+    }
+
+    fn headers(&self, to: &str, person: Option<&Principal>, sent: &sign::Sent<'_>) -> Result<HeaderMap, Away> {
+        let key = self.key.as_deref().ok_or(Away::NoAddress)?;
+        sign::signed(key, (&self.id, to), person, sent).map_err(Away::Broken)
+    }
+
+    pub async fn call(&self, to: &str, path: &str, body: &Value, within: Duration) -> Result<Value, Away> {
+        let bytes = body.to_string().into_bytes();
+        let sent = sign::Sent { method: &Method::POST, path, body: &bytes };
+        let headers = self.headers(to, None, &sent)?;
+        let address = self.address_of(to)?;
+        let request = self.http.post(format!("{address}{path}")).headers(headers).timeout(within);
+        let answer = request.header("content-type", "application/json").body(bytes).send().await.map_err(away)?;
+        let status = answer.status();
+        let text = answer.text().await.map_err(away)?;
+        if !status.is_success() {
+            return Err(Away::Broken(format!("{status}: {text}")));
+        }
+        serde_json::from_str(&text).map_err(|error| Away::Broken(error.to_string()))
+    }
+
+    pub fn asked(self: &Arc<Self>, to: &str, path: &str, body: Value, within: Duration) -> Result<Value, Away> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let (together, to, path) = (Arc::clone(self), to.to_owned(), path.to_owned());
+        self.runtime.spawn(async move {
+            let _ = sender.send(together.call(&to, &path, &body, within).await);
+        });
+        let give_up = Instant::now() + within + CONNECT_WITHIN * 2;
+        platform::runtime::off_worker(|| receiver.recv_timeout(give_up.saturating_duration_since(Instant::now())))
+            .unwrap_or_else(|_| Err(Away::Unreachable("no answer in time".to_owned())))
+    }
+}
+
+fn away(error: reqwest::Error) -> Away {
+    if error.is_connect() { Away::Unreachable(error.to_string()) } else { Away::Broken(error.to_string()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lease_outlives_its_renewals() {
+        let timing = Timing::of("15", "3").expect("timing");
+        assert_eq!((timing.lease_ms(), timing.renew), (15_000, Duration::from_secs(3)));
+        for (lease, renew) in [("3", "3"), ("0", "1"), ("15", "0"), ("bad", "3"), ("15", "bad")] {
+            assert!(Timing::of(lease, renew).is_err(), "{lease} {renew}");
+        }
+    }
+}

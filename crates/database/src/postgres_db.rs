@@ -7,6 +7,7 @@ use postgres::{Client, GenericClient, NoTls};
 use rustls_pki_types::CertificateDer;
 use rustls_pki_types::pem::PemObject;
 
+use crate::listen::{Ears, Hear, Listener};
 use crate::pool::Pool;
 use crate::sql::for_postgres;
 use crate::{Conn, Dialect, Error, Result, Row, Target, Value};
@@ -25,6 +26,7 @@ pub struct Postgres {
     password: Option<Password>,
     pool: Pool,
     scope: String,
+    ears: Arc<Ears>,
 }
 
 impl Drop for Postgres {
@@ -77,7 +79,7 @@ fn connected(config: &postgres::Config, target: &Target) -> Result<Client> {
 impl Postgres {
     pub fn connect(target: &Target, password: Option<Password>) -> Result<Self> {
         let pool = Pool::new(CONNECTIONS);
-        let made = Self { target: target.clone(), password, pool, scope: String::new() };
+        let made = Self { target: target.clone(), password, pool, scope: String::new(), ears: Arc::default() };
         let first = std::thread::scope(|scope| {
             let open = || -> Result<()> {
                 let mut slot = made.pool.take()?;
@@ -97,8 +99,22 @@ impl Postgres {
         self
     }
 
-    pub fn reach(&self) -> Reach {
-        Reach { target: self.target.clone(), password: self.password.clone() }
+    pub fn listen(&self, channel: &str, hear: Hear) -> Result<Listener> {
+        let reach = Reach { target: self.target.clone(), password: self.password.clone() };
+        crate::listen::listen(&self.ears, reach, channel, hear)
+    }
+
+    pub fn hearing_with(mut self, other: &Postgres) -> Self {
+        self.ears = Arc::clone(&other.ears);
+        self
+    }
+
+    pub fn most(&self) -> usize {
+        self.pool.most()
+    }
+
+    pub fn listening(&self) -> usize {
+        self.ears.connections()
     }
 
     pub fn run<R: Send>(&self, work: Work, body: impl FnOnce(&mut dyn Conn) -> Result<R> + Send) -> Result<R> {

@@ -56,7 +56,7 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/terminal/{id}/calls/{call}", post(answer))
 }
 
-fn admitted(ctx: &Ctx, headers: &HeaderMap) -> ApiResult<()> {
+pub fn admitted(ctx: &Ctx, headers: &HeaderMap) -> ApiResult<()> {
     if scope::shared_mode() || crate::cli::allowed(ctx, headers) {
         return Ok(());
     }
@@ -152,11 +152,17 @@ fn opened(ctx: &Ctx, person: &Principal, wanted: &Opened) -> ApiResult<Value> {
     let forget = move || {
         if let Some(shared) = weak.upgrade() {
             shared.lines.forget(&ended);
+            if let Some(together) = shared.backend.peers.together() {
+                together.line_closed(&ended);
+            }
         }
     };
     let asker = (person.owner().to_owned(), chosen, lent);
     let line = Line::open(asker, places, (backend, woken), seen(ctx), forget);
     ctx.lines.add(&id, line.map_err(ApiError::failed)?);
+    if let Some(together) = ctx.backend.peers.together() {
+        together.line_opened(&id)?;
+    }
     tracing::info!(target: "audit", user = %person.user, line = %id, "terminal.opened");
     let agents: Vec<Value> = crate::content_agents::listed(&folder)
         .into_iter()

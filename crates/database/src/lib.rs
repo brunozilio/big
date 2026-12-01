@@ -1,6 +1,5 @@
 mod claim;
 mod copy;
-mod lease;
 mod listen;
 mod pool;
 mod postgres_db;
@@ -12,7 +11,6 @@ use std::path::Path;
 
 pub use claim::{Claim, Held, now_ms};
 pub use copy::{Copied, copy_into};
-pub use lease::{Lease, Turn};
 pub use listen::{Heard, Listener, tell};
 pub use postgres_db::{CONNECTIONS, Password};
 use postgres_db::Work;
@@ -164,7 +162,30 @@ impl Database {
     pub fn listen(&self, channel: &str, hear: std::sync::Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Option<Listener>> {
         match &self.0 {
             Inner::Sqlite(_) => Ok(None),
-            Inner::Postgres(postgres) => listen::listen(postgres.reach(), channel, hear).map(Some),
+            Inner::Postgres(postgres) => postgres.listen(channel, hear).map(Some),
+        }
+    }
+
+    pub fn hearing_with(self, other: &Database) -> Self {
+        match (self.0, &other.0) {
+            (Inner::Postgres(postgres), Inner::Postgres(other)) => {
+                Self(Inner::Postgres(Box::new(postgres.hearing_with(other))))
+            }
+            (kept, _) => Self(kept),
+        }
+    }
+
+    pub fn connections(&self) -> usize {
+        match &self.0 {
+            Inner::Sqlite(_) => 0,
+            Inner::Postgres(postgres) => postgres.most(),
+        }
+    }
+
+    pub fn listening(&self) -> usize {
+        match &self.0 {
+            Inner::Sqlite(_) => 0,
+            Inner::Postgres(postgres) => postgres.listening(),
         }
     }
 

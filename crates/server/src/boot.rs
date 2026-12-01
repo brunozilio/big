@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,7 +45,13 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let objects = crate::storage::guarded(objects, &store);
     objects::install(objects.clone());
     confined(data, &store)?;
-    let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
+    let apps = match external {
+        true => Some(crate::database_runtime::connect(&providers, "app")?.hearing_with(store.database())),
+        false => None,
+    };
+    if let Some(apps) = &apps {
+        crate::database_runtime::counted(store.database(), apps);
+    }
     let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;
     if external {
         brought_from_this_machine(data, &store, &services)?;
@@ -91,6 +97,10 @@ pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
         .with_redactor(Arc::clone(redactor))
         .with_sink(sink)
         .with_calls(calls);
+    let connectors = match store.database().shared() {
+        true => connectors.with_limiter(connectors::RateLimiter::among(Arc::new(crate::limits_kept::StoredHolds(Arc::clone(store))))),
+        false => connectors,
+    };
     let connectors = Arc::new(connectors);
     crate::connection_ways::narrow(store, &connectors).await;
     crate::trail::deliver(store, &connectors)?;
@@ -110,15 +120,31 @@ pub(crate) fn for_runs(base: &Base, connectors: &Arc<Connectors>) -> app::LocalS
         .with_ledger(Arc::new(crate::worklog::StoredWorklog::configured(Arc::clone(store), Arc::clone(&base.redactor))))
 }
 
-pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
-    let coordinated = crate::coordination::enabled()?;
-    let base = base(&launch.data)?;
-    let lease = crate::coordination::lease();
-    if coordinated {
-        crate::coordination::take_turn(&base.store, &lease).await;
+const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn gathered(base: &Base, listening: SocketAddr, timing: crate::peers::Timing) -> Result<crate::peers::Peers, String> {
+    if brand::coordination::ENABLED.trim().eq_ignore_ascii_case("true") {
+        tracing::info!(
+            "[coordination] enabled no longer keeps other servers waiting: every server on this database serves and works"
+        );
     }
+    if !base.store.database().shared() {
+        return Ok(crate::peers::Peers::alone());
+    }
+    let database = crate::database_runtime::url().unwrap_or_default();
+    let address = crate::peers::address::reachable(brand::coordination::ADDRESS.get(), listening, &database)?;
+    if address.is_none() {
+        tracing::info!("[coordination] address is empty: what runs on this server is only reached through it");
+    }
+    crate::peers::Peers::among(&base.store, &base.services, address, timing)
+}
+
+pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+    let timing = crate::peers::Timing::configured()?;
+    let base = base(&launch.data)?;
     let connectors = wired(&base).await?;
     let address = launch.listener.local_addr().map_err(|error| error.to_string())?;
+    let peers = gathered(&base, address, timing)?;
     let hub = browser::Hub::new();
     let screens = screens::Screens::new();
     hub.showing(screens.clone());
@@ -147,9 +173,8 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         .with_objects(objects.clone())
         .with_server(format!("http://127.0.0.1:{}", address.port()));
     let handle = Orchestrator::start(config).map_err(|error| error.to_string())?;
-    if coordinated {
-        let stopping = (*handle).clone();
-        crate::coordination::keep_turn(Arc::clone(&store), lease.clone(), move || stopping.shutdown());
+    if let Some(health) = handle.health().filter(|_| store.database().shared()) {
+        health.share(Arc::new(crate::limits_kept::StoredHealth(Arc::clone(&store))));
     }
     let remembered = (client.clone(), Arc::clone(&engine));
     std::thread::spawn(move || {
@@ -157,7 +182,7 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
             remembered.1.remember(models);
         }
     });
-    let kept = Arc::clone(&store);
+    let leaving = peers.clone();
     let backend = Backend {
         orchestrator: (*handle).clone(),
         store,
@@ -168,12 +193,12 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         browser: hub,
         screens,
         objects,
+        peers,
     };
     let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;
+    let _ = tokio::time::timeout(ENDS_WITHIN, handle.stopped()).await;
     drop(handle);
-    if coordinated {
-        crate::coordination::release(&kept, &lease);
-    }
+    leaving.leave();
     served.map_err(|error| error.to_string())
 }
 

@@ -293,7 +293,8 @@ retention_days = ""
 
 [coordination]
 enabled = false
-name = "server"
+address = ""
 lease_seconds = 15
 renew_seconds = 3
 poll_seconds = 1
+drain_seconds = 12

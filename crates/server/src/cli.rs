@@ -144,6 +144,9 @@ fn refused(data: &Path) -> Response {
 }
 
 pub fn allowed(ctx: &Ctx, headers: &HeaderMap) -> bool {
+    if ctx.backend.peers.verified(headers) {
+        return true;
+    }
     let token = token(&ctx.backend.data).unwrap_or_default();
     crate::auth::settings::mode() != crate::auth::settings::Mode::Shared && crate::mcp::authorized(headers, &token)
 }

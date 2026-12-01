@@ -304,6 +304,15 @@ impl Lines {
         self.locked().remove(id);
     }
 
+    pub fn working(&self) -> usize {
+        self.locked().values().filter(|line| !line.kept().running.is_empty()).count()
+    }
+
+    pub fn close_all(&self) {
+        let open: Vec<Arc<Line>> = self.locked().values().cloned().collect();
+        open.iter().for_each(|line| line.close());
+    }
+
     pub fn is_empty(&self) -> bool {
         self.locked().is_empty()
     }

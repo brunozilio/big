@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use crate::backend::Backend;
 use crate::chats::Chats;
 use crate::live::Live;
-use crate::sign_in::Flows;
+use crate::flows::Flows;
 use crate::stamps::Stamps;
 
 #[derive(Debug)]
@@ -44,11 +44,14 @@ pub struct Shared {
     pub answered: Mutex<HashMap<String, Vec<Value>>>,
     pub nudge: mpsc::UnboundedSender<String>,
     pub port: u16,
+    pub relayed: Mutex<std::collections::HashSet<u16>>,
     pub callbacks: Mutex<std::collections::HashSet<u16>>,
     pub bundle: &'static [page::Asset],
     pub discovery: Mutex<crate::discover::Discovery>,
     pub usage: Mutex<crate::usage_cache::UsageCache>,
     pub lines: crate::terminal::Lines,
+    pub drain: crate::drain::Drain,
+    pub ready: crate::ready::Seen,
 }
 
 pub type Ctx = Arc<Shared>;

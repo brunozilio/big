@@ -256,7 +256,7 @@ pub async fn start(
         };
         let started = crate::sign_in::start(&ctx, &provider, &fields, body["method"].as_str(), person.owner()).await?;
         if let Some(flow) = started["flow"].as_str() {
-            ctx.flows.own(flow, person.owner(), &owner, again);
+            ctx.flows.own(flow, person.owner(), &owner, again)?;
         }
         return Ok(reply(started));
     }
@@ -302,7 +302,7 @@ pub async fn hopped(ctx: &Shared, query: &HashMap<String, String>, base: &str) -
     };
     let back = match (query.get("code"), told.is_empty()) {
         (Some(code), _) => crate::sign_in::callback(ctx, &state, code).await,
-        (None, false) => crate::sign_in::refused(ctx, &state, &told),
+        (None, false) => crate::sign_in::refused(ctx, &state, &told).await,
         (None, true) => match crate::sign_in::proceeded(ctx, &state, query).await {
             Ok(crate::sign_in::Hop::Away(url)) => return (Redirect::to(&url).into_response(), false),
             Ok(crate::sign_in::Hop::Back(back)) => Ok(back),

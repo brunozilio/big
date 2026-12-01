@@ -110,9 +110,26 @@ fn url_in(direct: &str, file: &str) -> Result<String, String> {
     }
 }
 
+pub fn url() -> Result<String, String> {
+    url_in(brand::database::URL.get(), brand::database::URL_FILE.get())
+}
+
+pub fn most_connections(handles: &[&Database]) -> usize {
+    const LISTENING: usize = 1;
+    handles.iter().map(|handle| handle.connections()).sum::<usize>() + LISTENING
+}
+
+pub fn counted(store: &Database, app: &Database) {
+    tracing::info!(
+        store = store.connections(),
+        app = app.connections(),
+        most = most_connections(&[store, app]),
+        "database connections this server opens at most"
+    );
+}
+
 pub fn connect(providers: &[Arc<dyn Provider>], scope: &str) -> Result<Database, String> {
-    let url = url_in(brand::database::URL.get(), brand::database::URL_FILE.get())?;
-    let target = Target { url, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
+    let target = Target { url: url()?, ca_file: configured(brand::database::CA_FILE.get()).unwrap_or_default() };
     let most = brand::database::CONNECTIONS.trim().parse().unwrap_or(database::CONNECTIONS);
     opened(&target, password(providers)?).map(|opened| opened.scoped(scope, most))
 }
@@ -173,7 +190,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
-    async fn the_local_file_is_copied_and_the_turn_moves_to_the_new_server() {
+    async fn the_local_file_is_copied_into_the_shared_database() {
         let Some(url) = platform::environment::var("DATABASE_TEST_URL") else { return };
         let data = tempfile::tempdir().unwrap_or_else(|_| unreachable!());
         let local = Store::open(&data.path().join("app.db"), 0).unwrap_or_else(|error| panic!("{error}"));
@@ -182,19 +199,5 @@ mod tests {
         let store = Arc::new(Store::with_database(fresh_postgres(&url), 0).unwrap_or_else(|error| panic!("{error}")));
         copy_local(data.path(), &store).expect("copy");
         assert_eq!(store.preference("kept").ok().flatten(), Some(serde_json::json!("from the file")));
-        let old = crate::coordination::lease();
-        crate::coordination::take_turn(&store, &old).await;
-        let stepped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let seen = Arc::clone(&stepped);
-        crate::coordination::keep_turn(Arc::clone(&store), old, move || {
-            seen.store(true, std::sync::atomic::Ordering::SeqCst)
-        });
-        let new = database::Lease::new(brand::coordination::NAME.get(), "new", 15);
-        let waited =
-            tokio::time::timeout(std::time::Duration::from_secs(20), crate::coordination::take_turn(&store, &new))
-                .await;
-        assert!(waited.is_ok(), "the new server never got the turn");
-        assert!(stepped.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(crate::coordination::draining());
     }
 }

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Extension;
 use axum::Json;
@@ -14,12 +13,12 @@ use domain::principal::Principal;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use store::BrowserDevice;
+use store::{BrowserDevice, ServerRow, Store};
 
 use crate::auth::session::{hashed, random_text};
 use crate::auth::settings;
 use crate::error::{ApiError, ApiResult, json as reply, said};
-use crate::state::{Ctx, held};
+use crate::state::Ctx;
 
 pub const PAIRING: &str = "/api/browser/pairing";
 pub const CLAIM: &str = "/api/browser/claim";
@@ -30,12 +29,13 @@ pub const PACKAGE: &str = "/api/browser/extension.zip";
 pub const DEVICES: &str = "/api/browser/devices";
 pub const DEVICE: &str = "/api/browser/devices/{device}";
 
-const CODE_LASTS: Duration = Duration::from_secs(300);
+const CODE_LASTS_MS: i64 = 300_000;
+const PAIRED_BY: &str = "browser-pairing";
+const ANSWERED_WITHIN: Duration = Duration::from_secs(30);
 const CHECKED_EVERY: Duration = Duration::from_secs(10);
 const TOKEN_BYTES: usize = 32;
 const CODE_BYTES: usize = 24;
 
-static CODES: Mutex<Vec<(String, String, Instant)>> = Mutex::new(Vec::new());
 static PACKAGED: std::sync::OnceLock<Result<browser::Packaged, String>> = std::sync::OnceLock::new();
 
 pub fn packaged() -> Result<&'static browser::Packaged, String> {
@@ -80,20 +80,15 @@ pub async fn logic() -> Response {
     response
 }
 
-fn issue(owner: &str) -> ApiResult<String> {
+fn issue(store: &Store, owner: &str) -> ApiResult<String> {
     let code = random_text(CODE_BYTES)?;
-    let mut codes = held(&CODES);
-    codes.retain(|(_, _, born)| born.elapsed() < CODE_LASTS);
-    codes.push((hashed(&code), owner.to_owned(), Instant::now()));
+    let row = ServerRow { id: hashed(&code), holder: String::new(), body: owner.to_owned() };
+    store.put_server_row(PAIRED_BY, &row, CODE_LASTS_MS)?;
     Ok(code)
 }
 
-fn redeem(code: &str) -> Option<String> {
-    let wanted = hashed(code);
-    let mut codes = held(&CODES);
-    codes.retain(|(_, _, born)| born.elapsed() < CODE_LASTS);
-    let found = codes.iter().position(|(kept, _, _)| *kept == wanted)?;
-    Some(codes.remove(found).1)
+fn redeem(store: &Store, code: &str) -> ApiResult<Option<String>> {
+    Ok(store.take_server_row(PAIRED_BY, &hashed(code))?)
 }
 
 fn refused() -> ApiError {
@@ -120,7 +115,7 @@ fn paired(ctx: &Ctx, headers: &HeaderMap) -> ApiResult<BrowserDevice> {
 }
 
 pub async fn pairing(State(ctx): State<Ctx>, Extension(person): Extension<Principal>) -> ApiResult<Response> {
-    let code = issue(person.owner())?;
+    let code = issue(&ctx.backend.store, person.owner())?;
     Ok(reply(json!({ "code": code, "server": settings::public_base(ctx.port) })))
 }
 
@@ -138,7 +133,7 @@ pub async fn claim(State(ctx): State<Ctx>, Json(claim): Json<Claim>) -> ApiResul
     if device.is_empty() || device.len() > 100 {
         return Err(ApiError::bad(said("Send the deviceId.", "Envía el deviceId.", "Informe o deviceId.")));
     }
-    let owner = redeem(claim.code.trim()).ok_or_else(|| {
+    let owner = redeem(&ctx.backend.store, claim.code.trim())?.ok_or_else(|| {
         ApiError::new(
             StatusCode::FORBIDDEN,
             "pairing_expired",
@@ -175,7 +170,7 @@ pub async fn stream(
     let told = browser::open(&ctx.backend.browser, info, &build, Some(device.owner))
         .map(|text| Ok::<Event, Infallible>(Event::default().data(text)))
         .take_until(forgotten);
-    Ok(Sse::new(told).into_response())
+    Ok(ctx.drain.ending(Sse::new(told).into_response()))
 }
 
 async fn forgotten_later(ctx: Ctx, headers: HeaderMap) {
@@ -191,6 +186,13 @@ async fn forgotten_later(ctx: Ctx, headers: HeaderMap) {
 
 pub async fn answer(State(ctx): State<Ctx>, headers: HeaderMap, body: String) -> ApiResult<Response> {
     let device = paired(&ctx, &headers)?;
+    if !ctx.backend.browser.linked_here(&device.device)
+        && let Some((together, server)) = crate::browser_links::linked_to(&ctx, &device.device)
+    {
+        let asked = json!({ "do": "answer", "device": device.device, "text": body });
+        together.call(&server, crate::peers::BROWSER, &asked, ANSWERED_WITHIN).await?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     browser::reply(&ctx.backend.browser, &device.device, &body);
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -273,10 +275,11 @@ mod tests {
 
     #[test]
     fn a_pairing_code_is_used_once() {
-        let code = issue("ana").unwrap_or_default();
-        assert_eq!(redeem("wrong"), None);
-        assert_eq!(redeem(&code), Some("ana".to_owned()));
-        assert_eq!(redeem(&code), None);
+        let store = Store::in_memory(0).expect("store");
+        let code = issue(&store, "ana").unwrap_or_default();
+        assert_eq!(redeem(&store, "wrong"), Ok(None));
+        assert_eq!(redeem(&store, &code), Ok(Some("ana".to_owned())));
+        assert_eq!(redeem(&store, &code), Ok(None));
     }
 
     #[test]

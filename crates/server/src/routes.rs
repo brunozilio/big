@@ -60,7 +60,7 @@ fn work() -> Router<Ctx> {
 }
 
 fn api() -> Router<Ctx> {
-    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes()).merge(crate::terminal::routes())
+    crate::catalog::routes(crate::auth::routes()).merge(groups()).merge(work()).merge(crate::cli::routes()).merge(crate::terminal::routes()).merge(crate::peers::routes())
         .route("/api/sessions/{id}", get(sessions::open))
         .route("/api/sessions/{id}/messages", post(sessions::send))
         .route("/api/sessions/{id}/respond", post(sessions::respond))
@@ -163,10 +163,10 @@ async fn live(
 ) -> Response {
     let after = query.get("after").map(String::as_str);
     if !crate::scope::shared_mode() {
-        return ctx.live.response(after);
+        return ctx.drain.ending(ctx.live.response(after));
     }
     let told = ctx.live.response_for(crate::scope::live_filter(&ctx, &person), after);
-    crate::auth::session::lasting(&ctx, &headers, told)
+    ctx.drain.ending(crate::auth::session::lasting(&ctx, &headers, told))
 }
 
 fn chosen_folder() -> Option<PathBuf> {
@@ -205,7 +205,11 @@ pub fn router(ctx: Ctx) -> Router {
         }
         None => api.fallback(|| async { (StatusCode::SERVICE_UNAVAILABLE, Html(page::MISSING)).into_response() }),
     };
-    app.layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::auth::gate))
+    app.merge(crate::ready::routes())
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::drain::refused))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::peers::routed))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::auth::gate))
+        .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::peers::received))
         .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::error::localized))
         .layer(DefaultBodyLimit::max(MOST_BODY_BYTES))
         .layer(CompressionLayer::new())
