@@ -34,6 +34,8 @@ const MANIFEST: &str = "package.json";
 
 const SKIPPED: &str = "node_modules";
 
+const SKILLS: &str = "skills";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layer {
     pub name: String,
@@ -262,13 +264,18 @@ pub fn folder() -> Option<PathBuf> {
 
 pub fn skills() -> Option<PathBuf> {
     match mode() {
-        Mode::Live => Some(live_root().join("skills")),
+        Mode::Live => Some(live_root().join(SKILLS)),
         Mode::Installed => {
             super::install_once();
-            folder().map(|folder| folder.join("skills"))
+            folder().map(|folder| folder.join(SKILLS))
         }
         Mode::Embedded => super::install::extracted_skills(),
     }
+}
+
+pub fn skill_folders() -> Vec<PathBuf> {
+    let linked = linked_layers().iter().filter_map(|layer| layer.file(SKILLS)).filter(|folder| folder.is_dir());
+    linked.chain(skills()).collect()
 }
 
 pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {

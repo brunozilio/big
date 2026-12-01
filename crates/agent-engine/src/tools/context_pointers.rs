@@ -70,7 +70,7 @@ fn ran(file: &str, project: &Path, prompt: &str) -> Result<Value, String> {
         cwd: project.to_path_buf(),
         access: ACCESS,
         origin: Origin::Owner,
-        starter: Starter::default(),
+        starter: Starter::of_folder(project),
         stop: Arc::clone(&stop),
         cancel: CancellationToken::new(),
         script: format!("the context pointers {file}"),

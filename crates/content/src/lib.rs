@@ -51,7 +51,7 @@ pub use modules::{
 };
 pub use base::repository_roots;
 pub use place::{
-    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, base_layers, shipped, skills, use_folder, use_links,
+    Layer, Mode, folder, home, installs, is_linked, linked_files, linked_layers, linked_roots, links, live_root, mode, relink, base_layers, shipped, skill_folders, skills, use_folder, use_links,
 };
 
 pub use render::{LIMIT, call, call_in, exports, layer_results, layer_values, render, render_export, render_export_in, render_in, value, value_in};

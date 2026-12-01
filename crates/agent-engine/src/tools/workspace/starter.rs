@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::Workspace;
@@ -7,11 +8,21 @@ pub struct Starter {
     launch: super::Launch,
     environment: Vec<(String, String)>,
     owner: Option<String>,
+    folder: Option<PathBuf>,
 }
 
 impl Starter {
+    pub fn of_folder(folder: &Path) -> Starter {
+        Starter { folder: Some(folder.to_path_buf()), ..Starter::default() }
+    }
+
     pub fn launched(&self, command: Command) -> std::io::Result<Command> {
-        confined(self.launch.0.launch(with_environment(command, &self.environment)), self.owner.as_deref())
+        let mut command = self.launch.0.launch(with_environment(command, &self.environment));
+        match &self.folder {
+            Some(folder) => platform::confine::confined_in(&mut command, folder)?,
+            None => platform::confine::as_owner(&mut command, self.owner.as_deref())?,
+        }
+        Ok(command)
     }
 }
 
@@ -31,6 +42,7 @@ impl Workspace {
             launch: self.services.launch.clone(),
             environment: self.environment.clone(),
             owner: self.owner.clone(),
+            folder: None,
         }
     }
 
