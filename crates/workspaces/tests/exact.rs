@@ -456,7 +456,9 @@ fn a_tracked_file_that_holds_a_secret_goes_as_it_was_committed_and_is_named() {
         assert_eq!(std::fs::read_to_string(there.join(name).join(SECRET)).expect("read"), "KEY=committed\n");
     }
     assert!(!there.join("new").join(SECRET).exists());
-    assert_eq!(status(&there), "M  a.txt");
+    let changed: Vec<String> = git(&there, &["diff", "--name-only", "HEAD"]).lines().map(str::to_owned).collect();
+    assert_eq!(changed, ["a.txt"]);
+    assert_eq!(git(&there, &["diff", "--cached", "--name-only"]), "a.txt");
     let held = git(&there, &["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"]);
     assert!(oids.iter().all(|oid| !held.contains(oid.as_str())), "{held}");
 }

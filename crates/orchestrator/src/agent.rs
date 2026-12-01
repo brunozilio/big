@@ -476,15 +476,7 @@ impl AgentEffect<'_> {
         }
         crate::space::brief::brief(&self.shared.store, &state.input, &mut request);
         self.mailed(&state, &mut request).await?;
-        if let Some(text) = stay.told_person() {
-            self.note(json!({ "lost": text }));
-            if let Some(shown) = request.prompt.shown.as_mut() {
-                shown.text = format!("{}\n\n{text}", shown.text);
-            }
-        }
-        if let Some(text) = stay.told(&self.shared.config.data) {
-            crate::space::brief::append(&mut request, text);
-        }
+        self.told_of(stay, &mut request);
         self.note(json!({ "worktree": cwd.to_string_lossy() }));
         let collected = self.drive(&request).await?;
         let pushed: Vec<(PathBuf, String)> = trees
@@ -516,6 +508,18 @@ impl AgentEffect<'_> {
             "commit": commits.first().cloned().flatten(), "branch": first.branch, "agent": name,
             "worktree": cwd.to_string_lossy(), "repositories": summaries,
         }))
+    }
+
+    fn told_of(&self, stay: &Stay, request: &mut PromptRequest) {
+        if let Some(text) = stay.told_person() {
+            self.note(json!({ "lost": text }));
+            if let Some(shown) = request.prompt.shown.as_mut() {
+                shown.text = format!("{}\n\n{text}", shown.text);
+            }
+        }
+        if let Some(text) = stay.told(&self.shared.config.data) {
+            crate::space::brief::append(request, text);
+        }
     }
 
     async fn mailed(&self, state: &domain::workflow::WorkItem, request: &mut PromptRequest) -> Result<(), Failure> {
