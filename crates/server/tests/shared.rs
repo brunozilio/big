@@ -1094,13 +1094,11 @@ async fn a_person_talks_to_an_agent_that_talks_and_to_no_other() {
         contacts[0]["contacts"].as_array().expect("agents").iter().filter_map(|one| one["id"].as_str()).collect();
     assert!(names.contains(&"lume") && !names.contains(&"worker"), "{contacts}");
     let first = json!({ "text": "Compara os preços", "model": "auto", "effort": "medium", "attachments": [] });
-    let start = |members: Value| json!({ "members": members, "title": null, "first": first.clone() });
-    for members in [json!(["worker"]), json!(["lume", "aside"])] {
-        let (status, body) = send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start(members))).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    }
+    let start = |agent: &str| json!({ "agent": agent, "first": first.clone() });
+    let (status, body) = send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start("worker"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let (status, made) =
-        send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start(json!(["lume"])))).await;
+        send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start("lume"))).await;
     assert_eq!(status, StatusCode::OK, "{made}");
     assert_eq!((&made["task"], &made["items"], &made["title"]), (&Value::Null, &json!([]), &json!("Compara os preços")));
     let members = made["members"].as_array().expect("members");
@@ -1128,7 +1126,7 @@ async fn the_agent_opens_a_task_inside_its_conversation_and_only_for_its_person(
     let world = shared_world_with(&[("agents/lume.md", TALKER), ("workflows/talk.ts", TALK)], support::script()).await;
     let ana = signed(&world, "ana");
     let first = json!({ "text": "Oi", "model": "auto", "effort": "medium", "attachments": [], "conversation": "t-x" });
-    let wanted = json!({ "members": ["lume"], "title": null, "first": first });
+    let wanted = json!({ "agent": "lume", "first": first });
     let (_, made) = send(&world, Some(&ana), Method::POST, "/api/conversations", Some(wanted)).await;
     let id = made["id"].as_str().expect("id").to_owned();
     let path = format!("/api/conversations/{id}");

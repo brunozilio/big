@@ -4,13 +4,13 @@ import { now } from '@/api/clock'
 import type { Contact, Conversation, ConversationMessage, Thread as Loaded } from '@/api/contract'
 import { errorText, useStore, useThread } from '@/api/store'
 import { Composer } from '@/chat/Composer'
-import { handleOf, Marked, mentionsIn, type Mentionable } from '@/chat/mentions'
+import { handleOf, Marked, type Mentionable } from '@/chat/mentions'
 import { useRememberedModel } from '@/chat/remembered'
 import { currentLanguage, localeOf, useT } from '@/i18n'
 import { cn } from '@/ui/cn'
 import { EmptyState, Spinner } from '@/ui/display'
 import { BlockRow } from './blocks'
-import { Face, others } from './faces'
+import { Face } from './faces'
 import { useContacts } from './contacts'
 
 const NEAR = 80
@@ -29,7 +29,6 @@ interface RowProps {
   message: ConversationMessage
   author: Contact | undefined
   same: boolean
-  group: boolean
   last: boolean
   task: string | null
   names: string[]
@@ -49,10 +48,10 @@ function Said({ message, author, names }: Pick<RowProps, 'message' | 'author' | 
   )
 }
 
-function MessageRow({ message, author, same, group, last, task, names, onConnect }: RowProps) {
+function MessageRow({ message, author, same, last, task, names, onConnect }: RowProps) {
   if (author?.you) return <div className={cn(same ? 'mt-1.5' : 'mt-6')}><Said message={message} author={author} names={names} /></div>
   const turn = message.blocks.some((block) => block.type === 'turn')
-  const head = !same && (group || !author?.agent || !turn)
+  const head = !same && (!author?.agent || !turn)
   return (
     <article className={cn(same ? 'mt-3' : 'mt-6')}>
       {head && author && (
@@ -62,7 +61,7 @@ function MessageRow({ message, author, same, group, last, task, names, onConnect
           <time className="text-sm tabular-nums text-faint">{clock(message.at)}</time>
         </div>
       )}
-      <div className={cn('space-y-3', head && 'pl-[30px]', same && 'pl-[30px]', group && turn && '[&_section_.prose-chat]:ml-0')}>
+      <div className={cn('space-y-3', head && 'pl-[30px]', same && 'pl-[30px]')}>
         {author && !author.agent && author.kind === 'person' ? <Said message={message} author={author} names={names} /> : message.blocks.map((block, at) => <BlockRow key={at} block={block} message={message} last={last} task={task} onConnect={onConnect} />)}
       </div>
     </article>
@@ -111,7 +110,7 @@ function Messages({ thread, names, onConnect, pin }: { thread: Loaded; names: st
           return (
             <div key={message.id}>
               {newDay && <p className="mt-4 text-center text-sm text-faint first-letter:uppercase">{day}</p>}
-              <MessageRow message={message} author={contacts.get(message.author)} same={!newDay && before?.author === message.author} group={conversation.group} last={message.id === lastItem} task={conversation.task} names={names} onConnect={onConnect} />
+              <MessageRow message={message} author={contacts.get(message.author)} same={!newDay && before?.author === message.author} last={message.id === lastItem} task={conversation.task} names={names} onConnect={onConnect} />
             </div>
           )
         })}
@@ -120,7 +119,7 @@ function Messages({ thread, names, onConnect, pin }: { thread: Loaded; names: st
   )
 }
 
-function Say({ thread, mentions, stick }: { thread: Loaded; mentions: Mentionable[]; stick: () => void }) {
+function Say({ thread, stick }: { thread: Loaded; stick: () => void }) {
   const t = useT()
   const { id } = thread.conversation
   const [model, setModel] = useRememberedModel()
@@ -135,11 +134,10 @@ function Say({ thread, mentions, stick }: { thread: Loaded; mentions: Mentionabl
         placeholder={t('talk.message')}
         model={model}
         onModel={setModel}
-        mentions={mentions}
         onSubmit={(input) => {
           stick()
           setError(null)
-          api().say(id, { text: input.text, model: input.model, effort: input.effort, attachments: input.attachments, mentions: mentionsIn(input.text, mentions) }).catch((e: unknown) => setError(errorText(e)))
+          api().say(id, { text: input.text, model: input.model, effort: input.effort, attachments: input.attachments }).catch((e: unknown) => setError(errorText(e)))
         }}
       />
       {error && <p role="alert" className="mt-2 px-2 text-sm text-danger-fg">{error}</p>}
@@ -166,13 +164,11 @@ export function Thread({ id, onConnect }: { id: string; onConnect: (provider: st
   const pin = usePinned(data?.messages.length ?? 0, data?.messages[data.messages.length - 1], id, !!data)
   useRead(useStore((s) => s.inbox?.conversations.find((one) => one.id === id)))
   if (!data) return <div className="flex h-full items-center justify-center">{error ? <EmptyState title={error} /> : <Spinner />}</div>
-  const { conversation } = data
-  const inside = new Set(others(conversation).map((one) => one.id))
-  const mentions = conversation.group ? all.filter((one) => inside.has(one.id)).concat(all.filter((one) => !inside.has(one.id))) : all
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Messages thread={data} names={all.map(handleOf)} onConnect={onConnect} pin={pin} />
-      <Say thread={data} mentions={mentions} stick={pin.stick} />
+      <Say thread={data} stick={pin.stick} />
     </div>
   )
 }

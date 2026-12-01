@@ -95,20 +95,6 @@ export class TalkWorld {
     return { ...shown, blocks: [turnBlock(author, before, true)] }
   }
 
-  private answering(id: string, mentions: string[]): string[] {
-    const { group, members } = this.find(id).conversation
-    const agents = members.filter((one) => one.contact.agent).map((one) => one.contact.id)
-    const called = agents.filter((one) => mentions.includes(one))
-    if (called.length) return called
-    return group ? [] : agents.slice(0, 1)
-  }
-
-  private join(id: string, mentions: string[]): void {
-    const { members } = this.find(id).conversation
-    const joining = [...new Set(mentions)].filter((one) => contact(one).agent && !members.some((each) => each.contact.id === one))
-    if (joining.length) this.patch(id, { members: [...members, ...joining.map((one) => ({ contact: contact(one), replies: 'mention' }))] })
-  }
-
   private open(id: string, who: string, input: NewItem): void {
     const held = this.find(id)
     const item = this.host.create(input)
@@ -117,15 +103,13 @@ export class TalkWorld {
   }
 
   say(id: string, said: TalkMessage, input?: NewItem): ConversationMessage {
-    this.join(id, said.mentions)
     const sent = this.put(id, message(id, 'you', [{ type: 'text', text: said.text }]))
-    const who = this.answering(id, said.mentions)
-    const first = who[0]
+    const first = this.find(id).conversation.members.find((one) => one.contact.agent)?.contact.id
     if (!first) return sent
     const issues = (input?.sources ?? []).length > 0
     const tasks = issues ? [said.text] : wanted(said.text)
     if (tasks.length === 0) {
-      for (const one of who) this.play(message(id, one, []), scriptFor(one, said.text))
+      this.play(message(id, first, []), scriptFor(first, said.text))
       return sent
     }
     const base: NewItem = input ?? { text: '', model: said.model ?? '', effort: said.effort, attachments: said.attachments }
@@ -133,18 +117,17 @@ export class TalkWorld {
     return sent
   }
 
-  start({ members, title, first }: NewConversation): Conversation {
-    const routed = members.length ? members : [(first.sources ?? []).length > 0 || CODE.test(first.text) ? 'ag-iris' : 'ag-lume']
-    const group = routed.length > 1
+  start({ agent, first }: NewConversation): Conversation {
+    const routed = agent ?? ((first.sources ?? []).length > 0 || CODE.test(first.text) ? 'ag-iris' : 'ag-lume')
     const asked = first.text.trim() || (first.sources ?? []).map((one) => one.subject).join(', ')
     const id = `c-${now()}-${this.held.length}`
-    const named = title?.trim() || asked || routed.map((one) => contact(one).name).join(', ')
-    const conversation: Conversation = { id, group, origin: null, task: null, items: [], session: null, says: true, last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you', group), ...routed.map((one) => member(one, group))], updatedAt: new Date(now()).toISOString() }
+    const named = asked || contact(routed).name
+    const conversation: Conversation = { id, origin: null, task: null, items: [], session: null, says: true, last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you'), member(routed)], updatedAt: new Date(now()).toISOString() }
     this.held.push({ conversation, messages: [] })
     this.host.publish({ type: 'conversation', conversation })
-    this.say(id, { text: asked, mentions: [], model: first.model, effort: first.effort, attachments: first.attachments }, first)
+    this.say(id, { text: asked, model: first.model, effort: first.effort, attachments: first.attachments }, first)
     const [only, ...more] = this.find(id).conversation.items
-    return only && !more.length && !members.length ? this.patch(id, { task: only }) : this.find(id).conversation
+    return only && !more.length && !agent ? this.patch(id, { task: only }) : this.find(id).conversation
   }
 
   answer(id: string, given: TalkAnswer): ConversationMessage {
@@ -201,10 +184,7 @@ export class TalkWorld {
     return {
       inbox: () => wait(() => this.inbox()),
       thread: (id) => wait(() => ({ ...this.find(id) })),
-      contacts: () => wait(() => [
-        { key: 'agent', label: say('talkAgents'), contacts: CONTACTS.filter((one) => one.agent) },
-        { key: 'person', label: say('talkPeople'), contacts: CONTACTS.filter((one) => !one.agent && !one.you) },
-      ]),
+      contacts: () => wait(() => [{ key: 'agent', label: say('talkAgents'), contacts: CONTACTS.filter((one) => one.agent) }]),
       startConversation: (wantedOne) => wait(() => this.start(wantedOne)),
       changeConversation: (id, change) => wait(() => this.change(id, change)),
       say: (id, said) => wait(() => this.say(id, said)),

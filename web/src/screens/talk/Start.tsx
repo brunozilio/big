@@ -23,7 +23,7 @@ export function Start({ onStarted, onBack }: { onStarted: (conversation: string)
       <div className="p-3 md:hidden"><IconButton tooltip={t('talk.back')} onClick={onBack}><Icon name="left" size={18} /></IconButton></div>
       <div className="m-auto w-full max-w-[760px] px-5 py-10">
         <h1 className="mb-6 text-center text-2xl font-medium tracking-tighter2 text-fg">{t('talk.start')}</h1>
-        <NewItem mentions={mentions} seed={seed} onStart={(first) => start({ members: mentionsIn(first.text, mentions), title: null, first })} />
+        <NewItem mentions={mentions} seed={seed} onStart={(first) => start({ agent: mentionsIn(first.text, mentions)[0] ?? null, first })} />
         <ul aria-label={t('talk.talkTo')} className="mt-6 flex flex-wrap justify-center gap-2">
           {agents.map((one) => (
             <li key={one.id}>

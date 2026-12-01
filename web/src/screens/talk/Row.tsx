@@ -55,8 +55,7 @@ function useLastLine(conversation: Conversation): string {
   if (!last) return ''
   const said = preview(last.blocks)
   if (last.author === 'you' || conversation.members.some((one) => one.contact.you && one.contact.id === last.author)) return `${t('talk.you')}: ${said}`
-  const author = conversation.members.find((one) => one.contact.id === last.author)?.contact
-  return conversation.group && author ? `${author.name.split(' ')[0]}: ${said}` : said
+  return said
 }
 
 export const Row = memo(function Row({ conversation, items, active, onOpen }: { conversation: Conversation; items: Item[]; active: boolean; onOpen: (conversation: Conversation) => void }) {

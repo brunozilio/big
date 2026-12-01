@@ -33,18 +33,8 @@ export function Faces({ contacts, size = 22, max = 4 }: { contacts: Contact[]; s
 export const others = (conversation: Conversation) => conversation.members.filter((one) => !one.contact.you).map((one) => one.contact)
 
 export function ConversationFace({ conversation, size = 40 }: { conversation: Conversation; size?: number }) {
-  const { origin, group } = conversation
-  const contacts = others(conversation)
+  const { origin } = conversation
   if (origin?.logo) return <LogoTile logo={origin.logo} name={origin.name ?? ''} size={size} />
-  const [first, second] = contacts
-  if (group && first && second) {
-    const small = Math.round(size * 0.66)
-    return (
-      <span className="relative block shrink-0" style={{ width: size, height: size }}>
-        <span className="absolute left-0 top-0"><Face contact={first} size={small} /></span>
-        <span className="absolute bottom-0 right-0 rounded-full ring-2 ring-subtle"><Face contact={second} size={small} /></span>
-      </span>
-    )
-  }
+  const [first] = others(conversation)
   return first ? <Face contact={first} size={size} /> : null
 }

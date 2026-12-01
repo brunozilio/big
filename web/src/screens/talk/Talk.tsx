@@ -36,7 +36,7 @@ export interface TalkNav {
 function ThreadHead({ conversation, onBack }: { conversation: Conversation; onBack: () => void }) {
   const t = useT()
   const people = others(conversation)
-  const single = !conversation.group && people[0]
+  const single = people[0]
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 md:px-5">
       <IconButton tooltip={t('talk.back')} onClick={onBack} className="md:hidden"><Icon name="left" size={18} /></IconButton>

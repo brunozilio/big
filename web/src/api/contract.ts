@@ -1069,7 +1069,6 @@ export interface Contact {
 
 export interface Member {
   contact: Contact
-  replies: string | null
 }
 
 export interface TalkRow {
@@ -1103,7 +1102,6 @@ export interface ConversationMessage {
 export interface Conversation {
   id: string
   title: string
-  group: boolean
   origin: OriginRef | null
   members: Member[]
   task: string | null
@@ -1141,13 +1139,10 @@ export interface ContactSection {
   contacts: Contact[]
 }
 
-export interface TalkMessage extends NewMessage {
-  mentions: string[]
-}
+export type TalkMessage = NewMessage
 
 export interface NewConversation {
-  members: string[]
-  title: string | null
+  agent: string | null
   first: NewItem
 }
 

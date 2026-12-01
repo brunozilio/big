@@ -11,19 +11,11 @@ use crate::state::{Ctx, Shared};
 #[derive(Debug, Deserialize)]
 pub struct Wanted {
     #[serde(default)]
-    members: Vec<String>,
+    agent: Option<String>,
     first: Value,
 }
 
-fn alone() -> ApiError {
-    ApiError::bad(said(
-        "Choose one agent to talk to.",
-        "Elige un agente para conversar.",
-        "Escolha um agente para conversar.",
-    ))
-}
-
-fn talking(shared: &Shared, members: &[String], first: &Value) -> ApiResult<Value> {
+fn talking(shared: &Shared, agent: Option<&str>, first: &Value) -> ApiResult<Value> {
     let within = crate::items::within(first["application"].as_str());
     let workflow = shared.backend.orchestrator.aside_workflow(&within).ok_or_else(|| {
         ApiError::bad(said(
@@ -34,10 +26,8 @@ fn talking(shared: &Shared, members: &[String], first: &Value) -> ApiResult<Valu
     })?;
     let mut body = first.clone();
     body["workflow"] = json!(workflow);
-    match members {
-        [] => {}
-        [one] => body["agent"] = json!(one),
-        _ => return Err(alone()),
+    if let Some(agent) = agent {
+        body["agent"] = json!(agent);
     }
     Ok(body)
 }
@@ -51,12 +41,12 @@ pub async fn start(
     Extension(person): Extension<Principal>,
     Json(wanted): Json<Wanted>,
 ) -> ApiResult<Response> {
-    let Wanted { members, first } = wanted;
+    let Wanted { agent, first } = wanted;
     if !first.is_object() {
         return Err(ApiError::bad(said("Write the message.", "Escribe el mensaje.", "Escreva a mensagem.")));
     }
-    let task = members.is_empty() && from_outside(&first);
-    let body = if task { first } else { talking(&ctx, &members, &first)? };
+    let task = agent.is_none() && from_outside(&first);
+    let body = if task { first } else { talking(&ctx, agent.as_deref(), &first)? };
     let id = crate::items::created(&ctx, &person, &body).await?;
     crate::items::tell(&ctx, &id)?;
     super::told(&ctx, &person, &super::of_item(id.as_str()))

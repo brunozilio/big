@@ -167,7 +167,7 @@ impl Shown {
             if aside { (Value::Null, json!(self.opened(&id))) } else { (item["id"].clone(), json!([item["id"]])) };
         let last = if aside { self.spoken(&id, item, &standing, &worker) } else { opening(&id, item, &worker) };
         json!({
-            "id": id, "title": item["title"], "group": false, "origin": item["origin"], "task": task, "items": items,
+            "id": id, "title": item["title"], "origin": item["origin"], "task": task, "items": items,
             "session": if aside { json!(standing.session) } else { Value::Null }, "says": false,
             "members": [member(&self.you), member(&worker)], "last": last, "unread": i64::from(unread),
             "muted": marks.muted, "pinned": marks.pinned, "archived": !item["archivedAt"].is_null(),
@@ -197,7 +197,7 @@ fn opening(id: &str, item: &Value, worker: &Value) -> Value {
 }
 
 fn member(contact: &Value) -> Value {
-    json!({ "contact": contact, "replies": null })
+    json!({ "contact": contact })
 }
 
 fn you(person: &Principal) -> Value {

@@ -46,12 +46,12 @@ function shownAt(route: Partial<TalkRoute>) {
 }
 
 describe('conversas', () => {
-  test('a lista junta agentes, grupos e tarefas, e abre cada uma no lugar dela', async () => {
+  test('a lista junta conversas e tarefas, e abre cada uma no lugar dela', async () => {
     await started()
     const view = shownAt({})
-    fireEvent.click(await view.findByRole('button', { name: /Lançamento de março/ }, wait))
+    fireEvent.click(await view.findByRole('button', { name: /Anúncio de março/ }, wait))
     fireEvent.click(view.getByRole('button', { name: /Checkout com Pix.*APP-226/ }))
-    expect(went[0]).toBe('g-launch')
+    expect(went[0]).toBe('c-mel')
     expect(went[1]).toMatch(/^item \d+$/)
     const sections = [...view.container.querySelectorAll('section')].map((one) => one.getAttribute('aria-label'))
     expect(sections).toEqual(['Com você', 'Em andamento', 'Conversas', 'Entregue'])
@@ -70,8 +70,8 @@ describe('conversas', () => {
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.length).toBe(inbox.conversations.filter((one) => !one.archived).length)
     expect(groups[0]).toMatchObject({ section: null, rows: [{ id: 'c-reno' }] })
-    expect(groups.find((one) => one.section?.key === 'you')?.rows.map((one) => one.id)).toContain('g-launch')
-    expect(groups.find((one) => one.section?.key === 'talk')?.rows.map((one) => one.id)).toContain('g-close')
+    expect(groups.find((one) => one.section?.key === 'you')?.rows.map((one) => one.id)).toContain('c-mel')
+    expect(groups.find((one) => one.section?.key === 'talk')?.rows.map((one) => one.id)).toContain('c-zeca')
   })
 
   test('a largura da lista muda pelo separador, respeita os limites e fica guardada', async () => {
@@ -94,10 +94,10 @@ describe('conversas', () => {
 
   test('a conversa mostra as mensagens, e a escolha respondida fica marcada', async () => {
     const api = await started()
-    const view = shownAt({ conversation: 'g-launch' })
+    const view = shownAt({ conversation: 'c-mel' })
     fireEvent.click(await view.findByRole('button', { name: 'Formal' }, wait))
     await waitFor(async () => {
-      const { messages } = await api.thread('g-launch')
+      const { messages } = await api.thread('c-mel')
       expect(messages.flatMap((one) => one.blocks).find((block) => block.type === 'choice')).toMatchObject({ answer: 'formal' })
     }, wait)
     expect(reached).toEqual([])
@@ -117,13 +117,13 @@ describe('conversas', () => {
   test('um pedido claro abre a tarefa sozinho; uma pergunta só conversa', async () => {
     const api = await started()
     const first = { text: 'Corrige o botão de login', model: 'claude-opus', effort: 'medium' as const, attachments: [] }
-    const made = await api.startConversation({ members: [], title: null, first })
+    const made = await api.startConversation({ agent: null, first })
     expect(made.task).toBe(made.items[0] ?? null)
     expect(made.task).not.toBeNull()
-    const asked = await api.startConversation({ members: [], title: null, first: { ...first, text: 'Como foi a semana?' } })
+    const asked = await api.startConversation({ agent: null, first: { ...first, text: 'Como foi a semana?' } })
     expect(asked.items).toEqual([])
-    const iris = await api.startConversation({ members: ['ag-iris'], title: null, first: { ...first, text: 'Oi' } })
-    await api.say(iris.id, { text: 'Cria tarefas para ajustar o CEP e outra para remover o banner', model: 'claude-opus', effort: 'medium', attachments: [], mentions: [] })
+    const iris = await api.startConversation({ agent: 'ag-iris', first: { ...first, text: 'Oi' } })
+    await api.say(iris.id, { text: 'Cria tarefas para ajustar o CEP e outra para remover o banner', model: 'claude-opus', effort: 'medium', attachments: [] })
     expect((await api.thread(iris.id)).conversation).toMatchObject({ task: null, items: { length: 2 } })
   })
 
@@ -140,16 +140,6 @@ describe('conversas', () => {
     expect(await view.findByRole('log', undefined, wait)).toBeTruthy()
     expect(view.getAllByText(item.title).length).toBeGreaterThan(0)
     expect(reached).toEqual([])
-  })
-
-  test('no grupo só responde quem foi chamado', async () => {
-    const api = await started()
-    const before = (await api.thread('g-close')).messages.length
-    const message = { text: 'Bom dia', model: null, effort: 'medium' as const, attachments: [], mentions: [] as string[] }
-    await api.say('g-close', message)
-    expect((await api.thread('g-close')).messages.length).toBe(before + 1)
-    await api.say('g-close', { ...message, text: '@Zeca e aí?', mentions: ['ag-zeca'] })
-    await waitFor(async () => expect((await api.thread('g-close')).messages.at(-1)?.author).toBe('ag-zeca'), wait)
   })
 
   test('arquivar vale para conversa e só para tarefa entregue', async () => {

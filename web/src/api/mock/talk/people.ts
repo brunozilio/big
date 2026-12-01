@@ -17,9 +17,6 @@ export const CONTACTS: Contact[] = [
   agent('ag-zeca', 'Zeca', 'Fecha números do mês', 'pill', '#3b82f6'),
   agent('ag-mel', 'Mel', 'Escreve e revisa textos', 'drop', '#e94b9b'),
   agent('ag-iris', 'Íris', 'Desenvolve e testa', 'hexagon', '#1c7ed6'),
-  person('p-caio', 'Caio Prado', 'Comercial'),
-  person('p-lia', 'Lia Torres', 'Operações'),
-  person('p-davi', 'Davi Nunes', 'Financeiro'),
 ]
 
 const WORKFLOWS: Contact[] = [
@@ -30,7 +27,4 @@ export function contact(id: string): Contact {
   return [...CONTACTS, ...WORKFLOWS].find((one) => one.id === id) ?? person(id, id, '')
 }
 
-export function member(id: string, group: boolean): Member {
-  const found = contact(id)
-  return { contact: found, replies: found.agent && group ? 'mention' : null }
-}
+export const member = (id: string): Member => ({ contact: contact(id) })
