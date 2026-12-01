@@ -72,6 +72,7 @@ pub struct Shared {
     pub notices: crate::notices::Notices,
     pub ownership: crate::ownership::Ownership,
     pub places: crate::places::Places,
+    pub capacity: crate::capacity::Capacity,
 }
 
 pub fn now_ms() -> i64 {
@@ -123,6 +124,7 @@ impl Shared {
             notices: crate::notices::Notices::default(),
             ownership: crate::ownership::Ownership::default(),
             places: crate::places::Places::default(),
+            capacity: crate::capacity::Capacity::default(),
         }
     }
 

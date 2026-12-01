@@ -53,14 +53,14 @@ pub fn waiting(client: u64, now: i64) -> Waiting {
     }
 }
 
+pub fn working(client: u64) -> bool {
+    super::builtin::shell::shells::list(client).into_iter().any(|(_, _, running)| running)
+        || crate::team::lead_inbox::teammates_working(client)
+}
+
 pub fn resting(client: u64) -> bool {
-    let working = super::builtin::shell::shells::list(client).into_iter().any(|(_, _, running)| running);
     let asked = !super::builtin::schedules::list(client).is_empty();
-    !working
-        && !asked
-        && !super::inbox::holds(client)
-        && super::watch::list(client).is_empty()
-        && !crate::team::lead_inbox::teammates_working(client)
+    !working(client) && !asked && !super::inbox::holds(client) && super::watch::list(client).is_empty()
 }
 
 #[cfg(test)]
@@ -80,12 +80,14 @@ mod tests {
         command.arg("30");
         let id = super::super::builtin::shell::shells::start(&workspace, "sleep 30", &mut command).expect("started");
         assert!(background(client).iter().any(|(listed, _, running)| *listed == id && *running));
+        assert!(working(client) && !resting(client));
         assert!(stop_background(client, &id));
         assert!(!background(client).iter().any(|(listed, _, _)| *listed == id));
         let told = super::super::inbox::take(client);
         assert_eq!(told.len(), 1);
         assert_eq!(told[0].ended_background(), Some(id.as_str()));
         assert!(told[0].text.contains("stopped by the user"));
+        assert!(!working(client));
         assert!(!stop_background(client, &id), "a command already stopped is not stopped twice");
         release(client);
     }

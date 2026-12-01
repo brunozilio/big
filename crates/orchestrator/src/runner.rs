@@ -9,6 +9,7 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tokio::task::AbortHandle;
 
 use crate::activation::Script;
+use crate::capacity::{self, Seat};
 use crate::children;
 use crate::effects::{Launch, launch};
 use crate::error::{Error, Result};
@@ -28,6 +29,8 @@ const CONTENT_AGAIN: Duration = Duration::from_secs(1);
 const CONTENT_TRIES: u32 = 20;
 const UNREADY: u32 = 3;
 const UNREADY_AGAIN: Duration = Duration::from_secs(25);
+const GOES_ON: Duration = Duration::from_secs(5);
+const SEAT_AGAIN: Duration = Duration::from_millis(300);
 const QUIET_POLL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +38,7 @@ enum Turned {
     Waits,
     Again,
     Ended,
+    Queued,
 }
 
 struct Inflight {
@@ -46,6 +50,7 @@ struct Inflight {
 struct Permit {
     _local: OwnedSemaphorePermit,
     _place: Option<Place>,
+    _seat: Seat,
 }
 
 pub struct Runner {
@@ -60,6 +65,8 @@ pub struct Runner {
     permit: Option<Permit>,
     realigned: BTreeSet<String>,
     yields: bool,
+    listed: bool,
+    worked: Option<tokio::time::Instant>,
     unready: u32,
 }
 
@@ -109,6 +116,8 @@ fn run(shared: &Arc<Shared>, item: &ItemId, owned: Option<Owned>) {
         permit: None,
         realigned: BTreeSet::new(),
         yields: false,
+        listed: true,
+        worked: None,
         unready: 0,
     };
     tokio::spawn(store::fence::within(fence, runner.run()));
@@ -206,6 +215,7 @@ impl Runner {
             () = self.looped() => {}
         }
         self.abort_all();
+        self.shared.capacity.arrived(&self.id);
         let stopping = token.is_cancelled() || lost.is_cancelled();
         let others = usize::from(self.owned.is_some());
         let working = || stopping && self.shared.ownership.working_for(&self.id) > others;
@@ -231,8 +241,16 @@ impl Runner {
         let mut tried = 0;
         let mut behind = 0;
         loop {
-            match self.turn().await {
+            let turned = self.turn().await;
+            if matches!(turned, Ok(Turned::Waits | Turned::Ended)) {
+                self.unlisted();
+            }
+            match turned {
                 Ok(Turned::Waits) => (tried, behind) = (0, 0),
+                Ok(Turned::Queued) => {
+                    self.yields = true;
+                    break;
+                }
                 Ok(Turned::Again) => continue,
                 Ok(Turned::Ended) => break,
                 Err(error) if error.lost() => return,
@@ -261,6 +279,17 @@ impl Runner {
             while let Ok(wake) = self.wakes.try_recv() {
                 self.take(wake);
             }
+        }
+    }
+
+    fn unlisted(&mut self) {
+        self.shared.capacity.arrived(&self.id);
+        if !self.listed || self.owned.is_none() {
+            return;
+        }
+        match self.shared.store.dequeue_item(&self.id) {
+            Ok(()) => self.listed = false,
+            Err(error) => tracing::warn!(%error, item = %self.id, "an item that no longer waits is still listed as waiting"),
         }
     }
 
@@ -314,7 +343,8 @@ impl Runner {
             self.shared.asks.forget(&gone.key);
         }
         if !self.inflight.values().any(|known| known.works) {
-            self.permit = None;
+            let worked = self.permit.take().map(|_| tokio::time::Instant::now());
+            self.worked = worked.or(self.worked);
         }
     }
 
@@ -527,10 +557,18 @@ impl Runner {
         if !requests.is_empty() && self.shared.append_since(&self.id, basis, &requests)?.is_none() {
             return Ok(Turned::Again);
         }
+        let mut seat = None;
+        if self.permit.is_none() && launches.iter().any(|launched| launched.command.works()) {
+            match self.seated().await? {
+                Some(taken) => seat = Some(taken),
+                None => return Ok(Turned::Queued),
+            }
+        }
         for launched in launches {
             let works = launched.command.works();
-            if works && self.permit.is_none() {
-                self.permit = self.permitted().await;
+            if works && self.permit.is_none() && let Some(taken) = seat.take() {
+                self.unlisted();
+                self.permit = self.permitted(taken).await;
                 let now = self.shared.item(&self.id)?;
                 if now.is_ended() || self.shared.rewound_since(&self.id, &now, basis)? {
                     self.permit = None;
@@ -544,9 +582,23 @@ impl Runner {
         Ok(Turned::Waits)
     }
 
-    async fn permitted(&self) -> Option<Permit> {
+    async fn seated(&self) -> Result<Option<Seat>> {
+        let goes_on = self.worked.is_some_and(|worked| worked.elapsed() < GOES_ON);
+        loop {
+            if let Some(seat) = capacity::seat(&self.shared, goes_on) {
+                return Ok(Some(seat));
+            }
+            if self.owned.is_some() {
+                capacity::queue(&self.shared, &self.id)?;
+                return Ok(None);
+            }
+            tokio::time::sleep(SEAT_AGAIN).await;
+        }
+    }
+
+    async fn permitted(&self, seat: Seat) -> Option<Permit> {
         let local = Arc::clone(&self.shared.permits).acquire_owned().await.ok()?;
-        Some(Permit { _local: local, _place: ownership::place(&self.shared, &self.id).await })
+        Some(Permit { _local: local, _place: ownership::place(&self.shared, &self.id).await, _seat: seat })
     }
 
     fn close(&mut self, item: &WorkItem) -> Result<()> {

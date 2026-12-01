@@ -93,6 +93,7 @@ pub struct Config {
     pub servers: Option<sync::Servers>,
     pub mail: Option<Arc<crate::mail::Post>>,
     pub places: crate::places::Settings,
+    pub capacity: usize,
 }
 
 impl fmt::Debug for Config {
@@ -131,6 +132,7 @@ impl Config {
             platform: crate::platform_events::EVENTS,
             mail: None,
             places: crate::places::Settings::from_config(),
+            capacity: brand::load::CAPACITY.count(0..=100_000, 0),
         }
     }
 
@@ -143,6 +145,7 @@ impl Config {
     #[must_use]
     pub fn focused(mut self) -> Config {
         self.focused = true;
+        self.capacity = 0;
         self.sync = false;
         self
     }

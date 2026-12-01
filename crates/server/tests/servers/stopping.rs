@@ -14,7 +14,7 @@ async fn every_server_is_ready_at_once_and_says_nothing_but_whether_it_is_and_ho
         assert_eq!(server.get("/livez").await, (200, json!({ "live": true })));
         let (status, ready) = server.get("/readyz").await;
         assert_eq!(status, 200, "{ready}");
-        let work = json!({ "chats": 0, "answering": 0, "terminals": 0, "items": 0 });
+        let work = json!({ "chats": 0, "answering": 0, "terminals": 0, "items": 0, "background": 0 });
         let told = json!({ "ready": true, "database": true, "storage": true, "secrets": true, "content": true, "content_behind": false, "draining": false, "work": work });
         assert_eq!(ready, told);
         assert_eq!(server.get("/api/items").await.0, 200, "no server waits for another to leave");

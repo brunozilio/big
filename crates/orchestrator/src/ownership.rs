@@ -297,6 +297,7 @@ fn scanned(shared: &Arc<Shared>) -> Result<()> {
     }
     shared.notices.hurry();
     if !shared.config.focused {
+        crate::capacity::announce(shared)?;
         adopt(shared, active.into_iter())?;
     }
     Ok(())
@@ -308,8 +309,16 @@ fn adopt(shared: &Arc<Shared>, active: impl Iterator<Item = ItemId>) -> Result<(
         return Ok(());
     }
     let live = shared.store.live_claims(ITEM)?;
-    for item in idle.into_iter().filter(|item| !live.contains(&format!("{ITEM}{item}"))) {
+    let orphans: Vec<ItemId> = idle.into_iter().filter(|item| !live.contains(&format!("{ITEM}{item}"))).collect();
+    if orphans.is_empty() {
+        shared.capacity.no_orphans();
+        return Ok(());
+    }
+    for item in crate::capacity::adopted(shared, orphans)? {
         crate::runner::ensure(shared, &item);
+        if !shared.running(&item) {
+            shared.capacity.arrived(&item);
+        }
     }
     Ok(())
 }

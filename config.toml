@@ -350,6 +350,11 @@ region = ""
 training = ""
 retention_days = ""
 
+[load]
+measure_seconds = 0
+measure_folder = ""
+capacity = 0
+
 [coordination]
 enabled = false
 address = ""

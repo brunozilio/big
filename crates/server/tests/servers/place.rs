@@ -65,11 +65,13 @@ pub struct Asked {
     pub reachable: bool,
     pub lease: Duration,
     pub own_disk: bool,
+    pub capacity: usize,
+    pub workflows: Vec<(&'static str, &'static str)>,
 }
 
 impl Default for Asked {
     fn default() -> Self {
-        Asked { script: support::script(), delay: Duration::ZERO, reachable: true, lease: Duration::from_secs(4), own_disk: false }
+        Asked { script: support::script(), delay: Duration::ZERO, reachable: true, lease: Duration::from_secs(4), own_disk: false, capacity: 0, workflows: Vec::new() }
     }
 }
 
@@ -125,6 +127,9 @@ fn providers() -> Vec<Arc<dyn Provider>> {
 
 async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) -> Made {
     let repo = support::repo(data.parent().expect("folder"));
+    for (name, text) in &asked.workflows {
+        std::fs::write(repo.join(brand::DIR).join("workflows").join(name), text).expect("workflow");
+    }
     std::fs::create_dir_all(&data).expect("data");
     let store = Arc::new(Store::with_database(place.database("store"), 0).expect("store"));
     let redactor = connectors::redaction::redactor(std::iter::empty::<&dyn Provider>());
@@ -155,6 +160,10 @@ async fn made(place: &Place, asked: &Asked, data: PathBuf, address: SocketAddr) 
         .with_mail(orchestrator::mail::Post::new(Arc::clone(&store), Arc::clone(&connectors)))
         .without_sync();
     config.repo = Some(repo);
+    if asked.capacity > 0 {
+        config.capacity = asked.capacity;
+        config.limits.max_parallel_items = 64;
+    }
     let handle = Orchestrator::start(config).expect("start");
     let timing = server::Timing { lease: asked.lease, renew: asked.lease / 4 };
     let reach = asked.reachable.then(|| format!("http://{address}"));
@@ -284,6 +293,15 @@ impl Server {
         let _inside = self.runtime.as_ref().expect("running").enter();
         let input = json!({ "title": title, "text": title, "creator": "local", "owner": "local" });
         self.kernel.create_item("default", input).expect("item").to_string()
+    }
+
+    pub fn run(&self, workflow: &str, input: Value) -> String {
+        let _inside = self.runtime.as_ref().expect("running").enter();
+        self.kernel.create_item(workflow, input).expect("item").to_string()
+    }
+
+    pub fn node(&self) -> &str {
+        self.store.node()
     }
 
     pub fn bearer(&self) -> String {

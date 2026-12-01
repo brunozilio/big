@@ -169,6 +169,15 @@ impl Chats {
         self.locked().len()
     }
 
+    pub fn background(&self) -> usize {
+        let running: Vec<String> = self.locked().keys().cloned().collect();
+        let held = self.all_held();
+        let clients: Vec<Client> =
+            held.iter().filter(|(session, _)| !running.contains(session)).map(|(_, held)| held.client.clone()).collect();
+        drop(held);
+        clients.iter().filter(|client| client.working()).count()
+    }
+
     pub fn stop_all(&self) {
         for (session, going) in self.locked().iter() {
             if let Err(error) = going.control.cancel() {

@@ -31,6 +31,7 @@ impl Drop for Schema {
 pub(super) struct Cloud {
     pub world: World,
     parallel: std::sync::atomic::AtomicUsize,
+    pub capacity: std::sync::atomic::AtomicUsize,
     pub storage: Option<objects::testing::Place>,
     pub places: Mutex<crate::places::Settings>,
     started: Mutex<Vec<std::sync::Weak<crate::shared::Shared>>>,
@@ -42,6 +43,7 @@ impl Cloud {
         Cloud {
             world,
             parallel: 4.into(),
+            capacity: 0.into(),
             storage: None,
             places: Mutex::new(crate::places::Settings::from_config()),
             started: Mutex::default(),
@@ -87,6 +89,7 @@ impl Cloud {
                 if let Some(storage) = storage {
                     config.objects = storage;
                 }
+                config.capacity = self.capacity.load(Ordering::SeqCst);
                 config.limits.max_parallel_items = self.parallel.load(Ordering::SeqCst);
                 config.servers = Some(sync::Servers {
                     holder: name.to_owned(),

@@ -79,6 +79,9 @@ fn look(ctx: &Ctx) {
         return;
     }
     ctx.chats.release_idle();
+    if ctx.backend.orchestrator.full() {
+        return;
+    }
     crate::unheard::wake(ctx);
     let Some(post) = ctx.backend.orchestrator.post().cloned() else { return };
     let awaited = post.to_wake();

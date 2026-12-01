@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -29,10 +29,18 @@ struct Context {
     described: HashMap<(String, String), Value>,
     roles: HashMap<(String, String), Value>,
     archived: HashMap<String, i64>,
+    queued: HashSet<ItemId>,
 }
 
 fn with_archive(mut value: Value, archived: &HashMap<String, i64>, id: &ItemId) -> Value {
     value["archivedAt"] = archived.get(id.as_str()).map_or(Value::Null, |at| json!(iso(*at)));
+    value
+}
+
+fn with_queue(mut value: Value, queued: &HashSet<ItemId>, id: &ItemId, language: domain::Language) -> Value {
+    if value["attention"].is_null() && queued.contains(id) {
+        value["attention"] = item_view::queued(language);
+    }
     value
 }
 
@@ -46,6 +54,7 @@ impl Context {
             described: HashMap::new(),
             roles: HashMap::new(),
             archived: shared.backend.store.archived_items()?,
+            queued: shared.backend.orchestrator.queued()?.into_iter().map(|queued| queued.item).collect(),
         })
     }
 
@@ -74,6 +83,7 @@ impl Context {
             trouble: shared.backend.orchestrator.work_trouble(&summary.id),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
+        value = with_queue(value, &self.queued, &summary.id, known.language);
         with_roles(&mut value, self.roles(shared, &summary.workflow, &within));
         value["owner"] = json!(owned_by(shared, item.as_ref()));
         value["creator"] = json!(creator_of(item.as_ref()));
@@ -340,6 +350,7 @@ fn shown(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         trouble: shared.backend.orchestrator.work_trouble(id),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
+    value = with_queue(value, &context.queued, id, known.language);
     with_roles(&mut value, context.roles(shared, &summary.workflow, &within));
     value["owner"] = json!(owned_by(shared, item.as_ref()));
     value["creator"] = json!(creator_of(item.as_ref()));

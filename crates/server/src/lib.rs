@@ -62,6 +62,7 @@ mod limits;
 mod limits_kept;
 mod live;
 mod marks;
+mod measure;
 mod messages;
 mod mcp;
 mod memories;

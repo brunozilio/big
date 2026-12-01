@@ -67,6 +67,10 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
             crate::sessions::watched(&shared, session, event);
         }
     }));
+    let weak = Arc::downgrade(&ctx);
+    ctx.backend.orchestrator.occupied_by(Arc::new(move || {
+        weak.upgrade().map_or(0, |shared| shared.chats.count() + shared.lines.working() + shared.chats.background())
+    }));
     crate::browser_devices::scope(&ctx);
     crate::screens_view::install(&ctx);
     tokio::spawn(crate::screens_view::sweep_loop(Arc::clone(&ctx)));
@@ -79,6 +83,7 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
     tokio::spawn(crate::pump::orchestrator_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::pump::health_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::reload::watch_loop(Arc::clone(&ctx)));
+    tokio::spawn(crate::measure::tell_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::messages::wake_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::sessions::follow_loop(Arc::clone(&ctx), nudges));
     (crate::routes::router(Arc::clone(&ctx)), ctx)

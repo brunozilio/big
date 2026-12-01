@@ -304,6 +304,11 @@ fn attention(summary: &ItemSummary, language: Language) -> Value {
     Value::Null
 }
 
+pub fn queued(language: Language) -> Value {
+    let text = language.pick("Waiting for a free server", "Esperando un servidor libre", "Esperando um servidor livre");
+    json!({ "badge": { "text": text, "tone": "info", "said": key("waiting_server", json!({})) }, "diff": null, "action": null })
+}
+
 fn troubled(trouble: Trouble, language: Language) -> (&'static str, Value) {
     match trouble {
         Trouble::Unsaved => (

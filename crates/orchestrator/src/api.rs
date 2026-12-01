@@ -107,8 +107,10 @@ impl Orchestrator {
             crate::asks::restore(&shared)?;
             crate::schedules::watch(&shared);
             crate::deadlines::watch(&shared);
-            for item in shared.store.active_items()? {
-                ensure(&shared, &item.id);
+            if shared.config.servers.is_none() {
+                for item in shared.store.active_items()? {
+                    ensure(&shared, &item.id);
+                }
             }
         }
         Ok(Handle { orchestrator: Orchestrator { shared } })
@@ -123,6 +125,8 @@ impl Orchestrator {
 
     pub async fn stopped(&self) {
         self.shutdown();
+        let leaving = Arc::clone(&self.shared);
+        let _ = tokio::task::spawn_blocking(move || crate::capacity::withdraw(&leaving)).await;
         let deadline = tokio::time::Instant::now() + STOPPING.max(self.shared.config.places.drain);
         while !self.shared.idle() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(STOPPING_POLL).await;
@@ -200,7 +204,7 @@ impl Orchestrator {
         if !self.shared.create(&id, &events)? {
             return Ok(false);
         }
-        ensure(&self.shared, &id);
+        crate::capacity::begun(&self.shared, &id)?;
         if named && !text.trim().is_empty() {
             crate::naming::name(&self.shared, id.clone(), text, home, wanted);
         }

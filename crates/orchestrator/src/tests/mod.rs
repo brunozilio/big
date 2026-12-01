@@ -2,6 +2,7 @@ mod acting;
 mod anchored;
 mod application;
 mod budget;
+mod capacity;
 mod catalog;
 mod control;
 mod deadlines;

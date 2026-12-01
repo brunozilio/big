@@ -34,6 +34,10 @@ impl Drain {
         *self.began.borrow()
     }
 
+    pub fn beginning(&self) -> watch::Receiver<bool> {
+        self.began.subscribe()
+    }
+
     pub fn begin(&self) {
         self.began.send_replace(true);
     }
@@ -64,6 +68,7 @@ pub struct Work {
     pub answering: usize,
     pub terminals: usize,
     pub items: usize,
+    pub background: usize,
 }
 
 impl Work {
@@ -76,7 +81,12 @@ impl Work {
                 Some(together) => together.store.working_here().unwrap_or(0),
                 None => 0,
             },
+            background: shared.chats.background(),
         }
+    }
+
+    pub fn total(self) -> usize {
+        self.answering.max(self.chats + self.items) + self.terminals + self.background
     }
 
     pub fn done(self) -> bool {

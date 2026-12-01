@@ -9,6 +9,7 @@ mod feed;
 mod flows;
 mod live;
 mod place;
+mod scaling;
 mod steps;
 mod stopping;
 mod waking;

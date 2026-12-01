@@ -11,6 +11,7 @@ impl Orchestrator {
     pub fn adopt_no_more(&self) {
         if self.shared.config.servers.is_some() {
             self.shared.ownership.close();
+            crate::capacity::withdraw(&self.shared);
         }
     }
 
