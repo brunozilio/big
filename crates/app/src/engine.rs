@@ -126,6 +126,10 @@ pub(crate) fn build(stores: &crate::data_root::Stores, root: &crate::data_root::
     let pointers = crate::features::pointers::ContentPointers { homes: Arc::new(crate::OwnerHome::system()) };
     crate::plugin_layers::settle(root);
     llm_providers::scripted::keep_data(root.provider_plugins());
+    if let Some(shared) = &stores.shared {
+        let keeper = crate::shared::plugin_data::PluginData::on(shared, Arc::clone(&stores.secrets));
+        llm_providers::scripted::keep_saved(Arc::new(keeper));
+    }
     let engine = Engine::new(Arc::new(apis), Arc::clone(&stores.sessions))
         .with_plugin_data(root.agent_plugins())
         .with_pointers(Arc::new(pointers))

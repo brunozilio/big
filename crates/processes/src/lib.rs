@@ -8,6 +8,7 @@ mod launch;
 mod pool;
 mod process;
 mod ready;
+mod saved;
 mod steps;
 
 pub use framing::Framing;
@@ -19,6 +20,7 @@ pub use kept::at;
 pub use launch::{IDLE, Launch, RETRY, TAKEN};
 pub use pool::{Found, Lease, Opened, Pool, Status, Use, lease_url};
 pub use process::{Matching, Process, Reply, RequestError, which};
+pub use saved::{Keeper, Saved, Saving, fits, keep_saved, overtaken};
 pub use ready::{answers_ok, free_port};
 
 #[cfg(test)]

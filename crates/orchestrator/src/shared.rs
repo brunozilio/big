@@ -65,7 +65,7 @@ pub struct Shared {
     runners: Mutex<HashMap<ItemId, (u64, mpsc::UnboundedSender<Wake>)>>,
     generation: AtomicU64,
     scripts: Mutex<HashMap<ScriptKey, Arc<Script>>>,
-    pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
+    pub(crate) pinned: Mutex<HashMap<ItemId, Arc<Script>>>,
     shadowed: Mutex<HashSet<(String, PathBuf)>>,
     appending: Mutex<()>,
     pub notices: crate::notices::Notices,
@@ -381,7 +381,7 @@ impl Shared {
 
     pub fn script_for(&self, item: &WorkItem) -> Result<Arc<Script>> {
         let pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner).get(&item.id).cloned();
-        pinned.map_or_else(|| self.script_within(&item.input, &item.workflow), Ok)
+        pinned.map_or_else(|| self.script_started(item), Ok)
     }
 
     pub fn refresh_scripts(&self) -> Result<()> {
@@ -397,6 +397,7 @@ impl Shared {
     }
 
     pub fn unpin(&self, id: &ItemId) {
+        crate::content_pin::forget(id);
         self.pinned.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     }
 

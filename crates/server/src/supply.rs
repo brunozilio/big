@@ -211,3 +211,7 @@ pub fn deployed(data: &Path) -> Result<Option<Deployed>, String> {
     let database = external.then(|| crate::database_runtime::connect(&providers, "store")).transpose()?;
     Ok(Some(Deployed { kept: Kept::on(objects), database }))
 }
+
+#[cfg(test)]
+#[path = "supply_tests.rs"]
+mod tests;

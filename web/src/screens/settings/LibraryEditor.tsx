@@ -337,7 +337,7 @@ export function LibraryEditor({ path, onPath, onClose, onChanged, agents = [] }:
     setActing(key)
     setError(null)
     keep()
-      .then(() => libraryApi.act(item.path, key))
+      .then(() => libraryApi.act(item, key, dirty.length > 0))
       .then((acted) => {
         onChanged()
         if (acted.path !== path) return onPath(acted.path)
@@ -352,7 +352,7 @@ export function LibraryEditor({ path, onPath, onClose, onChanged, agents = [] }:
     setAsking(null)
     setError(null)
     libraryApi
-      .restore(item.path)
+      .restore(item)
       .then(() => {
         onChanged()
         if (item.origin === 'own' && item.path === item.item) return onClose()

@@ -16,6 +16,7 @@ pub mod ceiling;
 mod children;
 mod chores;
 mod config;
+mod content_pin;
 mod context;
 mod data_policy;
 mod deadlines;

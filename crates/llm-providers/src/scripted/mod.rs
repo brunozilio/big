@@ -18,6 +18,7 @@ pub use bridge::Script;
 use bridge::{WRAPPER, Worker, invoked, wrapper};
 use host::Local;
 pub use machine::{keep_data, stop_processes};
+pub use processes::{Keeper, Saved, Saving, fits, keep_saved};
 #[cfg(test)]
 pub use machine::sweep_processes;
 

@@ -500,6 +500,7 @@ impl Runner {
             )?;
         }
         crate::release::release(&self.shared, item);
+        crate::content_pin::forget(&item.id);
         self.shared.emit(OrchestratorEvent::ItemEnded { item: item.id.clone() });
         if let Some(parent) = &item.parent {
             self.shared.wake(parent, Wake::Poke);

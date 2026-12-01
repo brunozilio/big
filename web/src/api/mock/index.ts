@@ -377,15 +377,15 @@ export function mockApi(options: MockOptions = {}): Api {
     discoverRepository: (directory) => wait(() => discoveredRepository(directory), 900),
     library: () => wait(() => library.list()),
     libraryItem: (path) => wait(() => library.shown(path)),
-    saveLibraryItem: (path, change) => wait(() => library.save(path, change)),
+    saveLibraryItem: (path, change, revision) => wait(() => library.save(path, change, revision)),
     createLibraryItem: (section, name) => wait(() => library.create(section, name)),
-    restoreLibraryItem: (path) => wait(() => library.restore(path)),
+    restoreLibraryItem: (path, revision) => wait(() => library.restore(path, revision)),
     createLibraryFile: (item, name) => wait(() => library.createFile(item, name)),
     outlineLibrary: (_path, source) => wait(() => ({ steps: stepsOf(source), triggers: library.triggers(source) }), 30),
     events: () => wait(() => mockEvents(), 40),
     libraryTools: () => wait(() => library.tools(), 60),
     libraryHints: (path, source) => wait(() => library.hints(path, source), 30),
-    actLibrary: (path, action) => wait(() => library.act(path, action)),
+    actLibrary: (path, action, revision) => wait(() => library.act(path, action, revision)),
     assistLibrary: async (path, draft, messages, ask) => {
       const answer = await wait(() => library.assist(path, draft, messages, ask), delay * 2)
       const words = answer.reply.split(' ')

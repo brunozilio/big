@@ -13,15 +13,15 @@ export type Draft = LibraryDraft
 export const libraryApi = {
   list: () => api().library(),
   open: (path: string) => api().libraryItem(path),
-  save: (item: LibraryItem, draft: Draft) => api().saveLibraryItem(item.path, item.mode === 'code' ? { source: draft.source } : { values: draft.values, body: draft.body }),
+  save: (item: LibraryItem, draft: Draft) => api().saveLibraryItem(item.path, item.mode === 'code' ? { source: draft.source } : { values: draft.values, body: draft.body }, item.revision),
   create: (section: string, name: string) => api().createLibraryItem(section, name),
-  restore: (path: string) => api().restoreLibraryItem(path),
+  restore: (item: LibraryItem) => api().restoreLibraryItem(item.path, item.revision),
   assist: (path: string, draft: Draft, messages: LibraryTurn[], ask?: LibraryAsk) => api().assistLibrary(path, draft, messages, ask),
   createFile: (item: string, name: string) => api().createLibraryFile(item, name),
   outline: (path: string, source: string) => api().outlineLibrary(path, source),
   tools: () => api().libraryTools(),
   hints: (path: string, source: string) => api().libraryHints(path, source),
-  act: (path: string, action: string) => api().actLibrary(path, action),
+  act: (item: LibraryItem, action: string, saved: boolean) => api().actLibrary(item.path, action, saved ? null : item.revision),
 }
 
 export function applied(draft: Draft, answer: LibraryAssist): Draft {

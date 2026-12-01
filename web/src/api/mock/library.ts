@@ -1,4 +1,6 @@
 import type { LibraryAsk, LibraryHint, LibraryHintField, LibraryHintValue, LibraryStep, LibraryTool, LibraryTrigger, Library, LibraryAssist, LibraryCard, LibraryChange, LibraryDraft, LibraryField, LibraryItem, LibraryTurn, LibraryValue } from '../contract'
+import { ApiError } from '../http'
+import { say } from './say'
 
 interface Kept {
   section: string
@@ -228,6 +230,11 @@ export function mockLibrary() {
   const find = (path: string) => kept.find((item) => item.path === path)
   const owner = (path: string) => kept.find((item) => item.path === path || item.files.includes(path))
   const missing = () => new Error('Esse item não existe.')
+  const revisions = new Map<string, number>()
+  const checked = (path: string, seen?: number | null) => {
+    if (typeof seen === 'number' && seen !== (revisions.get(path) ?? 0)) throw new ApiError(409, 'overtaken', say('overtaken'))
+  }
+  const revised = (path: string) => revisions.set(path, (revisions.get(path) ?? 0) + 1)
 
   const triggers = (source: string): LibraryTrigger[] => triggersOf(source, (file) => kept.find((item) => item.path === file)?.source ?? null)
 
@@ -235,9 +242,10 @@ export function mockLibrary() {
     const item = owner(path)
     if (!item) throw missing()
     const base = { item: item.path, section: item.section, title: item.title, avatar: item.avatar, files: item.files, editable: true, assist: { ideas: ['Deixe mais curto', 'Revise e aponte ambiguidades', 'Explique o que isto faz'] } }
-    if (path !== item.path) return { ...base, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
+    const revision = revisions.get(path) ?? 0
+    if (path !== item.path) return { ...base, revision, outline: null, path, origin: 'shipped', source: extras.get(path) ?? '', mode: 'code', language: 'markdown', fields: [], body: null }
     const form = item.body !== null
-    return { ...base, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
+    return { ...base, revision, outline: item.section === 'workflows' ? stepsOf(item.source) : null, triggers: item.section === 'workflows' ? triggers(item.source) : [], path, origin: item.origin, source: item.source, mode: form ? 'form' : 'code', language: path.endsWith('.md') ? 'markdown' : path.endsWith('.ts') ? 'typescript' : 'javascript', fields: fieldsOf(item, kept), body: form ? { label: item.section === 'skills' ? 'Instruções' : 'Prompt', text: item.body ?? '', language: 'markdown' } : null }
   }
 
   const list = (): Library => ({
@@ -248,7 +256,9 @@ export function mockLibrary() {
     })),
   })
 
-  const save = (path: string, change: LibraryChange): LibraryItem => {
+  const save = (path: string, change: LibraryChange, seen?: number | null): LibraryItem => {
+    checked(path, seen)
+    revised(path)
     const item = find(path)
     if (!item) {
       if (!owner(path) || !('source' in change)) throw missing()
@@ -275,9 +285,11 @@ export function mockLibrary() {
     return shown(made.path)
   }
 
-  const restore = (path: string) => {
+  const restore = (path: string, seen?: number | null) => {
     const item = find(path)
     if (!item) throw missing()
+    checked(path, seen)
+    revised(path)
     const original = initial().find((it) => it.path === path)
     kept = original ? kept.map((it) => (it === item ? original : it)) : kept.filter((it) => it !== item)
   }
@@ -304,8 +316,9 @@ export function mockLibrary() {
     return shown(path)
   }
 
-  const act = (path: string, action: string): LibraryItem => {
+  const act = (path: string, action: string, seen?: number | null): LibraryItem => {
     shown(path)
+    checked(path, seen)
     throw new Error(`Não foi salvo: ${path} não tem a ação ${action}`)
   }
 
