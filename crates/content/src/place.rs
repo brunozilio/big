@@ -177,7 +177,7 @@ pub fn linked_roots(folder: &Path) -> Vec<Layer> {
         .collect()
 }
 
-fn linked(path: &str) -> Option<Vec<u8>> {
+pub(crate) fn linked(path: &str) -> Option<Vec<u8>> {
     linked_layers().iter().filter_map(|layer| layer.file(path)).find_map(|file| std::fs::read(file).ok())
 }
 
@@ -275,7 +275,7 @@ pub fn skills() -> Option<PathBuf> {
 
 pub fn skill_folders() -> Vec<PathBuf> {
     let linked = linked_layers().iter().filter_map(|layer| layer.file(SKILLS)).filter(|folder| folder.is_dir());
-    linked.chain(skills()).collect()
+    skills().into_iter().chain(linked).collect()
 }
 
 pub fn shipped(path: &str) -> Option<Cow<'static, [u8]>> {

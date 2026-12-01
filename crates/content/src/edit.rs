@@ -39,12 +39,26 @@ fn base(path: &str, live: bool) -> Option<Vec<u8>> {
     Some(if live { bytes.into_owned() } else { super::install::branded(&bytes) })
 }
 
+fn linked(path: &str, live: bool) -> Option<Vec<u8>> {
+    if super::disabled(path) {
+        return None;
+    }
+    let bytes = super::place::linked(path)?;
+    Some(if live { bytes } else { super::install::branded(&bytes) })
+}
+
+fn given(path: &str, live: bool) -> Option<Vec<u8>> {
+    linked(path, live).or_else(|| base(path, live))
+}
+
 fn on_disk(root: &Path, path: &str) -> Option<Vec<u8>> {
-    std::fs::read(super::override_path(root, path)?).ok()
+    let bytes = std::fs::read(super::override_path(root, path)?).ok()?;
+    let copied = super::is_linked(path) && super::install::untouched(root, path, &bytes);
+    (!copied).then_some(bytes)
 }
 
 pub fn origin_in(root: &Path, path: &str, live: bool) -> Origin {
-    match (base(path, live), on_disk(root, path)) {
+    match (given(path, live), on_disk(root, path)) {
         (None, _) => Origin::Own,
         (Some(base), Some(current)) if base != current => Origin::Edited,
         _ => Origin::Shipped,
@@ -52,7 +66,7 @@ pub fn origin_in(root: &Path, path: &str, live: bool) -> Origin {
 }
 
 pub fn editable_in(root: &Path, path: &str, live: bool) -> Option<String> {
-    on_disk(root, path).or_else(|| base(path, live)).and_then(|bytes| String::from_utf8(bytes).ok())
+    on_disk(root, path).or_else(|| given(path, live)).and_then(|bytes| String::from_utf8(bytes).ok())
 }
 
 pub fn write_in(root: &Path, path: &str, text: &str) -> std::io::Result<()> {
@@ -62,7 +76,7 @@ pub fn write_in(root: &Path, path: &str, text: &str) -> std::io::Result<()> {
 
 pub fn restore_in(root: &Path, path: &str, live: bool) -> std::io::Result<()> {
     let target = super::override_path(root, path).ok_or_else(|| std::io::Error::other("not a plain path"))?;
-    if let Some(base) = base(path, live) {
+    if let Some(base) = base(path, live).filter(|_| !super::is_linked(path)) {
         return super::install::write_atomically(&target, &base);
     }
     match std::fs::remove_file(&target) {
