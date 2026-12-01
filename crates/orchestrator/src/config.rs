@@ -89,6 +89,7 @@ pub struct Config {
     pub watch: Arc<std::sync::OnceLock<Watch>>,
     pub focused: bool,
     pub platform: crate::platform_events::Table,
+    pub objects: objects::Objects,
 }
 
 impl fmt::Debug for Config {
@@ -107,6 +108,7 @@ impl fmt::Debug for Config {
 impl Config {
     pub fn new(store: Arc<Store>, connectors: Arc<Connectors>, engine: Arc<dyn AgentEngine>, data: PathBuf) -> Config {
         Config {
+            objects: objects::Objects::folder(&data),
             store,
             connectors,
             engine,
@@ -130,6 +132,12 @@ impl Config {
     pub fn focused(mut self) -> Config {
         self.focused = true;
         self.sync = false;
+        self
+    }
+
+    #[must_use]
+    pub fn with_objects(mut self, objects: objects::Objects) -> Config {
+        self.objects = objects;
         self
     }
 
