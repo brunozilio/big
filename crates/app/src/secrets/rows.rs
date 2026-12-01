@@ -205,12 +205,19 @@ fn follow(kept: &Arc<Kept>) {
     }
     let follower: Weak<Kept> = Arc::downgrade(kept);
     kept.cache.follow(Arc::new(move |key| {
-        let Some(name) = key.and_then(|key| key.strip_prefix(CACHED)).map(str::to_owned) else { return };
+        let name = match key.map(|key| key.strip_prefix(CACHED)) {
+            Some(None) => return,
+            Some(Some(name)) => Some(name.to_owned()),
+            None => None,
+        };
         let follower = follower.clone();
         platform::named::spawn("reseal", move || {
-            if let Some(kept) = follower.upgrade()
-                && let Err(error) = kept.resealed(&name)
-            {
+            let Some(kept) = follower.upgrade() else { return };
+            let done = match &name {
+                Some(name) => kept.resealed(name).map(|_| ()),
+                None => kept.reseal_everything(),
+            };
+            if let Err(error) = done {
                 tracing::warn!(%error, "a secret another server saved was not sealed with the new secrets key");
             }
         });
