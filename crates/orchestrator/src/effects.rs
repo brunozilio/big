@@ -15,6 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::task::AbortHandle;
 
 use crate::agent::{AgentEffect, Failure, blocking, worktree};
+use crate::error::Error;
 use crate::events::Wake;
 use crate::git;
 use crate::ledger::Listened;
@@ -24,6 +25,10 @@ use crate::protocol::{
     AGENT, CALL, CHILD, Command, EVENT, EXEC, IMPEDIMENT, SCRIPT, SLEEP, STATUS, WAIT_HUMAN, WAIT_POLL,
 };
 use crate::shared::{EventWait, Shared, now_ms, timeout_timer};
+
+const KEEP_TRIES: u32 = 200;
+const KEEP_AGAIN: Duration = Duration::from_millis(100);
+const KEEP_LONGEST: Duration = Duration::from_secs(5);
 
 pub struct Launch {
     pub command: Command,
@@ -87,17 +92,10 @@ fn answered_before(
 fn listen(shared: &Shared, item: &ItemId, launch: &Launch, unheard: &BTreeSet<u64>) -> crate::error::Result<()> {
     let ledger = crate::ledger::Ledger::load(&shared.store, item)?;
     let kind = launch.command.text("kind");
-    let logged = crate::platform_events::logged(shared.config.platform, &kind);
-    let after = logged.map(|(_, logged)| logged.after).unwrap_or_default();
-    let Some(listened) = ledger.listened(launch.key.seq, unheard, after) else { return Ok(()) };
-    let wait = EventWait {
-        item: item.clone(),
-        key: launch.key.clone(),
-        anchors: crate::anchored::of_wait(shared, &shared.item(item)?, &ledger, launch.key.seq, &kind),
-        kind,
-        filter: launch.command.args["filter"].clone(),
-        taken: listened.taken.clone(),
-    };
+    let asked = (kind.as_str(), &launch.command.args["filter"]);
+    let state = shared.item(item)?;
+    let found = crate::delivery::wait_of(shared, &state, &ledger, &launch.key, asked, unheard);
+    let Some((wait, listened)) = found else { return Ok(()) };
     shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
     match seen_before(shared, &wait, listened)? {
         Some(value) => {
@@ -177,9 +175,7 @@ fn fire_at(
         if !set {
             return;
         }
-        if let Err(error) = shared_task.resolve(&item, &key, outcome) {
-            tracing::warn!(%error, "a timer could not resolve its effect");
-        }
+        keep(&shared_task, &item, &key, outcome).await;
     })
 }
 
@@ -198,10 +194,24 @@ fn perform(shared: &Arc<Shared>, item: &ItemId, launch: Launch) -> AbortHandle {
                 return;
             }
         };
-        if let Err(error) = shared.resolve(&item, &launch.key, outcome) {
-            tracing::warn!(%error, "an effect's result could not be kept");
-        }
+        keep(&shared, &item, &launch.key, outcome).await;
     })
+}
+
+async fn keep(shared: &Arc<Shared>, item: &ItemId, key: &IdempotencyKey, outcome: EffectOutcome) {
+    for tried in 0..KEEP_TRIES {
+        match shared.resolve(item, key, outcome.clone()) {
+            Ok(_) => return,
+            Err(error @ (Error::Store(_) | Error::Contended(_))) if !error.lost() => {
+                tracing::warn!(%error, tried, "an effect's result could not be kept yet");
+                tokio::time::sleep(KEEP_AGAIN.saturating_mul(tried + 1).min(KEEP_LONGEST)).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "an effect's result could not be kept");
+                return;
+            }
+        }
+    }
 }
 
 pub const NEEDS_CONNECTION: &str = "connect an account for ";
@@ -233,11 +243,11 @@ async fn attempts(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Resul
 
 fn prepare(shared: &Shared, item: &ItemId, command: &Command) -> crate::error::Result<()> {
     match command.kind.as_str() {
-        STATUS => shared.append(item, &[WorkflowEvent::StatusSet(command.text("name"))]).map(|_| ()),
+        STATUS => shared.append_open(item, &[WorkflowEvent::StatusSet(command.text("name"))], || {}).map(|_| ()),
         IMPEDIMENT => {
             let on = command.args["on"].as_bool().unwrap_or(false);
             let reason = command.args["reason"].as_str().map(str::to_owned);
-            shared.append(item, &[WorkflowEvent::ImpedimentSet { on, reason }]).map(|_| ())
+            shared.append_open(item, &[WorkflowEvent::ImpedimentSet { on, reason }], || {}).map(|_| ())
         }
         _ => Ok(()),
     }
@@ -262,8 +272,8 @@ async fn once(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Va
             };
             effect.run().await
         }
-        EXEC => exec(shared, &state, &launch.command).await,
-        SCRIPT => crate::scripts::run(shared, &state, &launch.command).await,
+        EXEC => exec(shared, &state, &launch.command, &launch.key).await,
+        SCRIPT => crate::scripts::run(shared, &state, &launch.command, &launch.key).await,
         CALL if launch.command.call().capability == crate::links::CAPABILITY => {
             crate::links::call(shared, item, &launch.command.call())
         }
@@ -353,7 +363,7 @@ pub(crate) async fn worktree_of(shared: &Shared, item: &WorkItem, command: &Comm
     Ok(worktree(shared, checkout, &branch, base, crate::owners::of(&shared.store, item)).await?.path)
 }
 
-async fn exec(shared: &Shared, item: &WorkItem, command: &Command) -> Result<Value, Failure> {
+async fn exec(shared: &Shared, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
     let worktree = worktree_of(shared, item, command).await?;
     let cwd = command.args["cwd"].as_str().map_or_else(|| worktree.clone(), |dir| worktree.join(dir));
     let mut shell = platform::shell(&command.text("command"));
@@ -370,6 +380,7 @@ async fn exec(shared: &Shared, item: &WorkItem, command: &Command) -> Result<Val
     }
     let input = command.args["input"].as_str().map(str::to_owned);
     process.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
+    crate::started::begin(shared, &item.id, command, key)?;
     let mut child = process
         .spawn()
         .map_err(|error| Failure::Class(ErrorClass::Transient, format!("the command could not start: {error}")))?;

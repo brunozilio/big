@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use agent_engine::tools::bank;
 use agent_engine::tools::bank_run::{self, Running};
+use domain::effect::IdempotencyKey;
 use domain::workflow::WorkItem;
 use serde_json::Value;
 
@@ -114,7 +115,7 @@ pub fn scratch(shared: &Shared, item: &domain::workflow::ItemId) -> Result<PathB
     Ok(scratch)
 }
 
-pub async fn run(shared: &Shared, item: &WorkItem, command: &Command) -> Result<Value, Failure> {
+pub async fn run(shared: &Shared, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
     let name = command.text("name");
     let input = command.args["input"].clone();
     let kept = match command.args["pure"].as_bool() {
@@ -127,6 +128,7 @@ pub async fn run(shared: &Shared, item: &WorkItem, command: &Command) -> Result<
         return Ok(value);
     }
     let cwd = folder(shared, item, command).await?;
+    crate::started::begin(shared, &item.id, command, key)?;
     let stop = Arc::new(AtomicBool::new(false));
     let _stopping = Stopping(Arc::clone(&stop));
     let host = command.kind.clone();

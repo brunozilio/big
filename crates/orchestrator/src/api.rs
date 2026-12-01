@@ -1,6 +1,7 @@
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use domain::workflow::{ItemId, StepState, WorkItem, WorkflowEvent};
 use domain::{AskId, Decision};
@@ -21,6 +22,9 @@ use crate::shared::Shared;
 use crate::sink::KernelSink;
 use crate::triggers::Fired;
 use crate::views::{ItemSummary, StepView, attempts, ends, live_blocks, summary, view_state};
+
+const STOPPING: Duration = Duration::from_secs(12);
+const STOPPING_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone)]
 pub struct Orchestrator {
@@ -46,12 +50,22 @@ impl Drop for Handle {
     }
 }
 
-pub fn cancel_item(shared: &Arc<Shared>, id: &ItemId, reason: &str) -> Result<()> {
-    let item = shared.item(id)?;
-    if item.is_ended() {
-        return Ok(());
+#[derive(Debug)]
+pub(crate) struct Made {
+    pub id: ItemId,
+    pub parent: Option<ItemId>,
+    pub accepting: bool,
+}
+
+impl Made {
+    pub fn known(id: ItemId) -> Made {
+        Made { id, parent: None, accepting: false }
     }
-    let ended = shared.append(id, &[WorkflowEvent::Cancelled { reason: reason.to_owned() }])?;
+}
+
+pub fn cancel_item(shared: &Arc<Shared>, id: &ItemId, reason: &str) -> Result<()> {
+    let cancelled = |_: &WorkItem| vec![WorkflowEvent::Cancelled { reason: reason.to_owned() }];
+    let Some(ended) = shared.end_with(id, cancelled)? else { return Ok(()) };
     settle_ended(shared, &ended, reason, cancel_item)
 }
 
@@ -70,6 +84,7 @@ pub(crate) fn settle_ended(
             shared.wake(parent, Wake::Poke);
         }
         crate::release::release(shared, ended);
+        crate::asks::refresh(shared, ended);
         shared.emit(OrchestratorEvent::ItemEnded { item: id.clone() });
     }
     Ok(())
@@ -82,10 +97,10 @@ impl Orchestrator {
         if syncing {
             start_sync(&shared);
         }
-        crate::progress::watch(&shared);
+        crate::ownership::watch(&shared)?;
+        crate::notices::watch(&shared);
         if !focused {
             crate::asks::restore(&shared)?;
-            crate::factory::watch(&shared);
             crate::schedules::watch(&shared);
             crate::deadlines::watch(&shared);
             for item in shared.store.active_items()? {
@@ -99,6 +114,14 @@ impl Orchestrator {
         self.shared.token.cancel();
         if let Some(sync) = self.shared.sync.get() {
             sync.stop();
+        }
+    }
+
+    pub async fn stopped(&self) {
+        self.shutdown();
+        let deadline = tokio::time::Instant::now() + STOPPING;
+        while !self.shared.idle() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(STOPPING_POLL).await;
         }
     }
 
@@ -134,7 +157,17 @@ impl Orchestrator {
         self.create_with(workflow, input, None)
     }
 
-    pub(crate) fn create_with(&self, workflow: &str, mut input: Value, parent: Option<ItemId>) -> Result<ItemId> {
+    pub(crate) fn create_with(&self, workflow: &str, input: Value, parent: Option<ItemId>) -> Result<ItemId> {
+        let id = ItemId::new();
+        self.create_as(workflow, input, Made { id: id.clone(), parent, accepting: false })?;
+        Ok(id)
+    }
+
+    pub(crate) fn create_as(&self, workflow: &str, mut input: Value, made: Made) -> Result<bool> {
+        let Made { id, parent, accepting } = made;
+        if self.shared.store.version_of(&id)?.is_some() {
+            return Ok(false);
+        }
         let resources = self.shared.resources_for(&input);
         if resources.workflow(workflow).is_none() {
             return Err(Error::Script(format!("there is no workflow named {workflow}")));
@@ -144,7 +177,6 @@ impl Orchestrator {
             self.stamp_owner(workflow, &mut input)?;
         }
         self.stamp_language(&mut input, parent.as_ref())?;
-        let id = ItemId::new();
         if parent.is_none() {
             match self.shared.script_within(&input, workflow) {
                 Ok(script) => crate::branches::stamp(&script, id.as_str(), &mut input),
@@ -157,12 +189,16 @@ impl Orchestrator {
         let wanted = input["model"].as_str().map(str::to_owned);
         let home = self.shared.home(&input).unwrap_or_else(|| self.shared.config.data.clone());
         let created = WorkflowEvent::ItemCreated { id: id.clone(), workflow: workflow.to_owned(), parent, input };
-        self.shared.append(&id, &[created])?;
+        let opened = accepting.then_some(WorkflowEvent::Accepting { on: true });
+        let events: Vec<WorkflowEvent> = std::iter::once(created).chain(opened).collect();
+        if !self.shared.create(&id, &events)? {
+            return Ok(false);
+        }
         ensure(&self.shared, &id);
         if named && !text.trim().is_empty() {
             crate::naming::name(&self.shared, id.clone(), text, home, wanted);
         }
-        Ok(id)
+        Ok(true)
     }
 
     fn stamp_owner(&self, workflow: &str, input: &mut Value) -> Result<()> {
@@ -285,9 +321,10 @@ impl Orchestrator {
             let first = item.steps.first().map(|run| run.id.clone()).ok_or_else(|| Error::Ended(id.to_string()))?;
             return self.rewind(id, &first).await;
         }
-        if item.impediment.is_some() {
-            self.shared.append(id, &[WorkflowEvent::ImpedimentSet { on: false, reason: None }])?;
-        }
+        self.shared.append_if(id, |state| {
+            state.impediment.is_some().then(|| vec![WorkflowEvent::ImpedimentSet { on: false, reason: None }])
+        })?;
+        crate::started::again(&self.shared, id)?;
         ensure(&self.shared, id);
         self.shared.wake(id, Wake::Rerun);
         Ok(())
@@ -345,16 +382,32 @@ impl Orchestrator {
     }
 
     pub fn answer_ask_with(&self, ask: &AskId, decision: &Decision, note: Value) -> Result<()> {
-        let answered = self.shared.asks.answer(ask, decision).ok_or_else(|| Error::UnknownAsk(ask.0.clone()))?;
-        let pending = &answered.pending;
-        let record = json!({
+        let unknown = || Error::UnknownAsk(ask.0.clone());
+        let (pending, key, live) = self.shared.asks.find(ask).ok_or_else(unknown)?;
+        let mut record = json!({
             "ask": pending.ask, "session": pending.session, "decision": decision, "note": note,
             "at": crate::shared::now_ms(), "since": pending.since,
         });
+        if self.shared.config.servers.is_some() {
+            record["kind"] = serde_json::to_value(&pending.ask.kind).unwrap_or_default();
+        }
+        if live {
+            record[crate::asks::HEARD] = json!(true);
+        }
         let data = json!({ "asks": { ask.0.clone(): null }, "answered": { ask.0.clone(): record } });
-        self.shared.append(&pending.item, &[WorkflowEvent::EffectProgress { key: answered.key.clone(), data }])?;
+        let given = WorkflowEvent::EffectProgress { key: key.clone(), data };
+        let first = self.shared.append_if(&pending.item, |state| {
+            let entry = state.effects.get(&key.to_string()).filter(|entry| entry.outcome.is_none())?;
+            entry.progress["answered"][ask.0.as_str()].is_null().then(|| vec![given.clone()])
+        })?;
+        if first {
+            let here = self.shared.config.servers.is_none() || self.shared.running(&pending.item);
+            self.shared.asks.answer(ask, decision, here);
+        } else {
+            self.shared.asks.close(ask);
+        }
         self.shared.emit(OrchestratorEvent::AskClosed { item: pending.item.clone(), ask: ask.clone() });
-        Ok(())
+        if first { Ok(()) } else { Err(unknown()) }
     }
 
     pub fn answered(&self, session: &str) -> Result<Vec<Value>> {
@@ -479,13 +532,14 @@ fn start_sync(shared: &Arc<Shared>) {
     let declared = Arc::new(crate::sink::DeclaredPolicies::new(Arc::downgrade(shared)));
     let view = Arc::new(StoreView::declared_by(Arc::clone(&shared.store), declared));
     let sink = Arc::new(KernelSink::new(Arc::downgrade(shared)));
-    let synchronizer = Arc::new(Synchronizer::new(
+    let synchronizer = Synchronizer::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.config.connectors),
         sink,
         view,
         shared.config.sync_config.clone(),
-    ));
+    );
+    let synchronizer = Arc::new(synchronizer.among(shared.config.servers.clone()));
     if shared.sync.set(Arc::clone(&synchronizer)).is_ok() {
         shared.spawn(async move { synchronizer.run().await });
     }

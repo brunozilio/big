@@ -7,7 +7,7 @@ use crate::error::Result;
 use store::Store;
 use crate::ledger::Ledger;
 use crate::protocol::{CHILD, Command, kind_of};
-use crate::shared::Shared;
+use crate::shared::{Shared, resolution};
 
 pub fn child_id(parent: &ItemId, key: &IdempotencyKey) -> ItemId {
     ItemId::from(format!("{parent}-{}-{}", key.seq, key.attempt))
@@ -57,11 +57,12 @@ pub fn start(shared: &Arc<Shared>, parent: &ItemId, command: &Command, key: &Ide
             parent: Some(parent.clone()),
             input,
         };
-        shared.append(&id, &[created])?;
+        shared.create(&id, &[created])?;
     }
-    if !shared.item(parent)?.children.iter().any(|link| link.id == id) {
-        shared.append(parent, &[WorkflowEvent::ChildStarted { child: id.clone(), workflow }])?;
-    }
+    shared.append_if(parent, |state| {
+        let known = state.children.iter().any(|link| link.id == id);
+        (!known).then(|| vec![WorkflowEvent::ChildStarted { child: id.clone(), workflow: workflow.clone() }])
+    })?;
     crate::runner::ensure(shared, &id);
     Ok(())
 }
@@ -76,11 +77,14 @@ pub fn sweep(shared: &Shared, parent: &ItemId, ledger: &Ledger) -> Result<()> {
             Ending::Finished { output, .. } => (output.clone(), EffectOutcome::Ok { value: output }),
             Ending::Cancelled { reason } => (serde_json::json!({ "cancelled": reason }), EffectOutcome::Cancelled),
         };
-        let linked = shared.item(parent)?.children.iter().any(|link| link.id == child && !link.finished);
-        if linked {
-            shared.append(parent, &[WorkflowEvent::ChildFinished { child, output }])?;
-        }
-        shared.resolve(parent, &key, outcome)?;
+        shared.append_if(parent, |state| {
+            let linked = state.children.iter().any(|link| link.id == child && !link.finished);
+            let finished =
+                linked.then(|| WorkflowEvent::ChildFinished { child: child.clone(), output: output.clone() });
+            let resolved = resolution(state, &key, outcome.clone()).unwrap_or_default();
+            let events: Vec<WorkflowEvent> = finished.into_iter().chain(resolved).collect();
+            (!events.is_empty()).then_some(events)
+        })?;
     }
     Ok(())
 }

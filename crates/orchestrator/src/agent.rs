@@ -402,7 +402,8 @@ impl AgentEffect<'_> {
         let sink: Arc<dyn EventSink> = Arc::new(move |_run: RunId, event: EngineEvent| {
             let _ = sender.send(event);
         });
-        let request = &self.budgeted(request);
+        let crate::spend::Reserved { request, hold } = self.reserved(request).await;
+        let request = &request;
         let started = self.shared.config.engine.start(RunId::new(), request, sink);
         let handle = started.map_err(|error| Failure::permanent(error.to_string()))?;
         let mut running = Running { run: Arc::new(Mutex::new(handle)), done: false };
@@ -411,6 +412,7 @@ impl AgentEffect<'_> {
         let followed = self.follow(receiver, &running.run, request.host.credentials.client, planning).await;
         self.shared.steering.release(&running.run);
         self.close_asks();
+        drop(hold);
         let collected = followed?;
         running.done = true;
         Ok(collected)
@@ -481,7 +483,7 @@ impl AgentEffect<'_> {
         if on == ours || (!on && current.is_none()) {
             return;
         }
-        let _ = self.shared.append(self.item, &[WorkflowEvent::ImpedimentSet { on, reason }]);
+        let _ = self.shared.append_open(self.item, &[WorkflowEvent::ImpedimentSet { on, reason }], || {});
     }
 
     fn take(&self, event: EngineEvent, collected: &mut Collected, run: &SharedRun) -> Option<Result<(), Failure>> {
@@ -553,7 +555,7 @@ impl AgentEffect<'_> {
         }
         collected.session = Some(session.clone());
         let data = json!({ "session": session, "agent": self.command.text("name") });
-        let _ = self.shared.append(self.item, &[WorkflowEvent::EffectProgress { key: self.key.clone(), data }]);
+        let _ = self.shared.append_open(self.item, &[WorkflowEvent::EffectProgress { key: self.key.clone(), data }], || {});
         self.shared.emit(OrchestratorEvent::Session { item: self.item.clone(), step: self.key.step.clone(), session });
     }
 
@@ -610,6 +612,12 @@ impl AgentEffect<'_> {
         }
     }
 
+    fn was_answered(&self, ask: &AskId) -> bool {
+        let state = self.shared.item(self.item).ok();
+        let entry = state.as_ref().and_then(|state| state.effects.get(&self.key.to_string()));
+        entry.is_some_and(|entry| !entry.progress["answered"][ask.0.as_str()].is_null())
+    }
+
     fn announce(&self, pending: PendingAsk) {
         self.shared.emit(OrchestratorEvent::Asked {
             item: pending.item,
@@ -626,7 +634,10 @@ impl AgentEffect<'_> {
     }
 
     fn asked(&self, ask: AgentAsk, collected: &Collected, run: &SharedRun) {
-        if let Some(decision) = self.shared.asks.take_early(self.key, &ask.kind) {
+        if let Some((given, decision)) = self.shared.asks.take_early(self.key, &ask.kind) {
+            if self.shared.config.servers.is_some() {
+                crate::asks::heard(self.shared, self.item, self.key, &given);
+            }
             run.lock().unwrap_or_else(PoisonError::into_inner).answer(&ask.id, &decision);
             return;
         }
@@ -645,7 +656,11 @@ impl AgentEffect<'_> {
             self.shared.emit(OrchestratorEvent::AskClosed { item: self.item.clone(), ask: gone.ask.id.clone() });
         }
         asks.insert(ask.id.0.clone(), serde_json::to_value(&pending).unwrap_or(Value::Null));
-        self.note(json!({ "asks": asks }));
+        let mut noted = json!({ "asks": asks });
+        if self.was_answered(&ask.id) {
+            noted["answered"] = json!({ ask.id.0.clone(): null });
+        }
+        self.note(noted);
         self.announce(pending);
         crate::chores::recap(self.shared, self.item, &ask.id.0);
     }

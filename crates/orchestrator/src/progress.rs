@@ -1,11 +1,9 @@
-use std::sync::{Arc, PoisonError};
-
 use connectors::ExternalEvent;
 use domain::connection::{Capability, ConnectionId};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 
-use crate::api::Orchestrator;
+use crate::api::{Made, Orchestrator};
 use crate::error::Result;
 use crate::events::Wake;
 use crate::links::{CAPABILITY, admitted, application_of, claimed_by_peers};
@@ -21,6 +19,12 @@ pub struct Progress {
     pub kind: &'static str,
     pub told: Told,
     pub version: u64,
+}
+
+impl Progress {
+    pub fn id(&self) -> String {
+        format!("{}/{}/{}", self.item, self.told.part, self.version)
+    }
 }
 
 pub fn told(table: Table, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Vec<Progress> {
@@ -48,7 +52,7 @@ pub fn event_of(progress: &Progress, item: &WorkItem) -> ExternalEvent {
     });
     domain::workflow::merge_patch(&mut data, &progress.told.data);
     ExternalEvent {
-        id: format!("{}/{}/{}", progress.item, progress.told.part, progress.version),
+        id: progress.id(),
         connection: ConnectionId::from(CAPABILITY),
         capability: Capability::from(CAPABILITY),
         kind: progress.kind.to_owned(),
@@ -74,32 +78,6 @@ pub fn told_since(
         found.push((at, event));
     }
     Ok(found)
-}
-
-pub fn watch(shared: &Arc<Shared>) {
-    let shared = Arc::clone(shared);
-    let owner = Arc::clone(&shared);
-    owner.spawn(async move {
-        loop {
-            let notified = shared.progressing.notified();
-            let pending: Vec<Progress> =
-                std::mem::take(&mut *shared.progress.lock().unwrap_or_else(PoisonError::into_inner));
-            if pending.is_empty() {
-                notified.await;
-                continue;
-            }
-            let worker = Arc::clone(&shared);
-            let done = tokio::task::spawn_blocking(move || {
-                let orchestrator = Orchestrator::of(worker);
-                for progress in pending {
-                    if let Err(error) = orchestrator.announce(&progress) {
-                        tracing::warn!(item = %progress.item, %error, "the progress of an item could not be announced");
-                    }
-                }
-            });
-            let _ = done.await;
-        }
-    });
 }
 
 fn fresh_input(trigger: &Value, origin: &WorkItem, event: &Value) -> Value {
@@ -142,11 +120,9 @@ impl Orchestrator {
                 self.shared.wake(&open.id, Wake::Poke);
                 continue;
             }
-            let id = self.create_with(&workflow, fresh_input(&trigger, origin, &value), None)?;
-            if accepting {
-                self.shared.append(&id, &[WorkflowEvent::Accepting { on: true }])?;
-            }
-            made += 1;
+            let id = crate::ids::of("offer", &[&workflow, &event.id]);
+            let made_as = Made { id, parent: None, accepting };
+            made += usize::from(self.create_as(&workflow, fresh_input(&trigger, origin, &value), made_as)?);
         }
         Ok(made)
     }

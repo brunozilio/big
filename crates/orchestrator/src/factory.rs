@@ -6,7 +6,7 @@ use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::api::Orchestrator;
+use crate::api::{Made, Orchestrator};
 use crate::error::Result;
 use crate::resources::{FACTORIES, Origin, Resources};
 use crate::shared::Shared;
@@ -122,34 +122,6 @@ fn collect(dir: &Path, label: &str, files: &mut Vec<(String, String)>) {
     }
 }
 
-pub fn watch(shared: &Arc<Shared>) {
-    if !shared.config.factory.enabled {
-        return;
-    }
-    let shared = Arc::clone(shared);
-    let owner = Arc::clone(&shared);
-    owner.spawn(async move {
-        loop {
-            let notified = shared.observing.notified();
-            let pending: Vec<ItemId> =
-                std::mem::take(&mut *shared.observed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-            if pending.is_empty() {
-                notified.await;
-                continue;
-            }
-            let worker = Arc::clone(&shared);
-            let done = tokio::task::spawn_blocking(move || {
-                for id in pending {
-                    if let Err(error) = observe(&worker, &id) {
-                        tracing::warn!(item = %id, %error, "the factory could not read the item");
-                    }
-                }
-            });
-            let _ = done.await;
-        }
-    });
-}
-
 pub fn observe(shared: &Arc<Shared>, id: &ItemId) -> Result<()> {
     let factory = &shared.config.factory;
     let Some(item) = shared.store.item(id)? else { return Ok(()) };
@@ -160,21 +132,25 @@ pub fn observe(shared: &Arc<Shared>, id: &ItemId) -> Result<()> {
         shared.store.timed_events(id, 0)?.into_iter().map(|(_, at, event)| (at, event)).collect();
     let generation = item.input["generation"]["version"].as_str();
     let source = Source { item: id, workflow: &item.workflow, generation };
-    let fresh = shared.store.record_findings(&findings(&source, &events))?;
+    shared.store.record_findings(&findings(&source, &events), crate::notices::of_finding)?;
+    Ok(())
+}
+
+pub fn launched(shared: &Arc<Shared>, finding: &Finding) -> Result<()> {
+    let factory = &shared.config.factory;
+    let Some(item) = shared.store.item(&finding.item)?.filter(|_| factory.enabled) else { return Ok(()) };
     let orchestrator = Orchestrator::of(Arc::clone(shared));
-    for finding in fresh {
-        match finding.kind {
-            FindingKind::Escape => {
-                orchestrator.launch(ESCAPED, &item, &finding.id, &escape_data(&finding))?;
-            }
-            FindingKind::Failure => {
-                let (count, same) = recurring(shared.store.findings(Some(FindingKind::Failure))?, &finding);
-                if crossed(count, factory.failure_threshold) {
-                    let data = recurring_data(&finding, count, same);
-                    let generation = finding.generation.as_deref().unwrap_or("-");
-                    let subject = format!("{}/{}/{generation}/{count}", finding.workflow, finding.step);
-                    orchestrator.launch(RECURRING, &item, &subject, &data)?;
-                }
+    match finding.kind {
+        FindingKind::Escape => {
+            orchestrator.launch(ESCAPED, &item, &finding.id, &escape_data(finding))?;
+        }
+        FindingKind::Failure => {
+            let (count, same) = recurring(shared.store.findings(Some(FindingKind::Failure))?, finding);
+            if crossed(count, factory.failure_threshold) {
+                let data = recurring_data(finding, count, same);
+                let generation = finding.generation.as_deref().unwrap_or("-");
+                let subject = format!("{}/{}/{generation}/{count}", finding.workflow, finding.step);
+                orchestrator.launch(RECURRING, &item, &subject, &data)?;
             }
         }
     }
@@ -248,8 +224,8 @@ impl Orchestrator {
                     input[field] = origin.input[field].clone();
                 }
             }
-            self.create_with(&workflow, input, None)?;
-            created += 1;
+            let id = crate::ids::of(kind, &[&workflow, subject]);
+            created += usize::from(self.create_as(&workflow, input, Made::known(id))?);
         }
         Ok(created)
     }

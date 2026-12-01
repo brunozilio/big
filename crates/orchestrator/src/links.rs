@@ -91,17 +91,23 @@ pub fn call(shared: &Shared, item: &ItemId, call: &Call) -> Result<Value, Failur
     match call.action.as_str() {
         LINK => {
             let member = member(shared, call)?;
-            shared.append(item, &[WorkflowEvent::Linked { item: member.clone() }]).map_err(failure)?;
+            let workflow = shared.item(item).map_err(failure)?.workflow;
+            shared.link(item, &workflow, &member).map_err(|error| match error {
+                crate::error::Error::Store(store::Error::Linked { .. }) => {
+                    Failure::Class(domain::effect::ErrorClass::Conflict, error.to_string())
+                }
+                other => failure(other),
+            })?;
             Ok(json!({ "item": member }))
         }
         UNLINK => {
             let member = member(shared, call)?;
-            shared.append(item, &[WorkflowEvent::Unlinked { item: member.clone() }]).map_err(failure)?;
+            shared.append_open(item, &[WorkflowEvent::Unlinked { item: member.clone() }], || {}).map_err(failure)?;
             Ok(json!({ "item": member }))
         }
         ACCEPT => {
             let on = call.args["on"].as_bool().unwrap_or(true);
-            shared.append(item, &[WorkflowEvent::Accepting { on }]).map_err(failure)?;
+            shared.append_open(item, &[WorkflowEvent::Accepting { on }], || {}).map_err(failure)?;
             Ok(json!({ "on": on }))
         }
         GET => {

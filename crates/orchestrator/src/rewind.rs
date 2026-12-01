@@ -16,11 +16,11 @@ use crate::shared::Shared;
 pub async fn rewind(shared: &Arc<Shared>, id: &ItemId, step: &str) -> Result<()> {
     let ledger = Ledger::load(&shared.store, id)?;
     let cut = ledger.cut(step).ok_or_else(|| Error::UnknownStep(step.to_owned()))?;
-    rewind_to(shared, id, &ledger, step, cut, None).await
+    rewind_to(shared, id, &ledger, step, cut, true).await
 }
 
 pub async fn rewind_at(shared: &Arc<Shared>, id: &ItemId, ledger: &Ledger, step: &str, cut: u64) -> Result<()> {
-    rewind_to(shared, id, ledger, step, cut, Some(cut)).await
+    rewind_to(shared, id, ledger, step, cut, false).await
 }
 
 async fn rewind_to(
@@ -29,7 +29,7 @@ async fn rewind_to(
     ledger: &Ledger,
     step: &str,
     cut: u64,
-    at: Option<u64>,
+    may_reopen: bool,
 ) -> Result<()> {
     let first = ledger
         .requested
@@ -42,7 +42,10 @@ async fn rewind_to(
         }
         restore(shared, &agent).await;
     }
-    shared.append(id, &[WorkflowEvent::Rewound { to: step.to_owned(), at }])?;
+    shared.changed(id, |state| {
+        let stands = !shared.rewound_since(id, state, ledger.version)? && (!state.is_ended() || may_reopen);
+        Ok(stands.then(|| vec![WorkflowEvent::Rewound { to: step.to_owned(), at: Some(cut) }]))
+    })?;
     ensure(shared, id);
     shared.wake(id, Wake::Rerun);
     Ok(())

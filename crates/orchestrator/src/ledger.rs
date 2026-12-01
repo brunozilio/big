@@ -74,6 +74,7 @@ pub struct Ledger {
     pub requested_place: BTreeMap<u64, u64>,
     pub pauses: Vec<Pause>,
     pub rewinds: u32,
+    pub version: u64,
 }
 
 impl Ledger {
@@ -81,6 +82,7 @@ impl Ledger {
         let mut ledger = Ledger::default();
         for (place, at, event) in store.timed_events(item, 0)? {
             ledger.apply(&event, at, place);
+            ledger.version = place;
         }
         Ok(ledger)
     }

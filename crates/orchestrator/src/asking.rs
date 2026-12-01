@@ -21,7 +21,7 @@ impl Asking<'_> {
     }
 
     pub async fn decided_by(&self, kind: AskKind, assign: Option<Assignee>) -> Option<Decision> {
-        if let Some(decision) = self.answered() {
+        if let Some(decision) = self.settled(&kind) {
             return Some(decision);
         }
         let events = self.shared.events.subscribe();
@@ -31,7 +31,7 @@ impl Asking<'_> {
 
     async fn waited(&self, mut events: Receiver<OrchestratorEvent>, kind: &AskKind) -> Option<Decision> {
         loop {
-            if let Some(decision) = self.shared.asks.take_early(self.key, kind) {
+            if let Some(decision) = self.settled(kind) {
                 return Some(decision);
             }
             if self.gone() {
@@ -43,6 +43,11 @@ impl Asking<'_> {
                 Err(RecvError::Closed) => return None,
             }
         }
+    }
+
+    fn settled(&self, kind: &AskKind) -> Option<Decision> {
+        let early = self.shared.asks.take_early(self.key, kind).map(|(_, decision)| decision);
+        self.answered().or(early)
     }
 
     fn concerns(&self, event: &OrchestratorEvent) -> bool {

@@ -22,6 +22,14 @@ pub enum Error {
     Branch(String),
     #[error("the lease could not answer: {0}")]
     Lease(String),
+    #[error("the item {0} kept changing while it was being written")]
+    Contended(String),
+}
+
+impl Error {
+    pub fn lost(&self) -> bool {
+        matches!(self, Self::Store(error) if error.lost())
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

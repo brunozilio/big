@@ -21,6 +21,7 @@ tracing.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
+database.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "test-util"] }
 tempfile.workspace = true
 

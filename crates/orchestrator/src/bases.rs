@@ -120,11 +120,12 @@ pub async fn choose(shared: &Arc<Shared>, id: &ItemId, repository: &str, base: &
             }
         }
     }
-    shared.append(id, &[crate::bindings::chosen_base(repository, base)])?;
-    let item = shared.item(id)?;
-    if item.impediment.is_some() {
-        shared.append(id, &[WorkflowEvent::ImpedimentSet { on: false, reason: None }])?;
-    }
+    let chosen = crate::bindings::chosen_base(repository, base);
+    shared.changed(id, |state| {
+        let cleared = state.impediment.is_some().then_some(WorkflowEvent::ImpedimentSet { on: false, reason: None });
+        Ok(Some(std::iter::once(chosen.clone()).chain(cleared).collect()))
+    })?;
+    crate::started::again(shared, id)?;
     crate::runner::ensure(shared, id);
     shared.wake(id, Wake::Rerun);
     Ok(())

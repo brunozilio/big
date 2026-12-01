@@ -178,7 +178,7 @@ fn counted(db: &Database) {
     assert!(take("work/c", "two").is_none(), "two are live");
     assert!(take("work/a", "one").is_some(), "its own place does not count twice");
     let renewed = Claim::renew_all(db, "one", 120_000).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(renewed, [first.clone()]);
+    assert_eq!(renewed, std::slice::from_ref(&first));
     assert!(first.release(db).is_ok());
     assert_eq!(Claim::renew_all(db, "one", 60_000).ok(), Some(Vec::new()), "what was released is not renewed");
     assert!(take("work/c", "two").is_some());

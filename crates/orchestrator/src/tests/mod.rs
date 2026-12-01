@@ -21,6 +21,7 @@ mod policy;
 mod repos;
 mod restart;
 mod scoped;
+mod servers;
 mod trail;
 pub(crate) mod retired;
 mod space;
@@ -408,6 +409,7 @@ pub struct World {
     pub vault: bool,
     pub builtins: Vec<(&'static str, &'static str)>,
     pub platform: crate::platform_events::Table,
+    pub database: Option<String>,
 }
 
 pub const BRANCHES: &str = r#"import { slugOf } from "sdk/flow.js";
@@ -452,6 +454,7 @@ impl World {
             vault: false,
             builtins: Vec::new(),
             platform: crate::platform_events::EVENTS,
+            database: None,
         };
         world.write("agents/worker.md", WORKER);
         world
@@ -488,6 +491,11 @@ impl World {
     }
 
     pub fn store(&self) -> Arc<Store> {
+        if let Some(url) = &self.database {
+            let target = database::Target { url: url.clone(), ca_file: String::new() };
+            let database = database::Database::postgres(&target).expect("database");
+            return Arc::new(Store::with_database(database.scoped("store", 6), 0).expect("store"));
+        }
         Arc::new(Store::open(&self.dir.path().join("app.db"), 0).expect("store"))
     }
 

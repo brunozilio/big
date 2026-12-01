@@ -59,7 +59,7 @@ pub use connector_calls::{ConnectorCall, ConnectorCalls};
 pub use error::Error;
 pub use factory::Generation;
 pub use links::LinkOf;
-pub use log::Appending;
+pub use log::{Appending, Standing};
 pub use notices::{Notice, Pending};
 pub use spend_holds::{Ceiling, Hold};
 pub use identity::{CodeCheck, Passkey};

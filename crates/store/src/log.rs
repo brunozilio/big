@@ -15,6 +15,14 @@ pub struct Appending<'a> {
     pub link: Option<LinkOf<'a>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub item: ItemId,
+    pub version: u64,
+    pub ended: bool,
+    pub seq: i64,
+}
+
 impl<'a> Appending<'a> {
     pub fn of(events: &'a [WorkflowEvent]) -> Self {
         Self { events, ..Self::default() }
@@ -63,22 +71,28 @@ impl Store {
         Ok(state)
     }
 
-    pub fn active_versions(&self) -> Result<Vec<(ItemId, u64)>> {
-        self.versions("SELECT id, version FROM items WHERE ended = 0 ORDER BY seq, id")
+    pub fn versions_after(&self, seq: i64) -> Result<Vec<Standing>> {
+        let rows: Vec<(String, i64, bool, i64)> = self.read(|conn| {
+            let rows = conn.query(
+                "SELECT id, version, ended, seq FROM items WHERE ended = 0 OR seq > ?1 ORDER BY seq, id",
+                args![seq],
+            )?;
+            Ok(rows
+                .iter()
+                .map(|row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                .collect::<database::Result<_>>()?)
+        })?;
+        rows.into_iter()
+            .map(|(id, version, ended, seq)| {
+                Ok(Standing { item: ItemId::from(id), version: unsigned(version)?, ended, seq })
+            })
+            .collect()
     }
 
     pub fn version_of(&self, item: &ItemId) -> Result<Option<u64>> {
         let found: Option<i64> =
             self.read(|conn| Ok(conn.one("SELECT version FROM items WHERE id = ?1", args![item.as_str()])?))?;
         found.map(unsigned).transpose()
-    }
-
-    fn versions(&self, query: &str) -> Result<Vec<(ItemId, u64)>> {
-        let rows: Vec<(String, i64)> = self.read(|conn| {
-            let rows = conn.query(query, &[])?;
-            Ok(rows.iter().map(|row| Ok((row.get(0)?, row.get(1)?))).collect::<database::Result<_>>()?)
-        })?;
-        rows.into_iter().map(|(id, version)| Ok((ItemId::from(id), unsigned(version)?))).collect()
     }
 
     pub fn load(&self, item: &ItemId) -> Result<Option<WorkItem>> {

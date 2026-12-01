@@ -169,10 +169,13 @@ pub fn ensure_branch(shared: &Shared, item: &WorkItem, current: &str) -> WorkIte
         return item.clone();
     }
     let Some(name) = branch_for(item) else { return item.clone() };
-    shared.append(&item.id, &[crate::bindings::named_lane(name)]).unwrap_or_else(|error| {
+    let named = shared.append_if(&item.id, |state| {
+        crate::bindings::lane(state).is_none().then(|| vec![crate::bindings::named_lane(name.clone())])
+    });
+    if let Err(error) = named {
         tracing::warn!(%error, "the item's branch name could not be kept");
-        item.clone()
-    })
+    }
+    shared.item(&item.id).unwrap_or_else(|_| item.clone())
 }
 
 #[cfg(test)]

@@ -27,6 +27,14 @@ pub fn usage_limit(language: Language, message: &str) -> String {
     )
 }
 
+pub fn interrupted(language: Language, what: &str) -> String {
+    language.pick(
+        format!("the server stopped in the middle of `{what}`; check what it did and run it again"),
+        format!("el servidor se detuvo en medio de `{what}`; revisa lo que hizo y ejecútalo otra vez"),
+        format!("o servidor parou no meio de `{what}`; confira o que ele fez e rode de novo"),
+    )
+}
+
 pub fn not_loaded(language: Language, reason: &str) -> String {
     language.pick(
         format!("the workflow could not be loaded: {reason}"),
