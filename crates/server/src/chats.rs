@@ -84,7 +84,8 @@ impl std::fmt::Debug for Chats {
     }
 }
 
-#[derive(Debug)]
+pub type Offer = Arc<dyn Fn(u64) + Send + Sync>;
+
 pub struct Message<'a> {
     pub session: &'a str,
     pub folder: PathBuf,
@@ -103,6 +104,7 @@ pub struct Message<'a> {
     pub from: Option<String>,
     pub stay: Option<orchestrator::places::Stay>,
     pub told: Option<String>,
+    pub offer: Option<Offer>,
 }
 
 impl Chats {
@@ -129,6 +131,9 @@ impl Chats {
             Some(held) => held.client.clone(),
             None => base.sibling().map_err(ApiError::failed)?,
         };
+        if let Some(offer) = &message.offer {
+            offer(client.id());
+        }
         let held = Held { client: client.clone(), used: Instant::now() };
         all.insert(message.session.to_owned(), held);
         Ok(client)

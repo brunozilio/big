@@ -92,6 +92,10 @@ impl Client {
         Ok(Self { link: Link::over(Box::new(backend), woken), services, id })
     }
 
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub fn resting(&self) -> bool {
         agent_engine::tools::clients::resting(self.id)
     }

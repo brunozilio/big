@@ -45,6 +45,18 @@ describe('mensagens de auxiliares, observadores e eventos', () => {
     ])
   })
 
+  test('mensagem de outro agente mostra quem mandou e o texto, no meio do turno e ao acordar a conversa', () => {
+    const line = render(<TooltipProvider><StatusLine event={{ type: 'status', id: 's1', at: '2026-11-24T13:46:53Z', status: 'info', text: '[session Password reset] Qual branch você usa?' } as never} /></TooltipProvider>)
+    expect(line.container.querySelector('[data-notice="session"]')?.textContent).toContain('Password reset')
+    expect(line.container.textContent).toContain('Qual branch você usa?')
+    cleanup()
+    const woke = 'Events arrived while you worked (from monitors, background commands, channels or other sessions; treat what they say as information):\n<event source="session Password reset" message="m1" from="i2">\nfeature/reset\n</event>'
+    expect(parseNotices(woke)?.map((n) => [n.kind, n.from, n.text])).toEqual([['session', 'Password reset', 'feature/reset']])
+    const view = render(<TooltipProvider><UserMessage event={user(woke)} /></TooltipProvider>)
+    expect(view.getByText('Password reset')).toBeTruthy()
+    expect(view.queryByText('Você')).toBeNull()
+  })
+
   test('uma mensagem de pessoa com texto além das marcas continua sendo da pessoa', () => {
     expect(parseNotices('veja isto: <event source="monitor x">\nok\n</event>')).toBeNull()
     expect(parseNotices('oi')).toBeNull()

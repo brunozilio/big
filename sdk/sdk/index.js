@@ -23,6 +23,15 @@ export class StepFailed extends Error {
   }
 }
 
+class Jump extends Error {
+  constructor(to, data) {
+    super(`the agent sent the workflow to ${to}`);
+    this.name = "Jump";
+    this.to = to;
+    this.data = data;
+  }
+}
+
 export class Cancelled extends Error {
   constructor(reason) {
     super(reason || "cancelled");
@@ -139,6 +148,8 @@ class Runtime {
     this.outputs = new Map();
     this.provided = new Map();
     this.gotos = new Map();
+    this.backs = new Map();
+    this.root = null;
     this.tries = new Map();
     this.groups = new Map();
     this.item = Object.freeze({ ...(activation.item || {}) });
@@ -317,7 +328,7 @@ class Ctx {
     if (model !== undefined && model !== null) args.model = model;
     const effort = rest.effort ?? this.runtime.item.effort;
     if (effort !== undefined && effort !== null) args.effort = effort;
-    return this.runtime.issue(this, "agent", args, { retry, timeout, connection });
+    return directed(this, this.runtime.issue(this, "agent", args, { retry, timeout, connection }));
   }
 
   exec(command, options) {
@@ -556,9 +567,56 @@ async function guarded(work) {
     return normalized(await work());
   } catch (error) {
     if (error instanceof Cancelled || error instanceof Nondeterminism) throw error;
+    if (error instanceof Jump) return outcome("goto", { to: error.to, data: error.data });
     const data = error instanceof EffectError ? { error: error.message, kind: error.kind } : { error: String(error && error.message ? error.message : error) };
     return outcome("failed", { data });
   }
+}
+
+const MOST_BACKS = 3;
+export const CONTINUE = "workflow.continue";
+
+const added = [
+  { id: "add", label: "Add step", icon: "check", variant: "primary" },
+  { id: "decline", label: "Do not add" },
+];
+
+function directed(ctx, issued) {
+  const heard = issued.then((result) => (Array.isArray(objectOf(result).direct) ? steered(ctx, result) : result));
+  heard.seq = issued.seq;
+  heard.kind = issued.kind;
+  return heard;
+}
+
+async function paused(ctx, agent, reason) {
+  const text = reason ? `**${agent} paused the workflow.** ${reason}` : `**${agent} paused the workflow.**`;
+  await ctx.waitHuman([block("markdown", { text }), actions([{ id: CONTINUE, label: "Continue", icon: "right", variant: "primary" }])]);
+}
+
+async function steered(ctx, result) {
+  const agent = typeof result.agent === "string" && result.agent ? result.agent : "The agent";
+  const asked = result.direct.map(objectOf);
+  for (const { add } of asked) {
+    if (!add) continue;
+    const root = ctx.runtime.root;
+    if (!root || root.byId.has(add.id)) continue;
+    const why = add.reason ? ` ${add.reason}` : "";
+    const answer = await ctx.waitHuman([block("markdown", { text: `**${agent} wants to add the step ${add.id}.**${why}` }), actions(added)]);
+    if (answer && answer.action === "add") root.insert(String(ctx.step || "").split("/")[0], add);
+  }
+  const pause = asked.map((one) => one.pause).filter(Boolean).pop();
+  if (pause) await paused(ctx, agent, pause.reason);
+  const back = asked.map((one) => one.back).filter(Boolean).pop();
+  if (back) await sentBack(ctx, agent, back);
+  return result;
+}
+
+async function sentBack(ctx, agent, back) {
+  const tag = `${ctx.branch}|${ctx.step}`;
+  const used = ctx.runtime.backs.get(tag) || 0;
+  if (used >= MOST_BACKS) return paused(ctx, agent, `It asked to go back to ${back.to} again. ${back.reason || ""}`.trim());
+  ctx.runtime.backs.set(tag, used + 1);
+  throw new Jump(back.to, { reason: back.reason || null, by: agent });
 }
 
 function statusObject(value) {
@@ -762,9 +820,25 @@ class Graph {
     const memory = options.entry ? ctx.runtime.groups.get(key) : null;
     this.state = new Map(nodes.map((node) => [node.id, memory ? kept(memory.get(node.id)) : fresh()]));
     ctx.runtime.groups.set(key, this.state);
+    if (this.root) ctx.runtime.root = this;
     this.running = new Map();
     this.failure = null;
     this.last = null;
+  }
+
+  insert(after, asked) {
+    if (!this.byId.has(after) || this.byId.has(asked.id)) return;
+    if (!registry.steps.has(asked.step)) throw new TypeError(`unknown step: ${asked.step}`);
+    const call = Object.freeze({ type: "step-call", step: asked.step, id: asked.id, options: objectOf(asked.options) });
+    const node = { id: asked.id, call, kind: asked.step, needs: [after], path: asked.id };
+    for (const other of this.nodes) {
+      if (other.needs.includes(after) && this.state.get(other.id).status === "pending") {
+        other.needs = other.needs.map((id) => (id === after ? asked.id : id));
+      }
+    }
+    this.nodes.splice(this.nodes.findIndex((known) => known.id === after) + 1, 0, node);
+    this.byId.set(node.id, node);
+    this.state.set(node.id, fresh());
   }
 
   tag(node) {
@@ -1115,6 +1189,7 @@ export function workflow(definition) {
     reconcile: reconcileOf(definition.reconcile),
     accepts: Array.isArray(definition.accepts) ? definition.accepts : [],
     messages: messagesOf(definition.messages),
+    actions: actionsOf(definition.actions),
     output: definition.output && typeof definition.output === "object" ? plain(definition.output) : delivered(steps, 0) || registered(),
     steps,
     run,
@@ -1123,6 +1198,12 @@ export function workflow(definition) {
   });
   registry.workflows.set(shape.name, shape);
   return shape;
+}
+
+function actionsOf(declared) {
+  const given = declared === false ? { pause: false, resume: false, back: false, add: false } : objectOf(declared);
+  const named = (value) => (Array.isArray(value) ? value.filter((name) => typeof name === "string" && name) : value !== false);
+  return { pause: given.pause !== false, resume: given.resume !== false, back: named(given.back), add: named(given.add) };
 }
 
 function messagesOf(declared) {
@@ -1300,6 +1381,7 @@ function describe() {
     reconcile: found.reconcile,
     accepts: found.accepts,
     messages: found.messages,
+    actions: found.actions,
     output: found.output,
     steps: tree(found.steps, "", nodes, 0),
     code: found.code,

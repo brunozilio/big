@@ -402,6 +402,16 @@ pub struct AgentEffect<'a> {
 
 impl AgentEffect<'_> {
     pub async fn run(self) -> Result<Value, Failure> {
+        let mut value = self.settled().await?;
+        let item = self.shared.item(self.item).map_err(|error| Failure::permanent(error.to_string()))?;
+        let directions = crate::acting::directions(&item, self.key);
+        if !directions.is_null() {
+            value[crate::acting::DIRECT] = directions;
+        }
+        Ok(value)
+    }
+
+    async fn settled(&self) -> Result<Value, Failure> {
         let mut stay = Stay::default();
         let done = self.worked(&mut stay).await;
         if done.is_ok() {
@@ -448,6 +458,7 @@ impl AgentEffect<'_> {
             let managed = (self.shared.config.servers.is_some() || crate::area::enforced()).then(|| self.shared.config.data.clone());
             crate::application::offer(client.0, (&self.shared.store, managed), application, joined);
         }
+        crate::acting::offer(self.shared, client.0, (self.item, self.key), &name);
         let hub = &self.shared.config.connectors;
         request.session.requires =
             crate::data_policy::requires(&self.shared.store, hub, &state.input, &self.command.args);

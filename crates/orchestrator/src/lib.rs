@@ -1,3 +1,4 @@
+mod acting;
 mod activation;
 pub mod ai_routing;
 mod agent;

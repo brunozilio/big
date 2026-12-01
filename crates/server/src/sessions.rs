@@ -372,8 +372,12 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let stay = staying(shared, &folder, mine)?;
     let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
     let chosen = model.clone();
+    let (kernel, talking) = (shared.backend.orchestrator.clone(), session.to_owned());
+    let by = agent.as_ref().map_or_else(|| "agent".to_owned(), |agent| agent.name.clone());
+    let offer: crate::chats::Offer = Arc::new(move |client| kernel.offer_steering(client, &talking, &by));
     let message = Message {
         session, folder, text, marked, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
+        offer: Some(offer),
     };
     shared.chats.send(&shared.backend.client, message, notify)?;
     tuned(shared, session, &chosen, effort);
@@ -425,6 +429,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         from: None,
         stay: None,
         told: None,
+        offer: None,
     };
     let answer = crate::chats::Chats::side(&shared.backend.client, &message)?;
     Ok(json!({ "answer": answer }))

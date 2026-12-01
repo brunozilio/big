@@ -42,7 +42,8 @@ pub struct Letter {
 
 impl Letter {
     pub fn notice(&self) -> Notice {
-        let mut notice = Notice::new(format!("{SESSION_SOURCE}{}", self.title), self.text.clone());
+        let title = self.title.replace('[', "(").replace(']', ")");
+        let mut notice = Notice::new(format!("{SESSION_SOURCE}{title}"), self.text.clone());
         notice.meta.push((MESSAGE.to_owned(), self.id.clone()));
         notice.meta.push((FROM.to_owned(), self.from.clone()));
         if let Some(reply_to) = &self.reply_to {
@@ -99,5 +100,16 @@ impl std::fmt::Debug for HostMail {
 impl PartialEq for HostMail {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_says_who_sent_it_even_when_the_title_has_brackets() {
+        let letter = Letter { id: "m1".into(), from: "i1".into(), title: "Fix [api] login".into(), ..Letter::default() };
+        assert_eq!(letter.notice().source, "session Fix (api) login");
     }
 }
