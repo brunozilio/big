@@ -155,29 +155,67 @@ fn copied(part: &Part, place: &Place<'_>, folder: &Path, remote: &str) -> Result
     Ok(())
 }
 
-pub fn catch_up(from: &Path, folder: &Path, room: &Path) -> Result<()> {
+pub fn clear(folder: &Path) -> Result<()> {
+    let git = Git::at(folder);
+    if git.maybe(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_some() {
+        git.text(&["reset", "--quiet", "--hard"])?;
+    }
+    git.text(&["clean", "--quiet", "-d", "--force"]).map(|_| ())
+}
+
+pub fn catch_up(from: &Path, folder: &Path, room: &Path, over: bool) -> Result<()> {
     let (manifest, mut file) = save::read(from)?;
     let part = match manifest.parts.as_slice() {
         [only] if only.kind == Kind::Repository && only.clean => only,
         _ => return Err(Problem::Refused("the repository has changes that are not committed on another server".into())),
     };
     platform::confine::passable_dir(room)?;
-    fetched(folder, part, save::pack_in(&mut file, part.pack, room)?)?;
     let git = Git::at(folder);
+    present(&git, &part.needs)?;
+    fetched(folder, part, save::pack_in(&mut file, part.pack, room)?)?;
+    if over {
+        clear(folder)?;
+    }
     for (name, oid) in part.refs.iter().filter(|(name, _)| !name.starts_with("refs/remotes/")) {
-        let older = |one: &str, other: &str| git.text(&["merge-base", "--is-ancestor", one, other]).is_ok();
-        match git.maybe(&["rev-parse", "--verify", "--quiet", name]) {
-            Some(known) if known == *oid || older(oid, &known) => {}
-            Some(known) if !older(&known, oid) => {
-                return Err(Problem::Refused(format!("{name} went two ways, here and on another server")));
-            }
-            _ => match git.maybe(&["for-each-ref", "--format=%(worktreepath)", name]) {
-                Some(place) => drop(Git::at(Path::new(&place)).text(&["merge", "--ff-only", "--quiet", oid])?),
-                None => drop(git.text(&["update-ref", name, oid])?),
-            },
+        caught_up(&git, (name, oid), over)?;
+    }
+    if over { turned(&git, part) } else { Ok(()) }
+}
+
+fn caught_up(git: &Git, (name, oid): (&str, &str), over: bool) -> Result<()> {
+    let older = |one: &str, other: &str| git.text(&["merge-base", "--is-ancestor", one, other]).is_ok();
+    let place = git.maybe(&["for-each-ref", "--format=%(worktreepath)", name]);
+    let known = git.maybe(&["rev-parse", "--verify", "--quiet", name]);
+    if let Some(known) = known.filter(|known| known != oid && !older(known, oid)) {
+        if older(oid, &known) {
+            return Ok(());
+        }
+        let own = place.as_deref().is_none_or(|place| Path::new(place).canonicalize().ok() == git.dir().canonicalize().ok());
+        if !over || !own {
+            return Err(Problem::Refused(format!("{name} went two ways, here and on another server")));
+        }
+        let short = name.strip_prefix("refs/").unwrap_or(name);
+        git.text(&["update-ref", &format!("{SUPERSEDED}/{short}/{known}"), &known])?;
+        if place.is_some() {
+            return git.text(&["reset", "--quiet", "--hard", oid]).map(|_| ());
         }
     }
-    Ok(())
+    match place {
+        Some(place) => Git::at(Path::new(&place)).text(&["merge", "--ff-only", "--quiet", oid]).map(|_| ()),
+        None => git.text(&["update-ref", name, oid]).map(|_| ()),
+    }
+}
+
+fn turned(git: &Git, part: &Part) -> Result<()> {
+    let branch = git.maybe(&["symbolic-ref", "--quiet", "HEAD"]);
+    match (&part.branch, &part.head) {
+        (Some(wanted), _) if branch.as_ref() != Some(wanted) => {
+            let short = wanted.strip_prefix("refs/heads/").unwrap_or(wanted);
+            git.text(&["checkout", "--quiet", short, "--"]).map(|_| ())
+        }
+        (None, Some(head)) => git.text(&["checkout", "--quiet", "--detach", head]).map(|_| ()),
+        _ => Ok(()),
+    }
 }
 
 fn plain(part: &Part, place: &Place<'_>, folder: &Path, pack: File) -> Result<()> {

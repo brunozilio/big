@@ -1,8 +1,14 @@
+mod aside;
+pub(crate) mod claims;
 mod gate;
+mod gone;
 mod janitor;
 mod keep;
+mod linked;
 pub mod names;
 mod open;
+mod pace;
+mod presence;
 pub mod repository;
 mod settings;
 mod spec;
@@ -10,9 +16,9 @@ mod spec;
 pub use settings::Settings;
 pub use spec::{Make, Spec};
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use domain::permission::hard::Floor;
@@ -20,15 +26,19 @@ use domain::workflow::{ItemId, WorkItem};
 use platform::CancellationToken;
 use serde_json::Value;
 use store::fence::Claim;
+use store::{KeptRepository, LostWork};
 use tokio::runtime::Handle;
 
-use crate::agent::{Failure, blocking};
+use crate::agent::Failure;
+use claims::{claimed, guarded, released};
+use open::Unopened;
 use crate::shared::Shared;
 use repository::retry;
 use spec::Open;
 
 const CLAIM: &str = "place/";
 const ASKED_EVERY: Duration = Duration::from_millis(250);
+const UNSAVED_EVERY: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(20);
 const QUIET: Duration = Duration::from_secs(10);
 const LAST_CALL: Duration = Duration::from_secs(7);
@@ -43,7 +53,10 @@ type Slot = Arc<tokio::sync::Mutex<Option<Open>>>;
 #[derive(Debug)]
 pub struct Places {
     slots: Mutex<HashMap<String, Slot>>,
-    claims: Mutex<HashMap<String, Claim>>,
+    claims: Mutex<HashMap<String, (Claim, Instant)>>,
+    late: Mutex<BTreeSet<String>>,
+    present: Mutex<Option<Claim>>,
+    behind: Mutex<BTreeSet<String>>,
     leaving: Mutex<HashMap<String, usize>>,
     unsaved: Mutex<BTreeMap<String, Spec>>,
     refused: Mutex<HashMap<PathBuf, (Instant, String)>>,
@@ -56,6 +69,9 @@ impl Default for Places {
         Places {
             slots: Mutex::default(),
             claims: Mutex::default(),
+            late: Mutex::default(),
+            present: Mutex::default(),
+            behind: Mutex::default(),
             leaving: Mutex::default(),
             unsaved: Mutex::default(),
             refused: Mutex::default(),
@@ -79,15 +95,18 @@ impl Places {
     }
 
     pub fn claimed(&self, claim: &Claim) {
-        locked(&self.claims).insert(claim.name.clone(), claim.clone());
+        locked(&self.late).remove(&claim.name);
+        locked(&self.claims).insert(claim.name.clone(), (claim.clone(), Instant::now()));
     }
 
     fn unclaimed(&self, claim: &Claim) {
+        locked(&self.late).remove(&claim.name);
         locked(&self.claims).remove(&claim.name);
     }
 
     pub fn holds(&self, name: &str) -> bool {
-        locked(&self.claims).contains_key(&format!("{CLAIM}{name}"))
+        let name = format!("{CLAIM}{name}");
+        locked(&self.claims).contains_key(&name) && !locked(&self.late).contains(&name)
     }
 
     fn leaves(&self, user: &str) -> usize {
@@ -132,6 +151,7 @@ pub struct Entered {
     pub roots: Vec<String>,
     pub excluded: Vec<String>,
     pub brought: bool,
+    pub lost: Option<LostWork>,
 }
 
 impl Entered {
@@ -174,20 +194,20 @@ async fn leave(shared: Arc<Shared>, spec: Spec, leaving: Leaving) -> Option<Stri
     if open.users > 0 {
         *slot = Some(open);
     } else {
-        let claim = open.claim.clone();
+        let (claim, row) = (open.claim.clone(), open.row.clone());
         let releasing = Arc::clone(&shared);
-        let _ = tokio::task::spawn_blocking(move || released(&releasing, &claim)).await;
+        let whole = why.is_none();
+        let _ = tokio::task::spawn_blocking(move || {
+            if whole && let Err(error) = releasing.store.close_work_place(&claim, &row) {
+                tracing::warn!(%error, "that a folder was left whole could not be recorded");
+            }
+            released(&releasing, &claim);
+        })
+        .await;
         open.users = 0;
     }
     drop(leaving);
     why
-}
-
-fn released(shared: &Shared, claim: &Claim) {
-    if let Err(error) = shared.store.release_claim(claim) {
-        tracing::warn!(%error, "the claim of a folder could not be released; it lapses by itself");
-    }
-    shared.places.unclaimed(claim);
 }
 
 fn risk(open: &Open) -> u64 {
@@ -202,6 +222,7 @@ async fn saved(shared: &Arc<Shared>, open: Open, spec: &Spec) -> (Open, Option<S
     let most = if stopping { AT_ONCE_STOPPING } else { AT_ONCE };
     let pass = shared.places.saving.pass(risk(&open), most, stopping).await;
     let (saver, spec) = (Arc::clone(shared), spec.clone());
+    let before = open.row.work.unsaved.is_some();
     let fallback = (open.claim.clone(), open.row.clone(), open.path.clone(), open.users, open.brought);
     let done = tokio::task::spawn_blocking(move || {
         let _pass = pass;
@@ -219,6 +240,9 @@ async fn saved(shared: &Arc<Shared>, open: Open, spec: &Spec) -> (Open, Option<S
                 why
             }
         };
+        if open.row.work.unsaved.is_some() != before {
+            told_item(&saver, &open.row.item);
+        }
         (open, why)
     });
     done.await.unwrap_or_else(|error| {
@@ -227,40 +251,36 @@ async fn saved(shared: &Arc<Shared>, open: Open, spec: &Spec) -> (Open, Option<S
     })
 }
 
-async fn claimed(shared: &Arc<Shared>, spec: &Spec, given_up: &CancellationToken) -> Result<Claim, Failure> {
-    let servers = shared.config.servers.clone().ok_or_else(|| retry(spec.name.clone()))?;
-    let until = tokio::time::Instant::now() + spec.wait;
-    loop {
-        let (store, servers, name) = (Arc::clone(&shared.store), servers.clone(), format!("{CLAIM}{}", spec.name));
-        let asked = blocking(move || servers.take(&store, &name)).await?;
-        match asked {
-            Ok(Some(claim)) => {
-                shared.places.claimed(&claim);
-                return Ok(claim);
-            }
-            Ok(None) if tokio::time::Instant::now() >= until => {
-                return Err(retry(crate::texts::work_busy(spec.language, &spec.name)));
-            }
-            Ok(None) => tokio::select! {
-                () = tokio::time::sleep(ASKED_EVERY) => {}
-                () = given_up.cancelled() => return Err(retry(crate::texts::work_busy(spec.language, &spec.name))),
-            },
-            Err(error) => return Err(retry(error.to_string())),
-        }
+fn told_item(shared: &Shared, item: &str) {
+    if !item.is_empty() {
+        shared.emit(crate::OrchestratorEvent::ItemChanged { item: ItemId::from(item), version: 0 });
     }
 }
 
 async fn opened(shared: &Arc<Shared>, spec: &Spec, given_up: &CancellationToken) -> Result<Open, Failure> {
-    let claim = claimed(shared, spec, given_up).await?;
-    let (opener, wanted, held) = (Arc::clone(shared), spec.clone(), claim.clone());
-    blocking(move || {
-        let open = open::open(&opener, &wanted, held);
-        if open.is_err() {
-            released(&opener, &claim);
+    let until = tokio::time::Instant::now() + spec.wait;
+    loop {
+        let claim = claimed(shared, spec, until, given_up).await?;
+        let (opener, wanted, held) = (Arc::clone(shared), spec.clone(), claim.clone());
+        let waits = match guarded(shared, &claim, move || open::open(&opener, &wanted, held)).await? {
+            Ok(open) => {
+                if open.row.work.lost.is_some() {
+                    told_item(shared, &open.row.item);
+                }
+                return Ok(open);
+            }
+            Err(Unopened::Wait(failure)) => failure,
+            Err(Unopened::Said(failure)) => return Err(failure),
+            Err(Unopened::Offered(why, _)) => return Err(Failure::Blocked(why)),
+        };
+        if tokio::time::Instant::now() >= until {
+            return Err(waits);
         }
-        open
-    })
-    .await?
+        tokio::select! {
+            () = tokio::time::sleep(UNSAVED_EVERY) => {}
+            () = given_up.cancelled() => return Err(waits),
+        }
+    }
 }
 
 async fn entering(shared: Arc<Shared>, spec: Spec, given_up: CancellationToken) -> Result<Entered, Failure> {
@@ -270,16 +290,18 @@ async fn entering(shared: Arc<Shared>, spec: Spec, given_up: CancellationToken) 
         None => opened(&shared, &spec, &given_up).await?,
     };
     let resetting = Arc::clone(&shared);
-    let (kept, reset) = blocking(move || {
+    let claim = open.claim.clone();
+    let made = guarded(&shared, &claim, move || {
         let reset = open::reset(&resetting, &mut open);
         open.users += 1;
-        (open, reset)
-    })
-    .await?;
+        Ok::<_, Failure>((open, reset))
+    });
+    let (kept, reset) = made.await??;
+    let lost = kept.row.work.lost.clone();
     let (roots, excluded, brought) = (kept.row.work.roots.clone(), kept.row.work.excluded.clone(), kept.brought);
     *slot = Some(kept);
     drop(slot);
-    let entered = Entered { shared, runtime: Handle::current(), spec, left: false, roots, excluded, brought };
+    let entered = Entered { shared, runtime: Handle::current(), spec, left: false, roots, excluded, brought, lost };
     reset.map(|()| entered)
 }
 
@@ -324,12 +346,16 @@ impl Stay {
         why
     }
 
+    fn lost(&self) -> impl Iterator<Item = (&Entered, &LostWork)> {
+        self.entered.iter().filter_map(|entered| Some((entered, entered.lost.as_ref()?)))
+    }
+
     pub fn told(&self, data: &Path) -> Option<String> {
+        let mut lines = Vec::new();
         let moved: Vec<&Entered> = self.entered.iter().filter(|entered| entered.brought).collect();
-        if moved.is_empty() {
-            return None;
+        if !moved.is_empty() {
+            lines.push(crate::texts::MOVED.to_owned());
         }
-        let mut lines = vec![crate::texts::MOVED.to_owned()];
         for entered in moved {
             lines.push(format!("- {}", entered.spec.path.display()));
             let before = entered.roots.iter().filter(|root| Path::new(root.as_str()) != data);
@@ -338,7 +364,31 @@ impl Stay {
                 lines.push(format!("  - not brought: {}", entered.excluded.join(", ")));
             }
         }
-        Some(lines.join("\n"))
+        if self.lost().next().is_some() {
+            lines.push(crate::texts::LOST.to_owned());
+        }
+        for (entered, lost) in self.lost() {
+            let told = crate::texts::lost_to_agent(lost.since, &lost.why);
+            lines.push(format!("- {}: {told}", entered.spec.path.display()));
+        }
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    pub fn told_person(&self) -> Option<String> {
+        let said = |(entered, lost): (&Entered, &LostWork)| {
+            crate::texts::work_lost(entered.spec.language, lost.since, &lost.why)
+        };
+        let lines: Vec<String> = self.lost().map(said).collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    pub fn heard(&self) {
+        for (entered, lost) in self.lost() {
+            if let Err(error) = entered.shared.store.told_lost(&entered.spec.name, lost) {
+                tracing::warn!(%error, "that what was lost was told could not be recorded; it is told again");
+            }
+            told_item(&entered.shared, &entered.spec.item);
+        }
     }
 }
 
@@ -383,96 +433,25 @@ pub async fn all_saved(shared: &Arc<Shared>, until: tokio::time::Instant) {
         if left < LAST_CALL && !hurried {
             hurried = true;
             for name in shared.places.names() {
-                tokio::spawn(saved_in(Arc::clone(shared), name));
+                tokio::spawn(pace::saved_in(Arc::clone(shared), name));
             }
         }
         tokio::time::sleep(POLL).await;
     }
 }
 
-async fn saved_in(shared: Arc<Shared>, claim: String) {
-    let Some(name) = claim.strip_prefix(CLAIM) else { return };
-    let Ok(mut slot) = shared.places.slot(name).try_lock_owned() else { return };
-    let Some(open) = slot.take() else { return };
-    let spec = standing_spec(&shared, &open);
-    let (open, _) = saved(&shared, open, &spec).await;
-    *slot = Some(open);
-}
-
 pub fn watch(shared: &Arc<Shared>) {
     let Some(servers) = shared.config.servers.clone() else { return };
-    tokio::spawn(renewing(Arc::downgrade(shared), servers));
-    if let Some(every) = shared.config.places.every {
-        let saver = Arc::clone(shared);
-        shared.spawn(async move { saving(saver, every).await });
-    }
+    tokio::spawn(claims::renewing(Arc::downgrade(shared), servers));
+    let every = shared.config.places.every;
+    let saver = Arc::clone(shared);
+    shared.spawn(async move { pace::going(saver, every).await });
     if let Some(every) = shared.config.places.sweep {
         let sweeper = Arc::clone(shared);
         shared.spawn(async move { janitor::sweeping(sweeper, every).await });
     }
     if !shared.config.focused {
         shared.spawn(repository::warm(Arc::clone(shared)));
-    }
-}
-
-async fn renewing(shared: Weak<Shared>, servers: sync::Servers) {
-    loop {
-        tokio::time::sleep(servers.renew).await;
-        let Some(shared) = shared.upgrade() else { return };
-        let claims: Vec<Claim> = locked(&shared.places.claims).values().cloned().collect();
-        if claims.is_empty() {
-            if shared.token.is_cancelled() && shared.places.all_left() {
-                return;
-            }
-            continue;
-        }
-        let held = servers.milliseconds();
-        let renewed = tokio::task::spawn_blocking(move || {
-            for claim in claims {
-                if let Err(error) = claim.renew(shared.store.database(), held) {
-                    tracing::warn!(%error, "the claim of a folder could not be renewed");
-                }
-            }
-        });
-        let _ = renewed.await;
-    }
-}
-
-async fn saving(shared: Arc<Shared>, every: Duration) {
-    loop {
-        tokio::time::sleep(every).await;
-        let started = Instant::now();
-        for claim in shared.places.names() {
-            saved_in(Arc::clone(&shared), claim).await;
-        }
-        unsaved_again(&shared).await;
-        tokio::time::sleep(started.elapsed().saturating_mul(4)).await;
-    }
-}
-
-fn standing_spec(shared: &Shared, open: &Open) -> Spec {
-    Spec {
-        name: open.row.place.clone(),
-        path: open.path.clone(),
-        owner: open.row.owner.clone(),
-        item: open.row.item.clone(),
-        repository: open.row.work.repository.clone(),
-        make: Make::Standing,
-        language: shared.store.language().unwrap_or_default(),
-        wait: Duration::ZERO,
-    }
-}
-
-async fn unsaved_again(shared: &Arc<Shared>) {
-    let waiting: Vec<Spec> = locked(&shared.places.unsaved).values().cloned().collect();
-    for spec in waiting {
-        if shared.places.holds(&spec.name) {
-            continue;
-        }
-        let spec = Spec { make: Make::Standing, wait: Duration::ZERO, ..spec };
-        if let Ok(entered) = enter(shared, spec).await {
-            entered.settle().await;
-        }
     }
 }
 
@@ -534,7 +513,40 @@ pub fn current(shared: &Shared, name: &str) -> bool {
 
 pub use janitor::{let_go, swept};
 
+async fn kept_alone(shared: &Arc<Shared>, kept: &KeptRepository) {
+    let Some(name) = kept.place.clone() else { return };
+    let spec = Spec {
+        path: names::path(&shared.config.data, &name),
+        name,
+        owner: kept.owner.clone(),
+        item: String::new(),
+        repository: Some(KeptRepository { branch: None, ..kept.clone() }),
+        make: Make::Standing,
+        language: shared.store.language().unwrap_or_default(),
+        wait: SOON,
+    };
+    match enter(shared, spec).await {
+        Ok(entered) => drop(entered.settle().await),
+        Err(error) => tracing::warn!(?error, "the repository of a folder could not be kept for the other servers"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    Unsaved,
+    Lost,
+}
+
 impl crate::api::Orchestrator {
+    pub fn work_trouble(&self, item: &ItemId) -> Option<Trouble> {
+        self.shared.config.servers.as_ref()?;
+        let rows = self.shared.store.work_places_of(item.as_str()).ok()?;
+        if rows.iter().any(|row| row.work.lost.is_some()) {
+            return Some(Trouble::Lost);
+        }
+        rows.iter().any(|row| row.work.unsaved.is_some()).then_some(Trouble::Unsaved)
+    }
+
     pub async fn stay(&self, folder: &Path, owner: &str) -> std::result::Result<Option<Stay>, String> {
         let shared = &self.shared;
         if shared.config.servers.is_none() {
@@ -547,12 +559,23 @@ impl crate::api::Orchestrator {
             let told = || crate::texts::work_elsewhere(language, &folder.display().to_string(), why);
             return if folder.is_dir() { Ok(None) } else { Err(told()) };
         };
-        let known = shared.store.work_place(&name).map_err(|error| error.to_string())?;
+        let mut known = shared.store.work_place(&name).map_err(|error| error.to_string())?;
+        if let Some(offer) = known.as_ref().filter(|row| row.item.is_empty()).and_then(|row| row.work.offered.clone()) {
+            shared.store.accept_work(&name, &offer.said).map_err(|error| error.to_string())?;
+            known = shared.store.work_place(&name).map_err(|error| error.to_string())?;
+        }
+        let path = names::path(&shared.config.data, &name);
+        let (looking, at, asking) = (Arc::clone(shared), path.clone(), owner.to_owned());
+        let found = crate::agent::blocking(move || linked::repository_of(&looking, &at, &asking));
+        let found = found.await.map_err(Failure::text)?;
+        if let Some(found) = found.as_ref().filter(|found| found.remote.is_none() && found.place.as_ref() != Some(&name)) {
+            kept_alone(shared, found).await;
+        }
         let item = known.as_ref().map(|row| row.item.clone()).unwrap_or_default();
         let spec = Spec {
-            path: names::path(&shared.config.data, &name),
+            path,
             owner: known.as_ref().filter(|row| row.owner.is_empty()).map_or(owner, |row| row.owner.as_str()).to_owned(),
-            repository: known.and_then(|row| row.work.repository),
+            repository: found.or_else(|| known.and_then(|row| row.work.repository)),
             name,
             item,
             make: Make::Standing,
@@ -606,4 +629,15 @@ impl crate::api::Orchestrator {
             }
         }
     }
+}
+
+#[cfg(test)]
+pub async fn save_now(shared: &Arc<Shared>, place: &str) {
+    pace::saved_in(Arc::clone(shared), format!("{CLAIM}{place}")).await;
+}
+
+#[cfg(test)]
+pub mod testing {
+    pub use super::aside::overtaken;
+    pub use super::keep::forget_object;
 }

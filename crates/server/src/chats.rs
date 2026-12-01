@@ -47,6 +47,7 @@ struct Resumed {
     owner: Option<String>,
     reach: Vec<String>,
     circle: Vec<String>,
+    told: Option<String>,
 }
 
 impl Resumed {
@@ -63,6 +64,7 @@ impl Resumed {
             owner: self.owner.clone(),
             reach: self.reach.clone(),
             circle: self.circle.clone(),
+            append_system: self.told.clone(),
             ..Headless::default()
         });
         session
@@ -101,6 +103,7 @@ pub struct Message<'a> {
     pub circle: Vec<String>,
     pub from: Option<String>,
     pub stay: Option<orchestrator::places::Stay>,
+    pub told: Option<String>,
 }
 
 impl Chats {
@@ -192,6 +195,7 @@ impl Chats {
             owner: message.owner.clone(),
             reach: message.reach.clone(),
             circle: message.circle.clone(),
+            told: message.told.clone(),
         };
         resumed.session().side(message.text).and_then(app::Run::side_answer).map_err(ApiError::failed)
     }
@@ -221,6 +225,7 @@ impl Chats {
             owner: message.owner.clone(),
             reach: message.reach.clone(),
             circle: message.circle.clone(),
+            told: message.told.clone(),
         };
         let mut session = resumed.session();
         if let Some(effort) = message.effort {
@@ -281,6 +286,9 @@ impl Chats {
         }
         if let Some(held) = self.all_held().get_mut(session) {
             held.used = Instant::now();
+        }
+        if let Some(stay) = stay.as_ref().filter(|_| completed) {
+            stay.heard();
         }
         drop(stay);
         self.locked().remove(session);

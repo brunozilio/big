@@ -48,6 +48,7 @@ struct Found {
     deleted: Vec<Vec<u8>>,
     nested: Vec<Vec<u8>>,
     excluded: Excluded,
+    staged: Vec<Vec<u8>>,
 }
 
 #[derive(Debug, Default)]
@@ -223,16 +224,18 @@ impl Looking<'_> {
         part.refs = refs(folder, git, &part, self.limits)?;
         part.stashes = stashes(git, &part)?;
         part.config = config(git, &part);
-        let State { tree, told, quiet, mut tips } = state::kept(git, &shadow, part.kind)?;
+        let own_index = without_secrets(git, &shadow, part.head.is_some(), &found.staged)?;
+        let State { tree, told, quiet, mut tips } = state::kept(git, &shadow, part.kind, own_index.as_deref())?;
         part.state = Some(tree);
-        let index = git.bytes(&["ls-files", "--stage", "-v", "-z"], None)?;
+        let indexed = own_index.as_ref().map_or_else(|| git.clone(), |index| git.clone().with("GIT_INDEX_FILE", index));
+        let index = indexed.bytes(&["ls-files", "--stage", "-v", "-z"], None)?;
         part.staged = digest(&[index.as_slice(), &told].concat());
         tips.extend([part.raw.clone(), part.deleted.clone()]);
         tips.extend(part.state.clone());
         tips.extend(part.head.clone());
         tips.extend(part.refs.iter().map(|(_, oid)| oid.clone()));
         tips.extend(part.stashes.iter().map(|(oid, _)| oid.clone()));
-        let added = staged(git, part.head.is_some())?;
+        let added = staged(&indexed, part.head.is_some())?;
         part.clean = quiet && found.raw.is_empty() && found.deleted.is_empty() && part.stashes.is_empty() && added.is_empty();
         part.pushed = part.branch.is_some()
             && git.maybe(&["rev-list", "--max-count=1", "--branches", "HEAD", "--not", "--remotes"]).is_none();
@@ -277,6 +280,7 @@ impl Looking<'_> {
                 }
                 return;
             }
+            Some(b'1' | b'u') if self.holds_secret(folder, entry, found) => return,
             Some(b'1') => (field(9), entry.split(|byte| *byte == b' ').nth(5), entry.get(3) != Some(&b'.')),
             Some(b'u') => (field(11), entry.split(|byte| *byte == b' ').nth(6), true),
             _ => return,
@@ -289,6 +293,21 @@ impl Looking<'_> {
         } else {
             found.raw.push(path.to_vec());
         }
+    }
+
+    fn holds_secret(&self, folder: &Path, entry: &[u8], found: &mut Found) -> bool {
+        let unmerged = entry.first() == Some(&b'u');
+        let path = entry.splitn(if unmerged { 11 } else { 9 }, |byte| *byte == b' ').last().unwrap_or_default();
+        if inside(path, &found.nested) || !(self.limits.secret)(&folder.join(path_of(path))) {
+            return false;
+        }
+        if unmerged || entry.get(2) != Some(&b'.') {
+            found.staged.push(path.to_vec());
+        } else if entry.get(3) == Some(&b'D') {
+            return false;
+        }
+        found.excluded.secret.push(String::from_utf8_lossy(path).into_owned());
+        true
     }
 
     fn unwatched(&self, folder: &Path, git: &Git, found: &mut Found) -> Result<()> {
@@ -304,10 +323,29 @@ impl Looking<'_> {
         }
         for path in more {
             let there = std::fs::symlink_metadata(folder.join(path_of(&path))).is_ok_and(|found| !found.is_dir());
-            if there { found.raw.push(path) } else { found.deleted.push(path) }
+            if there { self.unless_secret(folder, &path, found) } else { found.deleted.push(path) }
         }
         Ok(())
     }
+}
+
+fn without_secrets(git: &Git, shadow: &Shadow, born: bool, staged: &[Vec<u8>]) -> Result<Option<PathBuf>> {
+    if staged.is_empty() {
+        return Ok(None);
+    }
+    let index = shadow.own_index()?;
+    std::fs::copy(state::own_dir(git.dir())?.join("index"), &index)?;
+    platform::confine::give_like_parent(&index)?;
+    let own = git.clone().with("GIT_INDEX_FILE", &index);
+    own.text(&["update-index", "--no-split-index"])?;
+    let args: &[&str] = if born {
+        &["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD"]
+    } else {
+        &["update-index", "--force-remove", "-z", "--stdin"]
+    };
+    let literal = own.with("GIT_LITERAL_PATHSPECS", "1");
+    literal.fed(args, joined(staged.iter().map(Vec::as_slice)))?;
+    Ok(Some(index))
 }
 
 fn empty(oid: &str) -> bool {

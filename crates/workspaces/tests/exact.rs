@@ -416,6 +416,52 @@ fn the_worktree_of_a_sub_agent_goes_with_the_one_it_was_made_in() {
 }
 
 #[test]
+fn a_tracked_file_that_holds_a_secret_goes_as_it_was_committed_and_is_named() {
+    let world = World::new();
+    world.remote();
+    let repository = world.clone("one");
+    let tree = world.tree(&repository, "one", "w");
+    for name in ["edited", "staged", "both", "merged"] {
+        write(&tree, &format!("{name}/{SECRET}"), "KEY=committed\n");
+    }
+    git(&tree, &["add", "-Af"]);
+    git(&tree, &["commit", "-qm", "with secrets"]);
+    write(&tree, &format!("edited/{SECRET}"), "KEY=edited\n");
+    write(&tree, &format!("staged/{SECRET}"), "KEY=staged\n");
+    write(&tree, &format!("both/{SECRET}"), "KEY=both staged\n");
+    write(&tree, &format!("new/{SECRET}"), "KEY=new\n");
+    git(&tree, &["add", "-f", "staged", "both", "new"]);
+    write(&tree, &format!("both/{SECRET}"), "KEY=both edited\n");
+    write(&tree, "a.txt", "staged too\n");
+    git(&tree, &["add", "a.txt"]);
+    let before = status(&tree);
+    let kept = world.kept(&tree);
+    assert_eq!(status(&tree), before, "the folder itself is left alone");
+    let named = kept.manifest.excluded().secret;
+    for name in ["edited", "staged", "both", "new"] {
+        assert!(named.contains(&format!("{name}/{SECRET}")), "{named:?}");
+    }
+    let secrets = ["KEY=edited", "KEY=staged", "KEY=both staged", "KEY=both edited", "KEY=new"];
+    let oids: Vec<String> = secrets
+        .iter()
+        .map(|text| {
+            write(&world.at("other"), "x", format!("{text}\n"));
+            git(world.dir.path(), &["hash-object", &world.at("other").join("x").to_string_lossy()])
+        })
+        .collect();
+    let elsewhere = world.clone("two");
+    let there = world.at("two").join("worktrees/w");
+    world.put(&kept, &there, Some(&elsewhere)).expect("put");
+    for name in ["edited", "staged", "both", "merged"] {
+        assert_eq!(std::fs::read_to_string(there.join(name).join(SECRET)).expect("read"), "KEY=committed\n");
+    }
+    assert!(!there.join("new").join(SECRET).exists());
+    assert_eq!(status(&there), "M  a.txt");
+    let held = git(&there, &["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"]);
+    assert!(oids.iter().all(|oid| !held.contains(oid.as_str())), "{held}");
+}
+
+#[test]
 fn what_is_over_the_limit_is_refused_with_the_numbers() {
     let world = World::new();
     let folder = world.at("one/scratch/i1");
@@ -508,7 +554,7 @@ fn a_repository_without_a_remote_catches_up_with_another_server_and_never_loses_
     git(&here, &["commit", "-qm", "second"]);
     git(&here, &["branch", "extra"]);
     let kept = world.kept(&here);
-    catch_up(kept.file.path(), &there, &world.at("room")).expect("caught up");
+    catch_up(kept.file.path(), &there, &world.at("room"), false).expect("caught up");
     assert_eq!(git(&there, &["log", "--format=%s"]), "second\nfirst");
     assert!(there.join("b.txt").exists() && tree.exists());
     assert_eq!(git(&there, &["rev-parse", "extra"]), git(&here, &["rev-parse", "extra"]));
@@ -518,8 +564,8 @@ fn a_repository_without_a_remote_catches_up_with_another_server_and_never_loses_
         git(dir, &["commit", "-qm", name]);
     }
     let kept = world.kept(&here);
-    assert!(catch_up(kept.file.path(), &there, &world.at("room")).is_err(), "two ways");
+    assert!(catch_up(kept.file.path(), &there, &world.at("room"), false).is_err(), "two ways");
     assert_eq!(git(&there, &["log", "-1", "--format=%s"]), "d.txt");
     write(&here, "a.txt", "dirty");
-    assert!(catch_up(world.kept(&here).file.path(), &there, &world.at("room")).is_err(), "not committed");
+    assert!(catch_up(world.kept(&here).file.path(), &there, &world.at("room"), false).is_err(), "not committed");
 }

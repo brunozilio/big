@@ -54,5 +54,5 @@ pub fn ran(id: &str, output: Value) -> StepRun {
 }
 
 pub fn known<'a>(connections: &'a [ConnectionRecord], output: Option<&'a Output>) -> Known<'a> {
-    Known { connections, stale: &[], descriptors: &[], described: &Value::Null, output, language: Language::default() }
+    Known { connections, stale: &[], descriptors: &[], described: &Value::Null, output, language: Language::default(), trouble: None }
 }

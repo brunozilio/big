@@ -242,6 +242,7 @@ fn obtained(shared: &Arc<Shared>, asked: &mut Asked) -> Result<Ready, Failure> {
         place: Some(asked.name.clone()),
         remote,
         name: asked.checkout.name.clone(),
+        branch: None,
     };
     Ok(Ready { folder: asked.folder.clone(), kept })
 }
@@ -280,7 +281,7 @@ fn obtainable(shared: &Shared, input: &Value, checkout: &Checkout) -> bool {
     remote_of(shared, checkout).is_some() || saved.is_some_and(|row| row.work.object.is_some())
 }
 
-pub fn again(shared: &Shared, kept: &KeptRepository) -> Result<PathBuf, Failure> {
+pub fn again(shared: &Arc<Shared>, kept: &KeptRepository) -> Result<PathBuf, Failure> {
     let data = &shared.config.data;
     let name = kept.place.clone().unwrap_or_else(|| names::workspace(&kept.owner, &kept.id));
     let folder = names::path(data, &name);
@@ -290,6 +291,11 @@ pub fn again(shared: &Shared, kept: &KeptRepository) -> Result<PathBuf, Failure>
     let input = Value::Null;
     let checkout = Checkout { id: kept.id.clone(), name: kept.name.clone(), ..Checkout::scratch(&folder) };
     let Some(remote) = kept.remote.as_deref() else {
+        let saved = shared.store.work_place(&name).map_err(|error| retry(error.to_string()))?;
+        if saved.is_some_and(|row| row.work.object.is_some()) {
+            super::bring_now(shared, &name, &kept.owner)?;
+            return Ok(folder);
+        }
         let why = crate::texts::no_remote(crate::agent::language_of(shared, &input));
         return Err(retry(unobtained(shared, &input, &kept.name, why)));
     };

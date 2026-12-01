@@ -347,8 +347,9 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let language = shared.backend.store.language_for(mine).ok();
     let folder = row.folder;
     let stay = staying(shared, &folder, mine)?;
+    let told = stay.as_ref().and_then(|stay| stay.told(&shared.backend.data));
     let message = Message {
-        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay,
+        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay, told,
     };
     shared.chats.send(&shared.backend.client, message, notify)
 }
@@ -396,6 +397,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         circle: Vec::new(),
         from: None,
         stay: None,
+        told: None,
     };
     let answer = crate::chats::Chats::side(&shared.backend.client, &message)?;
     Ok(json!({ "answer": answer }))

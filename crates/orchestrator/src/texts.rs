@@ -37,6 +37,59 @@ pub fn interrupted(language: Language, what: &str) -> String {
 
 pub const MOVED: &str = "This work was brought to another server. Use the folders below; paths of the former server that appear earlier in the conversation are the same files under the new folder, and what was not brought has to be made again.";
 
+pub const LOST: &str = "The work in these folders goes on from its last save: the server that had it stopped, and what came after may be missing. Look at what is there before going on, do again what is missing, and tell the person plainly what was lost.";
+
+pub fn moment(at: i64) -> String {
+    jiff::Timestamp::from_millisecond(at).map(|at| at.strftime("%Y-%m-%d %H:%M:%S UTC").to_string()).unwrap_or_default()
+}
+
+pub fn lost_to_agent(since: Option<i64>, why: &str) -> String {
+    match since {
+        Some(at) => format!("last save: {}; not saved since: {why}", moment(at)),
+        None => format!("it was never saved, so it starts over: {why}"),
+    }
+}
+
+pub fn work_lost(language: Language, since: Option<i64>, why: &str) -> String {
+    match since.map(moment) {
+        Some(at) => language.pick(
+            format!("The work goes on from the save of {at}; what came after may be lost: {why}"),
+            format!("El trabajo sigue desde lo guardado el {at}; lo posterior puede haberse perdido: {why}"),
+            format!("O trabalho segue do que foi salvo em {at}; o que veio depois pode ter se perdido: {why}"),
+        ),
+        None => language.pick(
+            format!("The work was never saved and starts over: {why}"),
+            format!("El trabajo nunca se guardó y empieza de nuevo: {why}"),
+            format!("O trabalho nunca foi salvo e recomeça: {why}"),
+        ),
+    }
+}
+
+pub fn server_gone(language: Language) -> &'static str {
+    language.pick(
+        "the server that had it stopped before saving",
+        "el servidor que lo tenía se detuvo antes de guardar",
+        "o servidor que estava com ele parou antes de salvar",
+    )
+}
+
+pub fn way_last(language: Language, since: Option<i64>) -> String {
+    let at = since.map(moment).unwrap_or_default();
+    language.pick(
+        format!("try again to go on from the save of {at}, without what came after"),
+        format!("inténtalo otra vez para seguir desde lo guardado el {at}, sin lo posterior"),
+        format!("tente de novo para seguir do que foi salvo em {at}, sem o que veio depois"),
+    )
+}
+
+pub fn way_fresh(language: Language) -> &'static str {
+    language.pick(
+        "try again to start over without it",
+        "inténtalo otra vez para empezar de nuevo sin él",
+        "tente de novo para recomeçar sem ele",
+    )
+}
+
 pub fn repository_missing(language: Language, name: &str, why: &str) -> String {
     language.pick(
         format!("the repository {name} could not be brought to this server: {why}; run it again when it can"),

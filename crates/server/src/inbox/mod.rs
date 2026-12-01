@@ -93,6 +93,7 @@ impl<'a> Inbox<'a> {
             described,
             output: None,
             language: Language::default(),
+            trouble: None,
         };
         let meta = item_view::meta(&known, found);
         json!(meta["label"].as_str().unwrap_or(step))

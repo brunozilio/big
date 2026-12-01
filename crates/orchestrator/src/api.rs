@@ -328,6 +328,7 @@ impl Orchestrator {
             let first = item.steps.first().map(|run| run.id.clone()).ok_or_else(|| Error::Ended(id.to_string()))?;
             return self.rewind(id, &first).await;
         }
+        self.went_on(&item)?;
         self.shared.append_if(id, |state| {
             state.impediment.is_some().then(|| vec![WorkflowEvent::ImpedimentSet { on: false, reason: None }])
         })?;
@@ -337,7 +338,16 @@ impl Orchestrator {
         Ok(())
     }
 
+    fn went_on(&self, item: &WorkItem) -> Result<()> {
+        let Some(said) = item.impediment.as_ref().and_then(|found| found.reason.as_deref()) else { return Ok(()) };
+        for row in self.shared.store.offered_work(said)? {
+            self.shared.store.accept_work(&row.place, said)?;
+        }
+        Ok(())
+    }
+
     pub async fn rewind(&self, id: &ItemId, step: &str) -> Result<()> {
+        self.went_on(&self.shared.item(id)?)?;
         rewind::rewind(&self.shared, id, step).await
     }
 

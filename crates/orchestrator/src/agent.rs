@@ -404,6 +404,9 @@ impl AgentEffect<'_> {
     pub async fn run(self) -> Result<Value, Failure> {
         let mut stay = Stay::default();
         let done = self.worked(&mut stay).await;
+        if done.is_ok() {
+            stay.heard();
+        }
         if let Some(why) = stay.settle(self.shared).await {
             self.note(json!({ "unsaved": why }));
         }
@@ -473,6 +476,12 @@ impl AgentEffect<'_> {
         }
         crate::space::brief::brief(&self.shared.store, &state.input, &mut request);
         self.mailed(&state, &mut request).await?;
+        if let Some(text) = stay.told_person() {
+            self.note(json!({ "lost": text }));
+            if let Some(shown) = request.prompt.shown.as_mut() {
+                shown.text = format!("{}\n\n{text}", shown.text);
+            }
+        }
         if let Some(text) = stay.told(&self.shared.config.data) {
             crate::space::brief::append(&mut request, text);
         }

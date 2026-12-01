@@ -56,7 +56,7 @@ fn plain_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
-pub(crate) fn kept(git: &Git, shadow: &Shadow, kind: Kind) -> Result<State> {
+pub(crate) fn kept(git: &Git, shadow: &Shadow, kind: Kind, own: Option<&Path>) -> Result<State> {
     let dir = PathBuf::from(git.text(&["rev-parse", "--absolute-git-dir"])?);
     let mut names: Vec<String> =
         FILES.iter().filter(|name| plain_file(&dir.join(name))).map(|name| (*name).to_owned()).collect();
@@ -69,6 +69,11 @@ pub(crate) fn kept(git: &Git, shadow: &Shadow, kind: Kind) -> Result<State> {
     names.sort();
     let quiet = names.iter().all(|name| LASTING.contains(&name.as_str()));
     let told = shadow.tree(&dir, "state", names.iter().map(String::as_bytes))?;
+    if let Some(place) = own.and_then(Path::parent) {
+        let tree = shadow.tree(place, "state", [INDEX.as_bytes()])?;
+        let tips = mentioned(git, shadow, &told)?;
+        return Ok(State { tree, told: told.into_bytes(), quiet, tips });
+    }
     let mut index: Vec<String> = std::fs::read_dir(&dir)?
         .flatten()
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))

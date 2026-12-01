@@ -8,7 +8,7 @@ use store::fence::Claim;
 use store::{KeptWork, WorkPlace};
 use workspaces::{Limits, Problem, Seen};
 
-use super::names::{self, Note, SPACE, SUPERSEDED};
+use super::names::{self, Note, SPACE};
 use super::spec::Open;
 use crate::shared::Shared;
 
@@ -25,7 +25,7 @@ pub enum Unkept {
 }
 
 impl Unkept {
-    fn of(problem: &Problem) -> Unkept {
+    pub fn of(problem: &Problem) -> Unkept {
         if problem.lasting() { Unkept::Lasting(problem.to_string()) } else { Unkept::Now(problem.to_string()) }
     }
 }
@@ -46,17 +46,17 @@ pub fn looked(shared: &Shared, folder: &Path) -> workspaces::Result<Seen> {
     workspaces::seen(folder, &names::room(&shared.config.data), &limits)
 }
 
-fn key(place: &str, name: &str) -> objects::Result<Key> {
+pub fn key(place: &str, name: &str) -> objects::Result<Key> {
     Key::of(SPACE, &[&names::digest(place), name])
 }
 
-struct Sent {
-    key: Key,
+pub struct Sent {
+    pub key: Key,
     sha256: String,
     size: u64,
 }
 
-fn sent(shared: &Shared, seen: Seen, key: Key) -> Result<Sent, Unkept> {
+pub fn sent(shared: &Shared, seen: Seen, key: Key) -> Result<Sent, Unkept> {
     let room = names::room(&shared.config.data);
     let kept = workspaces::save(seen, &room, shared.config.places.bytes).map_err(|problem| Unkept::of(&problem))?;
     let objects = &shared.config.objects;
@@ -149,17 +149,18 @@ pub fn keep(shared: &Shared, open: &mut Open) -> Result<bool, Unkept> {
     if saved && (open.row.work.fingerprint == fingerprint || as_brought) {
         return noted(shared, open, &fingerprint);
     }
-    let mut work = KeptWork { fingerprint: fingerprint.clone(), excluded: shown(&seen), ..KeptWork::default() };
-    if seen.pristine() {
-        work.pristine = true;
-    } else {
-        let name = format!("{}-{}", open.row.number + 1, uuid::Uuid::new_v4().simple());
-        let key = key(&open.row.place, &name).map_err(|error| Unkept::Now(error.to_string()))?;
-        let sent = sent(shared, seen, key)?;
-        work.object = Some(sent.key.as_str().to_owned());
-        work.sha256 = sent.sha256;
-        work.size = sent.size;
-    }
+    let mut work = KeptWork {
+        fingerprint: fingerprint.clone(),
+        excluded: shown(&seen),
+        pristine: seen.pristine(),
+        ..KeptWork::default()
+    };
+    let name = format!("{}-{}", open.row.number + 1, uuid::Uuid::new_v4().simple());
+    let key = key(&open.row.place, &name).map_err(|error| Unkept::Now(error.to_string()))?;
+    let sent = sent(shared, seen, key)?;
+    work.object = Some(sent.key.as_str().to_owned());
+    work.sha256 = sent.sha256;
+    work.size = sent.size;
     let before = open.row.work.object.clone();
     match committed(shared, open, &work) {
         Ok(Some(row)) => {
@@ -172,10 +173,7 @@ pub fn keep(shared: &Shared, open: &mut Open) -> Result<bool, Unkept> {
             forget_object(shared, work.object.as_deref());
             Err(Unkept::Overtaken)
         }
-        Err(error) => {
-            forget_object(shared, work.object.as_deref());
-            Err(error)
-        }
+        Err(error) => Err(error),
     }
 }
 
@@ -186,6 +184,7 @@ fn noted(shared: &Shared, open: &Open, fingerprint: &str) -> Result<bool, Unkept
         fingerprint: fingerprint.to_owned(),
         bringing: false,
         brought: open.brought,
+        aside: false,
     };
     names::keep_note(&shared.config.data, &note).map_err(|error| Unkept::Now(error.to_string()))?;
     Ok(false)
@@ -196,7 +195,8 @@ pub fn told(shared: &Shared, open: &mut Open, unkept: &Unkept) -> Option<String>
         Unkept::Lasting(why) => (why.clone(), true),
         Unkept::Now(why) => (why.clone(), false),
         Unkept::Overtaken => {
-            tracing::warn!(place = open.row.place, "another server went on with this folder; what this one had stays here");
+            tracing::warn!(place = open.row.place, "another server went on with this folder");
+            super::aside::overtaken(shared, &open.row.place, &open.path);
             return None;
         }
     };
@@ -209,13 +209,4 @@ pub fn told(shared: &Shared, open: &mut Open, unkept: &Unkept) -> Option<String>
         open.row = row;
     }
     Some(why)
-}
-
-pub fn set_aside(shared: &Shared, place: &str, folder: &Path) -> Result<(), Unkept> {
-    let seen = looked(shared, folder).map_err(|problem| Unkept::of(&problem))?;
-    let name = format!("{SUPERSEDED}-{}", uuid::Uuid::new_v4().simple());
-    let key = key(place, &name).map_err(|error| Unkept::Now(error.to_string()))?;
-    let sent = sent(shared, seen, key)?;
-    tracing::warn!(place, object = %sent.key, "what another server overtook was set aside in the storage");
-    Ok(())
 }

@@ -95,7 +95,7 @@ fn bases(shared: &Shared, agent: &Value) -> Vec<(PathBuf, String)> {
 fn ask_resets(shared: &Shared, agent: &Value) -> Result<()> {
     for (place, base) in bases(shared, agent) {
         if let Some(name) = names::tail(&place) {
-            shared.store.ask_reset(&name, Some(&base))?;
+            shared.store.ask_reset(&name, &base)?;
         }
     }
     Ok(())

@@ -69,6 +69,10 @@ pub fn save(seen: Seen, room: &Path, most: u64) -> Result<Kept> {
     Ok(Kept { manifest, file, size })
 }
 
+pub fn manifest(path: &Path) -> Result<Manifest> {
+    read(path).map(|(manifest, _)| manifest)
+}
+
 pub(crate) fn read(path: &Path) -> Result<(Manifest, File)> {
     let mut file = File::open(path)?;
     let mut size = [0_u8; 8];

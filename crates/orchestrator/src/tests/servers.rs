@@ -142,6 +142,10 @@ impl Doomed {
         self.server.kernel
     }
 
+    pub fn stay(&self, folder: &Path) -> Result<Option<crate::places::Stay>, String> {
+        self.runtime.block_on(self.server.kernel.stay(folder, "ana"))
+    }
+
     pub fn create(&self, workflow: &str, input: Value) -> ItemId {
         let _inside = self.runtime.enter();
         self.server.kernel.create_item(workflow, input).expect("item")

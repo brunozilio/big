@@ -14,6 +14,28 @@ pub struct KeptRepository {
     pub place: Option<String>,
     pub remote: Option<String>,
     pub name: String,
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    Last,
+    Fresh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    pub said: String,
+    pub way: Way,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LostWork {
+    pub since: Option<i64>,
+    pub at: i64,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +52,11 @@ pub struct KeptWork {
     pub lasting: bool,
     pub reset: Option<String>,
     pub roots: Vec<String>,
+    pub open: bool,
+    pub saved_at: Option<i64>,
+    pub lost: Option<LostWork>,
+    pub offered: Option<Offer>,
+    pub accepted: Option<Way>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,6 +79,7 @@ pub struct Opening<'a> {
     pub disk: &'a str,
     pub root: &'a str,
     pub repository: Option<&'a KeptRepository>,
+    pub lost: Option<&'a LostWork>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -122,7 +150,17 @@ impl Store {
     pub fn open_work_place(&self, claim: &Claim, opening: &Opening<'_>) -> Result<WorkPlace> {
         self.write(|conn| {
             standing(conn, claim)?;
-            let mut work = found(conn, opening.place)?.map(|known| known.work).unwrap_or_default();
+            let known = found(conn, opening.place)?;
+            let moved = known.as_ref().is_some_and(|known| known.disk != opening.disk) || opening.lost.is_some();
+            let mut work = known.map(|known| known.work).unwrap_or_default();
+            if moved {
+                (work.unsaved, work.lasting) = (None, false);
+            }
+            if let Some(lost) = opening.lost {
+                let since = work.lost.as_ref().map_or(lost.since, |earlier| earlier.since);
+                work.lost = Some(LostWork { since, ..lost.clone() });
+            }
+            (work.open, work.offered, work.accepted) = (true, None, None);
             if let Some(repository) = opening.repository {
                 work.repository = Some(repository.clone());
             }
@@ -154,6 +192,9 @@ impl Store {
                 reset: known.work.reset,
                 roots: known.work.roots,
                 repository: known.work.repository,
+                lost: known.work.lost,
+                open: known.work.open,
+                saved_at: Some(now()),
                 ..work.clone()
             };
             conn.execute(
@@ -174,8 +215,66 @@ impl Store {
         })
     }
 
-    pub fn ask_reset(&self, place: &str, commit: Option<&str>) -> Result<()> {
-        self.write(|conn| changed(conn, place, |work| work.reset = commit.map(str::to_owned)))
+    pub fn close_work_place(&self, claim: &Claim, opened: &WorkPlace) -> Result<()> {
+        self.write(|conn| {
+            standing(conn, claim)?;
+            if found(conn, &opened.place)?.is_some_and(|known| known.epoch == opened.epoch && known.work.open) {
+                changed(conn, &opened.place, |work| work.open = false)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn offer_work(&self, claim: &Claim, place: &str, offer: &Offer) -> Result<()> {
+        self.write(|conn| {
+            standing(conn, claim)?;
+            changed(conn, place, |work| work.offered = Some(offer.clone()))
+        })
+    }
+
+    pub fn accept_work(&self, place: &str, said: &str) -> Result<()> {
+        self.write(|conn| {
+            changed(conn, place, |work| {
+                if let Some(offer) = work.offered.take_if(|offer| offer.said == said) {
+                    work.accepted = Some(offer.way);
+                }
+            })
+        })
+    }
+
+    pub fn offered_work(&self, said: &str) -> Result<Vec<WorkPlace>> {
+        let offers = |row: &WorkPlace| row.work.offered.as_ref().is_some_and(|offer| offer.said == said);
+        Ok(self.work_places()?.into_iter().filter(offers).collect())
+    }
+
+    pub fn told_lost(&self, place: &str, lost: &LostWork) -> Result<()> {
+        self.write(|conn| {
+            changed(conn, place, |work| {
+                work.lost.take_if(|known| known == lost);
+            })
+        })
+    }
+
+    pub fn keep_place_repository(&self, place: &str, repository: &KeptRepository) -> Result<()> {
+        self.write(|conn| {
+            changed(conn, place, |work| {
+                if work.repository.is_none() {
+                    work.repository = Some(repository.clone());
+                }
+            })
+        })
+    }
+
+    pub fn ask_reset(&self, place: &str, commit: &str) -> Result<()> {
+        self.write(|conn| changed(conn, place, |work| work.reset = Some(commit.to_owned())))
+    }
+
+    pub fn reset_done(&self, place: &str, commit: &str) -> Result<()> {
+        self.write(|conn| {
+            changed(conn, place, |work| {
+                work.reset.take_if(|asked| asked == commit);
+            })
+        })
     }
 
     pub fn forget_work_place(&self, known: &WorkPlace) -> Result<bool> {
@@ -230,7 +329,7 @@ mod tests {
     use super::*;
 
     fn opening(place: &'static str) -> Opening<'static> {
-        Opening { place, owner: "ana", item: "i1", disk: "d1", root: "/one", repository: None }
+        Opening { place, owner: "ana", item: "i1", disk: "d1", root: "/one", repository: None, lost: None }
     }
 
     #[test]
@@ -261,17 +360,52 @@ mod tests {
         let store = Store::in_memory(0).expect("store");
         let claim = store.take_claim("place/p", "one", 60_000).expect("claim").expect("taken");
         let opened = store.open_work_place(&claim, &opening("p")).expect("opened");
-        store.ask_reset("p", Some("c1")).expect("asked");
+        store.ask_reset("p", "c1").expect("asked");
         store.work_unsaved(&claim, "p", Some("too big"), true).expect("told");
         let known = store.work_place("p").expect("read").expect("known");
         assert_eq!((known.work.unsaved.as_deref(), known.work.lasting), (Some("too big"), true));
         let kept = store.keep_work(&claim, &opened, &KeptWork::default()).expect("kept").expect("stands");
         assert_eq!((kept.work.reset.as_deref(), kept.work.unsaved), (Some("c1"), None));
-        store.ask_reset("p", None).expect("done");
+        store.ask_reset("p", "c2").expect("asked again");
+        store.reset_done("p", "c1").expect("the first one is done");
+        assert_eq!(store.work_place("p").expect("read").expect("known").work.reset.as_deref(), Some("c2"));
+        store.reset_done("p", "c2").expect("done");
         assert_eq!(store.work_place("p").expect("read").expect("known").work.reset, None);
         assert!(!store.forget_work_place(&opened).expect("older"));
         let known = store.work_place("p").expect("read").expect("known");
         assert!(store.forget_work_place(&known).expect("forgotten"));
+    }
+
+    #[test]
+    fn what_was_lost_is_kept_until_it_is_told_and_a_way_on_is_taken_only_by_who_read_it() {
+        let store = Store::in_memory(0).expect("store");
+        let claim = store.take_claim("place/p", "one", 60_000).expect("claim").expect("taken");
+        let before = store.open_work_place(&claim, &opening("p")).expect("opened");
+        assert!(before.work.open);
+        store.work_unsaved(&claim, "p", Some("down"), false).expect("told");
+        store.close_work_place(&claim, &before).expect("closed");
+        let said = Offer { said: "go on?".into(), way: Way::Fresh };
+        store.offer_work(&claim, "p", &said).expect("offered");
+        assert_eq!(store.offered_work("go on?").expect("rows").len(), 1);
+        store.accept_work("p", "another question").expect("not this one");
+        assert_eq!(store.work_place("p").expect("read").expect("known").work.accepted, None);
+        store.accept_work("p", "go on?").expect("accepted");
+        let known = store.work_place("p").expect("read").expect("known");
+        assert_eq!((known.work.accepted, known.work.offered, known.work.open), (Some(Way::Fresh), None, false));
+        let first = LostWork { since: Some(5), at: 9, why: "down".into() };
+        let there = Opening { disk: "d2", lost: Some(&first), ..opening("p") };
+        let opened = store.open_work_place(&claim, &there).expect("opened");
+        assert_eq!((opened.work.unsaved, opened.work.accepted), (None, None));
+        let second = LostWork { since: Some(7), at: 12, why: "gone".into() };
+        let opened = store.open_work_place(&claim, &Opening { lost: Some(&second), ..there }).expect("again");
+        let lost = opened.work.lost.clone().expect("lost");
+        assert_eq!((lost.since, lost.why.as_str()), (Some(5), "gone"), "from the oldest save that counts");
+        let kept = store.keep_work(&claim, &opened, &KeptWork::default()).expect("kept").expect("stands");
+        assert!(kept.work.saved_at.is_some() && kept.work.open && kept.work.lost.as_ref() == Some(&lost));
+        store.told_lost("p", &first).expect("another");
+        assert!(store.work_place("p").expect("read").expect("known").work.lost.is_some());
+        store.told_lost("p", &lost).expect("told");
+        assert_eq!(store.work_place("p").expect("read").expect("known").work.lost, None);
     }
 
     #[test]

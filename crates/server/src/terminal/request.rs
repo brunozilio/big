@@ -97,8 +97,10 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
     let owner = person.owner();
     made.session.output_style = shared.backend.store.output_style_for(owner);
     made.session.language = shared.backend.store.language_for(owner).ok();
+    made.session.append_system = line.moved(&shared.backend.data);
     if let Some(lent) = &line.lent {
-        made.session.append_system = Some(lent.told());
+        let moved = made.session.append_system.take().map(|moved| format!("\n\n{moved}")).unwrap_or_default();
+        made.session.append_system = Some(format!("{}{moved}", lent.told()));
         made.host.credentials.computer = super::computer::of(line);
     }
     made.policy.permission = sent.policy.permission;

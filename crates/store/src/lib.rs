@@ -76,7 +76,7 @@ pub use roles::HeldRole;
 pub use server_rows::ServerRow;
 pub use spend::Spent;
 pub use sync::KeptEvent;
-pub use work_places::{KeptRepository, KeptWork, Opening, RepositorySource, WorkPlace};
+pub use work_places::{KeptRepository, KeptWork, LostWork, Offer, Opening, RepositorySource, Way, WorkPlace};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

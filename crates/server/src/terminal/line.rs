@@ -131,8 +131,16 @@ impl Line {
         Ok(())
     }
 
+    pub fn moved(&self, data: &std::path::Path) -> Option<String> {
+        let stays = self.stays.lock().unwrap_or_else(PoisonError::into_inner);
+        let told: Vec<String> = stays.iter().filter_map(|(_, stay)| stay.told(data)).collect();
+        (!told.is_empty()).then(|| told.join("\n\n"))
+    }
+
     fn leave(&self) {
-        self.stays.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let stays = std::mem::take(&mut *self.stays.lock().unwrap_or_else(PoisonError::into_inner));
+        stays.iter().for_each(|(_, stay)| stay.heard());
+        drop(stays);
     }
 
     pub fn send(&self, command: Envelope<ClientCommand>) -> bool {

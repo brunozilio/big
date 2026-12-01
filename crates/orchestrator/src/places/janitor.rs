@@ -8,7 +8,7 @@ use objects::Key;
 use store::WorkPlace;
 
 use super::names::{self, SPACE};
-use super::{keep, locked, open};
+use super::{claims, keep, locked, open};
 use crate::git;
 use crate::shared::Shared;
 
@@ -37,7 +37,7 @@ pub async fn swept(shared: &Arc<Shared>) {
     sync::alone(&shared.store, shared.config.servers.as_ref(), CLAIM, work).await;
 }
 
-fn age(path: &Path) -> Option<Duration> {
+pub fn age(path: &Path) -> Option<Duration> {
     let modified = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
     SystemTime::now().duration_since(modified).ok()
 }
@@ -58,20 +58,28 @@ fn size(folder: &Path) -> u64 {
     total
 }
 
-fn folders(root: &Path) -> Vec<PathBuf> {
+pub fn folders(root: &Path) -> Vec<PathBuf> {
     let listed = std::fs::read_dir(root).into_iter().flatten().flatten();
     listed.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path()).collect()
 }
 
 fn saved(shared: &Shared, row: &WorkPlace, folder: &Path) -> bool {
     let Some(note) = names::note(&shared.config.data, &row.place) else { return false };
-    let kept = note.number > 0 && note.number <= row.number && !note.bringing && row.work.unsaved.is_none();
-    kept && keep::looked(shared, folder).is_ok_and(|seen| seen.manifest.fingerprint == note.fingerprint)
+    let kept = note.number > 0 && note.number <= row.number && row.work.unsaved.is_none();
+    (kept || note.aside) && !note.bringing && keep::looked(shared, folder).is_ok_and(|seen| seen.manifest.fingerprint == note.fingerprint)
 }
 
 fn ended(shared: &Shared, row: &WorkPlace) -> bool {
-    let item = ItemId::from(row.item.as_str());
-    row.item.is_empty() || shared.store.item(&item).ok().flatten().is_none_or(|item| item.is_ended())
+    if row.item.is_empty() {
+        return true;
+    }
+    match shared.store.item(&ItemId::from(row.item.as_str())) {
+        Ok(found) => found.is_none_or(|item| item.is_ended()),
+        Err(error) => {
+            tracing::warn!(%error, item = row.item, "an item could not be read; its folders stay");
+            false
+        }
+    }
 }
 
 struct Local {
@@ -107,6 +115,11 @@ fn drop_local(shared: &Shared, local: &Local) -> bool {
     let slot = shared.places.slot(&local.row.place);
     let Ok(held) = slot.try_lock() else { return false };
     if held.is_some() || in_use(shared, local) || !saved(shared, &local.row, &local.folder) {
+        return false;
+    }
+    let Some(_apart) = claims::apart(shared, &local.row.place) else { return false };
+    let now = shared.store.work_place(&local.row.place).ok().flatten();
+    if now.is_none_or(|row| row.epoch != local.row.epoch || row.number != local.row.number) {
         return false;
     }
     match open::removed(&local.folder) {
@@ -151,6 +164,7 @@ fn drop_clone(shared: &Shared, folder: &Path) -> bool {
     if held.is_some() || shared.places.holds(&name) || !alone {
         return false;
     }
+    let Some(_apart) = claims::apart(shared, &name) else { return false };
     let nothing_of_its_own = keep::looked(shared, folder).is_ok_and(|seen| seen.pristine())
         && git::run(folder, &["rev-list", "--max-count=1", "--branches", "--not", "--remotes"]).is_some_and(|tip| tip.is_empty());
     nothing_of_its_own && taken_away(folder)
@@ -178,6 +192,7 @@ fn used(data: &Path) -> u64 {
 fn tidy(shared: &Shared) {
     let data = &shared.config.data;
     leftovers(data);
+    super::aside::forget_parked(data, shared.config.places.keep);
     let settings = &shared.config.places;
     for local in local(shared) {
         if local.idle > settings.idle || (ended(shared, &local.row) && local.idle > LEFTOVER.min(settings.idle)) {
@@ -250,6 +265,9 @@ fn over(shared: &Shared, row: &WorkPlace) -> bool {
 }
 
 fn forget(shared: &Shared) {
+    if let Err(error) = shared.store.forget_claims(super::presence::DISK, LEFTOVER) {
+        tracing::warn!(%error, "the disks of servers that are gone could not be forgotten");
+    }
     let Ok(rows) = shared.store.work_places() else { return };
     let mut kept = BTreeSet::new();
     for row in rows {

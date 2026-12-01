@@ -141,6 +141,7 @@ pub struct Note {
     pub fingerprint: String,
     pub bringing: bool,
     pub brought: bool,
+    pub aside: bool,
 }
 
 fn note_file(data: &Path, name: &str) -> PathBuf {

@@ -34,6 +34,12 @@ impl Shadow {
         self.dir.join("objects")
     }
 
+    pub fn own_index(&self) -> Result<PathBuf> {
+        let dir = self.dir.join("own");
+        dir_like(&dir, &self.dir)?;
+        Ok(dir.join("index"))
+    }
+
     pub fn git(&self) -> Git {
         Git::of_shadow(&self.dir)
     }

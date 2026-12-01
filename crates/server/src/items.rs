@@ -71,6 +71,7 @@ impl Context {
             described: &described,
             output: output.as_ref(),
             language: shared.language(),
+            trouble: shared.backend.orchestrator.work_trouble(&summary.id),
         };
         let mut value = with_archive(item_view::item(&known, summary, item.as_ref()), &self.archived, &summary.id);
         with_roles(&mut value, self.roles(shared, &summary.workflow, &within));
@@ -336,6 +337,7 @@ fn shown(shared: &Shared, id: &ItemId) -> ApiResult<Option<Value>> {
         described: &described,
         output: output.as_ref(),
         language: shared.language(),
+        trouble: shared.backend.orchestrator.work_trouble(id),
     };
     let mut value = with_archive(item_view::item(&known, &summary, item.as_ref()), &context.archived, id);
     with_roles(&mut value, context.roles(shared, &summary.workflow, &within));
