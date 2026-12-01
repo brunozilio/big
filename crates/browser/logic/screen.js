@@ -139,6 +139,12 @@ async function keepAlive(cast) {
   }
 }
 
+function resume(cast) {
+  cast.inFlight = 0;
+  cast.photo = null;
+  release(cast);
+}
+
 async function start(message) {
   const session = String(message.session);
   const options = {
@@ -153,6 +159,7 @@ async function start(message) {
   cast.options = options;
   casts.set(session, cast);
   if (!known) keepAlive(cast).catch(() => {});
+  else resume(cast);
   const tab = await tabOf(session);
   if (tab && !cast.gone) await point(cast, tab.id);
 }

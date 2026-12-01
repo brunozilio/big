@@ -106,3 +106,23 @@ fn two_kinds_live_side_by_side_and_each_change_is_told() {
     assert_eq!(seen[..2], [("s".to_owned(), 1), ("s".to_owned(), 2)]);
     assert_eq!(seen.last(), Some(&("s".to_owned(), 0)));
 }
+
+#[test]
+fn a_watched_screen_that_went_still_is_asked_for_again() {
+    let screens = Screens::new();
+    let fake = Arc::new(Fake::default());
+    screens.used("browser", "k", "s", fake.clone());
+    let later = Duration::from_secs(60);
+    screens.sweep(later);
+    assert!(fake.told().is_empty(), "nobody watches");
+    let id = screens.of("s")[0].id.clone();
+    let watching = screens.watch("s", &id);
+    screens.frame("browser", "k", frame("one"));
+    screens.sweep(later);
+    assert_eq!(fake.told(), [true], "it moved since the last look");
+    screens.sweep(later);
+    assert_eq!(fake.told(), [true, true]);
+    drop(watching);
+    screens.sweep(later);
+    assert_eq!(fake.told(), [true, true, false]);
+}

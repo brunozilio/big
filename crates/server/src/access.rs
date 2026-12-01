@@ -74,7 +74,7 @@ fn level(method: &Method, path: &str, status: u16) -> Level {
     match status {
         500.. => Level::Failed,
         400.. => Level::Refused,
-        _ if path == crate::browser_devices::REPLY => Level::Read,
+        _ if path == crate::browser_devices::REPLY || path == crate::peers::BROWSER => Level::Read,
         _ if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS => Level::Read,
         _ => Level::Changed,
     }
@@ -105,6 +105,8 @@ mod tests {
         assert_eq!(level(&Method::GET, "/api/items", 404), Level::Refused);
         assert_eq!(level(&Method::DELETE, "/api/items", 503), Level::Failed);
         assert_eq!(level(&Method::POST, crate::browser_devices::REPLY, 204), Level::Read);
+        assert_eq!(level(&Method::POST, crate::peers::BROWSER, 200), Level::Read);
+        assert_eq!(level(&Method::POST, crate::peers::BROWSER, 403), Level::Refused);
         assert_eq!(level(&Method::POST, crate::browser_devices::REPLY, 401), Level::Refused);
     }
 }

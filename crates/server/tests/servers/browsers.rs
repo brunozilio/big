@@ -186,6 +186,110 @@ async fn the_screen_of_an_agent_is_watched_on_a_third_server_while_its_browser_i
     until_told(&link, "it stops once nobody shows it", |told| screen(told, "stop")).await;
 }
 
+fn watching(answer: reqwest::Response) -> impl futures_util::Stream<Item = Value> + Unpin + Send {
+    Box::pin(answer.bytes_stream().filter_map(|chunk| async move {
+        let text = String::from_utf8_lossy(&chunk.ok()?).into_owned();
+        serde_json::from_str(text.lines().find_map(|line| line.strip_prefix("data:"))?.trim()).ok()
+    }))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn a_click_on_any_server_focuses_the_tab_and_the_casting_stops_when_the_last_watcher_leaves() {
+    let Some(place) = Place::new() else { return };
+    let browser = Server::start(&place, Asked::default()).await;
+    let agent = Server::start(&place, crate::place::long(400)).await;
+    let page = Server::start(&place, Asked::default()).await;
+    page.known().await;
+    let token = paired(&browser, &page, "chrome-1").await;
+    let link = heard(stream(&browser, &token).await);
+    until("the agent's server sees it", || async { agent.hub.browsers().len() == 1 }).await;
+    assert_eq!(agent.message("comece").await.0, 204);
+    used(&agent, &page, &token, &link).await;
+    let id = page.session().await["screens"][0]["id"].as_str().expect("id").to_owned();
+    let path = format!("/api/sessions/s-work/screens/{id}");
+
+    let focusing = {
+        let (url, focus) = (page.url(&format!("{path}/focus")), reqwest::Client::new());
+        tokio::spawn(async move { focus.post(url).json(&json!({})).send().await.expect("sent").status().as_u16() })
+    };
+    let call = until_told(&link, "the tab is asked to come forward", |told| told["tool"] == "screen_focus").await;
+    assert_eq!(call["session"], "s-work");
+    posted(&agent, &token, json!({ "type": "result", "id": call["id"], "result": { "content": [] } })).await;
+    assert_eq!(focusing.await.expect("focused"), 204);
+
+    let opened = reqwest::Client::new().get(page.url(&path)).send().await.expect("opened");
+    let other = reqwest::Client::new().get(agent.url(&path)).send().await.expect("opened");
+    until_told(&link, "it starts to show", |told| screen(told, "start")).await;
+    let (first, second) = (watching(opened), watching(other));
+    let frames = heard(second);
+    drop(first);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!link.lock().expect("told").iter().any(|told| screen(told, "stop")), "somebody still watches");
+    let client = reqwest::Client::new();
+    for (round, through) in [&browser, &agent, &page].into_iter().enumerate() {
+        let began = std::time::Instant::now();
+        for at in 0..20 {
+            let seq = round * 20 + at;
+            let data = format!("quadro-{seq}");
+            let frame = json!({ "type": "screen", "session": "s-work", "seq": seq, "data": data, "width": 8, "height": 6 });
+            let sent = client.post(through.url("/api/browser/reply")).bearer_auth(&token).body(frame.to_string());
+            assert_eq!(sent.send().await.expect("posted").status().as_u16(), 204);
+        }
+        assert!(began.elapsed() < Duration::from_secs(10), "20 frames are quick through any server");
+    }
+    until_told(&frames, "the last frame arrives", |told| told["frame"]["data"] == "quadro-59").await;
+    until_told(&link, "and is acknowledged", |told| screen(told, "ack") && told["seq"] == 59).await;
+    let acked = link.lock().expect("told").iter().filter(|told| screen(told, "ack")).count();
+    assert_eq!(acked, 60, "every frame gives its turn back");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn the_casting_stops_when_whoever_watches_from_another_server_leaves() {
+    let Some(place) = Place::new() else { return };
+    let browser = Server::start(&place, Asked::default()).await;
+    let agent = Server::start(&place, crate::place::long(400)).await;
+    let page = Server::start(&place, Asked::default()).await;
+    page.known().await;
+    let token = paired(&browser, &page, "chrome-1").await;
+    let link = heard(stream(&browser, &token).await);
+    until("the agent's server sees it", || async { agent.hub.browsers().len() == 1 }).await;
+    assert_eq!(agent.message("comece").await.0, 204);
+    used(&agent, &page, &token, &link).await;
+    let id = page.session().await["screens"][0]["id"].as_str().expect("id").to_owned();
+    let opened = reqwest::Client::new().get(page.url(&format!("/api/sessions/s-work/screens/{id}"))).send().await;
+    let only = watching(opened.expect("opened"));
+    until_told(&link, "it starts to show", |told| screen(told, "start")).await;
+    drop(only);
+    until_told(&link, "it stops", |told| screen(told, "stop")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+async fn the_screen_goes_on_when_the_browser_moves_to_another_server_without_the_agent_acting() {
+    let Some(place) = Place::new() else { return };
+    let mut browser = Server::start(&place, Asked::default()).await;
+    let agent = Server::start(&place, crate::place::long(400)).await;
+    let page = Server::start(&place, Asked::default()).await;
+    page.known().await;
+    let token = paired(&browser, &page, "chrome-1").await;
+    let link = heard(stream(&browser, &token).await);
+    until("the agent's server sees it", || async { agent.hub.browsers().len() == 1 }).await;
+    assert_eq!(agent.message("comece").await.0, 204);
+    used(&agent, &page, &token, &link).await;
+    let id = page.session().await["screens"][0]["id"].as_str().expect("id").to_owned();
+    let opened = reqwest::Client::new().get(page.url(&format!("/api/sessions/s-work/screens/{id}"))).send().await;
+    let frames = heard(watching(opened.expect("opened")));
+    until_told(&link, "it starts to show", |told| screen(told, "start")).await;
+    browser.kill();
+    let moved = heard(stream(&page, &token).await);
+    until_told(&moved, "it is asked to show again", |told| screen(told, "start")).await;
+    let frame = json!({ "type": "screen", "session": "s-work", "seq": 1, "data": "voltou", "width": 8, "height": 6 });
+    posted(&page, &token, frame).await;
+    until_told(&frames, "the picture is back", |told| told["frame"]["data"] == "voltou").await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
 async fn the_prompt_to_pick_a_browser_is_withdrawn_from_the_servers_that_lost() {

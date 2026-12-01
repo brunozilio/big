@@ -33,7 +33,8 @@ pub async fn sweep_loop(ctx: Ctx) {
     let mut every = tokio::time::interval(SWEEP_EVERY);
     loop {
         every.tick().await;
-        ctx.backend.screens.sweep(screens::idle());
+        let screens = ctx.backend.screens.clone();
+        let _ = tokio::task::spawn_blocking(move || screens.sweep(::screens::idle())).await;
     }
 }
 
