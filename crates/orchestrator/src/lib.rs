@@ -51,6 +51,7 @@ mod matching;
 mod naming;
 mod operation_trail;
 mod overrun;
+pub mod places;
 pub mod owners;
 mod policy;
 mod reading;

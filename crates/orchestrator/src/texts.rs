@@ -35,6 +35,105 @@ pub fn interrupted(language: Language, what: &str) -> String {
     )
 }
 
+pub const MOVED: &str = "This work was brought to another server. Use the folders below; paths of the former server that appear earlier in the conversation are the same files under the new folder, and what was not brought has to be made again.";
+
+pub fn repository_missing(language: Language, name: &str, why: &str) -> String {
+    language.pick(
+        format!("the repository {name} could not be brought to this server: {why}; run it again when it can"),
+        format!("no se pudo traer el repositorio {name} a este servidor: {why}; ejecútalo otra vez cuando se pueda"),
+        format!("o repositório {name} não pôde ser trazido para este servidor: {why}; rode de novo quando puder"),
+    )
+}
+
+pub fn no_folder(language: Language, name: &str, folder: &str) -> String {
+    language.pick(
+        format!("the repository {name} has no folder on this machine ({folder})"),
+        format!("el repositorio {name} no tiene carpeta en esta máquina ({folder})"),
+        format!("o repositório {name} não tem pasta nesta máquina ({folder})"),
+    )
+}
+
+pub fn no_remote(language: Language) -> &'static str {
+    language.pick(
+        "it has no remote and nothing of it was saved",
+        "no tiene remoto y no se guardó nada de él",
+        "ele não tem remoto e nada dele foi salvo",
+    )
+}
+
+pub fn work_elsewhere(language: Language, place: &str, why: &str) -> String {
+    language.pick(
+        format!("the work in {place} cannot go on in this server: {why}"),
+        format!("el trabajo en {place} no puede seguir en este servidor: {why}"),
+        format!("o trabalho em {place} não pode continuar neste servidor: {why}"),
+    )
+}
+
+pub fn work_of_another(language: Language, place: &str) -> String {
+    language.pick(
+        format!("the work in {place} belongs to someone else"),
+        format!("el trabajo en {place} es de otra persona"),
+        format!("o trabalho em {place} é de outra pessoa"),
+    )
+}
+
+pub fn work_busy(language: Language, place: &str) -> String {
+    language.pick(
+        format!("another server is working in {place}; run it again when it ends"),
+        format!("otro servidor está trabajando en {place}; ejecútalo otra vez cuando termine"),
+        format!("outro servidor está trabalhando em {place}; rode de novo quando ele terminar"),
+    )
+}
+
+pub fn never_saved(language: Language) -> &'static str {
+    language.pick(
+        "its folder is not here and was never saved",
+        "su carpeta no está aquí y nunca se guardó",
+        "a pasta dele não está aqui e nunca foi salva",
+    )
+}
+
+pub fn save_missing(language: Language) -> &'static str {
+    language.pick(
+        "what was saved is not in the storage of this server",
+        "lo que se guardó no está en el almacenamiento de este servidor",
+        "o que foi salvo não está no armazenamento deste servidor",
+    )
+}
+
+pub fn save_broken(language: Language) -> &'static str {
+    language.pick(
+        "what was saved is not what is in the storage",
+        "lo que se guardó no es lo que está en el almacenamiento",
+        "o que foi salvo não é o que está no armazenamento",
+    )
+}
+
+pub fn not_restored(language: Language, place: &str, why: &str) -> String {
+    language.pick(
+        format!("the work in {place} could not be put back: {why}"),
+        format!("no se pudo reponer el trabajo en {place}: {why}"),
+        format!("o trabalho em {place} não pôde ser reposto: {why}"),
+    )
+}
+
+pub fn commit_missing(language: Language, commit: &str) -> String {
+    let commit: String = commit.chars().take(12).collect();
+    language.pick(
+        format!("the commit {commit}, where the last step left it, is not in the repository"),
+        format!("el commit {commit}, donde lo dejó la última etapa, no está en el repositorio"),
+        format!("o commit {commit}, onde a última etapa deixou, não está no repositório"),
+    )
+}
+
+pub fn not_git(language: Language, name: &str) -> String {
+    language.pick(
+        format!("{name} is not a git repository"),
+        format!("{name} no es un repositorio git"),
+        format!("{name} não é um repositório git"),
+    )
+}
+
 pub fn not_loaded(language: Language, reason: &str) -> String {
     language.pick(
         format!("the workflow could not be loaded: {reason}"),

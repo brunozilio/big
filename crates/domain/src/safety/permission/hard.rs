@@ -192,6 +192,10 @@ impl Floor {
         self.paths.iter().find(|(category, place)| wanted(*category) && place.holds(real, inside)).map(|(c, _)| *c)
     }
 
+    pub fn holds_secrets(&self, real: &Path) -> bool {
+        self.secret(real)
+    }
+
     fn secret(&self, real: &Path) -> bool {
         let inside = self.inside(real);
         let named = |name: &str| real.file_name().is_some_and(|file| glob(name, &file.to_string_lossy()));

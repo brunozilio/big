@@ -92,6 +92,7 @@ pub struct Config {
     pub objects: objects::Objects,
     pub servers: Option<sync::Servers>,
     pub mail: Option<Arc<crate::mail::Post>>,
+    pub places: crate::places::Settings,
 }
 
 impl fmt::Debug for Config {
@@ -129,6 +130,7 @@ impl Config {
             focused: false,
             platform: crate::platform_events::EVENTS,
             mail: None,
+            places: crate::places::Settings::from_config(),
         }
     }
 

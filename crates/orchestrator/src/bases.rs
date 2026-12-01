@@ -77,10 +77,14 @@ fn created(repo: &Path, base: &str, from: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn folder_of(shared: &Shared, id: &ItemId, repository: &str) -> Result<PathBuf> {
+async fn folder_of(shared: &Arc<Shared>, id: &ItemId, repository: &str) -> Result<PathBuf> {
     let item = shared.item(id)?;
     let checkout = shared.checkouts(&item).into_iter().find(|checkout| checkout.id == repository);
     let checkout = checkout.ok_or_else(|| Error::Branch(format!("the item has no repository {repository}")))?;
+    let ready = crate::places::repository::ready(shared, &item.input, &checkout).await;
+    if let Some(ready) = ready.map_err(|failure| Error::Branch(failure.text()))? {
+        return Ok(ready.folder);
+    }
     checkout
         .directory
         .filter(|folder| git::is_repo(folder))
@@ -91,8 +95,8 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     tokio::task::spawn_blocking(work).await.map_err(|error| Error::Branch(error.to_string()))
 }
 
-pub async fn branches(shared: &Shared, id: &ItemId, repository: &str) -> Result<BaseBranches> {
-    let folder = folder_of(shared, id, repository)?;
+pub async fn branches(shared: &Arc<Shared>, id: &ItemId, repository: &str) -> Result<BaseBranches> {
+    let folder = folder_of(shared, id, repository).await?;
     blocking(move || listed(&folder)).await
 }
 
@@ -106,7 +110,7 @@ pub async fn choose(shared: &Arc<Shared>, id: &ItemId, repository: &str, base: &
     if base.is_empty() {
         return Err(Error::Branch("the base branch is empty".into()));
     }
-    let folder = folder_of(shared, id, repository)?;
+    let folder = folder_of(shared, id, repository).await?;
     let named = base.clone();
     match choice {
         Choice::CreatedFrom(from) => {

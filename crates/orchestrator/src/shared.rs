@@ -71,6 +71,7 @@ pub struct Shared {
     appending: Mutex<()>,
     pub notices: crate::notices::Notices,
     pub ownership: crate::ownership::Ownership,
+    pub places: crate::places::Places,
 }
 
 pub fn now_ms() -> i64 {
@@ -121,6 +122,7 @@ impl Shared {
             appending: Mutex::default(),
             notices: crate::notices::Notices::default(),
             ownership: crate::ownership::Ownership::default(),
+            places: crate::places::Places::default(),
         }
     }
 
@@ -331,17 +333,21 @@ impl Shared {
     }
 
     pub fn checkouts(&self, item: &WorkItem) -> Vec<Checkout> {
-        repos::of_input(&crate::application::live(&self.store, &item.input), self.config.repo.as_deref())
+        let live = crate::application::live(&self.store, &item.input);
+        let found = repos::of_input(&live, self.config.repo.as_deref());
+        crate::places::repository::located(self, &item.input, found)
     }
 
     pub fn home(&self, input: &Value) -> Option<PathBuf> {
-        repos::home(&crate::application::live(&self.store, input), self.config.repo.as_deref())
+        let found = repos::of_input(&crate::application::live(&self.store, input), self.config.repo.as_deref());
+        crate::places::repository::located(self, input, found).into_iter().next().and_then(|first| first.directory)
     }
 
     pub fn homes(&self, input: &Value) -> Vec<PathBuf> {
         let live = crate::application::whole(&self.store, input);
+        let listed = crate::places::repository::located(self, input, repos::of_input(&live, None));
         let mut found: Vec<PathBuf> = Vec::new();
-        for directory in repos::of_input(&live, None).into_iter().filter_map(|checkout| checkout.directory) {
+        for directory in listed.into_iter().filter_map(|checkout| checkout.directory) {
             if !found.contains(&directory) {
                 found.push(directory);
             }
@@ -416,6 +422,10 @@ impl Shared {
         let loaded = Arc::new(loaded);
         let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(Arc::clone(scripts.entry(key).or_insert(loaded)))
+    }
+
+    pub fn forget_scripts(&self) {
+        self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn forget_script(&self, workflow: &str) {

@@ -17,6 +17,7 @@ mod labels;
 mod lease;
 mod links;
 mod overrun;
+mod places;
 mod policy;
 mod repos;
 mod restart;

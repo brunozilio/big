@@ -63,6 +63,10 @@ pub(crate) fn exists(repo: &Path, reference: &str) -> bool {
     run(repo, &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")]).is_some()
 }
 
+pub fn contains(repo: &Path, commit: &str) -> bool {
+    run(repo, &["merge-base", "--is-ancestor", commit, "HEAD"]).is_some()
+}
+
 pub(crate) fn default_branch(repo: &Path) -> Option<String> {
     let known = || run(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
     let found = known().or_else(|| run(repo, &["remote", "set-head", "origin", "--auto"]).and_then(|_| known()))?;

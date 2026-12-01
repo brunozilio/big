@@ -5,6 +5,7 @@ use std::sync::Arc;
 use domain::workflow::WorkItem;
 
 use crate::git;
+use crate::places::names;
 use crate::repos::{self, Checkout};
 use crate::shared::Shared;
 
@@ -32,6 +33,15 @@ pub fn release(shared: &Arc<Shared>, item: &WorkItem) {
         }
     }
     let id = item.id.clone();
+    if shared.config.servers.is_some() {
+        let names = places.iter().filter_map(|place| names::named(&shared.config.data, &place.path)).collect();
+        let leaving = Arc::clone(shared);
+        shared.spawn(async move {
+            crate::places::all_left(&leaving, &id, leaving.config.places.drain).await;
+            let _ = tokio::task::spawn_blocking(move || crate::places::let_go(&leaving, &names)).await;
+        });
+        return;
+    }
     shared.spawn(async move {
         let removed = tokio::task::spawn_blocking(move || remove(&places)).await;
         for error in removed.into_iter().flatten() {

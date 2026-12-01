@@ -26,6 +26,8 @@ const TURN_TRIES: u32 = 20;
 const TURN_AGAIN: Duration = Duration::from_millis(100);
 const CONTENT_AGAIN: Duration = Duration::from_secs(1);
 const CONTENT_TRIES: u32 = 20;
+const UNREADY: u32 = 3;
+const UNREADY_AGAIN: Duration = Duration::from_secs(25);
 const QUIET_POLL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +60,7 @@ pub struct Runner {
     permit: Option<Permit>,
     realigned: BTreeSet<String>,
     yields: bool,
+    unready: u32,
 }
 
 pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
@@ -103,6 +106,7 @@ fn run(shared: &Arc<Shared>, item: &ItemId, owned: Option<Owned>) {
         permit: None,
         realigned: BTreeSet::new(),
         yields: false,
+        unready: 0,
     };
     tokio::spawn(store::fence::within(fence, runner.run()));
 }
@@ -203,6 +207,7 @@ impl Runner {
         let others = usize::from(self.owned.is_some());
         let working = || stopping && self.shared.ownership.working_for(&self.id) > others;
         quiet(&std::mem::take(&mut self.ending), working).await;
+        crate::places::all_left(&self.shared, &self.id, self.shared.config.places.drain).await;
         if lost.is_cancelled()
             && let Ok(state) = self.shared.item(&self.id)
         {
@@ -325,6 +330,10 @@ impl Runner {
         children::sweep(&self.shared, &self.id, &Ledger::load(&self.shared.store, &self.id)?)?;
         let ledger = Ledger::load(&self.shared.store, &self.id)?;
         self.settle(&ledger);
+        if let Err(failure) = crate::places::repository::prepared(&self.shared, &item).await {
+            return self.unprepared(&ledger, &failure.text());
+        }
+        self.unready = 0;
         let activated = match self.activate(&item, &ledger).await {
             Ok(activated) => activated,
             Err(Error::Script(reason)) => {
@@ -365,6 +374,22 @@ impl Runner {
                 Ok(Turned::Waits)
             }
         }
+    }
+
+    fn unprepared(&mut self, ledger: &Ledger, reason: &str) -> Result<Turned> {
+        self.unready += 1;
+        tracing::warn!(item = %self.id, tried = self.unready, reason, "the repositories of an item are not on this server");
+        if self.unready >= UNREADY {
+            self.unready = 0;
+            park(&self.shared, &self.id, ledger, reason)?;
+            return Ok(Turned::Waits);
+        }
+        let (shared, id) = (Arc::clone(&self.shared), self.id.clone());
+        self.shared.spawn(async move {
+            tokio::time::sleep(UNREADY_AGAIN).await;
+            shared.wake(&id, Wake::Poke);
+        });
+        Ok(Turned::Waits)
     }
 
     fn delivered(&self) -> Result<Option<Delivered>> {

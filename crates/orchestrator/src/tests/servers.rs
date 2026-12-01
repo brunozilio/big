@@ -29,18 +29,35 @@ impl Drop for Schema {
 }
 
 pub(super) struct Cloud {
-    pub(super) world: World,
+    pub world: World,
     parallel: std::sync::atomic::AtomicUsize,
+    pub storage: Option<objects::testing::Place>,
+    pub places: Mutex<crate::places::Settings>,
     started: Mutex<Vec<std::sync::Weak<crate::shared::Shared>>>,
     _schema: Option<Schema>,
 }
 
 impl Cloud {
-    pub(super) fn files() -> Option<Cloud> {
-        Some(Cloud { world: World::new(), parallel: 4.into(), started: Mutex::default(), _schema: None })
+    fn of(world: World, schema: Option<Schema>) -> Cloud {
+        Cloud {
+            world,
+            parallel: 4.into(),
+            storage: None,
+            places: Mutex::new(crate::places::Settings::from_config()),
+            started: Mutex::default(),
+            _schema: schema,
+        }
     }
 
-    pub(super) fn postgres() -> Option<Cloud> {
+    pub fn data(&self, name: &str) -> PathBuf {
+        self.world.dir.path().join(format!("data-{name}"))
+    }
+
+    pub fn files() -> Option<Cloud> {
+        Some(Cloud::of(World::new(), None))
+    }
+
+    pub fn postgres() -> Option<Cloud> {
         let admin = std::env::var("DATABASE_TEST_URL").ok().filter(|url| !url.trim().is_empty())?;
         let number = SCHEMAS.fetch_add(1, Ordering::Relaxed);
         let name = format!("orq_{}_{}_{number}", std::process::id(), crate::shared::now_ms());
@@ -48,22 +65,28 @@ impl Cloud {
         let joint = if admin.contains('?') { '&' } else { '?' };
         let mut world = World::new();
         world.database = Some(format!("{admin}{joint}options=-csearch_path%3D{name}"));
-        Some(Cloud { world, parallel: 4.into(), started: Mutex::default(), _schema: Some(Schema { admin, name }) })
+        Some(Cloud::of(world, Some(Schema { admin, name })))
     }
 
-    pub(super) async fn server(&self, name: &str) -> Server {
+    pub async fn server(&self, name: &str) -> Server {
         let engine = FakeEngine::default();
         engine.state.hold.store(self.world.engine.state.hold.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.hold_resumed.store(self.world.engine.state.hold_resumed.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.ask.store(self.world.engine.state.ask.load(Ordering::SeqCst), Ordering::SeqCst);
         engine.state.keeps_going.store(self.world.engine.state.keeps_going.load(Ordering::SeqCst), Ordering::SeqCst);
         let own = engine.clone();
-        let data = self.world.dir.path().join(format!("data-{name}"));
+        let data = self.data(name);
+        let storage = self.storage.as_ref().map(|place| objects::Objects::remote(&data, place.remote("")));
+        let places = self.places.lock().expect("places").clone();
         let kernel = self
             .world
             .start_with(|config| {
                 config.engine = Arc::new(own);
                 config.data = data;
+                config.places = places;
+                if let Some(storage) = storage {
+                    config.objects = storage;
+                }
                 config.limits.max_parallel_items = self.parallel.load(Ordering::SeqCst);
                 config.servers = Some(sync::Servers {
                     holder: name.to_owned(),
@@ -77,7 +100,7 @@ impl Cloud {
         Server { kernel, engine }
     }
 
-    pub(super) async fn over(self) {
+    pub async fn over(self) {
         let started = std::mem::take(&mut *self.started.lock().expect("started"));
         let gone = || started.iter().all(|shared| shared.strong_count() == 0);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -87,13 +110,13 @@ impl Cloud {
         assert!(gone(), "a server that stopped never let go of its state");
     }
 
-    fn doomed(&self, name: &str) -> Doomed {
+    pub fn doomed(&self, name: &str) -> Doomed {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
         let server = tokio::task::block_in_place(|| runtime.block_on(self.server(name)));
         Doomed { server, runtime }
     }
 
-    fn lapse(&self, name: &str) {
+    pub fn lapse(&self, name: &str) {
         let store = self.world.store();
         let lapsed = store
             .database()
@@ -104,22 +127,22 @@ impl Cloud {
 }
 
 pub(super) struct Server {
-    pub(super) kernel: Handle,
-    pub(super) engine: FakeEngine,
+    pub kernel: Handle,
+    pub engine: FakeEngine,
 }
 
-struct Doomed {
-    server: Server,
+pub(super) struct Doomed {
+    pub server: Server,
     runtime: tokio::runtime::Runtime,
 }
 
 impl Doomed {
-    fn die(self) -> Handle {
+    pub fn die(self) -> Handle {
         self.runtime.shutdown_background();
         self.server.kernel
     }
 
-    fn create(&self, workflow: &str, input: Value) -> ItemId {
+    pub fn create(&self, workflow: &str, input: Value) -> ItemId {
         let _inside = self.runtime.enter();
         self.server.kernel.create_item(workflow, input).expect("item")
     }
