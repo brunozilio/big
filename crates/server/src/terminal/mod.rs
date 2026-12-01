@@ -46,7 +46,6 @@ pub struct Following {
 pub fn routes() -> Router<Ctx> {
     Router::new()
         .route("/api/terminal", post(open))
-        .route("/api/terminal/conversations", get(conversations::list))
         .route("/api/terminal/{id}", delete(close))
         .route("/api/terminal/{id}/events", get(events))
         .route("/api/terminal/{id}/commands", post(command))
@@ -80,23 +79,27 @@ fn line_of(ctx: &Ctx, person: &Principal, headers: &HeaderMap, id: &str) -> ApiR
     ctx.lines.of(person.owner(), id).ok_or_else(gone)
 }
 
+fn named(opened: &Opened) -> Option<&str> {
+    opened.application.as_deref().map(str::trim).filter(|wanted| !wanted.is_empty())
+}
+
 fn places(shared: &Shared, person: &Principal, id: &str, opened: &Opened) -> ApiResult<place::Places> {
     match (scope::shared_mode(), opened.folder.as_deref()) {
         (false, Some(folder)) => place::folder(folder),
         (false, None) => Err(ApiError::bad(said("Say the folder.", "Indica la carpeta.", "Diga a pasta."))),
         (true, _) => {
-            let wanted = opened.application.as_deref().map(str::trim).filter(|wanted| !wanted.is_empty());
-            place::workspace(shared, person, id, wanted)
+            place::workspace(shared, person, id, named(opened))
         }
     }
 }
 
 fn seen(ctx: &Ctx) -> Seen {
-    let weak = Arc::downgrade(ctx);
+    let (weak, runtime) = (Arc::downgrade(ctx), tokio::runtime::Handle::current());
     Box::new(move |line, session, event| {
         let Some(shared) = weak.upgrade() else { return };
         if matches!(event, app::EngineEvent::SessionStarted(_)) {
-            conversations::begun(&shared, &line.owner, session);
+            let (shared, line, session) = (Arc::clone(&shared), Arc::clone(line), session.to_owned());
+            runtime.spawn_blocking(move || conversations::begun(&shared, &line, &session));
         }
         crate::sessions::watched(&shared, session, event);
     })
@@ -114,13 +117,18 @@ fn opened(ctx: &Ctx, person: &Principal, wanted: &Opened) -> ApiResult<Value> {
     }));
     let backend = backend.map_err(ApiError::failed)?;
     let folder = places.0.clone();
+    let chosen = match (scope::shared_mode(), named(wanted)) {
+        (true, Some(name)) => Some(place::application(ctx, person, name)?.id),
+        _ => None,
+    };
     let (weak, ended) = (Arc::downgrade(ctx), id.clone());
     let forget = move || {
         if let Some(shared) = weak.upgrade() {
             shared.lines.forget(&ended);
         }
     };
-    let line = Line::open(person.owner().to_owned(), places, (backend, woken), seen(ctx), forget);
+    let asker = (person.owner().to_owned(), chosen);
+    let line = Line::open(asker, places, (backend, woken), seen(ctx), forget);
     ctx.lines.add(&id, line.map_err(ApiError::failed)?);
     tracing::info!(target: "audit", user = %person.user, line = %id, "terminal.opened");
     let agents: Vec<Value> = crate::content_agents::listed(&folder)
@@ -163,6 +171,9 @@ async fn command(
             let found = conversations::of(&ctx, &person, Some(&line.folder))?;
             line.answer(sent.id, Reply::Sessions(found));
             return Ok(());
+        }
+        if let ClientCommand::SubmitPrompt { run, request } = &sent.payload {
+            line.asked(*run, &request.prompt.text);
         }
         let payload = request::admitted(&ctx, &person, &line, sent.payload)?;
         if line.send(Envelope { id: sent.id, payload }) { Ok(()) } else { Err(gone()) }

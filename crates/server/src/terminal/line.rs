@@ -13,7 +13,7 @@ const TICK: Duration = Duration::from_secs(1);
 const IDLE: Duration = Duration::from_secs(60);
 const WORKING_ALONE: Duration = Duration::from_secs(1800);
 
-pub type Seen = Box<dyn Fn(&Line, &str, &EngineEvent) + Send>;
+pub type Seen = Box<dyn Fn(&Arc<Line>, &str, &EngineEvent) + Send>;
 
 #[derive(Debug)]
 struct Kept {
@@ -21,6 +21,8 @@ struct Kept {
     last: u64,
     running: HashSet<RunId>,
     sessions: HashMap<RunId, String>,
+    asked: HashMap<RunId, String>,
+    openings: HashMap<String, String>,
     streams: usize,
     alone_since: Instant,
 }
@@ -28,6 +30,7 @@ struct Kept {
 #[derive(Debug)]
 pub struct Line {
     pub owner: String,
+    pub application: Option<String>,
     pub folder: PathBuf,
     pub more: Vec<PathBuf>,
     pub read: Vec<PathBuf>,
@@ -57,7 +60,7 @@ impl std::fmt::Debug for Stream {
 
 impl Line {
     pub fn open(
-        owner: String,
+        asker: (String, Option<String>),
         places: (PathBuf, Vec<PathBuf>, Vec<PathBuf>),
         backend: (LocalBackend, Receiver<()>),
         seen: Seen,
@@ -65,8 +68,10 @@ impl Line {
     ) -> std::io::Result<Arc<Line>> {
         let (commands, asked) = crossbeam_channel::unbounded();
         let (folder, more, read) = places;
+        let (owner, application) = asker;
         let line = Arc::new(Line {
             owner,
+            application,
             folder,
             more,
             read,
@@ -76,6 +81,8 @@ impl Line {
                 last: 0,
                 running: HashSet::new(),
                 sessions: HashMap::new(),
+                asked: HashMap::new(),
+                openings: HashMap::new(),
                 streams: 0,
                 alone_since: Instant::now(),
             }),
@@ -83,7 +90,10 @@ impl Line {
         });
         let pumped = Arc::clone(&line);
         std::thread::Builder::new().name("terminal-line".into()).spawn(move || {
-            pumped.pump(backend, &asked, &seen);
+            let pumping = std::panic::AssertUnwindSafe(|| pumped.pump(backend, &asked, &seen));
+            if std::panic::catch_unwind(pumping).is_err() {
+                tracing::error!("a terminal's connection broke");
+            }
             pumped.close();
             ended();
         })?;
@@ -115,7 +125,7 @@ impl Line {
     }
 
     fn pump(
-        &self,
+        self: &Arc<Self>,
         backend: (LocalBackend, Receiver<()>),
         asked: &Receiver<Envelope<ClientCommand>>,
         seen: &Seen,
@@ -136,12 +146,20 @@ impl Line {
         }
     }
 
+    pub fn asked(&self, run: RunId, text: &str) {
+        self.kept().asked.insert(run, text.to_owned());
+    }
+
+    pub fn opening(&self, session: &str) -> String {
+        self.kept().openings.get(session).cloned().unwrap_or_default()
+    }
+
     pub fn answer(&self, id: RequestId, reply: Reply) {
         self.record(&ServerEvent::Reply { id, reply });
         self.told.send_modify(|told| *told += 1);
     }
 
-    fn keep(&self, event: &ServerEvent, seen: &Seen) {
+    fn keep(self: &Arc<Self>, event: &ServerEvent, seen: &Seen) {
         let session = self.record(event);
         if let (Some(session), ServerEvent::Run { event, .. }) = (session, event) {
             seen(self, &session, event);
@@ -161,9 +179,13 @@ impl Line {
         let ServerEvent::Run { run, event } = event else { return None };
         if let EngineEvent::SessionStarted(id) = event {
             kept.sessions.insert(*run, id.0.clone());
+            if let Some(text) = kept.asked.remove(run) {
+                kept.openings.entry(id.0.clone()).or_insert(text);
+            }
         }
         if event.is_terminal() {
             kept.running.remove(run);
+            kept.asked.remove(run);
             return kept.sessions.remove(run);
         }
         kept.running.insert(*run);

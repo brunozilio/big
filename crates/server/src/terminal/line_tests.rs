@@ -22,7 +22,7 @@ fn opened() -> Opened {
     let ended = Arc::new(AtomicBool::new(false));
     let told = Arc::clone(&ended);
     let places = (PathBuf::from("/work"), Vec::new(), Vec::new());
-    let line = Line::open("u-ana".into(), places, (backend.expect("backend"), woken), Box::new(|_, _, _| {}), move || {
+    let line = Line::open(("u-ana".into(), None), places, (backend.expect("backend"), woken), Box::new(|_, _, _| {}), move || {
         told.store(true, Ordering::SeqCst);
     });
     Opened { line: line.expect("line"), ended }

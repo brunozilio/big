@@ -31,3 +31,14 @@ test("a side question talks in the application's folder until the person closes 
   expect(ofKind(asked, "status.set").map((command) => command.args.name)).toEqual(["Conversando", "Feito"]);
   expect(called(asked)).toEqual([]);
 });
+
+test("a conversation that already began elsewhere is kept as it is, without another agent", async () => {
+  const begun = { ...item, session: "s-terminal" };
+  const { result, asked } = await drive(NAME, begun, (command) => {
+    if (command.kind === "wait.human") return { action: "close" };
+    return command.kind === "status.set" ? null : undefined;
+  });
+  expect(result.state).toBe("completed");
+  expect(ofKind(asked, "agent")).toEqual([]);
+  expect(JSON.stringify(ofKind(asked, "wait.human")[0].args.view)).toContain("s-terminal");
+});
