@@ -551,7 +551,8 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE message_marks (
         address TEXT PRIMARY KEY,
         heard INTEGER NOT NULL,
-        wakes INTEGER NOT NULL
+        wakes INTEGER NOT NULL,
+        since INTEGER NOT NULL
     );
     CREATE TABLE message_blocks (
         one TEXT NOT NULL,

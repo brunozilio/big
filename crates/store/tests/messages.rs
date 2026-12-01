@@ -26,6 +26,12 @@ fn asked<'a>(id: &'a str, sender: &'a str, target: &'a str) -> Posting<'a> {
     }
 }
 
+fn post(store: &Store, posting: &Posting<'_>) -> Posted {
+    let posted = store.post_message(posting).expect("posted");
+    store.release_messages(posting.id).expect("offered");
+    posted
+}
+
 fn ids(letters: Vec<store::Letter>) -> Vec<String> {
     letters.into_iter().map(|letter| letter.id).collect()
 }
@@ -33,7 +39,9 @@ fn ids(letters: Vec<store::Letter>) -> Vec<String> {
 fn a_message_waits_for_its_target_and_is_read_once(fresh: Fresh) {
     let place = fresh();
     let (one, two) = (place.open(0), place.open(0));
-    assert_eq!(one.post_message(&asked("m1", "login", "reset")).expect("sent"), Posted::Sent);
+    one.post_message(&asked("m1", "login", "reset")).expect("sent");
+    assert!(two.awaited_messages().expect("awaited").is_empty(), "held while it is offered to whoever waits for it");
+    one.release_messages("m1").expect("offered");
     assert_eq!(one.post_message(&asked("m1", "login", "reset")).expect("again"), Posted::Sent, "the same id is one message");
     assert_eq!(two.awaited_messages().expect("awaited"), ["reset"]);
     assert!(two.take_messages("login", "run", HOLD).expect("none").is_empty());
@@ -49,7 +57,7 @@ fn a_message_waits_for_its_target_and_is_read_once(fresh: Fresh) {
 fn a_message_whose_reader_died_is_delivered_again(fresh: Fresh) {
     let place = fresh();
     let (one, two) = (place.open(0), place.open(0));
-    one.post_message(&asked("m1", "login", "reset")).expect("sent");
+    post(&one, &asked("m1", "login", "reset"));
     assert_eq!(ids(one.take_messages("reset", "dead", Duration::ZERO).expect("taken")), ["m1"]);
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(ids(two.take_messages("reset", "alive", HOLD).expect("again")), ["m1"]);
@@ -57,7 +65,7 @@ fn a_message_whose_reader_died_is_delivered_again(fresh: Fresh) {
     assert_eq!(ids(one.take_messages("reset", "third", HOLD).expect("again")), ["m1"]);
     assert!(two.take_messages("reset", "late", HOLD).expect("held").is_empty());
     let gone = Posting { keep: Duration::ZERO, ..asked("m2", "login", "reset") };
-    one.post_message(&gone).expect("sent");
+    post(&one, &gone);
     std::thread::sleep(Duration::from_millis(5));
     assert!(one.take_messages("reset", "late", HOLD).expect("expired").is_empty());
     assert_eq!(one.forget_messages(Duration::ZERO).expect("forgotten"), 1);
@@ -67,7 +75,7 @@ fn two_servers_never_take_the_same_message(fresh: Fresh) {
     let place = fresh();
     let (one, two) = (place.open(0), place.open(0));
     for n in 0..5 {
-        one.post_message(&asked(&format!("m{n}"), "login", "reset")).expect("sent");
+        post(&one, &asked(&format!("m{n}"), "login", "reset"));
         let start = Barrier::new(2);
         let take = |store: &Store, who: &str| {
             start.wait();
@@ -86,18 +94,18 @@ fn two_tasks_stop_after_a_number_of_messages_until_the_person_writes(fresh: Fres
     let place = fresh();
     let store = place.open(0);
     let within = |id: &'static str, sender, target| Posting { most: 2, ..asked(id, sender, target) };
-    let post = |posting: Posting<'_>| store.post_message(&posting).expect("posted");
+    let post = |posting: Posting<'_>| post(&store, &posting);
     assert_eq!(post(within("m1", "login", "reset")), Posted::Sent);
     assert_eq!(post(within("m2", "reset", "login")), Posted::Sent);
     assert_eq!(post(within("m3", "login", "reset")), Posted::TooMany);
     assert_eq!(post(Posting { by: Some("ana"), ..within("m4", "login", "reset") }), Posted::Sent, "a person is not limited");
-    store.heard_from_person("reset").expect("heard");
     assert_eq!(post(within("m5", "login", "reset")), Posted::Sent);
     store.block_messages("reset", "login", "ana").expect("blocked");
     assert_eq!(store.blocked_messages("login").expect("blocked"), ["reset"]);
     assert_eq!(post(within("m6", "login", "reset")), Posted::Blocked);
     store.unblock_messages("login", "reset").expect("unblocked");
     assert_eq!(post(within("m7", "login", "reset")), Posted::Sent);
+    assert_eq!(store.blocked_by("reset", "login").expect("by"), None);
     assert!(store.may_wake("reset", 1).expect("first") && !store.may_wake("reset", 1).expect("second"));
     store.heard_from_person("reset").expect("heard");
     assert!(store.may_wake("reset", 1).expect("again"));

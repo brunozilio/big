@@ -9,6 +9,7 @@ use crate::{Result, Store};
 const SENT: &str = "sent";
 const DELIVERED: &str = "delivered";
 const READ: &str = "read";
+const POSTING: Duration = Duration::from_secs(30);
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub struct Letter {
     pub exposure: String,
     pub by: Option<String>,
     pub state: String,
+    pub posting: bool,
     pub at: i64,
     pub expires: i64,
 }
@@ -47,7 +49,7 @@ pub enum Posted {
     TooMany,
 }
 
-const COLUMNS: &str = "id, sender, sender_title, target, text, reply_to, exposure, person, state, at, expires";
+const COLUMNS: &str = "id, sender, sender_title, target, text, reply_to, exposure, person, state, at, expires, holder";
 
 fn letter(row: &Row) -> database::Result<Letter> {
     Ok(Letter {
@@ -60,6 +62,7 @@ fn letter(row: &Row) -> database::Result<Letter> {
         exposure: row.get(6)?,
         by: row.get(7)?,
         state: row.get(8)?,
+        posting: row.get::<String>(11)? == row.get::<String>(0)?,
         at: row.get(9)?,
         expires: row.get(10)?,
     })
@@ -75,11 +78,19 @@ fn after(span: Duration) -> i64 {
 
 fn locked(conn: &mut dyn Conn, address: &str) -> Result<i64> {
     conn.execute(
-        "INSERT INTO message_marks (address, heard, wakes) VALUES (?1, 0, 0) ON CONFLICT DO NOTHING",
+        "INSERT INTO message_marks (address, heard, wakes, since) VALUES (?1, 0, 0, 0) ON CONFLICT DO NOTHING",
         args![address],
     )?;
     conn.execute("UPDATE message_marks SET heard = heard WHERE address = ?1", args![address])?;
     Ok(conn.one("SELECT heard FROM message_marks WHERE address = ?1", args![address])?.unwrap_or(0))
+}
+
+fn heard(conn: &mut dyn Conn, address: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE message_marks SET wakes = 0, heard = (SELECT COALESCE(MAX(seq), 0) FROM messages) WHERE address = ?1",
+        args![address],
+    )?;
+    Ok(())
 }
 
 fn refused(conn: &mut dyn Conn, asked: &Posting<'_>) -> Result<Option<Posted>> {
@@ -118,7 +129,7 @@ impl Store {
             let insert = format!(
                 "INSERT INTO messages (id, sender, sender_title, target, text, reply_to, exposure, person, state, at,
                  expires, holder, held_until, seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '{SENT}', ?9, ?10, '', 0, {}) ON CONFLICT (id) DO NOTHING",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '{DELIVERED}', ?9, ?10, ?1, ?11, {}) ON CONFLICT (id) DO NOTHING",
                 next_seq("messages")
             );
             conn.execute(
@@ -133,9 +144,13 @@ impl Store {
                     asked.exposure,
                     asked.by,
                     now(),
-                    after(asked.keep)
+                    after(asked.keep),
+                    after(POSTING)
                 ],
             )?;
+            if asked.by.is_some() {
+                heard(conn, asked.sender)?;
+            }
             Ok(Posted::Sent)
         })
     }
@@ -219,12 +234,7 @@ impl Store {
     pub fn heard_from_person(&self, address: &str) -> Result<()> {
         self.write(|conn| {
             locked(conn, address)?;
-            conn.execute(
-                "UPDATE message_marks SET wakes = 0, heard = (SELECT COALESCE(MAX(seq), 0) FROM messages)
-                 WHERE address = ?1",
-                args![address],
-            )?;
-            Ok(())
+            heard(conn, address)
         })
     }
 
@@ -232,6 +242,10 @@ impl Store {
         let most = i64::try_from(most).unwrap_or(i64::MAX);
         self.write(|conn| {
             locked(conn, address)?;
+            conn.execute(
+                "UPDATE message_marks SET wakes = 0, since = ?2 WHERE address = ?1 AND since < ?3",
+                args![address, now(), now().saturating_sub(DAY)],
+            )?;
             let spent = "UPDATE message_marks SET wakes = wakes + 1 WHERE address = ?1 AND wakes < ?2";
             Ok(conn.execute(spent, args![address, most])? == 1)
         })
@@ -245,6 +259,13 @@ impl Store {
                 args![one, other, person, now()],
             )?;
             Ok(())
+        })
+    }
+
+    pub fn blocked_by(&self, one: &str, other: &str) -> Result<Option<String>> {
+        let (one, other) = pair(one, other);
+        self.read(|conn| {
+            Ok(conn.one("SELECT person FROM message_blocks WHERE one = ?1 AND other = ?2", args![one, other])?)
         })
     }
 

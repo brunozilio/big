@@ -102,7 +102,7 @@ impl Post {
                 keep: super::kept_for(),
                 most: usize::MAX,
             };
-            self.store.post_message(&posting).map(|_| ())
+            self.store.post_message(&posting).and_then(|_| self.store.release_messages(&id))
         };
         let settled = kept.and_then(|()| self.store.settle_message(&letter.id).map(|_| ()));
         if let Err(error) = settled {

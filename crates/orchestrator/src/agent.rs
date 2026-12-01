@@ -356,7 +356,7 @@ impl AgentEffect<'_> {
             crate::space::brief::append(&mut request, text);
         }
         crate::space::brief::brief(&self.shared.store, &state.input, &mut request);
-        self.mailed(&state, &mut request);
+        self.mailed(&state, &mut request).await?;
         self.note(json!({ "worktree": cwd.to_string_lossy() }));
         let collected = self.drive(&request).await?;
         let pushed: Vec<(PathBuf, String)> = trees
@@ -390,14 +390,16 @@ impl AgentEffect<'_> {
         }))
     }
 
-    fn mailed(&self, state: &domain::workflow::WorkItem, request: &mut PromptRequest) {
-        let Some(post) = &self.shared.config.mail else { return };
+    async fn mailed(&self, state: &domain::workflow::WorkItem, request: &mut PromptRequest) -> Result<(), Failure> {
+        let Some(post) = &self.shared.config.mail else { return Ok(()) };
         request.host.mail = Some(domain::mail::HostMail(Arc::clone(post) as Arc<dyn domain::mail::Mail>));
         let owner = request.host.owner.clone().unwrap_or_else(|| domain::principal::LOCAL_USER.to_owned());
-        let related = post.related(state, &owner);
+        let (post, state) = (Arc::clone(post), state.clone());
+        let related = blocking(move || post.related(&state, &owner)).await?;
         if !related.is_empty() {
             crate::space::brief::append(request, domain::mail::related(&related));
         }
+        Ok(())
     }
 
     async fn drive(&self, request: &PromptRequest) -> Result<Collected, Failure> {
@@ -409,8 +411,13 @@ impl AgentEffect<'_> {
         {
             next.prompt = Prompt::typed(prompt);
             next.session.resume = collected.session.clone().map(SessionId).or(next.session.resume);
-            if let Some(session) = &next.session.resume {
-                crate::mail::exposed(&session.0, &letters).map_err(Failure::permanent)?;
+            if let Some(session) = &next.session.resume
+                && let Err(error) = crate::mail::exposed(&session.0, &letters)
+            {
+                if let Some(post) = &self.shared.config.mail {
+                    post.released(&holder);
+                }
+                return Err(Failure::Class(ErrorClass::Transient, error));
             }
             let later = self.bounded(&next).await;
             if let Some(post) = self.shared.config.mail.as_ref().filter(|_| !letters.is_empty()) {
@@ -603,6 +610,12 @@ impl AgentEffect<'_> {
         }
     }
 
+    async fn letters(&self, holder: &str) -> Vec<domain::mail::Letter> {
+        let Some(post) = self.shared.config.mail.clone() else { return Vec::new() };
+        let (item, holder) = (self.item.clone(), holder.to_owned());
+        blocking(move || post.taken(item.as_str(), &holder)).await.unwrap_or_default()
+    }
+
     async fn woken(
         &self,
         client: u64,
@@ -611,8 +624,7 @@ impl AgentEffect<'_> {
     ) -> Option<(String, Vec<domain::mail::Letter>)> {
         loop {
             self.teammates_asked(client, collected);
-            let post = self.shared.config.mail.as_ref();
-            let letters = post.map(|post| post.taken(self.item.as_str(), holder)).unwrap_or_default();
+            let letters = self.letters(holder).await;
             if !letters.is_empty() {
                 let notices: Vec<domain::inbox::Notice> = letters.iter().map(domain::mail::Letter::notice).collect();
                 return Some((domain::inbox::as_message(&notices), letters));

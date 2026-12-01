@@ -99,13 +99,12 @@ fn listen(shared: &Shared, item: &ItemId, launch: &Launch, unheard: &BTreeSet<u6
     shared.waits.lock().unwrap_or_else(PoisonError::into_inner).push(wait.clone());
     match seen_before(shared, &wait, listened)? {
         Some(value) => {
-            if kind == crate::mail::RECEIVED
-                && let Some(id) = value["id"].as_str()
-            {
-                shared.store.settle_message(id)?;
-            }
             shared.forget_waits(item, Some(&launch.key));
+            let message = (kind == crate::mail::RECEIVED).then(|| value["id"].as_str().map(str::to_owned)).flatten();
             shared.resolve(item, &launch.key, EffectOutcome::Ok { value })?;
+            if let Some(id) = message {
+                shared.store.settle_message(&id)?;
+            }
         }
         None => shared.hurry(),
     }

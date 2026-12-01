@@ -166,7 +166,6 @@ fn sent(ctx: &Ctx, person: &Principal, id: &str, body: &Value) -> ApiResult<()> 
     let post = ctx.backend.orchestrator.post().ok_or_else(missing)?;
     let circle = ctx.backend.store.circle_of(person.owner())?;
     let outgoing = Outgoing { to, text, reply_to: body["replyTo"].as_str() };
-    ctx.backend.store.heard_from_person(id)?;
     post.send_as(&ItemId::from(id), &outgoing, person.owner(), &circle).map_err(|error| {
         tracing::warn!(item = id, to, %error, "a person's message to another task was not sent");
         ApiError::busy(said(
@@ -193,6 +192,12 @@ fn blocked(ctx: &Ctx, person: &Principal, (id, other): (&str, &str), on: bool) -
     let exchanged = || -> ApiResult<bool> { Ok(store.wrote_to(id, other)? || store.wrote_to(other, id)?) };
     if on && !exchanged()? {
         return Err(missing());
+    }
+    if !on && crate::scope::shared_mode() && store.blocked_by(id, other)?.is_some_and(|who| who != person.owner()) {
+        let owner = crate::scope::item_owner(ctx, other)?.unwrap_or_default();
+        if !crate::scope::may_see(ctx, person, &owner)? {
+            return Err(crate::scope::not_allowed());
+        }
     }
     if on { store.block_messages(id, other, person.owner())? } else { store.unblock_messages(id, other)? }
     let outcome = if on { "blocked" } else { "unblocked" };

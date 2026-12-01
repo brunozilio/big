@@ -3,7 +3,7 @@ mod waking;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use connectors::{Connectors, ExternalEvent};
 use domain::connection::{Capability, ConnectionId};
@@ -27,6 +27,7 @@ pub const RECEIVED: &str = "message.received";
 pub const SEND: &str = "items.message";
 const SESSION: &str = "session:";
 const HOLD: Duration = Duration::from_secs(1800);
+const UNKNOWN: Duration = Duration::from_secs(10);
 const GOAL: usize = 160;
 const PREFIX: usize = 6;
 const MOST_RELATED: usize = 8;
@@ -56,7 +57,7 @@ pub struct Post {
     store: Arc<Store>,
     connectors: Arc<Connectors>,
     shared: OnceLock<Weak<Shared>>,
-    addresses: Mutex<HashMap<String, String>>,
+    addresses: Mutex<HashMap<String, (String, Option<Instant>)>>,
 }
 
 impl std::fmt::Debug for Post {
@@ -146,10 +147,11 @@ impl Post {
     }
 
     pub fn address_of(&self, session: &str) -> String {
-        let known = |map: &Mutex<HashMap<String, String>>| {
-            map.lock().unwrap_or_else(PoisonError::into_inner).get(session).cloned()
-        };
-        if let Some(address) = known(&self.addresses) {
+        let addresses = || self.addresses.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = addresses().get(session).cloned();
+        if let Some((address, until)) = known
+            && until.is_none_or(|until| until > Instant::now())
+        {
             return address;
         }
         let items = self.store.items().unwrap_or_else(|error| {
@@ -159,10 +161,12 @@ impl Post {
         let runs = |item: &&WorkItem| {
             item.input["session"] == session || crate::context::sessions(item).iter().any(|ran| ran.session == session)
         };
-        let Some(item) = items.iter().find(runs) else { return format!("{SESSION}{session}") };
-        let address = item.id.to_string();
-        self.addresses.lock().unwrap_or_else(PoisonError::into_inner).insert(session.to_owned(), address.clone());
-        address
+        let found = match items.iter().find(runs) {
+            Some(item) => (item.id.to_string(), None),
+            None => (format!("{SESSION}{session}"), Some(Instant::now() + UNKNOWN)),
+        };
+        addresses().insert(session.to_owned(), found.clone());
+        found.0
     }
 
     fn address(&self, me: &Me) -> String {
@@ -297,11 +301,13 @@ impl Post {
     }
 
     fn told(&self, id: &str, writer: &Writer, target: &WorkItem, outgoing: &Outgoing<'_>) -> Result<(), String> {
-        let Some(shared) = self.shared() else { return Ok(()) };
+        let Some(shared) = self.shared() else { return self.store.release_messages(id).map_err(said) };
         let event = event_of(id, (&writer.address, &writer.title), target.id.as_str(), outgoing.text);
         let woken = Orchestrator::of(Arc::clone(&shared)).deliver_event(&event).map_err(said)?;
         if woken > 0 {
             self.store.settle_message(id).map_err(said)?;
+        } else {
+            self.store.release_messages(id).map_err(said)?;
         }
         for item in writer.item.iter().chain([target]) {
             shared.emit(crate::OrchestratorEvent::ItemChanged { item: item.id.clone(), version: item.version });
@@ -365,7 +371,7 @@ pub(crate) fn unread(shared: &Shared, item: &ItemId) -> crate::error::Result<Vec
     let letters = shared.store.messages_of(item.as_str())?;
     let mine = letters.into_iter().filter(|letter| letter.target == item.as_str());
     Ok(mine
-        .filter(|letter| letter.state == "sent")
+        .filter(|letter| letter.state == "sent" || (letter.state == "delivered" && letter.posting))
         .map(|letter| {
             let from = (letter.sender.as_str(), letter.sender_title.as_str());
             let event = event_of(&letter.id, from, &letter.target, &letter.text);
