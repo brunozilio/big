@@ -41,6 +41,7 @@ pub struct Keys {
 }
 
 impl Keys {
+    #[cfg(test)]
     pub fn of(current: &[u8]) -> Keys {
         Keys { current: current.to_vec(), previous: None, at: 0, read: Instant::now() }
     }
