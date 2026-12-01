@@ -60,7 +60,7 @@ fn rebuild(web: &Path) -> Result<(), Box<dyn Error>> {
     let lock = std::fs::File::create(web.join(".build.lock"))?;
     lock.lock()?;
     if stale(web) {
-        run(web, &["install", "--frozen-lockfile"])?;
+        run(web, &["install", "--frozen-lockfile", "--registry", "https://registry.npmjs.org"])?;
         run(web, &["run", "build"])?;
     }
     lock.unlock()?;
