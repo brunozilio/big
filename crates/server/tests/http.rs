@@ -1080,7 +1080,7 @@ async fn asked(world: &World, wanted: impl Fn(&domain::PromptRequest) -> bool) -
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_wakes_the_idle_conversation_and_the_person_follows_answers_and_closes_the_channel() {
+async fn a_message_from_another_task_wakes_the_idle_conversation() {
     let world = World::new().await;
     let item = |text: &str| json!({ "text": text, "issue": null, "model": "auto", "attachments": [] });
     world.send(Method::POST, "/api/items", Some(item("login"))).await;
@@ -1096,22 +1096,4 @@ async fn a_message_wakes_the_idle_conversation_and_the_person_follows_answers_an
     assert_eq!(woken.session.resume.as_ref().map(|session| session.0.as_str()), Some(SESSION));
     let from = woken.prompt.shown.and_then(|shown| shown.from).expect("said to come from a task");
     assert_eq!(from, "session reset");
-
-    let read = world.get(&format!("/api/items/{login}/messages")).await;
-    let channel = &read["channels"][0];
-    assert_eq!((&channel["task"]["title"], &channel["task"]["open"]), (&json!("reset"), &json!(true)));
-    assert_eq!((&channel["messages"][0]["mine"], &channel["blocked"]), (&json!(false), &json!(false)));
-    fixture("messages", &read);
-    let answer = json!({ "to": reset, "text": "feature/login" });
-    let sent = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(answer.clone())).await;
-    assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
-    let closed = json!({ "blocked": true });
-    let path = format!("/api/items/{login}/messages/{reset}");
-    assert_eq!(world.send(Method::POST, &path, Some(closed)).await.0, StatusCode::NO_CONTENT);
-    assert!(domain::mail::Mail::send(post.as_ref(), &me, &outgoing).is_err_and(|error| error.contains("closed")));
-    let refused = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(answer)).await;
-    assert_eq!(refused.0, StatusCode::CONFLICT);
-    let empty = json!({ "to": reset, "text": " " });
-    let bad = world.send(Method::POST, &format!("/api/items/{login}/messages"), Some(empty)).await;
-    assert_eq!(bad.0, StatusCode::BAD_REQUEST);
 }

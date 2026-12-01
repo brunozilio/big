@@ -58,8 +58,6 @@ fn work() -> Router<Ctx> {
         .route("/api/items/{id}/usage", get(crate::item_usage::usage))
         .route("/api/items/{id}/archive", post(crate::archive::archive).delete(crate::archive::unarchive))
         .route("/api/items/{id}/steps/{step}", get(items::step))
-        .route("/api/items/{id}/messages", get(crate::messages::list).post(crate::messages::send))
-        .route("/api/items/{id}/messages/{other}", post(crate::messages::block))
         .route("/api/items/{id}/steps/{step}/input", post(crate::inbox::human))
 }
 

@@ -44,7 +44,6 @@ pub struct Posting<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Posted {
     Sent,
-    Blocked,
     TooMany,
 }
 
@@ -104,11 +103,6 @@ fn refused(conn: &mut dyn Conn, asked: &Posting<'_>) -> Result<Option<Posted>> {
     let (one, other) = pair(asked.sender, asked.target);
     let first = locked(conn, one)?;
     let heard = locked(conn, other)?.max(first);
-    let blocked: Option<i64> =
-        conn.one("SELECT at FROM message_blocks WHERE one = ?1 AND other = ?2", args![one, other])?;
-    if blocked.is_some() {
-        return Ok(Some(Posted::Blocked));
-    }
     if asked.by.is_some() {
         return Ok(None);
     }
@@ -153,9 +147,6 @@ impl Store {
                     after(now, POSTING)
                 ],
             )?;
-            if asked.by.is_some() {
-                heard(conn, asked.sender)?;
-            }
             Ok(Posted::Sent)
         })
     }
@@ -273,42 +264,6 @@ impl Store {
 
     pub fn clock(&self) -> Result<i64> {
         self.read(|conn| Ok(now_ms(conn)?))
-    }
-
-    pub fn block_messages(&self, one: &str, other: &str, person: &str) -> Result<()> {
-        let (one, other) = pair(one, other);
-        self.write(|conn| {
-            let now = now_ms(conn)?;
-            conn.execute(
-                "INSERT INTO message_blocks (one, other, person, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
-                args![one, other, person, now],
-            )?;
-            Ok(())
-        })
-    }
-
-    pub fn blocked_by(&self, one: &str, other: &str) -> Result<Option<String>> {
-        let (one, other) = pair(one, other);
-        self.read(|conn| {
-            Ok(conn.one("SELECT person FROM message_blocks WHERE one = ?1 AND other = ?2", args![one, other])?)
-        })
-    }
-
-    pub fn unblock_messages(&self, one: &str, other: &str) -> Result<()> {
-        let (one, other) = pair(one, other);
-        self.write(|conn| {
-            conn.execute("DELETE FROM message_blocks WHERE one = ?1 AND other = ?2", args![one, other])?;
-            Ok(())
-        })
-    }
-
-    pub fn blocked_messages(&self, address: &str) -> Result<Vec<String>> {
-        self.read(|conn| {
-            Ok(conn.all(
-                "SELECT CASE WHEN one = ?1 THEN other ELSE one END FROM message_blocks WHERE one = ?1 OR other = ?1",
-                args![address],
-            )?)
-        })
     }
 
     pub fn forget_messages(&self, older_than: Duration) -> Result<u64> {

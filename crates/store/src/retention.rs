@@ -126,7 +126,6 @@ fn forget_items(conn: &mut dyn Conn, cutoff: i64) -> Result<usize> {
             "DELETE FROM pending_notices WHERE item = ?1",
             "DELETE FROM messages WHERE sender = ?1 OR target = ?1",
             "DELETE FROM message_marks WHERE address = ?1",
-            "DELETE FROM message_blocks WHERE one = ?1 OR other = ?1",
         ] {
             conn.execute(table, args![id])?;
         }

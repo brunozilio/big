@@ -99,17 +99,12 @@ fn two_tasks_stop_after_a_number_of_messages_until_the_person_writes(fresh: Fres
     assert_eq!(post(within("m2", "reset", "login")), Posted::Sent);
     assert_eq!(post(within("m3", "login", "reset")), Posted::TooMany);
     assert_eq!(post(Posting { by: Some("ana"), ..within("m4", "login", "reset") }), Posted::Sent, "a person is not limited");
+    store.heard_from_person("reset").expect("heard");
     assert_eq!(post(within("m5", "login", "reset")), Posted::Sent);
-    store.block_messages("reset", "login", "ana").expect("blocked");
-    assert_eq!(store.blocked_messages("login").expect("blocked"), ["reset"]);
-    assert_eq!(post(within("m6", "login", "reset")), Posted::Blocked);
-    store.unblock_messages("login", "reset").expect("unblocked");
-    assert_eq!(post(within("m7", "login", "reset")), Posted::Sent);
-    assert_eq!(store.blocked_by("reset", "login").expect("by"), None);
     assert!(store.may_wake("reset", 1).expect("first") && !store.may_wake("reset", 1).expect("second"));
     store.heard_from_person("reset").expect("heard");
     assert!(store.may_wake("reset", 1).expect("again"));
-    assert_eq!(store.messages_of("login").expect("all").len(), 5);
+    assert_eq!(store.messages_of("login").expect("all").len(), 4);
 }
 
 fn a_wake_given_back_may_be_used_again(fresh: Fresh) {

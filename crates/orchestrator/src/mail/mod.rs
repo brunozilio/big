@@ -304,7 +304,6 @@ impl Post {
         tracing::info!(target: "audit", user = %by.unwrap_or(&writer.owner), message = id, from, to, outcome = ?outcome, "message.sent");
         match outcome {
             Posted::Sent => self.told(id, writer, target, outgoing),
-            Posted::Blocked => Err("The user closed the channel between these two tasks.".to_owned()),
             Posted::TooMany => Err(format!(
                 "These two tasks already exchanged {most} messages since the user last wrote. Stop messaging it and \
                  say what is still open."
@@ -325,21 +324,6 @@ impl Post {
             shared.emit(crate::OrchestratorEvent::ItemChanged { item: item.id.clone(), version: item.version });
         }
         Ok(())
-    }
-
-    pub fn send_as(&self, item: &ItemId, outgoing: &Outgoing<'_>, person: &str, circle: &[String]) -> Result<String, String> {
-        let found = self.store.item(item).map_err(said)?.ok_or("There is no such task.")?;
-        let writer = Writer {
-            address: item.to_string(),
-            title: title_of(&found),
-            item: Some(found),
-            owner: person.to_owned(),
-            circle: circle.to_vec(),
-        };
-        let target = self.named(&writer, outgoing.to)?;
-        let id = uuid::Uuid::new_v4().to_string();
-        self.posted(&writer, &target, (&id, outgoing), (&[], Some(person)))?;
-        Ok(title_of(&target))
     }
 
     pub fn heard_from_person(&self, session: &str) {
