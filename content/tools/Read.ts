@@ -6,6 +6,7 @@ const NOTEBOOK_OUTPUT = 4000;
 
 export const spec = {
   name: "Read",
+  away: "there",
   kind: "read",
   keptWhole: true,
   pathArgument: "file_path",

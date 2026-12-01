@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use app::here::Here;
 use app::{Backend, BackendError, ClientCommand, Envelope, Reply, ServerEvent};
 use crossbeam_channel::{Receiver, Sender};
 use futures_util::StreamExt;
@@ -11,6 +12,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::Api;
 use super::api::Refused;
+use super::lent::{Lent, Next};
 
 const GIVES_UP_AFTER: Duration = Duration::from_secs(50);
 const AGAIN_AFTER: Duration = Duration::from_millis(500);
@@ -20,6 +22,7 @@ const LEAVES_WITHIN: Duration = Duration::from_secs(2);
 pub struct Wanted {
     pub folder: Option<String>,
     pub application: Option<String>,
+    pub computer: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +43,16 @@ struct Outlet {
     events: Sender<ServerEvent>,
     wake: Sender<()>,
     alive: Arc<AtomicBool>,
+    lent: Option<Arc<Lent>>,
+    api: Api,
+    path: String,
+    runtime: tokio::runtime::Handle,
 }
 
 struct Remote {
     commands: UnboundedSender<Envelope<ClientCommand>>,
     events: Receiver<ServerEvent>,
-    alive: Arc<AtomicBool>,
+    outlet: Outlet,
 }
 
 #[derive(Debug, Default)]
@@ -60,6 +67,39 @@ impl Outlet {
         let _ = self.wake.try_send(());
     }
 
+    fn hear(&self, event: ServerEvent) {
+        match &self.lent {
+            Some(lent) => self.next(lent.heard(event)),
+            None => self.emit(event),
+        }
+    }
+
+    fn next(&self, next: Next) {
+        match next {
+            Next::Told(event) => self.emit(*event),
+            Next::Refused(call, reason) => self.answer(call, Here::refused(&reason)),
+            Next::Nothing => {}
+            Next::Runs(call) => {
+                let Some(lent) = &self.lent else { return };
+                let (outlet, here) = (self.clone(), Arc::clone(lent.here()));
+                let ran = std::thread::Builder::new().name("lent-call".into());
+                let spawned = ran.spawn(move || outlet.answer(call.id, here.run(call.id, &call.tool, &call.input)));
+                if let Err(error) = spawned {
+                    tracing::error!(%error, "a call of the server could not be run here");
+                }
+            }
+        }
+    }
+
+    fn answer(&self, call: u64, answer: Value) {
+        let (api, path) = (self.api.clone(), format!("{}/calls/{call}", self.path));
+        self.runtime.spawn(async move {
+            if let Err(refused) = persisting(&api, &path, &answer).await {
+                tracing::warn!(%refused, "what a call answered did not reach the server");
+            }
+        });
+    }
+
     fn lost(&self) {
         self.alive.store(false, Ordering::SeqCst);
         let _ = self.wake.try_send(());
@@ -68,6 +108,11 @@ impl Outlet {
 
 impl Backend for Remote {
     fn send(&self, command: Envelope<ClientCommand>) -> Result<(), BackendError> {
+        if let Some(next) = self.outlet.lent.as_ref().and_then(|lent| lent.sending(&command.payload)) {
+            self.outlet.next(next);
+            self.outlet.emit(ServerEvent::Reply { id: command.id, reply: Reply::Done });
+            return Ok(());
+        }
         self.commands.send(command).map_err(|_| BackendError::Disconnected)
     }
 
@@ -76,7 +121,7 @@ impl Backend for Remote {
     }
 
     fn alive(&self) -> bool {
-        self.alive.load(Ordering::SeqCst) || !self.events.is_empty()
+        self.outlet.alive.load(Ordering::SeqCst) || !self.events.is_empty()
     }
 }
 
@@ -107,7 +152,7 @@ async fn followed(api: &Api, path: &str, events: &mut Events, outlet: &Outlet) -
     let mut heard = false;
     while let Some(Ok(chunk)) = body.next().await {
         heard = true;
-        events.read(&chunk).into_iter().for_each(|event| outlet.emit(event));
+        events.read(&chunk).into_iter().for_each(|event| outlet.hear(event));
     }
     Ok(heard)
 }
@@ -127,11 +172,10 @@ async fn follow(api: Api, path: String, outlet: Outlet) {
     outlet.lost();
 }
 
-async fn post(api: &Api, path: &str, command: &Envelope<ClientCommand>) -> Result<Value, Refused> {
-    let body = serde_json::to_value(command).unwrap_or_default();
+async fn persisting(api: &Api, path: &str, body: &Value) -> Result<Value, Refused> {
     let since = Instant::now();
     loop {
-        match api.post(path, &body).await {
+        match api.post(path, body).await {
             Err(refused) if refused.unsent && since.elapsed() < GIVES_UP_AFTER => {
                 tokio::time::sleep(AGAIN_AFTER).await;
             }
@@ -143,7 +187,8 @@ async fn post(api: &Api, path: &str, command: &Envelope<ClientCommand>) -> Resul
 async fn forward(api: Api, path: String, mut commands: UnboundedReceiver<Envelope<ClientCommand>>, outlet: Outlet) {
     let path = format!("{path}/commands");
     while let Some(command) = commands.recv().await {
-        if let Err(refused) = post(&api, &path, &command).await {
+        let body = serde_json::to_value(&command).unwrap_or_default();
+        if let Err(refused) = persisting(&api, &path, &body).await {
             let reply = Reply::Error { message: refused.message };
             outlet.emit(ServerEvent::Reply { id: command.id, reply });
         }
@@ -166,21 +211,42 @@ fn place(opened: &Value) -> Place {
     }
 }
 
-pub fn open(api: &Api, wanted: &Wanted, runtime: &tokio::runtime::Runtime) -> Result<(app::Link, Place, Line), String> {
-    let body = json!({ "folder": wanted.folder, "application": wanted.application });
+fn asked_place(wanted: &Wanted, here: Option<&Here>) -> Value {
+    let mut body = json!({ "folder": wanted.folder, "application": wanted.application });
+    if let (Some(here), Some(name)) = (here, &wanted.computer) {
+        body["computer"] = here.about();
+        body["computer"]["name"] = json!(name);
+    }
+    body
+}
+
+pub fn open(
+    api: &Api,
+    wanted: &Wanted,
+    here: Option<Here>,
+    runtime: &tokio::runtime::Runtime,
+) -> Result<(app::Link, Place, Line), String> {
+    let body = asked_place(wanted, here.as_ref());
+    let folder = here.as_ref().map(|here| here.folder().display().to_string());
     let opened = runtime.block_on(api.post("/api/terminal", &body)).map_err(|refused| older(refused, api))?;
     let id = opened["id"].as_str().ok_or_else(|| "the server opened no conversation".to_owned())?;
     let path = format!("/api/terminal/{id}");
     let (events, heard) = crossbeam_channel::unbounded();
     let (wake, woken) = crossbeam_channel::bounded(1);
     let alive = Arc::new(AtomicBool::new(true));
-    let outlet = Outlet { events, wake, alive: Arc::clone(&alive) };
+    let lent = here.map(|here| Arc::new(Lent::of(here)));
+    let (api_of, path_of, runtime_of) = (api.clone(), path.clone(), runtime.handle().clone());
+    let outlet = Outlet { events, wake, alive, lent, api: api_of, path: path_of, runtime: runtime_of };
     let (commands, asked) = unbounded_channel();
     runtime.spawn(follow(api.clone(), path.clone(), outlet.clone()));
-    runtime.spawn(forward(api.clone(), path.clone(), asked, outlet));
-    let link = app::Link::over(Box::new(Remote { commands, events: heard, alive }), woken);
+    runtime.spawn(forward(api.clone(), path.clone(), asked, outlet.clone()));
+    let link = app::Link::over(Box::new(Remote { commands, events: heard, outlet }), woken);
     let line = Line { api: api.clone(), path, runtime: runtime.handle().clone() };
-    Ok((link, place(&opened), line))
+    let mut place = place(&opened);
+    if let Some(folder) = folder {
+        place.folder = folder;
+    }
+    Ok((link, place, line))
 }
 
 impl Drop for Line {
@@ -270,7 +336,7 @@ mod tests {
         let heard = Heard::default();
         let base = runtime.block_on(stub(Arc::clone(&heard)));
         let api = Api::at(&base, "t", true).expect("api");
-        let (link, place, line) = open(&api, &Wanted::default(), &runtime).expect("opened");
+        let (link, place, line) = open(&api, &Wanted::default(), None, &runtime).expect("opened");
         assert_eq!(place.folder, "/repo");
         let skills = link.skills(std::path::Path::new("/repo"));
         let told = skills.map_err(|error| error.to_string());
@@ -280,6 +346,60 @@ mod tests {
             assert!(since.elapsed() < Duration::from_secs(20), "{heard:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
+        drop(line);
+    }
+
+    type Answers = Arc<std::sync::Mutex<Vec<(String, Value)>>>;
+
+    async fn calling(answers: Answers) -> String {
+        use axum::routing::{get, post};
+        let opened = || async { axum::Json(json!({ "id": "l1", "folder": "/scratch", "agents": [] })) };
+        let call = |at: u64, path: &str| {
+            let input = json!({ "file_path": path });
+            wire(at, &ServerEvent::Call { call: at, tool: "Read".into(), input })
+        };
+        let told = format!("{}{}", call(1, "a.txt"), call(2, "/etc/hosts"));
+        let events = move || {
+            let told = told.clone();
+            async move { told }
+        };
+        let kept = |axum::extract::State(answers): axum::extract::State<Answers>,
+                    axum::extract::Path(call): axum::extract::Path<String>,
+                    axum::Json(answer): axum::Json<Value>| async move {
+            answers.lock().expect("answers").push((call, answer));
+        };
+        let router = axum::Router::new()
+            .route("/api/terminal", post(opened))
+            .route("/api/terminal/l1/events", get(events))
+            .route("/api/terminal/l1/calls/{call}", post(kept))
+            .with_state(answers);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("listener");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        format!("http://{address}")
+    }
+
+    #[test]
+    fn a_lent_folder_answers_the_server_s_calls_and_refuses_what_is_outside_it() {
+        let runtime = crate::servers::login::runtime().expect("runtime");
+        let folder = tempfile::tempdir().expect("folder");
+        std::fs::write(folder.path().join("a.txt"), "segredo de teste").expect("file");
+        let here = Here::at(&folder.path().canonicalize().expect("real")).expect("here");
+        let answers = Answers::default();
+        let base = runtime.block_on(calling(Arc::clone(&answers)));
+        let api = Api::at(&base, "t", false).expect("api");
+        let wanted = Wanted { computer: Some("mac".into()), ..Wanted::default() };
+        let (_link, place, line) = open(&api, &wanted, Some(here), &runtime).expect("opened");
+        assert!(place.folder.contains(folder.path().file_name().and_then(|name| name.to_str()).expect("name")));
+        let since = Instant::now();
+        while answers.lock().expect("answers").len() < 2 {
+            assert!(since.elapsed() < Duration::from_secs(30), "{answers:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let heard = answers.lock().expect("answers").clone();
+        let of = |call: &str| heard.iter().find(|(id, _)| id == call).map(|(_, answer)| answer.clone()).expect("answer");
+        assert!(of("1")["content"].as_str().is_some_and(|text| text.contains("segredo de teste")), "{heard:?}");
+        assert_eq!(of("2")["is_error"], true, "{heard:?}");
         drop(line);
     }
 }

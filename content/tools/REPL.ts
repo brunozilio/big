@@ -1,5 +1,6 @@
 export const spec = {
   name: "REPL",
+  away: "off",
   serial: true,
   input: {
     "additionalProperties": false,

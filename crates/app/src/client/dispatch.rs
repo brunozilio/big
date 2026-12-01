@@ -46,6 +46,9 @@ impl Shared {
             ServerEvent::Unsolicited(unsolicited) => {
                 tracing::debug!(?unsolicited, "the backend told something unasked")
             }
+            ServerEvent::Call { call, .. } | ServerEvent::CallStopped { call } => {
+                tracing::debug!(call, "a call for this computer reached a conversation that lent no folder");
+            }
         }
     }
 

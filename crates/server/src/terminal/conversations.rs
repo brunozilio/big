@@ -7,7 +7,7 @@ use domain::catalog::Listed;
 use domain::principal::Principal;
 use serde_json::json;
 use store::Application;
-use store::ownership::{SESSION, TERMINAL};
+use store::ownership::{COMPUTER, SESSION, TERMINAL};
 
 use super::line::Line;
 use crate::error::{ApiError, ApiResult};
@@ -24,7 +24,9 @@ pub fn begun(shared: &Arc<Shared>, line: &Line, session: &str) {
         return;
     }
     let owner = line.owner.as_str();
-    let kept = store.set_owner(SESSION, session, owner).and_then(|()| store.set_owner(TERMINAL, session, owner));
+    let lent = line.lent.as_ref().map_or(Ok(()), |lent| store.set_owner(COMPUTER, session, &lent.label()));
+    let kept = lent.and_then(|()| store.set_owner(SESSION, session, owner));
+    let kept = kept.and_then(|()| store.set_owner(TERMINAL, session, owner));
     if let Err(error) = kept {
         tracing::warn!(%error, "the owner of a conversation could not be kept");
     }
@@ -69,12 +71,22 @@ fn unclaimed(shared: &Shared, row: &Listed, folder: Option<&Path>) -> bool {
     here && shared.backend.store.recorded_owner(SESSION, &row.session.0).is_ok_and(|owner| owner.is_none())
 }
 
-pub fn of(shared: &Shared, person: &Principal, folder: Option<&Path>) -> ApiResult<Vec<Listed>> {
+pub fn computer_of(shared: &Shared, session: &str) -> ApiResult<Option<String>> {
+    Ok(shared.backend.store.recorded_owner(COMPUTER, session)?)
+}
+
+pub fn same_place(shared: &Shared, line: &Line, session: &str) -> ApiResult<bool> {
+    Ok(computer_of(shared, session)? == line.lent.as_ref().map(super::computer::Lent::label))
+}
+
+pub fn of(shared: &Shared, person: &Principal, line: &Line) -> ApiResult<Vec<Listed>> {
+    let folder = Some(line.folder.as_path());
     let mine: HashSet<String> = shared.backend.store.recorded_ids(TERMINAL, person.owner())?;
     let rows = shared.backend.client.sessions().map_err(ApiError::failed)?;
     let kept = rows.into_iter().filter(|row| mine.contains(&row.session.0) || unclaimed(shared, row, folder));
     let mut kept: Vec<Listed> = kept.collect();
     kept.sort_by_key(|row| Reverse(row.updated));
+    kept.retain(|row| same_place(shared, line, &row.session.0).unwrap_or(false));
     kept.truncate(MOST);
     for row in &mut kept {
         row.title = Some(crate::sessions::title(shared, &row.session.0).unwrap_or_default());

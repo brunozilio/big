@@ -74,6 +74,9 @@ impl Job {
         workspace.services.mcp.clone_from(&servers);
         tools.extend(crate::mcp::tools_of(&servers, stop));
         tools::script_tool::join(&mut tools, self.live.scripts(brief, &self.request.session.cwd));
+        if let Some(computer) = &self.request.host.credentials.computer {
+            tools = tools::elsewhere::place(tools, computer);
+        }
         if let Some(expanded) = crate::mcp::extras::expand_prompt(&servers, &self.request.prompt.text, stop) {
             self.request.prompt.text = expanded.map_err(Stop::failed)?;
         }

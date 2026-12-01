@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 use app::{Backend as _, ClientCommand, EngineEvent, Envelope, LocalBackend, Reply, RequestId, ServerEvent};
 use crossbeam_channel::{Receiver, Sender};
 use domain::RunId;
+use serde_json::Value;
 use tokio::sync::watch;
+
+use super::computer::Lent;
 
 const KEPT_EVENTS: usize = 20_000;
 const TICK: Duration = Duration::from_secs(1);
@@ -23,6 +26,8 @@ struct Kept {
     sessions: HashMap<RunId, String>,
     asked: HashMap<RunId, String>,
     openings: HashMap<String, String>,
+    calls: HashMap<u64, Sender<Value>>,
+    next_call: u64,
     streams: usize,
     alone_since: Instant,
 }
@@ -31,6 +36,7 @@ struct Kept {
 pub struct Line {
     pub owner: String,
     pub application: Option<String>,
+    pub lent: Option<Lent>,
     pub folder: PathBuf,
     pub more: Vec<PathBuf>,
     pub read: Vec<PathBuf>,
@@ -60,7 +66,7 @@ impl std::fmt::Debug for Stream {
 
 impl Line {
     pub fn open(
-        asker: (String, Option<String>),
+        asker: (String, Option<String>, Option<Lent>),
         places: (PathBuf, Vec<PathBuf>, Vec<PathBuf>),
         backend: (LocalBackend, Receiver<()>),
         seen: Seen,
@@ -68,10 +74,11 @@ impl Line {
     ) -> std::io::Result<Arc<Line>> {
         let (commands, asked) = crossbeam_channel::unbounded();
         let (folder, more, read) = places;
-        let (owner, application) = asker;
+        let (owner, application, lent) = asker;
         let line = Arc::new(Line {
             owner,
             application,
+            lent,
             folder,
             more,
             read,
@@ -83,6 +90,8 @@ impl Line {
                 sessions: HashMap::new(),
                 asked: HashMap::new(),
                 openings: HashMap::new(),
+                calls: HashMap::new(),
+                next_call: 0,
                 streams: 0,
                 alone_since: Instant::now(),
             }),
@@ -111,10 +120,11 @@ impl Line {
 
     pub fn close(&self) {
         self.commands.lock().unwrap_or_else(PoisonError::into_inner).take();
+        self.kept().calls.clear();
         self.told.send_modify(|told| *told += 1);
     }
 
-    fn closed(&self) -> bool {
+    pub fn closed(&self) -> bool {
         self.commands.lock().unwrap_or_else(PoisonError::into_inner).is_none()
     }
 
@@ -150,13 +160,48 @@ impl Line {
         self.kept().asked.insert(run, text.to_owned());
     }
 
+    pub fn call(&self, tool: &str, input: &Value) -> (u64, Receiver<Value>) {
+        let (answer, answered) = crossbeam_channel::bounded(1);
+        let call = {
+            let mut kept = self.kept();
+            kept.next_call += 1;
+            let call = kept.next_call;
+            if !self.closed() {
+                kept.calls.insert(call, answer);
+            }
+            call
+        };
+        self.tell(&ServerEvent::Call { call, tool: tool.to_owned(), input: input.clone() });
+        (call, answered)
+    }
+
+    pub fn answered(&self, call: u64, answer: Value) -> bool {
+        let waiting = self.kept().calls.remove(&call);
+        waiting.is_some_and(|waiting| waiting.send(answer).is_ok())
+    }
+
+    pub fn give_up(&self, call: u64) {
+        if self.kept().calls.remove(&call).is_some() {
+            self.tell(&ServerEvent::CallStopped { call });
+        }
+    }
+
+    pub fn away_for(&self) -> Duration {
+        let kept = self.kept();
+        if kept.streams > 0 { Duration::ZERO } else { kept.alone_since.elapsed() }
+    }
+
+    fn tell(&self, event: &ServerEvent) {
+        self.record(event);
+        self.told.send_modify(|told| *told += 1);
+    }
+
     pub fn opening(&self, session: &str) -> String {
         self.kept().openings.get(session).cloned().unwrap_or_default()
     }
 
     pub fn answer(&self, id: RequestId, reply: Reply) {
-        self.record(&ServerEvent::Reply { id, reply });
-        self.told.send_modify(|told| *told += 1);
+        self.tell(&ServerEvent::Reply { id, reply });
     }
 
     fn keep(self: &Arc<Self>, event: &ServerEvent, seen: &Seen) {

@@ -16,6 +16,23 @@ pub struct Traits {
     pub partial: Vec<String>,
     pub kept_whole: bool,
     pub reader: Option<Reader>,
+    pub away: Option<Away>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Away {
+    There,
+    Off,
+}
+
+impl Away {
+    fn of(spec: &Value) -> Option<Self> {
+        match spec["away"].as_str() {
+            Some("there") => Some(Self::There),
+            Some("off") => Some(Self::Off),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +68,7 @@ impl Traits {
             partial: spec["partialArguments"].as_array().into_iter().flatten().filter_map(word).collect(),
             kept_whole: spec["keptWhole"].as_bool() == Some(true),
             reader,
+            away: Away::of(spec),
         }
     }
 

@@ -12,6 +12,7 @@ pub struct RunCredentials {
     pub mcp_tokens: Option<McpSignIns>,
     pub reads: Option<crate::label::SessionReads>,
     pub exposed: Option<crate::label::SessionReads>,
+    pub computer: Option<crate::computer::Computer>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -109,6 +110,7 @@ impl std::fmt::Debug for RunCredentials {
             .field("mcp", &self.mcp)
             .field("remote_mcp", &self.remote_mcp)
             .field("client", &self.client)
+            .field("computer", &self.computer)
             .field("mcp_tokens", &self.mcp_tokens.is_some())
             .finish()
     }

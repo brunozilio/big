@@ -10,6 +10,7 @@ pub const CONNECTION: &str = "connection";
 pub const APPLICATION: &str = "application";
 pub const SESSION: &str = "session";
 pub const TERMINAL: &str = "terminal";
+pub const COMPUTER: &str = "computer";
 pub const ATTACHMENT: &str = "attachment";
 
 impl Store {

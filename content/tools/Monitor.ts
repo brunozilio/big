@@ -1,5 +1,6 @@
 export const spec = {
   name: "Monitor",
+  away: "off",
   input: {
     "additionalProperties": false,
     "properties": {

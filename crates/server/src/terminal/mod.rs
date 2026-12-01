@@ -1,3 +1,4 @@
+mod computer;
 mod conversations;
 mod line;
 mod place;
@@ -22,6 +23,7 @@ use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::scope;
 use crate::state::{Ctx, Shared};
 use line::{Line, Seen};
+pub use conversations::computer_of;
 pub use line::Lines;
 pub use place::application;
 
@@ -35,6 +37,8 @@ pub struct Opened {
     folder: Option<String>,
     #[serde(default)]
     application: Option<String>,
+    #[serde(default)]
+    computer: Option<computer::Lent>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +53,7 @@ pub fn routes() -> Router<Ctx> {
         .route("/api/terminal/{id}", delete(close))
         .route("/api/terminal/{id}/events", get(events))
         .route("/api/terminal/{id}/commands", post(command))
+        .route("/api/terminal/{id}/calls/{call}", post(answer))
 }
 
 fn admitted(ctx: &Ctx, headers: &HeaderMap) -> ApiResult<()> {
@@ -83,7 +88,28 @@ fn named(opened: &Opened) -> Option<&str> {
     opened.application.as_deref().map(str::trim).filter(|wanted| !wanted.is_empty())
 }
 
-fn places(shared: &Shared, person: &Principal, id: &str, opened: &Opened) -> ApiResult<place::Places> {
+fn lent(opened: &Opened) -> ApiResult<Option<computer::Lent>> {
+    let lent = opened.computer.clone().map(computer::Lent::checked).transpose()?;
+    if lent.is_some() && !scope::shared_mode() {
+        return Err(ApiError::bad(said(
+            "This app already works on this computer.",
+            "Esta app ya trabaja en esta computadora.",
+            "Este app já trabalha neste computador.",
+        )));
+    }
+    Ok(lent)
+}
+
+fn places(
+    shared: &Shared,
+    person: &Principal,
+    id: &str,
+    opened: &Opened,
+    lent: Option<&computer::Lent>,
+) -> ApiResult<place::Places> {
+    if let Some(lent) = lent {
+        return place::scratch(shared, person, &lent.label());
+    }
     match (scope::shared_mode(), opened.folder.as_deref()) {
         (false, Some(folder)) => place::folder(folder),
         (false, None) => Err(ApiError::bad(said("Say the folder.", "Indica la carpeta.", "Diga a pasta."))),
@@ -110,7 +136,8 @@ fn opened(ctx: &Ctx, person: &Principal, wanted: &Opened) -> ApiResult<Value> {
         return Err(crowded());
     }
     let id = crate::attachments::random_id()?;
-    let places = places(ctx, person, &id, wanted)?;
+    let lent = lent(wanted)?;
+    let places = places(ctx, person, &id, wanted, lent.as_ref())?;
     let (wake, woken) = crossbeam_channel::bounded(1);
     let backend = ctx.backend.client.backend(Arc::new(move || {
         let _ = wake.try_send(());
@@ -127,7 +154,7 @@ fn opened(ctx: &Ctx, person: &Principal, wanted: &Opened) -> ApiResult<Value> {
             shared.lines.forget(&ended);
         }
     };
-    let asker = (person.owner().to_owned(), chosen);
+    let asker = (person.owner().to_owned(), chosen, lent);
     let line = Line::open(asker, places, (backend, woken), seen(ctx), forget);
     ctx.lines.add(&id, line.map_err(ApiError::failed)?);
     tracing::info!(target: "audit", user = %person.user, line = %id, "terminal.opened");
@@ -168,7 +195,7 @@ async fn command(
     let line = line_of(&ctx, &person, &headers, &id)?;
     crate::sessions::blocking(move || {
         if matches!(sent.payload, ClientCommand::ListSessions) {
-            let found = conversations::of(&ctx, &person, Some(&line.folder))?;
+            let found = conversations::of(&ctx, &person, &line)?;
             line.answer(sent.id, Reply::Sessions(found));
             return Ok(());
         }
@@ -180,6 +207,17 @@ async fn command(
     })
     .await?;
     Ok(StatusCode::ACCEPTED.into_response())
+}
+
+async fn answer(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    headers: HeaderMap,
+    Path((id, call)): Path<(String, u64)>,
+    Json(answer): Json<Value>,
+) -> ApiResult<Response> {
+    line_of(&ctx, &person, &headers, &id)?.answered(call, answer);
+    Ok(done())
 }
 
 async fn events(

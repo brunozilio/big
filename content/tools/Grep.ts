@@ -5,6 +5,7 @@ const LINE = 300;
 
 export const spec = {
   name: "Grep",
+  away: "there",
   kind: "search",
   clearable: true,
   input: {

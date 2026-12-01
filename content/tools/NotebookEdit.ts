@@ -1,5 +1,6 @@
 export const spec = {
   name: "NotebookEdit",
+  away: "there",
   kind: "edit",
   pathArgument: "notebook_path",
   deferred: true,

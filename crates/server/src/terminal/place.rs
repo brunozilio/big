@@ -8,6 +8,8 @@ use crate::error::{ApiError, ApiResult, said};
 use crate::scope;
 use crate::state::Shared;
 
+const SCRATCH_LETTERS: usize = 24;
+
 pub type Places = (PathBuf, Vec<PathBuf>, Vec<PathBuf>);
 
 fn no_folder() -> ApiError {
@@ -62,6 +64,14 @@ pub fn application(shared: &Shared, person: &Principal, wanted: &str) -> ApiResu
         [] => Err(unknown(wanted)),
         _ => Err(ambiguous(wanted)),
     }
+}
+
+pub fn scratch(shared: &Shared, person: &Principal, label: &str) -> ApiResult<Places> {
+    let owner = person.owner();
+    let key = crate::auth::session::hashed(&format!("{owner}\n{label}"));
+    let name = format!("{}-{}", super::NAME, key.chars().take(SCRATCH_LETTERS).collect::<String>());
+    let made = orchestrator::worktree(None, &shared.backend.data, "", None, &name, owner).map_err(ApiError::failed)?;
+    Ok((made, Vec::new(), Vec::new()))
 }
 
 pub fn workspace(shared: &Shared, person: &Principal, id: &str, wanted: Option<&str>) -> ApiResult<Places> {

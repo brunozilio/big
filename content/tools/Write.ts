@@ -2,6 +2,7 @@ const SHOWN_LINES = 500;
 
 export const spec = {
   name: "Write",
+  away: "there",
   kind: "edit",
   pathArgument: "file_path",
   input: {

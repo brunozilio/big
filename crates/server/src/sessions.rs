@@ -207,6 +207,15 @@ fn prompt(shared: &Shared, person: &Principal, session: &str, body: &Value) -> A
     Ok(format!("{text}\n\nAttachments:\n{}", listed.join("\n")))
 }
 
+fn on_the_server(shared: &Shared, session: &str) -> ApiResult<()> {
+    let Some(place) = crate::terminal::computer_of(shared, session)? else { return Ok(()) };
+    Err(ApiError::busy(said(
+        format!("This conversation works in a folder of a computer ({place}); go on with it in its terminal."),
+        format!("Esta conversación trabaja en una carpeta de una computadora ({place}); continúala en su terminal."),
+        format!("Esta conversa trabalha numa pasta de um computador ({place}); continue pelo terminal dele."),
+    )))
+}
+
 fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiResult<()> {
     let shared = ctx.as_ref();
     if !kernel_asks(shared, session).is_empty() {
@@ -216,6 +225,7 @@ fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiRe
             "O agente espera uma resposta; responda o pedido aberto.",
         )));
     }
+    on_the_server(shared, session)?;
     let text = prompt(shared, person, session, body)?;
     if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
         return Ok(());
@@ -251,6 +261,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
     let text = text
         .ok_or_else(|| ApiError::bad(said("Write the question.", "Escribe la pregunta.", "Escreva a pergunta.")))?
         .to_owned();
+    on_the_server(shared, session)?;
     let row = row(shared, session)?;
     let model = chosen_model(shared, body["model"].as_str())?;
     let agent = shared.backend.orchestrator.session_agent(session)?;
