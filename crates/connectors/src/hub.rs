@@ -31,7 +31,7 @@ pub struct Connectors {
     http: Arc<dyn Http>,
     keeper: TokenKeeper,
     limiter: RateLimiter,
-    learned: Mutex<HashMap<ConnectionId, Value>>,
+    learned: Mutex<HashMap<ConnectionId, Learned>>,
     sink: Option<Arc<dyn SettingsSink>>,
     calls: Option<Arc<dyn CallSink>>,
     redactor: Arc<Redactor>,
@@ -45,6 +45,13 @@ fn present(value: Option<&Value>) -> bool {
         Some(Value::String(text)) => !text.is_empty(),
         Some(_) => true,
     }
+}
+
+#[derive(Clone)]
+struct Learned {
+    from: Value,
+    token: String,
+    settings: Value,
 }
 
 fn has(settings: &Value, name: &str) -> bool {
@@ -211,21 +218,26 @@ impl Connectors {
     }
 
     async fn completed(&self, entry: &Entry, connection: &Connection, settings: &Value) -> Value {
-        let known = self.learned.lock().unwrap_or_else(PoisonError::into_inner).get(&connection.id).cloned();
-        let settings = known.map_or_else(|| settings.clone(), |known| filled(settings, &known));
+        let settings = settings.clone();
         let chooses = entry.provider.chooses();
         if chooses.iter().all(|name| has(&settings, name)) {
             return settings;
         }
         let Ok(creds) = self.credentials(entry, connection, &settings).await else { return settings };
+        let learned = self.learned.lock().unwrap_or_else(PoisonError::into_inner).get(&connection.id).cloned();
+        if let Some(learned) = learned.filter(|it| it.from == settings && it.token == creds.access_token) {
+            return learned.settings;
+        }
         let metered = Metered { inner: self.http.as_ref(), limiter: &self.limiter, connection: &connection.id };
         let options = entry.provider.accounts(&metered, &creds).await.unwrap_or_default();
         let [only] = options.as_slice() else { return settings };
         if !chooses.iter().all(|name| has(&only.settings, name)) {
             return settings;
         }
-        let settings = filled(&settings, &only.settings);
-        self.learned.lock().unwrap_or_else(PoisonError::into_inner).insert(connection.id.clone(), settings.clone());
+        let from = settings;
+        let settings = filled(&from, &only.settings);
+        let learned = Learned { from, token: creds.access_token.clone(), settings: settings.clone() };
+        self.learned.lock().unwrap_or_else(PoisonError::into_inner).insert(connection.id.clone(), learned);
         if let Some(sink) = &self.sink {
             sink.learned(&connection.id, &settings);
         }

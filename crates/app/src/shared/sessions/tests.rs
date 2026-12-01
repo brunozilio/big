@@ -97,6 +97,19 @@ fn one_answer_at_a_time_across_servers_and_a_lapsed_holder_writes_nothing(place:
     assert_eq!(two.load_for_checked(&cwd(), &id), Ok(Some(said(&["a", "b", "c"]))));
 }
 
+fn a_hold_that_is_renewed_outlives_its_term(place: &Place) {
+    let mut shared = Shared::on(place.open(), Path::new(DATA));
+    shared.claims = Claims::lasting(shared.db.clone(), 800, Duration::from_millis(150));
+    let (one, two) = (DbSessions::on(&shared), server(place, DATA));
+    let id = id();
+    let held = one.hold(&cwd(), &id).expect("held");
+    std::thread::sleep(Duration::from_millis(2_000));
+    assert!(two.hold(&cwd(), &id).is_err(), "renewed while it runs");
+    one.save_for(&cwd(), &id, &said(&["a"])).expect("still its own");
+    drop(held);
+    assert!(two.hold(&cwd(), &id).is_ok());
+}
+
 fn a_new_session_is_held_from_its_first_run(place: &Place) {
     let (one, two) = (server(place, DATA), server(place, DATA));
     let id = id();
@@ -165,6 +178,29 @@ fn a_write_that_dies_half_way_leaves_nothing(place: &Place) {
     let entries = other.entries(&cwd(), &id).expect("all");
     assert!(entries.contains(&prompted("kept for later")), "the trace that waited is written with the next line");
 }
+
+fn a_connection_killed_in_the_middle_of_a_write_leaves_nothing_and_the_next_one_goes_on(place: &Place) {
+    let (one, two) = (server(place, DATA), server(place, DATA));
+    let id = id();
+    let held = one.hold(&cwd(), &id).expect("held");
+    one.save_for(&cwd(), &id, &said(&["a"])).expect("save");
+    let named = one.named(&cwd(), &id).expect("named");
+    let died = one.appended(&named, |conn, head| {
+        let lines = [Line::of(&Entry::Message(Message::user("half"))).expect("line")];
+        rows::append(conn, &named.session, head, &lines)?;
+        conn.batch("SELECT pg_terminate_backend(pg_backend_pid())")?;
+        Ok(Vec::new())
+    });
+    assert!(died.is_err());
+    assert_eq!(two.load_for_checked(&cwd(), &id), Ok(Some(said(&["a"]))));
+    one.save_for(&cwd(), &id, &said(&["a", "b"])).expect("on a new connection");
+    assert_eq!(two.load_for_checked(&cwd(), &id), Ok(Some(said(&["a", "b"]))));
+    drop(held);
+}
+
+on_postgres!(
+    connection_killed_on_postgres => a_connection_killed_in_the_middle_of_a_write_leaves_nothing_and_the_next_one_goes_on,
+);
 
 fn checkpoints_keep_the_files_once_and_follow_the_folder(place: &Place) {
     let (one, two) = (server(place, "/srv/one"), server(place, "/opt/two"));
@@ -259,6 +295,7 @@ on_both!(
     read_elsewhere, read_elsewhere_on_postgres => a_conversation_written_on_one_server_is_read_on_another_whose_folder_is_elsewhere,
     trace_order, trace_order_on_postgres => the_trace_is_kept_in_order_and_the_stamp_moves_with_every_line,
     fencing, fencing_on_postgres => one_answer_at_a_time_across_servers_and_a_lapsed_holder_writes_nothing,
+    renewed, renewed_on_postgres => a_hold_that_is_renewed_outlives_its_term,
     held_from_the_first_run, held_from_the_first_run_on_postgres => a_new_session_is_held_from_its_first_run,
     double_hold, double_hold_on_postgres => two_servers_asking_at_once_get_one_hold,
     concurrent_appends, concurrent_appends_on_postgres => appends_from_two_servers_never_share_a_number_nor_lose_a_line,

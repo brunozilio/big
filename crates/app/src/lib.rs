@@ -41,9 +41,11 @@ pub use domain::{
     AgentAsk, AskId, AskKind, Decision, Effort, EngineEvent, ModelOption as Model, PermissionMode, SessionId,
 };
 pub use features::history::Readers;
+pub use shared::import::TABLES as IMPORTED_TABLES;
 pub use features::memory::{ApplicationOf, ApplicationRef, MemoryShelf, Viewer};
 pub use handler::local::LocalBackend;
-pub(crate) use homes::{Homes, OwnerHome};
+pub use homes::Homes;
+pub(crate) use homes::OwnerHome;
 pub use keyed::{KeyedEngine, Watcher};
 pub use llm_providers::{efforts, logo, maker};
 pub(crate) use mcp_auth::McpAuth;

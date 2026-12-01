@@ -9,9 +9,13 @@ use crate::db::Db;
 use crate::degraded::Degraded;
 use crate::features::history::{KeptHistory, ReadBy};
 use crate::features::memory::Memories;
-use crate::providers::{FileProviderStore, InMemoryProviderStore, ProviderStore};
+use crate::providers::{
+    DbProviderStore, DbTallies, FileProviderStore, InMemoryProviderStore, InMemoryTallies, ProviderStore, Tallies,
+};
 use crate::secrets::{InMemorySecretStore, SecretStore};
-use crate::settings::{FileSettingsStore, InMemorySettingsStore, SettingsStore};
+use crate::shared::Shared;
+use crate::shared::sessions::DbSessions;
+use crate::settings::{DbSettingsStore, FileSettingsStore, InMemorySettingsStore, SettingsStore};
 
 const SESSIONS: &str = "native-sessions";
 const PLUGINS: &str = "plugins";
@@ -152,6 +156,15 @@ impl DataRoot {
             .collect()
     }
 
+    pub fn at(data: &Path) -> Self {
+        let system = Self::system();
+        if system.app() == data { system } else { Self::under(data) }
+    }
+
+    pub(crate) fn system_wide(&self) -> bool {
+        matches!(self.0, Kept::System { .. })
+    }
+
     pub fn holds(&self, path: &Path) -> bool {
         match &self.0 {
             Kept::System { .. } => self.folders().iter().any(|folder| path.starts_with(folder)),
@@ -180,7 +193,9 @@ impl DataRoot {
         };
         match opened {
             Ok(db) => {
-                self.imported(&db);
+                if !db.shared() {
+                    self.imported(&db);
+                }
                 (Some(db), Degraded::default())
             }
             Err(error) => {
@@ -188,6 +203,10 @@ impl DataRoot {
                 (in_memory(), Degraded::because(error.to_string()))
             }
         }
+    }
+
+    pub(crate) fn here(&self) -> (Option<Db>, Degraded) {
+        self.db(None)
     }
 
     fn imported(&self, db: &Db) {
@@ -207,7 +226,11 @@ impl DataRoot {
 
     pub(crate) fn stores_on(&self, given: Option<database::Database>) -> Stores {
         let sessions: Arc<dyn Sessions> = Arc::new(FileSessions::new(self.sessions()));
+        let shared = given.as_ref().is_some_and(database::Database::shared);
         let (db, database) = self.db(given);
+        if let Some(db) = db.clone().filter(|_| shared && database.reason().is_none()) {
+            return self.on_every_server(db, database);
+        }
         let (catalog, memories): (Arc<dyn SessionCatalog>, Memories) = match db {
             Some(db) => (Arc::new(SqliteSessionCatalog::new(db.clone())), Memories::kept_in(db)),
             None => (Arc::new(InMemorySessionCatalog::default()), Memories::only_in_the_process()),
@@ -217,6 +240,8 @@ impl DataRoot {
             Arc::new(KeptHistory::new(self.clone(), Arc::clone(&catalog), readers.clone()));
         if self.keeps_nothing() {
             return Stores {
+                tallies: Arc::new(InMemoryTallies::default()),
+                shared: None,
                 history,
                 readers,
                 settings: Arc::new(InMemorySettingsStore::default()),
@@ -229,12 +254,14 @@ impl DataRoot {
             };
         }
         let secrets = match &self.0 {
-            Kept::System { .. } => crate::secrets::system_secrets(),
+            Kept::System { .. } => crate::secrets::system_secrets(None),
             _ => crate::secrets::secrets_in(self.secrets().as_deref()),
         };
         Stores {
             history,
             readers,
+            tallies: Arc::new(InMemoryTallies::default()),
+            shared: None,
             settings: Arc::new(FileSettingsStore::new(self.users())),
             catalog,
             memories,
@@ -242,6 +269,26 @@ impl DataRoot {
             providers: Arc::new(FileProviderStore::new(self.providers())),
             secrets,
             sessions,
+        }
+    }
+}
+
+impl DataRoot {
+    fn on_every_server(&self, db: Db, database: Degraded) -> Stores {
+        let shared = Shared::on(db.clone(), &self.data());
+        let readers = ReadBy::default();
+        Stores {
+            settings: Arc::new(DbSettingsStore::on(&shared)),
+            catalog: Arc::new(SqliteSessionCatalog::new(db.clone())),
+            memories: Memories::kept_in(db),
+            database,
+            providers: Arc::new(DbProviderStore::on(&shared)),
+            secrets: crate::secrets::system_secrets(Some(&shared)),
+            sessions: Arc::new(DbSessions::on(&shared)),
+            history: crate::shared::history::kept(&shared, readers.clone()),
+            readers,
+            tallies: Arc::new(DbTallies::on(&shared)),
+            shared: Some(shared),
         }
     }
 }
@@ -260,6 +307,8 @@ pub(crate) struct Stores {
     pub sessions: Arc<dyn Sessions>,
     pub history: Arc<dyn History>,
     pub readers: ReadBy,
+    pub tallies: Arc<dyn Tallies>,
+    pub shared: Option<Shared>,
 }
 
 #[cfg(test)]

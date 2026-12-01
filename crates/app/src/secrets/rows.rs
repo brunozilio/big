@@ -237,14 +237,14 @@ impl RowSecretStore {
         follow(&kept);
         Ok(Self { kept })
     }
-
-    pub(crate) fn add(&self, name: &str, secrets: &Secrets) -> Result<bool, String> {
-        let rows = self.kept.sealed(name, secrets, &revision())?;
-        self.kept.swapped(name, None, &rows)
-    }
 }
 
 impl SecretStore for RowSecretStore {
+    fn add(&self, name: &str, secrets: &Secrets) -> Result<bool, String> {
+        let rows = self.kept.sealed(name, secrets, &revision())?;
+        self.kept.swapped(name, None, &rows)
+    }
+
     fn get(&self, connection: SecretId) -> Result<Option<Secrets>, String> {
         let name = name(connection);
         self.kept.opened(&name, &self.kept.cached(&name)?)

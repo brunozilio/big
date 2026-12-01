@@ -35,7 +35,6 @@ mod tests {
     };
     use domain::connection::{Capability, ConnectionId, ProviderKey};
     use serde_json::{Value, json};
-
     use store::ConnectionRecord;
 
     use super::*;

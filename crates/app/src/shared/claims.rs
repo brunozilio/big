@@ -10,6 +10,7 @@ use crate::db::Db;
 
 const STANDS_FOR: i64 = 60_000;
 const RENEWED_EVERY: Duration = Duration::from_secs(15);
+const CLAIMED_BY_NOBODY: &str = "nobody:";
 const ASKED_AGAIN: Duration = Duration::from_millis(200);
 const FORGOTTEN_AFTER: i64 = 24 * 60 * 60 * 1_000;
 
@@ -28,14 +29,7 @@ struct Inner {
 pub(crate) struct Held {
     pub claim: Claim,
     id: u64,
-    lost: Arc<AtomicBool>,
     claims: Claims,
-}
-
-impl Held {
-    pub(crate) fn lost(&self) -> bool {
-        self.lost.load(Ordering::SeqCst)
-    }
 }
 
 impl Drop for Held {
@@ -50,6 +44,9 @@ impl Drop for Held {
 
 impl Claims {
     pub(crate) fn on(db: Db) -> Self {
+        if let Err(error) = Claim::held(db.database(), CLAIMED_BY_NOBODY) {
+            tracing::warn!(%error, "the claims of every server could not be read");
+        }
         Self::lasting(db, STANDS_FOR, RENEWED_EVERY)
     }
 
@@ -70,10 +67,9 @@ impl Claims {
         let taken = inner.db.write(|conn| Claim::take_in(conn, name, &holder, inner.stands_for));
         let Some(claim) = taken.map_err(|error| error.to_string())? else { return Ok(None) };
         let id = inner.next.fetch_add(1, Ordering::SeqCst);
-        let lost = Arc::new(AtomicBool::new(false));
-        inner.held.locked().insert(id, (claim.clone(), Arc::clone(&lost)));
+        inner.held.locked().insert(id, (claim.clone(), Arc::default()));
         self.renewing()?;
-        Ok(Some(Held { claim, id, lost, claims: self.clone() }))
+        Ok(Some(Held { claim, id, claims: self.clone() }))
     }
 
     pub(crate) fn within(&self, name: &str, wait: Duration) -> Result<Option<Held>, String> {

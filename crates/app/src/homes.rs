@@ -12,6 +12,11 @@ impl OwnerHome {
         Self(std::env::home_dir())
     }
 
+    #[cfg(test)]
+    pub fn at(home: PathBuf) -> Self {
+        Self(Some(home))
+    }
+
     pub fn none() -> Self {
         Self(None)
     }

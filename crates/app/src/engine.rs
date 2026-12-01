@@ -9,7 +9,6 @@ use platform::sync::Locked;
 
 use agent_engine::model::pooled::{Account, Pooled, Serves};
 use agent_engine::model::{ModelApi, ModelError};
-use agent_engine::sessions::Sessions;
 use agent_engine::{ApiSource, Engine};
 use domain::credentials::{OtherProvider, PoolAccount};
 
@@ -122,19 +121,21 @@ pub fn other_keys(providers: &ModelProviders, model: &ModelOption) -> Vec<OtherP
         .collect()
 }
 
-pub fn build(
-    sessions: Arc<dyn Sessions>,
-    history: Arc<dyn agent_engine::history::History>,
-    root: &crate::data_root::DataRoot,
-) -> Engine {
+pub(crate) fn build(stores: &crate::data_root::Stores, root: &crate::data_root::DataRoot) -> Engine {
     let apis = ProviderApis::new(Arc::new(NetHttp));
     let pointers = crate::features::pointers::ContentPointers { homes: Arc::new(crate::OwnerHome::system()) };
     crate::plugin_layers::settle(root);
     llm_providers::scripted::keep_data(root.provider_plugins());
-    Engine::new(Arc::new(apis), sessions)
+    let engine = Engine::new(Arc::new(apis), Arc::clone(&stores.sessions))
         .with_plugin_data(root.agent_plugins())
         .with_pointers(Arc::new(pointers))
-        .with_history(history)
+        .with_history(Arc::clone(&stores.history));
+    match &stores.shared {
+        Some(shared) => engine
+            .with_boards(Arc::new(crate::shared::boards::DbBoards::on(shared)))
+            .with_folders(Arc::new(crate::shared::folders::DbFolders::on(shared))),
+        None => engine,
+    }
 }
 
 #[cfg(test)]

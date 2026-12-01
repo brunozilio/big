@@ -18,6 +18,8 @@ pub(crate) use self::rows::RowSecretStore;
 pub use self::sealed::SealedSecretStore;
 pub use self::unkept::{Unkept, refusal};
 
+#[cfg(test)]
+pub(crate) type Key = [u8; 32];
 pub type Secrets = BTreeMap<String, String>;
 
 pub type Change<'a> = dyn FnMut(&mut Option<Secrets>) -> Result<(), String> + 'a;
@@ -28,6 +30,9 @@ pub fn secret_named(kind: &str, name: &str) -> SecretId {
 }
 
 pub trait SecretStore: Send + Sync {
+    fn add(&self, _name: &str, _secrets: &Secrets) -> Result<bool, String> {
+        Err("this vault takes no secrets from another".to_owned())
+    }
     fn get(&self, connection: SecretId) -> Result<Option<Secrets>, String>;
     fn delete(&self, connection: SecretId) -> Result<(), String>;
     fn change(&self, connection: SecretId, change: &mut Change<'_>) -> Result<(), String>;
@@ -59,7 +64,14 @@ pub trait SecretStore: Send + Sync {
     }
 }
 
-pub fn system_secrets() -> Arc<dyn SecretStore> {
+pub(crate) fn system_secrets(shared: Option<&crate::shared::Shared>) -> Arc<dyn SecretStore> {
+    match shared {
+        Some(shared) => secrets_on(shared),
+        None => on_this_machine(),
+    }
+}
+
+fn on_this_machine() -> Arc<dyn SecretStore> {
     static STORE: std::sync::OnceLock<Arc<dyn SecretStore>> = std::sync::OnceLock::new();
     Arc::clone(STORE.get_or_init(|| {
         let keychain = platform::keychain::SystemKeychain::new(brand::NAME);
@@ -111,7 +123,7 @@ fn sealed_in(dir: Option<&Path>, keeper: Keeper<'_>) -> Result<SealedSecretStore
     SealedSecretStore::rotating(&dir.join("secrets.json"), key, previous_key())
 }
 
-pub(crate) fn secrets_on(shared: &crate::shared::Shared) -> Arc<dyn SecretStore> {
+fn secrets_on(shared: &crate::shared::Shared) -> Arc<dyn SecretStore> {
     let opened = match brand::secrets::KEY_FILE.trim() {
         "" => Err(NO_KEY.to_owned()),
         file => key::given(Path::new(file)).and_then(|key| RowSecretStore::open(shared, key, previous_key())),
@@ -127,6 +139,26 @@ pub(crate) fn secrets_on(shared: &crate::shared::Shared) -> Arc<dyn SecretStore>
 
 const NO_KEY: &str = "a shared database needs its secrets key in a file outside it, named by key_file in the [secrets] \
                       section of config.toml, the same on every server";
+
+pub(crate) fn kept_on_this_machine(root: &crate::DataRoot) -> Result<Vec<(String, Secrets)>, String> {
+    let Some(dir) = root.secrets() else { return Ok(Vec::new()) };
+    let vault = dir.join("secrets.json");
+    if !vault.is_file() {
+        return Ok(Vec::new());
+    }
+    let mut keys = Vec::new();
+    if !brand::secrets::KEY_FILE.trim().is_empty() {
+        keys.push(key::given(Path::new(brand::secrets::KEY_FILE.trim()))?);
+    }
+    keys.extend(previous_key());
+    let own = dir.join("secrets.key");
+    if own.is_file() {
+        let keychain = platform::keychain::SystemKeychain::new(brand::NAME);
+        let keeper = if root.system_wide() { system_keeper(Some(brand::secrets::BACKEND.get()), &keychain) } else { Keeper::File };
+        keys.push(key::at(&own, keeper)?);
+    }
+    sealed::entries_of(&vault, &keys)
+}
 
 fn previous_key() -> Option<[u8; 32]> {
     let file = brand::secrets::PREVIOUS_KEY_FILE.trim();

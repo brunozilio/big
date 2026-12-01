@@ -52,13 +52,11 @@ impl Http for SingleUseRefreshTokens {
     }
 }
 
-#[test]
-fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() {
+fn refreshed_once(vaults: &dyn Fn() -> Arc<dyn crate::SecretStore>) {
     agent_engine::providers::install_fixtures();
-    let dir = tempfile::tempdir().expect("dir");
     let slot = SecretId::new();
     let expired = json!({"auth": {"access_token": access_token(), "refresh_token": "refresh-1", "account_id": "account-1", "expires_at": "2000-01-01T00:00:00Z"}});
-    secrets_in(Some(dir.path()))
+    vaults()
         .set(slot, &Secrets::from([(CONFIG.to_owned(), expired.to_string())]))
         .expect("signed in");
     let endpoint = Arc::new(SingleUseRefreshTokens {
@@ -70,7 +68,7 @@ fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() 
 
     let processes: Vec<_> = (0..2)
         .map(|_| {
-            let vault = secrets_in(Some(dir.path()));
+            let vault = vaults();
             let (endpoint, start) = (Arc::clone(&endpoint), Arc::clone(&start));
             std::thread::spawn(move || {
                 let book = Arc::new(InMemoryProviderStore::default());
@@ -87,8 +85,23 @@ fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() 
     assert_eq!(results, [Ok(()), Ok(())], "neither process was signed out");
     assert_eq!(endpoint.refused.load(Ordering::SeqCst), 0, "no refresh token was presented twice");
     assert_eq!(endpoint.issued.load(Ordering::SeqCst), 1, "the second process used the first one's new token");
-    let kept = secrets_in(Some(dir.path())).get(slot).expect("read").expect("kept")[CONFIG].clone();
+    let kept = vaults().get(slot).expect("read").expect("kept")[CONFIG].clone();
     assert!(kept.contains("refresh-2"), "{kept}");
+}
+
+fn two_servers_refresh_it_once(place: &crate::db::testing::Place) {
+    refreshed_once(&|| {
+        let shared = crate::shared::Shared::on(place.open(), std::path::Path::new("/srv"));
+        Arc::new(crate::secrets::RowSecretStore::open(&shared, [7; 32], None).expect("secrets"))
+    });
+}
+
+crate::db::testing::on_postgres!(two_servers_on_postgres => two_servers_refresh_it_once);
+
+#[test]
+fn two_processes_with_a_stale_sign_in_refresh_it_once_and_both_stay_signed_in() {
+    let dir = tempfile::tempdir().expect("dir");
+    refreshed_once(&|| secrets_in(Some(dir.path())));
     let leftovers: Vec<_> = std::fs::read_dir(dir.path())
         .expect("dir")
         .filter_map(Result::ok)

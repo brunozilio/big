@@ -45,7 +45,7 @@ impl SealedSecretStore {
             }
             Err(error) => return Err(format!("the secrets file cannot be used: {error}")),
         };
-        let previous = previous.filter(|previous| *previous != key).map(|previous| Seal::new(previous));
+        let previous = previous.filter(|previous| *previous != key).map(Seal::new);
         let store = Self { vault, cipher: Seal::new(key), previous, unreadable: Mutex::new(None) };
         let entries = if store.previous.is_some() { store.resealed(entries)? } else { entries };
         let closed = entries.iter().filter(|(name, entry)| store.opened(name, entry).is_none()).count();
@@ -110,6 +110,23 @@ impl SealedSecretStore {
     fn key_at(path: &Path) -> Result<[u8; 32], String> {
         super::key::at(path, super::key::Keeper::File)
     }
+}
+
+pub(super) fn entries_of(path: &Path, keys: &[[u8; 32]]) -> Result<Vec<(String, Secrets)>, String> {
+    let entries = Document::at(path).read::<Entries>().map_err(|error| format!("the secrets file cannot be used: {error}"))?;
+    let seals: Vec<Seal> = keys.iter().map(|key| Seal::new(*key)).collect();
+    let mut closed = 0;
+    let mut opened = Vec::new();
+    for (name, entry) in entries.unwrap_or_default() {
+        match seals.iter().find_map(|seal| seal.opened(&name, &entry)) {
+            Some(secrets) => opened.push((name, secrets)),
+            None => closed += 1,
+        }
+    }
+    if closed > 0 {
+        return Err(format!("{closed} saved secret(s) in {} cannot be opened with the keys given", path.display()));
+    }
+    Ok(opened)
 }
 
 pub(super) fn name(connection: SecretId) -> String {
@@ -334,7 +351,7 @@ mod tests {
         let store = SealedSecretStore::open(&dir.path().join("secrets.json"), [3; 32]).expect("open");
         let connection = SecretId::new();
         store.set(connection, &secrets()).expect("set");
-        store.delete(connection);
+        store.delete(connection).expect("deleted");
         assert_eq!(store.get(connection), Ok(None));
     }
 }

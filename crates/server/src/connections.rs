@@ -325,7 +325,9 @@ pub async fn remove(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult
             return Err(ApiError::missing(no_such_connection()));
         }
         ctx.backend.store.forget_owner(store::ownership::CONNECTION, &id)?;
-        let _ = ctx.backend.connectors.keeper().store().remove(&ConnectionId::from(id.as_str())).await;
+        if let Err(error) = ctx.backend.connectors.keeper().store().remove(&ConnectionId::from(id.as_str())).await {
+            tracing::warn!(error = %error.message, connection = %id, "the sign-in of a removed connection was not forgotten");
+        }
     }
     let shared = Arc::clone(&ctx);
     let _ = tokio::task::spawn_blocking(move || announce(&shared)).await;

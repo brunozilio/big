@@ -32,19 +32,39 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let providers = connectors::providers::all();
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
     let store = if external {
-        let store = Store::with_database(crate::database_runtime::connect(&providers, "store")?, every)
-            .map_err(|error| error.to_string())?;
-        if brand::database::MIGRATE_LOCAL.trim().eq_ignore_ascii_case("true") {
-            crate::database_runtime::copy_local(data, &store)?;
-        }
-        Arc::new(store)
+        let opened = crate::database_runtime::connect(&providers, "store")?;
+        Arc::new(Store::with_database(opened, every).map_err(|error| error.to_string())?)
     } else {
         Arc::new(Store::open(&data.join("app.db"), every).map_err(|error| error.to_string())?)
     };
     confined(data, &store)?;
     let apps = if external { Some(crate::database_runtime::connect(&providers, "app")?) } else { None };
-    let services = app::LocalServices::detect_redacting(apps, Arc::clone(&redactor));
+    let services = app::LocalServices::on_server(data, apps, Arc::clone(&redactor))?;
+    if external {
+        brought_from_this_machine(data, &store, &services)?;
+    }
+    if services.secrets.apart() {
+        crate::browser_logic::keep_key_in(Arc::new(crate::vault::VaultKey(Arc::clone(&services.secrets))));
+    }
+    let services = services.with_readers(Arc::new(crate::readers::StoredReaders(Arc::clone(&store))));
     Ok(Base { store, services, redactor })
+}
+
+fn brought_from_this_machine(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
+    if !brand::database::MIGRATE_LOCAL.trim().eq_ignore_ascii_case("true") {
+        if services.kept_on_this_machine() {
+            tracing::warn!(
+                "what was kept on this machine is not in the shared database; migrate_local in [database] brings it"
+            );
+        }
+        return Ok(());
+    }
+    brought(data, store, services)
+}
+
+fn brought(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
+    crate::database_runtime::copy_local(data, store)?;
+    services.import_local(&|session| store.recorded_owner(store::ownership::SESSION, session).ok().flatten())
 }
 
 pub(crate) async fn wired(base: &Base) -> Result<Arc<Connectors>, String> {
@@ -150,4 +170,71 @@ fn confined(data: &Path, store: &Arc<Store>) -> Result<(), String> {
 #[cfg(not(unix))]
 fn confined(_data: &Path, _store: &Arc<Store>) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Homeless;
+
+    impl app::Homes for Homeless {
+        fn home(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    fn opened(url: &str, schema: &str) -> database::Database {
+        let joined = if url.contains('?') { '&' } else { '?' };
+        let url = format!("{url}{joined}options=-csearch_path%3D{schema}");
+        database::Database::postgres(&database::Target { url, ca_file: String::new() }).expect("connect")
+    }
+
+    fn listed(services: &app::LocalServices) -> Vec<String> {
+        let client = app::Client::builder().services(services.clone()).build().expect("client");
+        client.sessions().expect("sessions").into_iter().map(|one| one.session.0).collect()
+    }
+
+    fn brought_to(url: &str, data: &Path, copied_before_the_tables: bool) -> Vec<String> {
+        let schema = format!("t_{}", uuid::Uuid::new_v4().simple());
+        let admin = opened(url, "public");
+        admin.write(|conn| conn.batch(&format!("CREATE SCHEMA {schema}"))).expect("schema");
+        let store = Arc::new(Store::with_database(opened(url, &schema), 0).expect("store"));
+        if copied_before_the_tables {
+            crate::database_runtime::copy_local(data, &store).expect("as earlier versions did");
+        }
+        let redactor = connectors::redaction::redactor(std::iter::empty());
+        let mut services = app::LocalServices::on_server(data, Some(opened(url, &schema)), redactor).expect("services");
+        services.homes = Arc::new(Homeless);
+        brought(data, &store, &services).expect("brought");
+        brought(data, &store, &services).expect("and again");
+        assert_eq!(store.preference("kept").ok().flatten(), Some(serde_json::json!("from the file")));
+        let listed = listed(&services);
+        drop((store, services));
+        admin.write(|conn| conn.batch(&format!("DROP SCHEMA {schema} CASCADE"))).expect("dropped");
+        listed
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+    fn the_session_list_is_brought_also_when_the_rows_were_copied_before_its_table_existed() {
+        let Some(url) = platform::environment::var("DATABASE_TEST_URL").filter(|url| !url.is_empty()) else { return };
+        let data = tempfile::tempdir().expect("data");
+        let local = Store::open(&data.path().join("app.db"), 0).expect("local");
+        local.set_preference("kept", &serde_json::json!("from the file")).expect("preference");
+        drop(local);
+        let engine = agent_engine::fake::FakeEngine::new(Vec::new(), Vec::new());
+        drop(app::LocalServices::with_engine(Arc::new(engine)).kept_in(data.path()));
+        let file = database::Database::sqlite(&data.path().join("app.db")).expect("file");
+        file.write(|conn| {
+            conn.execute(
+                "INSERT INTO sessions (session, cwd, created, updated, status) VALUES ('s-1', '/w', 5, 5, 'done')",
+                &[],
+            )
+        })
+        .expect("session");
+        drop(file);
+        assert_eq!(brought_to(&url, data.path(), false), ["s-1"]);
+        assert_eq!(brought_to(&url, data.path(), true), ["s-1"]);
+    }
 }

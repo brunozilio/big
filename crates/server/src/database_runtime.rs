@@ -123,7 +123,7 @@ pub fn copy_local(data: &Path, store: &Store) -> Result<(), String> {
         return Ok(());
     }
     let source = Store::open(&file, 0).map_err(|error| format!("the local database could not be read: {error}"))?;
-    match database::copy_into(source.database(), store.database(), &[]) {
+    match database::copy_into(source.database(), store.database(), &app::IMPORTED_TABLES) {
         Ok(Some(copied)) => tracing::info!(tables = copied.tables, rows = copied.rows, "the local database was copied"),
         Ok(None) => {}
         Err(error) => return Err(format!("the local database could not be copied: {error}")),

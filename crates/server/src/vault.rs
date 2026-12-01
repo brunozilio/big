@@ -8,6 +8,7 @@ use domain::connection::ConnectionId;
 use domain::provider::RefreshHold;
 
 const GRANTS: u128 = 0x6772_616e_7473_2d63_6f6e_6e65_6374_6f72;
+const LOGIC_KEY: &str = "browser logic key";
 const GRANT: &str = "grant";
 
 pub struct VaultTokens {
@@ -93,6 +94,27 @@ impl TokenStore for VaultTokens {
     }
 }
 
+pub struct VaultKey(pub Arc<dyn SecretStore>);
+
+impl crate::browser_logic::KeyShelf for VaultKey {
+    fn kept_or(&self, make: &dyn Fn() -> Result<String, String>) -> Result<String, String> {
+        let id = app::secret_named(LOGIC_KEY, "");
+        if let Some(key) = self.0.get(id)?.and_then(|mut kept| kept.remove(LOGIC_KEY)) {
+            return Ok(key);
+        }
+        let mut key = String::new();
+        self.0.change(id, &mut |kept| {
+            let kept = kept.get_or_insert_default();
+            if !kept.contains_key(LOGIC_KEY) {
+                kept.insert(LOGIC_KEY.to_owned(), make()?);
+            }
+            key = kept.get(LOGIC_KEY).cloned().unwrap_or_default();
+            Ok(())
+        })?;
+        Ok(key)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -162,6 +184,16 @@ mod tests {
         vault.remove(&one).await.expect("removed");
         assert_eq!(vault.load(&one).await, Ok(None), "the one kept together does not come back");
         assert_eq!(vault.load(&two).await, Ok(Some(Grant::bearer("together"))));
+    }
+
+    #[test]
+    fn the_key_that_signs_the_browser_logic_is_made_once_for_every_server() {
+        use crate::browser_logic::KeyShelf;
+        let rows: Arc<dyn SecretStore> = Arc::new(Rows::default());
+        let (one, two) = (VaultKey(Arc::clone(&rows)), VaultKey(rows));
+        assert!(one.kept_or(&|| Err("no key".to_owned())).is_err());
+        assert_eq!(one.kept_or(&|| Ok("first".to_owned())), Ok("first".to_owned()));
+        assert_eq!(two.kept_or(&|| Ok("second".to_owned())), Ok("first".to_owned()));
     }
 
     #[tokio::test]

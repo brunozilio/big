@@ -78,6 +78,7 @@ pub struct LocalServices {
     pub connected_mcp: ConnectedMcp,
     pub browser_mcp: BrowserMcp,
     pub ledger: Option<domain::workflow::ledger::HostLedger>,
+    pub(crate) shared: Option<crate::shared::Shared>,
     pub(crate) readers: crate::features::history::ReadBy,
     pub(crate) exporter: Option<crate::features::trace::export::Exporter>,
 }
@@ -90,21 +91,50 @@ impl std::fmt::Debug for LocalServices {
 
 impl LocalServices {
     pub fn detect() -> Self {
-        Self::detected(None, None)
+        Self::detected(DataRoot::system(), None, None)
     }
 
-    pub fn detect_on(database: database::Database) -> Self {
-        Self::detected(Some(database), None)
+    pub fn on_server(
+        data: &Path,
+        database: Option<database::Database>,
+        redactor: Arc<Redactor>,
+    ) -> Result<Self, String> {
+        let shared = database.as_ref().is_some_and(database::Database::shared);
+        let services = Self::detected(DataRoot::at(data), database, Some(redactor));
+        match services.database.reason() {
+            Some(reason) if shared => Err(format!("the shared database could not be used: {reason}")),
+            _ => Ok(services),
+        }
     }
 
-    pub fn detect_redacting(database: Option<database::Database>, redactor: Arc<Redactor>) -> Self {
-        Self::detected(database, Some(redactor))
+    pub fn kept_on_this_machine(&self) -> bool {
+        crate::shared::import::anything_kept(&self.root, self.home().as_deref())
     }
 
-    fn detected(database: Option<database::Database>, redactor: Option<Arc<Redactor>>) -> Self {
-        let root = DataRoot::system();
+    #[cfg(test)]
+    pub(crate) fn on_database(root: DataRoot, database: database::Database, secrets: crate::secrets::Key) -> Self {
+        let mut services = Self::detected(root, Some(database), None);
+        if let Some(shared) = &services.shared {
+            let kept = crate::secrets::RowSecretStore::open(shared, secrets, None).expect("secrets");
+            let kept: Arc<dyn crate::SecretStore> = Arc::new(kept);
+            services.providers = services.providers.with_secrets(Arc::clone(&kept));
+            services.mcp_auth = services.mcp_auth.with_secrets(Arc::clone(&kept));
+            services.secrets = kept;
+        }
+        services.homes = Arc::new(crate::OwnerHome::none());
+        services
+    }
+
+    pub fn import_local(&self, owner_of: &crate::shared::import::OwnerOf<'_>) -> Result<(), String> {
+        match &self.shared {
+            Some(shared) => crate::shared::import::local(self, shared, owner_of),
+            None => Ok(()),
+        }
+    }
+
+    fn detected(root: DataRoot, database: Option<database::Database>, redactor: Option<Arc<Redactor>>) -> Self {
         let stores = root.stores_on(database);
-        let mut engine = crate::engine::build(Arc::clone(&stores.sessions), Arc::clone(&stores.history), &root);
+        let mut engine = crate::engine::build(&stores, &root);
         if let Some(redactor) = &redactor {
             engine = engine.with_redactor(Arc::clone(redactor));
         }
@@ -149,7 +179,7 @@ impl LocalServices {
             database: stores.database,
             sessions: stores.sessions,
             extensions: Extensions,
-            providers: ModelProviders::new(stores.providers, Arc::clone(&stores.secrets)),
+            providers: ModelProviders::new(stores.providers, Arc::clone(&stores.secrets)).with_tallies(stores.tallies),
             homes: Arc::new(crate::OwnerHome::none()),
             mcp_auth: crate::McpAuth::new(Arc::clone(&stores.secrets), http),
             secrets: stores.secrets,
@@ -157,6 +187,7 @@ impl LocalServices {
             browser_mcp: BrowserMcp::default(),
             ledger: None,
             readers: stores.readers,
+            shared: stores.shared,
         }
     }
 

@@ -40,15 +40,21 @@ impl Place {
         }
     }
 
-    pub(crate) fn opened(&self, wait: Duration, migrations: &[&str]) -> Result<Db, Error> {
+    pub(crate) fn database(&self) -> Database {
         match self {
-            Self::File { file, .. } => Db::opened(file, wait, migrations),
+            Self::File { file, .. } => Database::sqlite(file).expect("open"),
             Self::Postgres { base, schema } => {
                 let joiner = if base.contains('?') { '&' } else { '?' };
                 let url = format!("{base}{joiner}options=-csearch_path%3D{schema}");
-                let database = Database::postgres(&Target { url, ca_file: String::new() }).expect("connect");
-                Db::given(database, migrations)
+                Database::postgres(&Target { url, ca_file: String::new() }).expect("connect")
             }
+        }
+    }
+
+    pub(crate) fn opened(&self, wait: Duration, migrations: &[&str]) -> Result<Db, Error> {
+        match self {
+            Self::File { file, .. } => Db::opened(file, wait, migrations),
+            Self::Postgres { .. } => Db::given(self.database(), migrations),
         }
     }
 

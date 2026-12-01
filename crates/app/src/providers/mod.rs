@@ -26,7 +26,7 @@ pub use self::account::{BrowserSignIn, SignIn};
 pub(crate) use self::locals::local_models;
 pub use self::catalog::{ModelCatalog, ProviderCatalog};
 pub use self::port::{Ports, SystemPorts};
-pub(crate) use self::store::DbProviderStore;
+pub(crate) use self::store::{DbProviderStore, PROVIDERS};
 pub(crate) use self::tallies::{DbTallies, InMemoryTallies, Tallies};
 pub use self::store::{FileProviderStore, InMemoryProviderStore, ProviderStore};
 use crate::secrets::SecretStore;

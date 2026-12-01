@@ -1,7 +1,10 @@
+pub(crate) mod boards;
 pub(crate) mod cache;
 pub(crate) mod claims;
 pub(crate) mod documents;
+pub(crate) mod folders;
 pub(crate) mod history;
+pub mod import;
 pub(crate) mod sessions;
 
 use std::path::Path;

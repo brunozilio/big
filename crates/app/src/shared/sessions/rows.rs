@@ -52,6 +52,12 @@ impl Line {
         })
     }
 
+    pub(crate) fn brought(entry: &Entry) -> Result<Self, String> {
+        let line = Self::of(entry)?;
+        let opened = line.opened.filter(|(owner, _)| !owner.is_empty());
+        Ok(Self { opened, ..line })
+    }
+
     pub(crate) fn bytes(&self) -> usize {
         self.body.len()
     }

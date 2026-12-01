@@ -66,6 +66,7 @@ mod groups;
 mod permissions;
 mod pump;
 mod relay;
+mod readers;
 mod reload;
 mod roles;
 mod routes;

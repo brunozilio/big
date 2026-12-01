@@ -81,10 +81,8 @@ impl Http for SingleUseRefreshTokens {
     }
 }
 
-#[test]
-fn two_processes_with_a_stale_mcp_sign_in_refresh_it_once_and_both_get_a_token() {
+fn refreshed_once(vaults: &dyn Fn() -> Arc<dyn SecretStore>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let dir = tempfile::tempdir().expect("dir");
     let stale = McpTokens {
         access_token: "a-1".to_owned(),
         refresh_token: Some("r-1".to_owned()),
@@ -99,14 +97,14 @@ fn two_processes_with_a_stale_mcp_sign_in_refresh_it_once_and_both_get_a_token()
         issued: AtomicUsize::new(0),
         refused: AtomicUsize::new(0),
     });
-    McpAuth::new(crate::secrets::secrets_in(Some(dir.path())), endpoint.clone())
+    McpAuth::new(vaults(), endpoint.clone())
         .save(SERVER, Some(&stale))
         .expect("signed in");
     let start = Arc::new(std::sync::Barrier::new(2));
 
     let processes: Vec<_> = (0..2)
         .map(|_| {
-            let auth = McpAuth::new(crate::secrets::secrets_in(Some(dir.path())), endpoint.clone()).at(5_000);
+            let auth = McpAuth::new(vaults(), endpoint.clone()).at(5_000);
             let start = Arc::clone(&start);
             std::thread::spawn(move || {
                 start.wait();
@@ -119,8 +117,23 @@ fn two_processes_with_a_stale_mcp_sign_in_refresh_it_once_and_both_get_a_token()
     assert_eq!(tokens, [Some("a-2".to_owned()), Some("a-2".to_owned())], "neither process lost the sign-in");
     assert_eq!(endpoint.refused.load(Ordering::SeqCst), 0, "no refresh token was presented twice");
     assert_eq!(endpoint.issued.load(Ordering::SeqCst), 1, "the second process used the first one's new token");
-    let kept = McpAuth::new(crate::secrets::secrets_in(Some(dir.path())), endpoint.clone()).load(SERVER).expect("read");
+    let kept = McpAuth::new(vaults(), endpoint.clone()).load(SERVER).expect("read");
     assert_eq!(kept.and_then(|tokens| tokens.refresh_token).as_deref(), Some("r-2"));
+}
+
+fn two_servers_refresh_it_once(place: &crate::db::testing::Place) {
+    refreshed_once(&|| {
+        let shared = crate::shared::Shared::on(place.open(), std::path::Path::new("/srv"));
+        Arc::new(crate::secrets::RowSecretStore::open(&shared, [7; 32], None).expect("secrets"))
+    });
+}
+
+crate::db::testing::on_postgres!(two_servers_on_postgres => two_servers_refresh_it_once);
+
+#[test]
+fn two_processes_with_a_stale_mcp_sign_in_refresh_it_once_and_both_get_a_token() {
+    let dir = tempfile::tempdir().expect("dir");
+    refreshed_once(&|| crate::secrets::secrets_in(Some(dir.path())));
     let leftovers: Vec<_> = std::fs::read_dir(dir.path())
         .expect("dir")
         .filter_map(Result::ok)
