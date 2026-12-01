@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import { loadApi } from './api'
-import { whoAmI } from './api/auth'
+import { holdTerminalCode, TERMINAL_PATH, whoAmI } from './api/auth'
 import { appPath, toLogin } from './api/base'
 import { setMe } from './api/me'
 import { boot } from './api/store'
@@ -26,6 +26,7 @@ if (root && appPath() === '/run') {
     </StrictMode>,
   )
 } else if (root) {
+  if (appPath() === TERMINAL_PATH) holdTerminalCode(window.location.hash)
   void loadApi().then(async (api) => {
     const signedIn = await whoAmI().catch(() => undefined)
     const onLogin = appPath() === '/login'

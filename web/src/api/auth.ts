@@ -2,9 +2,9 @@ import { api } from '.'
 import { at } from './base'
 import { ApiError } from './http'
 import { SETTINGS_ROUTES } from './settingsContract'
-import type { AuthMethods, Me, PasskeyInfo, SignedPerson } from './settingsContract'
+import type { AuthMethods, DeviceInfo, DeviceRequest, Me, PasskeyInfo, SignedPerson } from './settingsContract'
 
-export type { AuthMethod, AuthMethods, AuthMode, Me, PasskeyInfo } from './settingsContract'
+export type { AuthMethod, AuthMethods, AuthMode, DeviceInfo, DeviceRequest, Me, PasskeyInfo } from './settingsContract'
 
 export function isSignedOut(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
@@ -122,4 +122,50 @@ export function passkeys(): Promise<PasskeyInfo[]> {
 
 export function removePasskey(id: string): Promise<void> {
   return api().removePasskey(id)
+}
+
+export function devices(): Promise<DeviceInfo[]> {
+  return api().devices()
+}
+
+export function removeDevice(id: string): Promise<void> {
+  return api().removeDevice(id)
+}
+
+export function deviceRequest(code: string): Promise<DeviceRequest> {
+  return api().deviceRequest(code)
+}
+
+export function decideDevice(code: string, approve: boolean): Promise<void> {
+  return api().decideDevice(code, approve)
+}
+
+export const TERMINAL_PATH = '/terminal'
+
+const HELD_CODE = 'terminal.code'
+
+export function holdTerminalCode(hash: string) {
+  const code = hash.replace(/^#/, '')
+  if (!code) return
+  try {
+    sessionStorage.setItem(HELD_CODE, code)
+  } catch {
+    return
+  }
+}
+
+export function heldTerminalCode(): string {
+  try {
+    return sessionStorage.getItem(HELD_CODE) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function dropTerminalCode() {
+  try {
+    sessionStorage.removeItem(HELD_CODE)
+  } catch {
+    return
+  }
 }

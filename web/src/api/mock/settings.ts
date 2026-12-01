@@ -8,6 +8,8 @@ import type {
   Me,
   Memory,
   MemoryTree,
+  DeviceInfo,
+  DeviceRequest,
   PasskeyInfo,
   SettingsApi,
   Shelf,
@@ -175,6 +177,37 @@ function groupsApi(state: DirectoryState, wait: Wait): Pick<SettingsApi, 'servic
   }
 }
 
+export const MOCK_DEVICE_CODE = 'BCDF-GHJK'
+
+function devicesApi(wait: Wait): Pick<SettingsApi, 'devices' | 'removeDevice' | 'deviceRequest' | 'decideDevice'> {
+  const now = Math.floor(Date.now() / 1000)
+  const day = 86_400
+  let devices: DeviceInfo[] = [
+    { id: 'd-mac', kind: 'terminal', name: 'MacBook-Pro', created: now - 12 * day, used: now - 120, expires: now + 78 * day },
+    { id: 'd-dev', kind: 'terminal', name: 'dev-01', created: now - 40 * day, used: now - 9 * day, expires: now + 50 * day },
+  ]
+  let asked: DeviceRequest | null = { kind: 'terminal', name: 'MacBook-Air', state: 'waiting', created: now, expires: now + 600 }
+  const waiting = (code: string): DeviceRequest => {
+    const typed = code.replace(/[^a-z]/gi, '').toUpperCase()
+    if (!asked || typed !== MOCK_DEVICE_CODE.replace('-', '')) throw new ApiError(410, 'device_gone', say('deviceGone'))
+    return asked
+  }
+  return {
+    devices: () => wait(() => structuredClone(devices)),
+    removeDevice: (id) =>
+      wait(() => {
+        devices = devices.filter((device) => device.id !== id)
+      }),
+    deviceRequest: (code) => wait(() => structuredClone(waiting(code))),
+    decideDevice: (code, approve) =>
+      wait(() => {
+        const request = waiting(code)
+        asked = null
+        if (approve) devices = [{ id: 'd-new', kind: request.kind, name: request.name, created: now, used: now, expires: now + 90 * day }, ...devices]
+      }),
+  }
+}
+
 function accountApi(wait: Wait): Pick<SettingsApi, 'authMethods' | 'me' | 'sendCode' | 'verifyCode' | 'signInWithPassword' | 'setUpAdmin' | 'changePassword' | 'logout' | 'passkeySignInOptions' | 'signInWithPasskey' | 'passkeys' | 'passkeyEnrollOptions' | 'enrollPasskey' | 'removePasskey'> {
   let keys: PasskeyInfo[] = []
   const noPasskeys = () => {
@@ -205,6 +238,7 @@ export function mockSettings(wait: Wait, applications: () => Application[]): Set
   const directory = initialDirectory()
   return {
     ...accountApi(wait),
+    ...devicesApi(wait),
     ...memoryApi(wait, applications),
     ...accessApi(wait),
     ...directoryApi(directory, wait),

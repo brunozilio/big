@@ -89,6 +89,7 @@ describe('senha', () => {
       [`GET ${AUTH.methods}`]: shared(['password', 'passkey']),
       [`GET ${AUTH.me}`]: { status: 200, body: { mode: 'shared', user: { user: 'u', email: 'ana', name: 'Ana' }, admin: false } },
       [`GET ${AUTH.passkeys}`]: { status: 200, body: [] },
+      [`GET ${AUTH.devices}`]: { status: 200, body: [] },
     })
     const view = render(<MemoryRouter><AccountPanel /></MemoryRouter>)
     const current = await view.findByLabelText('Senha atual', {}, wait)

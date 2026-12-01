@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api'
-import { addPasskey, authMethods, changePassword, logout, PASSWORD_MIN, passkeys, passkeysWork, removePasskey, whoAmI, type Me, type PasskeyInfo } from '@/api/auth'
+import { addPasskey, authMethods, changePassword, devices, logout, PASSWORD_MIN, passkeys, passkeysWork, removeDevice, removePasskey, whoAmI, type DeviceInfo, type Me, type PasskeyInfo } from '@/api/auth'
 import { at } from '@/api/base'
 import { ApiError } from '@/api/http'
 import { getState, setBranding } from '@/api/store'
@@ -90,10 +90,7 @@ function Passkeys() {
   }
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-md font-medium text-fg">{t('auth.passkeys')}</h2>
-        <p className="text-sm text-muted">{t('auth.passkeysHint')}</p>
-      </div>
+      <h2 className="text-md font-medium text-fg">{t('auth.passkeys')}</h2>
       {keys?.length === 0 && <p className="text-sm text-faint">{t('auth.noPasskeys')}</p>}
       <ul className="space-y-2">
         {keys?.map((key) => (
@@ -108,10 +105,38 @@ function Passkeys() {
         ))}
       </ul>
       <div className="flex gap-2">
-        <Input aria-label={t('auth.passkeyName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('auth.passkeyNamePlaceholder')} />
+        <Input className="min-w-0 flex-1" aria-label={t('auth.passkeyName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('auth.passkeyNamePlaceholder')} />
         <Button variant="primary" icon={<Icon name="plus" size={14} />} loading={busy} onClick={add}>{t('auth.addPasskey')}</Button>
       </div>
       {error && <p className="text-sm text-danger-fg">{error}</p>}
+    </section>
+  )
+}
+
+function Devices() {
+  const t = useT()
+  const locale = useLocale()
+  const [known, setKnown] = useState<DeviceInfo[]>([])
+  const load = useCallback(() => {
+    devices().then(setKnown).catch(() => setKnown([]))
+  }, [])
+  useEffect(load, [load])
+  if (known.length === 0) return null
+  return (
+    <section className="space-y-3">
+      <h2 className="text-md font-medium text-fg">{t('auth.devices')}</h2>
+      <ul className="space-y-2" aria-label={t('auth.devices')}>
+        {known.map((device) => (
+          <li key={device.id} className="flex items-center gap-3 rounded-card bg-surface px-3 py-2.5 shadow-card">
+            <Icon name={device.kind === 'terminal' ? 'terminal' : 'mobile'} size={18} className="text-muted" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base text-fg">{device.name}</p>
+              <p className="text-sm text-muted">{t('auth.lastUsed', { date: day(locale, device.used) })}</p>
+            </div>
+            <Button size="sm" variant="ghost" aria-label={t('auth.revokeDevice', { name: device.name })} onClick={() => void removeDevice(device.id).then(load)}>{t('auth.disconnectDevice')}</Button>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -137,6 +162,7 @@ export function AccountPanel() {
       </section>
       {!local && me && password && <Password />}
       {!local && me && <Passkeys />}
+      {!local && me && <Devices />}
     </div>
   )
 }

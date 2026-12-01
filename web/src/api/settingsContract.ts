@@ -29,6 +29,23 @@ export interface PasskeyInfo {
   used: number | null
 }
 
+export interface DeviceInfo {
+  id: string
+  kind: string
+  name: string
+  created: number
+  used: number
+  expires: number
+}
+
+export interface DeviceRequest {
+  kind: string
+  name: string
+  state: string
+  created: number
+  expires: number
+}
+
 export interface PasskeySignInOptions {
   challengeId: string
   publicKey: { challenge: string; rpId: string; timeout: number; userVerification: UserVerificationRequirement }
@@ -417,6 +434,10 @@ export interface SettingsApi {
   passkeyEnrollOptions(): Promise<PasskeyEnrollOptions>
   enrollPasskey(enrollment: PasskeyEnrollment): Promise<void>
   removePasskey(id: string): Promise<void>
+  devices(): Promise<DeviceInfo[]>
+  removeDevice(id: string): Promise<void>
+  deviceRequest(code: string): Promise<DeviceRequest>
+  decideDevice(code: string, approve: boolean): Promise<void>
   memories(): Promise<MemoryTree>
   changeMemory(shelf: Shelf, change: MemoryChange): Promise<MemoryTree>
   moveMemory(from: Shelf, id: number, to: Shelf): Promise<MemoryTree>
@@ -491,6 +512,9 @@ export const SETTINGS_ROUTES = {
   passkeys: '/api/account/passkeys',
   enrollOptions: '/api/account/passkeys/options',
   removePasskey: (id: string) => `/api/account/passkeys/${encodeURIComponent(id)}`,
+  devices: '/api/account/devices',
+  removeDevice: (id: string) => `/api/account/devices/${encodeURIComponent(id)}`,
+  deviceRequest: (code: string) => `/api/account/device-requests/${encodeURIComponent(code)}`,
   memories: '/api/memories',
   moveMemory: '/api/memories/move',
   permissions: '/api/permissions',

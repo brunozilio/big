@@ -3,6 +3,7 @@ import { basePath } from '@/api/base'
 import { App } from '@/screens/App'
 import { Account } from '@/screens/login/Account'
 import { Login } from '@/screens/login/Login'
+import { Terminal } from '@/screens/login/Terminal'
 
 export const routes = [
   { path: '/', element: <App /> },
@@ -12,6 +13,7 @@ export const routes = [
   { path: '/settings/:tab', element: <App /> },
   { path: '/screens/:screen', element: <App /> },
   { path: '/login', element: <Login /> },
+  { path: '/terminal', element: <Terminal /> },
   { path: '/account', element: <Account /> },
   { path: '*', element: <Navigate to="/" replace /> },
 ]

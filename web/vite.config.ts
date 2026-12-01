@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { readFile } from 'node:fs/promises'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 
@@ -21,9 +22,30 @@ function vendorChunk(id: string): string | undefined {
   return vendors.find(([, match]) => match.test(id))?.[0]
 }
 
+const IMAGES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png' }
+
+function mockBrand(): Plugin {
+  return {
+    name: 'mock-brand',
+    configureServer(dev) {
+      dev.middlewares.use(async (request, response, next) => {
+        const name = request.url?.match(/^\/api\/branding\/(logo|favicon)(\?|$)/)?.[1]
+        if (!name) return next()
+        for (const [extension, type] of Object.entries(IMAGES)) {
+          const bytes = await readFile(fileURLToPath(new URL(`../${name}.${extension}`, import.meta.url))).catch(() => null)
+          if (!bytes) continue
+          response.setHeader('content-type', type)
+          return response.end(bytes)
+        }
+        next()
+      })
+    },
+  }
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: mock === '1' ? [react(), mockBrand()] : [react()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   define: { 'import.meta.env.VITE_MOCK': JSON.stringify(mock) },
   server: { port: 5199, proxy: { '/api': { target: server, changeOrigin: true } } },
