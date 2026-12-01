@@ -16,7 +16,8 @@ fn trimmed(text: &str) -> String {
     text.trim().to_owned()
 }
 
-fn repository(found: Repository, declared: &[orchestrator::kinds::RepositoryField]) -> ApiResult<Repository> {
+fn repository(found: Repository, known: &Known) -> ApiResult<Repository> {
+    let declared = &known.fields;
     let directory = trimmed(&found.directory);
     if directory.is_empty() {
         return Err(ApiError::bad(said(
@@ -25,7 +26,8 @@ fn repository(found: Repository, declared: &[orchestrator::kinds::RepositoryFiel
             "Escolha a pasta de cada repositório.",
         )));
     }
-    if !Path::new(&directory).is_dir() {
+    let elsewhere = known.elsewhere.iter().any(|(id, kept)| *id == found.id && *kept == directory);
+    if !elsewhere && !Path::new(&directory).is_dir() {
         return Err(ApiError::bad(said(
             format!("The folder {directory} does not exist."),
             format!("La carpeta {directory} no existe."),
@@ -111,6 +113,13 @@ pub struct Known {
     pub workflows: Vec<String>,
     pub skills: Vec<String>,
     pub fields: Vec<orchestrator::kinds::RepositoryField>,
+    pub elsewhere: Vec<(String, String)>,
+}
+
+fn kept_elsewhere(shared: &Shared, id: &str) -> Vec<(String, String)> {
+    let known = shared.backend.store.shared().then(|| shared.backend.store.application(id).ok().flatten()).flatten();
+    let listed = known.map(|application| application.repositories).unwrap_or_default();
+    listed.into_iter().map(|repository| (repository.id, repository.directory)).collect()
 }
 
 impl Known {
@@ -126,6 +135,7 @@ impl Known {
             workflows: orchestrator.workflows_within(&within),
             skills: orchestrator.skills_within(&within),
             fields: orchestrator::kinds::fields(shared.language()),
+            elsewhere: kept_elsewhere(shared, &application.id),
         }
     }
 }
@@ -176,7 +186,7 @@ pub fn checked(mut application: Application, known: &Known) -> ApiResult<Applica
     application.env = environment(application.env)?;
     let mut kept: Vec<Repository> = Vec::new();
     for found in application.repositories {
-        let mut found = repository(found, &known.fields)?;
+        let mut found = repository(found, known)?;
         if kept.iter().any(|known| known.id == found.id) {
             found.id = random_id()?;
         }
@@ -215,6 +225,11 @@ pub async fn list(State(ctx): State<Ctx>, Extension(person): Extension<Principal
     Ok(reply(all(&ctx, person.owner()).await?))
 }
 
+fn keep(ctx: &Ctx, application: &Application) {
+    let (orchestrator, application) = (ctx.backend.orchestrator.clone(), application.clone());
+    tokio::spawn(async move { orchestrator.keep_repositories(&application).await });
+}
+
 pub async fn create(
     State(ctx): State<Ctx>,
     Extension(person): Extension<Principal>,
@@ -228,6 +243,7 @@ pub async fn create(
     let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;
     ctx.backend.store.set_owner(store::ownership::APPLICATION, &application.id, &owner)?;
+    keep(&ctx, &application);
     Ok(reply(application))
 }
 
@@ -250,6 +266,7 @@ pub async fn update(
     let known = Known::of(&ctx, &application);
     let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;
+    keep(&ctx, &application);
     Ok(reply(application))
 }
 

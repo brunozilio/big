@@ -75,6 +75,7 @@ struct Started<'a> {
     text: &'a str,
     from: Option<String>,
     shown: Shown,
+    stay: Option<orchestrator::places::Stay>,
 }
 
 impl std::fmt::Debug for Chats {
@@ -99,6 +100,7 @@ pub struct Message<'a> {
     pub reach: Vec<String>,
     pub circle: Vec<String>,
     pub from: Option<String>,
+    pub stay: Option<orchestrator::places::Stay>,
 }
 
 impl Chats {
@@ -225,12 +227,12 @@ impl Chats {
             session = session.effort(effort);
         }
         let run = session.send_from(message.text, message.from.as_deref()).map_err(ApiError::failed)?;
-        let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown };
+        let started = Started { run, early: Vec::new(), text: message.text, from: message.from, shown: message.shown, stay: message.stay };
         self.track(started, resumed, notify)
     }
 
     fn track(&self, started: Started<'_>, resumed: Resumed, notify: Notify) -> ApiResult<()> {
-        let Started { run, early, text, from, mut shown } = started;
+        let Started { run, early, text, from, mut shown, stay } = started;
         let session = resumed.session.clone();
         shown.model = resumed.model.id.clone();
         let text = text.to_owned();
@@ -247,7 +249,7 @@ impl Chats {
         notify(&session);
         let chats = self.clone();
         let pumped =
-            std::thread::Builder::new().name("web-chat".into()).spawn(move || chats.pump(run, &resumed, &notify));
+            std::thread::Builder::new().name("web-chat".into()).spawn(move || chats.pump(run, &resumed, &notify, stay));
         if let Err(error) = pumped {
             self.locked().remove(&session);
             return Err(ApiError::failed(error));
@@ -255,7 +257,13 @@ impl Chats {
         Ok(())
     }
 
-    fn pump(&self, run: app::Run, resumed: &Resumed, notify: &Notify) {
+    fn pump(
+        &self,
+        run: app::Run,
+        resumed: &Resumed,
+        notify: &Notify,
+        stay: Option<orchestrator::places::Stay>,
+    ) {
         let session = resumed.session.as_str();
         let mut told = Instant::now();
         let mut completed = false;
@@ -274,6 +282,7 @@ impl Chats {
         if let Some(held) = self.all_held().get_mut(session) {
             held.used = Instant::now();
         }
+        drop(stay);
         self.locked().remove(session);
         notify(session);
         if completed {

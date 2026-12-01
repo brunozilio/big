@@ -26,7 +26,8 @@ fn folder(shared: &Shared, body: &Value) -> ApiResult<PathBuf> {
         ))
     })?;
     let first = application.repositories.into_iter().map(|repository| PathBuf::from(repository.directory)).next();
-    first.filter(|folder| folder.is_dir()).ok_or_else(|| {
+    let brought = shared.backend.store.shared();
+    first.filter(|folder| brought || folder.is_dir()).ok_or_else(|| {
         ApiError::bad(said(
             "That application has no code folder.",
             "Esa aplicación no tiene una carpeta de código.",

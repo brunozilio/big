@@ -12,8 +12,7 @@ use crate::attachments::random_id;
 use crate::error::{ApiError, ApiResult, said};
 use crate::state::{Ctx, Shared};
 
-pub const CREDENTIALS_PATH: &str = "/api/git/credentials/";
-pub const HELPER_COMMAND: &str = "git-credential";
+pub use orchestrator::places::repository::{CREDENTIALS_PATH, HELPER_COMMAND};
 
 pub fn route() -> String {
     format!("{CREDENTIALS_PATH}{{token}}")
@@ -54,34 +53,18 @@ fn lending(shared: &Shared, owner: &str, application: &Application, repository: 
 
 fn helper(shared: &Shared, owner: &str, connection: Option<&str>) -> ApiResult<String> {
     let Some(connection) = connection else { return Ok(String::new()) };
-    let token = format!("{}{}", random_id()?, random_id()?);
-    shared.backend.store.put_git_token(&token, owner, connection)?;
-    let exe = std::env::current_exe().map_err(ApiError::failed)?;
-    let url = format!("http://127.0.0.1:{}{CREDENTIALS_PATH}{token}", shared.port);
-    Ok(format!("!\"{}\" {HELPER_COMMAND} \"{url}\"", exe.display()))
+    let server = format!("http://127.0.0.1:{}", shared.port);
+    Ok(orchestrator::places::repository::helper(&shared.backend.store, &server, owner, connection)?)
 }
 
 fn clone(remote: &str, folder: &Path, helper: &str, owner: &str) -> ApiResult<()> {
-    let parent = folder.parent().ok_or_else(|| ApiError::failed("the workspace has no parent folder"))?;
-    platform::confine::dir_for(parent, Some(owner)).map_err(ApiError::failed)?;
-    let mut command = platform::git::command(parent);
-    if !helper.is_empty() {
-        command.args(["-c", &format!("credential.helper={helper}")]);
-    }
-    let done = command.args(["clone", "--quiet", remote]).arg(folder).output().map_err(ApiError::failed)?;
-    if !done.status.success() {
-        let told = String::from_utf8_lossy(&done.stderr).trim().to_owned();
-        return Err(ApiError::bad(said(
+    orchestrator::places::repository::clone(remote, folder, helper, owner).map_err(|told| {
+        ApiError::bad(said(
             format!("The repository could not be cloned: {told}"),
             format!("No se pudo clonar el repositorio: {told}"),
             format!("Não foi possível clonar o repositório: {told}"),
-        )));
-    }
-    if !helper.is_empty() {
-        let kept = platform::git::command(folder).args(["config", "credential.helper", helper]).output();
-        kept.map_err(ApiError::failed)?;
-    }
-    Ok(())
+        ))
+    })
 }
 
 pub async fn cloned(shared: &Shared, owner: &str, mut application: Application) -> ApiResult<Application> {

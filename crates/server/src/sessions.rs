@@ -346,10 +346,24 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     let style = shared.backend.store.output_style_for(mine);
     let language = shared.backend.store.language_for(mine).ok();
     let folder = row.folder;
+    let stay = staying(shared, &folder, mine)?;
     let message = Message {
-        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from,
+        session, folder, text, model, effort, agent, mode, style, language, shown, owner, reach, circle, from, stay,
     };
     shared.chats.send(&shared.backend.client, message, notify)
+}
+
+pub fn staying(
+    shared: &Shared,
+    folder: &std::path::Path,
+    owner: &str,
+) -> ApiResult<Option<orchestrator::places::Stay>> {
+    if !shared.backend.store.shared() {
+        return Ok(None);
+    }
+    let runtime = tokio::runtime::Handle::try_current().map_err(ApiError::failed)?;
+    let found = runtime.block_on(shared.backend.orchestrator.stay(folder, owner));
+    found.map_err(|why| ApiError::busy(said(why.clone(), why.clone(), why)))
 }
 
 fn circle(shared: &Shared, owner: Option<&str>) -> ApiResult<Vec<String>> {
@@ -381,6 +395,7 @@ fn side_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<Value> {
         reach: crate::scope::viewer_of(shared, crate::scope::session_owner(shared, session).as_deref())?.reach,
         circle: Vec::new(),
         from: None,
+        stay: None,
     };
     let answer = crate::chats::Chats::side(&shared.backend.client, &message)?;
     Ok(json!({ "answer": answer }))

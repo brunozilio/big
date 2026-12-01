@@ -38,15 +38,18 @@ struct Move {
     to: Shelf,
 }
 
-fn same_folder(directory: &str, checkout: &Path) -> bool {
-    Path::new(directory.trim_end_matches('/')) == checkout
+fn same_folder(repository: &store::Repository, checkout: &Path) -> bool {
+    use orchestrator::places::names::clone_of;
+    let directory = Path::new(repository.directory.trim_end_matches('/'));
+    let managed = || clone_of(directory, &repository.id).zip(clone_of(checkout, &repository.id));
+    directory == checkout || managed().is_some_and(|(one, other)| one == other)
 }
 
 pub fn applications(store: Arc<Store>) -> ApplicationOf {
     Arc::new(move |checkout: &Path| {
         let applications = store.applications().ok()?;
         let owner =
-            applications.into_iter().find(|it| it.repositories.iter().any(|r| same_folder(&r.directory, checkout)))?;
+            applications.into_iter().find(|it| it.repositories.iter().any(|r| same_folder(r, checkout)))?;
         Some(ApplicationRef { id: owner.id, name: owner.name })
     })
 }

@@ -10,6 +10,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::computer::Lent;
+use crate::error::ApiResult;
 
 const KEPT_EVENTS: usize = 20_000;
 const TICK: Duration = Duration::from_secs(1);
@@ -43,6 +44,7 @@ pub struct Line {
     commands: Mutex<Option<Sender<Envelope<ClientCommand>>>>,
     kept: Mutex<Kept>,
     told: watch::Sender<u64>,
+    stays: Mutex<Vec<(PathBuf, orchestrator::places::Stay)>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Line {
                 alone_since: Instant::now(),
             }),
             told: watch::channel(0).0,
+            stays: Mutex::default(),
         });
         let pumped = Arc::clone(&line);
         std::thread::Builder::new().name("terminal-line".into()).spawn(move || {
@@ -104,6 +107,7 @@ impl Line {
                 tracing::error!("a terminal's connection broke");
             }
             pumped.close();
+            pumped.leave();
             ended();
         })?;
         Ok(line)
@@ -111,6 +115,24 @@ impl Line {
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn stay(
+        &self,
+        folder: &std::path::Path,
+        staying: impl FnOnce() -> ApiResult<Option<orchestrator::places::Stay>>,
+    ) -> ApiResult<()> {
+        let mut stays = self.stays.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.closed() && stays.iter().all(|(known, _)| known != folder)
+            && let Some(stay) = staying()?
+        {
+            stays.push((folder.to_path_buf(), stay));
+        }
+        Ok(())
+    }
+
+    fn leave(&self) {
+        self.stays.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn send(&self, command: Envelope<ClientCommand>) -> bool {

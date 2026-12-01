@@ -88,6 +88,9 @@ fn prompt(shared: &Shared, person: &Principal, line: &Arc<Line>, sent: PromptReq
         crate::supply::turn_begins(&shared.backend.store, &session.0, true)?;
         made.session.resume = Some(session);
     }
+    for folder in std::iter::once(&made.session.cwd).chain(&line.more) {
+        line.stay(folder, || crate::sessions::staying(shared, folder, person.owner()))?;
+    }
     if let Some(agent) = sent.session.agent {
         made.session.agent = Some(crate::headless::content_agent(&line.folder, &agent.name).ok_or_else(no_agent)?);
     }
