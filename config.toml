@@ -40,6 +40,7 @@ disabled = ""
 [content]
 install = true
 reload_seconds = "2"
+shared_seconds = "30"
 
 [commands]
 dirs = ""

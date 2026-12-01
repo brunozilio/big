@@ -88,6 +88,7 @@ mod stamps;
 mod state;
 pub mod storage;
 mod storage_access;
+pub mod supply;
 mod terminal;
 mod ui_modules;
 mod usage;

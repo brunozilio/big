@@ -25,6 +25,7 @@ pub(crate) struct Base {
     pub services: app::LocalServices,
     pub redactor: Arc<Redactor>,
     pub objects: objects::Objects,
+    pub supply: Arc<crate::supply::Supply>,
 }
 
 pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) -> Result<Arc<Store>, String> {
@@ -38,13 +39,13 @@ pub(crate) fn store(data: &Path, providers: &[Arc<dyn connectors::Provider>]) ->
 
 pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let external = crate::database_runtime::configured_database();
-    let providers = connectors::providers::all();
+    let (providers, objects, first) = crate::supply::opened(data)?;
     let redactor = connectors::redaction::redactor(providers.iter().map(AsRef::as_ref));
-    let objects = crate::storage::configured(data, &providers)?;
     let store = store(data, &providers)?;
     let objects = crate::storage::guarded(objects, &store);
     objects::install(objects.clone());
     confined(data, &store)?;
+    let supply = crate::supply::Supply::started(first, &store)?;
     let apps = match external {
         true => Some(crate::database_runtime::connect(&providers, "app")?.hearing_with(store.database())),
         false => None,
@@ -60,7 +61,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
         crate::browser_logic::keep_key_in(Arc::new(crate::vault::VaultKey(Arc::clone(&services.secrets))));
     }
     let services = services.with_readers(Arc::new(crate::readers::StoredReaders(Arc::clone(&store))));
-    Ok(Base { store, services, redactor, objects })
+    Ok(Base { store, services, redactor, objects, supply })
 }
 
 fn brought_from_this_machine(data: &Path, store: &Arc<Store>, services: &app::LocalServices) -> Result<(), String> {
@@ -195,7 +196,9 @@ pub async fn run(launch: Launch, stop: impl Future<Output = ()> + Send + 'static
         objects,
         peers,
     };
+    let keeping = base.supply.keep(&base.store, backend.clone())?;
     let served = crate::server::serve(launch.listener, backend, page::embedded(), (stop, launch.until_idle)).await;
+    drop(keeping);
     let _ = tokio::time::timeout(ENDS_WITHIN, handle.stopped()).await;
     drop(handle);
     leaving.leave();

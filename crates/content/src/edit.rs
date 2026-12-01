@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::Mode;
+use super::shelf::{Edit, Refused};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -95,11 +96,38 @@ fn root() -> std::io::Result<PathBuf> {
 }
 
 pub fn write(path: &str, text: &str) -> std::io::Result<()> {
-    write_in(&root()?, path, text)
+    change(&[Edit::of(path, Some(text))], "").map_err(Refused::into_io)
 }
 
-pub fn restore(path: &str) -> std::io::Result<()> {
-    restore_in(&root()?, path, live())
+pub fn revision(path: &str) -> Option<i64> {
+    crate::shelf::kept().map(|shelf| shelf.revision(path))
+}
+
+pub fn change(edits: &[Edit], by: &str) -> Result<(), Refused> {
+    let root = root().map_err(|error| Refused::Failed(error.to_string()))?;
+    if let Some(edit) = edits.iter().find(|edit| super::override_path(&root, &edit.path).is_none()) {
+        return Err(Refused::Failed(format!("{} is not a plain path", edit.path)));
+    }
+    if let Some(shelf) = crate::shelf::kept() {
+        return shelf.change(edits, by);
+    }
+    for edit in edits {
+        let placed = match &edit.text {
+            Some(text) => write_in(&root, &edit.path, text),
+            None => restore_in(&root, &edit.path, live()),
+        };
+        placed.map_err(|error| Refused::Failed(error.to_string()))?;
+    }
+    Ok(())
+}
+
+pub fn place_in(root: &Path, path: &str, text: Option<&str>) -> std::io::Result<()> {
+    match text {
+        Some(text) if on_disk(root, path).as_deref() == Some(text.as_bytes()) => Ok(()),
+        Some(text) => write_in(root, path, text),
+        None if origin_in(root, path, false) == Origin::Shipped => Ok(()),
+        None => restore_in(root, path, false),
+    }
 }
 
 #[cfg(test)]

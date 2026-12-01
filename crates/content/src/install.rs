@@ -33,9 +33,21 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()>
         std::fs::create_dir_all(parent)?;
     }
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let staging = path.with_file_name(format!(".{name}.{}", std::process::id()));
-    std::fs::write(&staging, bytes)?;
-    std::fs::rename(&staging, path)
+    let staging = path.with_file_name(format!(".{name}.{}", unique()));
+    let written = std::fs::write(&staging, bytes).and_then(|()| std::fs::rename(&staging, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    written
+}
+
+fn unique() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    static KEYS: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+    let keys = KEYS.get_or_init(RandomState::new);
+    format!("{:016x}", keys.hash_one(NEXT.fetch_add(1, Ordering::Relaxed)))
 }
 
 pub(crate) fn untouched(folder: &Path, path: &str, bytes: &[u8]) -> bool {

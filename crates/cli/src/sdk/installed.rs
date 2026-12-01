@@ -62,7 +62,7 @@ fn command() -> String {
     format!("{} sdk", brand::COMMAND)
 }
 
-fn named(name: &str) -> Result<&str, String> {
+pub(super) fn named(name: &str) -> Result<&str, String> {
     let fine = name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if fine { Ok(name) } else { Err(format!("Invalid SDK name: {name}")) }
@@ -78,7 +78,7 @@ fn present(name: &str) -> Result<&str, String> {
     }
 }
 
-fn subfolder(path: &str) -> Result<PathBuf, String> {
+pub(super) fn subfolder(path: &str) -> Result<PathBuf, String> {
     let given = Path::new(path.trim());
     let plain = given.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
     if !plain || path.trim().starts_with('-') {
@@ -96,7 +96,7 @@ fn is_url(source: &str) -> bool {
     colon.is_some_and(|at| at > 1 && at < slash)
 }
 
-fn checked(source: &str) -> Result<(), String> {
+pub(super) fn checked(source: &str) -> Result<(), String> {
     if source.starts_with('-') {
         return Err(format!("Unsupported option: {source}"));
     }
@@ -117,13 +117,13 @@ fn checked(source: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn name_from(source: &str) -> String {
+pub(super) fn name_from(source: &str) -> String {
     let trimmed = source.trim_end_matches('/');
     let last = trimmed.rsplit(['/', ':']).next().unwrap_or_default();
     last.strip_suffix(".git").unwrap_or(last).to_owned()
 }
 
-fn layer(folder: &Path) -> Result<(), String> {
+pub(super) fn layer(folder: &Path) -> Result<(), String> {
     let shipped = content::builtin_paths();
     recognized(folder, shipped.iter().filter_map(|path| path.split('/').next()))
 }
@@ -146,7 +146,7 @@ fn recognized<'a>(folder: &Path, shipped: impl Iterator<Item = &'a str>) -> Resu
     ))
 }
 
-fn inside(tree: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(super) fn inside(tree: &Path, path: &Path) -> Result<PathBuf, String> {
     let root = tree.canonicalize().map_err(failed(tree))?;
     let wanted = root.join(path);
     let found = wanted.canonicalize().map_err(|_| format!("there is no folder {} in the source", path.display()))?;
@@ -283,7 +283,7 @@ impl Sdks {
         let versions = self.versions(&record.name);
         let made = versions.exists();
         std::fs::create_dir_all(&versions).map_err(failed(&versions))?;
-        let tree = versions.join(format!(".new-{}", std::process::id()));
+        let tree = versions.join(format!(".new-{}", platform::unique()));
         let _ = std::fs::remove_dir_all(&tree);
         let done = self.swapped(record, &tree);
         let _ = std::fs::remove_dir_all(&tree);
@@ -424,11 +424,11 @@ impl Sdks {
     }
 }
 
-fn short(commit: &str) -> &str {
+pub(super) fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
-fn table(rows: &[[String; 6]]) -> String {
+pub(super) fn table(rows: &[[String; 6]]) -> String {
     let head = ["NAME", "COMMIT", "REF", "PATH", "SOURCE", "INSTALLED"].map(str::to_owned);
     let all: Vec<&[String; 6]> = std::iter::once(&head).chain(rows).collect();
     let width = |column: usize| all.iter().map(|row| row[column].chars().count()).max().unwrap_or_default();

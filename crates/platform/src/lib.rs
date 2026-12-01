@@ -45,6 +45,22 @@ pub use stop::Stop;
 pub use system::*;
 pub use tokio_util::sync::CancellationToken;
 
+pub fn unique() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    match crypto::random(8) {
+        Ok(bytes) => format!("{}{next:x}", crypto::hex(&bytes)),
+        Err(_) => format!("{:016x}{next:x}", RandomState::new().hash_one(next)),
+    }
+}
+
+pub fn this_process() -> &'static str {
+    static NAMED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAMED.get_or_init(unique)
+}
+
 pub fn data_dir(name: &str, command: &str) -> Option<std::path::PathBuf> {
     system::data_dir_in(|key| std::env::var_os(key), std::env::home_dir(), name, command)
 }

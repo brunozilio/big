@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use domain::principal::Principal;
 use domain::{ChoreAnswer, EngineEvent};
 use futures_util::{StreamExt, stream};
-use orchestrator::library::{self, Change, Failure, Talk};
+use orchestrator::library::{self, Author, Change, Failure, Talk};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -22,6 +23,8 @@ use crate::state::{Ctx, Shared};
 #[derive(Deserialize)]
 pub struct Named {
     path: String,
+    #[serde(default)]
+    revision: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +34,8 @@ pub struct Saved {
     #[serde(default)]
     values: Value,
     body: Option<String>,
+    #[serde(default)]
+    revision: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +61,15 @@ fn refused(failure: Failure) -> ApiError {
             "Ya existe un elemento con ese nombre.",
             "Já existe um item com esse nome.",
         )),
+        Failure::Overtaken => ApiError::new(
+            StatusCode::CONFLICT,
+            "overtaken",
+            said(
+                "Someone else changed this item. Open it again and save.",
+                "Otra persona cambió este elemento. Ábrelo de nuevo y guarda.",
+                "Outra pessoa mudou este item. Abra de novo e salve.",
+            ),
+        ),
         Failure::Invalid(detail) => ApiError::bad(said(
             format!("It was not saved: {detail}"),
             format!("No se guardó: {detail}"),
@@ -79,18 +93,32 @@ pub async fn open(State(ctx): State<Ctx>, Query(named): Query<Named>) -> ApiResu
     Ok(reply(worked(move || library::open(&named.path, language)).await?))
 }
 
-pub async fn save(State(ctx): State<Ctx>, Json(saved): Json<Saved>) -> ApiResult<Response> {
-    let language = ctx.language().code();
-    let change = Change { source: saved.source, values: saved.values, body: saved.body };
-    Ok(reply(worked(move || library::save(&saved.path, &change, language)).await?))
+fn author(person: &Principal, seen: Option<i64>) -> Author {
+    Author { name: person.owner().to_owned(), seen }
 }
 
-pub async fn create(State(ctx): State<Ctx>, Json(created): Json<Created>) -> ApiResult<Response> {
+pub async fn save(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(saved): Json<Saved>,
+) -> ApiResult<Response> {
     let language = ctx.language().code();
+    let by = author(&person, saved.revision);
+    let change = Change { source: saved.source, values: saved.values, body: saved.body };
+    Ok(reply(worked(move || library::save(&saved.path, &change, &by, language)).await?))
+}
+
+pub async fn create(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(created): Json<Created>,
+) -> ApiResult<Response> {
+    let language = ctx.language().code();
+    let by = author(&person, None);
     let name = created.name.trim().to_owned();
     let made = worked(move || match (created.item, created.section) {
-        (Some(item), _) => library::create_file(&item, &name, language),
-        (None, Some(section)) => library::create(&section, &name, created.template.as_deref(), language),
+        (Some(item), _) => library::create_file(&item, &name, &by, language),
+        (None, Some(section)) => library::create(&section, &name, created.template.as_deref(), &by, language),
         (None, None) => Err(Failure::Missing),
     });
     Ok(reply(made.await?))
@@ -129,16 +157,28 @@ pub async fn outline(State(ctx): State<Ctx>, Json(drafted): Json<Drafted>) -> Ap
 pub struct Acted {
     path: String,
     action: String,
+    #[serde(default)]
+    revision: Option<i64>,
 }
 
-pub async fn act(State(ctx): State<Ctx>, Json(acted): Json<Acted>) -> ApiResult<Response> {
+pub async fn act(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Json(acted): Json<Acted>,
+) -> ApiResult<Response> {
     let language = ctx.language().code();
-    Ok(reply(worked(move || library::act(&acted.path, &acted.action, language)).await?))
+    let by = author(&person, acted.revision);
+    Ok(reply(worked(move || library::act(&acted.path, &acted.action, &by, language)).await?))
 }
 
-pub async fn restore(State(ctx): State<Ctx>, Query(named): Query<Named>) -> ApiResult<Response> {
+pub async fn restore(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Query(named): Query<Named>,
+) -> ApiResult<Response> {
     let language = ctx.language().code();
-    worked(move || library::restore(&named.path, language)).await?;
+    let by = author(&person, named.revision);
+    worked(move || library::restore(&named.path, &by, language)).await?;
     Ok(done())
 }
 

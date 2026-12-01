@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 platform.workspace = true
+packages.workspace = true
 brand.workspace = true
 app.workspace = true
 server.workspace = true
@@ -31,6 +32,7 @@ tui-markdown = "0.3.13"
 syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "plist-load", "regex-onig"] }
 tachyonfx = { version = "0.25.2", default-features = false, features = ["std", "std-duration"] }
 clap = { version = "4.6.7", features = ["derive", "string"] }
+tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi", "chrono", "registry", "json"] }
@@ -40,7 +42,7 @@ brand.workspace = true
 
 [dev-dependencies]
 agent-engine = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true
+objects.workspace = true
 
 [lints]
 workspace = true
