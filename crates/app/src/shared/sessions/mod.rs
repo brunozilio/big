@@ -2,6 +2,7 @@ mod checkpoints;
 pub(crate) mod contents;
 pub(crate) mod rows;
 mod store;
+mod stored;
 
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ use domain::SessionId;
 use platform::sync::Locked;
 
 use self::contents::{Contents, RowContents};
+use self::stored::StoredContents;
 use self::rows::{Head, Line, Named};
 use super::claims::{Claims, Held};
 use super::documents::Documents;
@@ -90,7 +92,7 @@ pub(super) fn failed(error: impl std::fmt::Display) -> String {
 
 impl DbSessions {
     pub(crate) fn on(shared: &Shared) -> Self {
-        let contents = Arc::new(RowContents::new(shared.db.clone()));
+        let contents = Arc::new(StoredContents::over(RowContents::new(shared.db.clone())));
         Self {
             db: shared.db.clone(),
             claims: shared.claims.clone(),

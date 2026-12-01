@@ -9,7 +9,7 @@ const ALLOWED: [(&str, &[&str]); 19] = [
     ("sync", &["domain", "store", "connectors", "brand"]),
     ("connectors", &["domain", "brand", "platform", "content", "script", "objects"]),
     ("cli", &["platform", "brand", "app", "server", "domain", "content"]),
-    ("app", &["platform", "brand", "domain", "llm-providers", "agent-engine", "database"]),
+    ("app", &["platform", "brand", "domain", "llm-providers", "agent-engine", "database", "objects"]),
     ("agent-engine", &["script", "content", "brand", "domain", "platform", "processes", "llm-providers", "objects"]),
     ("llm-providers", &["brand", "domain", "platform", "content", "script", "processes"]),
     ("domain", &["brand"]),

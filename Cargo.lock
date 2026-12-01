@@ -209,6 +209,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "llm-providers",
+ "objects",
  "platform",
  "reqwest",
  "rusqlite",

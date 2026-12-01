@@ -10,6 +10,7 @@ license.workspace = true
 platform.workspace = true
 brand.workspace = true
 domain.workspace = true
+objects.workspace = true
 llm-providers.workspace = true
 crossbeam-channel.workspace = true
 agent-engine.workspace = true
@@ -28,6 +29,7 @@ getrandom.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]
+objects = { workspace = true, features = ["test-support"] }
 agent-engine = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }

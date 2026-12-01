@@ -24,6 +24,7 @@ struct State {
     lost: usize,
     lies: bool,
     seen: Vec<String>,
+    modified: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +124,11 @@ impl Place {
 
     pub fn corrupt(&self) {
         self.state().lies = true;
+    }
+
+    pub fn date_everything(&self, date: &str) {
+        let at = jiff::fmt::rfc2822::parse(date).map(|at| at.timestamp().as_millisecond());
+        self.state().modified = at.unwrap_or_default();
     }
 
     pub fn keys(&self) -> Vec<String> {
@@ -251,7 +257,7 @@ fn listing(state: &State, prefix: &str, query: &str) -> Vec<u8> {
     let shown: Vec<serde_json::Value> = all
         .iter()
         .take(limit)
-        .map(|(key, held)| serde_json::json!({ "key": key, "size": held.bytes.len(), "modified": 1 }))
+        .map(|(key, held)| serde_json::json!({ "key": key, "size": held.bytes.len(), "modified": state.modified }))
         .collect();
     let next = if all.len() > limit { all.get(limit - 1).map(|(key, _)| (*key).clone()) } else { None };
     let body = serde_json::json!({ "objects": shown, "cursor": next }).to_string();
