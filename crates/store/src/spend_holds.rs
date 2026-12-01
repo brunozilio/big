@@ -20,7 +20,7 @@ pub struct Hold {
     pub granted_micros: u64,
 }
 
-const LEAST_MICROS: u64 = 10_000;
+const LEAST_MICROS: u64 = 500_000;
 
 const DEAD: &str = "DELETE FROM spend_holds WHERE NOT EXISTS (SELECT 1 FROM claims
      WHERE claims.name = spend_holds.claim AND claims.holder = spend_holds.holder

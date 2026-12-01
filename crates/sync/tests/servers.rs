@@ -86,7 +86,7 @@ fn polls(fake: &Fake) -> usize {
 
 async fn one_server_polls_each_connection_and_another_takes_over(place: Place) {
     let fake = Fake::leaked();
-    let (one, two) = (server(&place, fake, "one", 1_500).await, server(&place, fake, "two", 1_500).await);
+    let (one, two) = (server(&place, fake, "one", 4_000).await, server(&place, fake, "two", 4_000).await);
     standard_item(&one, "i1");
     one.sink.trigger_on(STATUS);
     two.sink.trigger_on(STATUS);
@@ -98,14 +98,14 @@ async fn one_server_polls_each_connection_and_another_takes_over(place: Place) {
     second.unwrap();
     assert_eq!(polls(fake), 2, "each of the two connections was polled once");
     assert_eq!(one.sink.triggered().len() + two.sink.triggered().len(), 1, "the event started its work once");
-    tokio::time::sleep(Duration::from_millis(1_700)).await;
+    tokio::time::sleep(Duration::from_millis(4_300)).await;
     one.sync.hurry();
     one.sync.tick().await.unwrap();
     two.sync.hurry();
     two.sync.tick().await.unwrap();
     let before = polls(fake);
     assert_eq!(before, 4, "while one holds the claims the other does not poll");
-    tokio::time::sleep(Duration::from_millis(1_700)).await;
+    tokio::time::sleep(Duration::from_millis(4_300)).await;
     two.sync.hurry();
     two.sync.tick().await.unwrap();
     assert_eq!(polls(fake), before + 2, "the claims lapsed, so the other server polls");

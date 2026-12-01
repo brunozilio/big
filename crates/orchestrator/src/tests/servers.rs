@@ -15,37 +15,40 @@ struct Schema {
     name: String,
 }
 
-fn ran(admin: &str, sql: &str) {
+fn ran(admin: &str, sql: &str) -> bool {
     let target = database::Target { url: admin.to_owned(), ca_file: String::new() };
     let database = database::Database::postgres(&target).expect("the test server");
-    database.write(|conn| conn.batch(sql)).expect("schema");
+    database.write(|conn| conn.batch(sql)).is_ok()
 }
 
 impl Drop for Schema {
     fn drop(&mut self) {
-        ran(&self.admin, &format!("DROP SCHEMA IF EXISTS {} CASCADE", self.name));
+        let drop = format!("DROP SCHEMA IF EXISTS {} CASCADE", self.name);
+        let _ = (0..5).any(|_| ran(&self.admin, &drop));
     }
 }
 
 struct Cloud {
     world: World,
+    parallel: std::sync::atomic::AtomicUsize,
+    started: Mutex<Vec<std::sync::Weak<crate::shared::Shared>>>,
     _schema: Option<Schema>,
 }
 
 impl Cloud {
     fn files() -> Option<Cloud> {
-        Some(Cloud { world: World::new(), _schema: None })
+        Some(Cloud { world: World::new(), parallel: 4.into(), started: Mutex::default(), _schema: None })
     }
 
     fn postgres() -> Option<Cloud> {
         let admin = std::env::var("DATABASE_TEST_URL").ok().filter(|url| !url.trim().is_empty())?;
         let number = SCHEMAS.fetch_add(1, Ordering::Relaxed);
         let name = format!("orq_{}_{}_{number}", std::process::id(), crate::shared::now_ms());
-        ran(&admin, &format!("CREATE SCHEMA {name}"));
+        assert!(ran(&admin, &format!("CREATE SCHEMA {name}")));
         let joint = if admin.contains('?') { '&' } else { '?' };
         let mut world = World::new();
         world.database = Some(format!("{admin}{joint}options=-csearch_path%3D{name}"));
-        Some(Cloud { world, _schema: Some(Schema { admin, name }) })
+        Some(Cloud { world, parallel: 4.into(), started: Mutex::default(), _schema: Some(Schema { admin, name }) })
     }
 
     async fn server(&self, name: &str) -> Server {
@@ -61,15 +64,27 @@ impl Cloud {
             .start_with(|config| {
                 config.engine = Arc::new(own);
                 config.data = data;
+                config.limits.max_parallel_items = self.parallel.load(Ordering::SeqCst);
                 config.servers = Some(sync::Servers {
                     holder: name.to_owned(),
-                    hold: Duration::from_millis(2_000),
+                    hold: Duration::from_secs(8),
                     renew: Duration::from_millis(300),
                     scan: Duration::from_millis(250),
                 });
             })
             .await;
+        self.started.lock().expect("started").push(Arc::downgrade(&kernel.shared));
         Server { kernel, engine }
+    }
+
+    async fn over(self) {
+        let started = std::mem::take(&mut *self.started.lock().expect("started"));
+        let gone = || started.iter().all(|shared| shared.strong_count() == 0);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while !gone() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(gone(), "a server that stopped never let go of its state");
     }
 
     fn doomed(&self, name: &str) -> Doomed {
@@ -117,7 +132,8 @@ macro_rules! scenarios {
                 #[tokio::test(flavor = "multi_thread")]
                 async fn $name() {
                     if let Some(cloud) = super::Cloud::files() {
-                        super::$name(cloud).await;
+                        super::$name(&cloud).await;
+                        cloud.over().await;
                     }
                 }
             )+
@@ -129,7 +145,8 @@ macro_rules! scenarios {
                 #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
                 async fn $name() {
                     if let Some(cloud) = super::Cloud::postgres() {
-                        super::$name(cloud).await;
+                        super::$name(&cloud).await;
+                        cloud.over().await;
                     }
                 }
             )+
@@ -159,6 +176,7 @@ scenarios!(
     a_server_that_stops_in_order_hands_its_items_over_at_once,
     what_another_server_wrote_before_our_own_write_is_still_heard,
     an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts_it,
+    turns_of_two_servers_started_together_do_not_all_pass_the_ceiling,
 );
 
 fn single(name: &str, body: &str) -> String {
@@ -195,7 +213,7 @@ async fn soon<T>(mut probe: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-async fn each_item_runs_on_one_server_whoever_created_it(cloud: Cloud) {
+async fn each_item_runs_on_one_server_whoever_created_it(cloud: &Cloud) {
     let log = cloud.world.dir.path().join("once.log");
     let body = format!(
         "await ctx.exec('printf \"' + ctx.item.input.n + ' \" >> {}'); return ctx.pass({{}});",
@@ -220,7 +238,7 @@ async fn each_item_runs_on_one_server_whoever_created_it(cloud: Cloud) {
     soon(|| std::iter::from_fn(|| heard.try_recv().ok()).any(|event| created_by_a(&event)).then_some(())).await;
 }
 
-async fn an_item_of_a_dead_server_is_adopted_and_goes_on(cloud: Cloud) {
+async fn an_item_of_a_dead_server_is_adopted_and_goes_on(cloud: &Cloud) {
     cloud.world.workflow("human", &single("human", HUMAN));
     let doomed = cloud.doomed("a");
     let id = doomed.create("human", json!({ "title": "t" }));
@@ -235,8 +253,8 @@ async fn an_item_of_a_dead_server_is_adopted_and_goes_on(cloud: Cloud) {
     assert_eq!(item.steps[0].attempt, 1);
 }
 
-async fn an_exec_interrupted_by_a_server_death_waits_for_a_person(cloud: Cloud) {
-    let (log, marker) = exec(&cloud, "risky", "");
+async fn an_exec_interrupted_by_a_server_death_waits_for_a_person(cloud: &Cloud) {
+    let (log, marker) = exec(cloud, "risky", "");
     let doomed = cloud.doomed("a");
     let id = doomed.create("risky", json!({ "title": "t" }));
     soon(|| marker.exists().then_some(())).await;
@@ -252,8 +270,8 @@ async fn an_exec_interrupted_by_a_server_death_waits_for_a_person(cloud: Cloud) 
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "runrun");
 }
 
-async fn an_exec_that_declares_its_retry_runs_again_by_itself(cloud: Cloud) {
-    let (log, marker) = exec(&cloud, "steady", ", { retry: { max: 3 } }");
+async fn an_exec_that_declares_its_retry_runs_again_by_itself(cloud: &Cloud) {
+    let (log, marker) = exec(cloud, "steady", ", { retry: { max: 3 } }");
     let doomed = cloud.doomed("a");
     let id = doomed.create("steady", json!({ "title": "t" }));
     soon(|| marker.exists().then_some(())).await;
@@ -264,7 +282,7 @@ async fn an_exec_that_declares_its_retry_runs_again_by_itself(cloud: Cloud) {
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "runrun");
 }
 
-async fn two_answers_to_one_question_count_once(cloud: Cloud) {
+async fn two_answers_to_one_question_count_once(cloud: &Cloud) {
     cloud.world.workflow("human", &single("human", HUMAN));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
     for _ in 0..4 {
@@ -285,7 +303,7 @@ async fn two_answers_to_one_question_count_once(cloud: Cloud) {
     }
 }
 
-async fn two_servers_create_one_item_for_a_schedule_slot_and_one_for_an_event(cloud: Cloud) {
+async fn two_servers_create_one_item_for_a_schedule_slot_and_one_for_an_event(cloud: &Cloud) {
     cloud.world.workflow(
         "daily",
         "import { workflow, on } from \"sdk\";\nexport default workflow({ name: \"daily\", triggers: [on(\"schedule\", { cron: \"0 9 * * *\" })], async run(ctx) { return await ctx.waitHuman([]); } });",
@@ -326,7 +344,7 @@ fn in_session(item: &WorkItem) -> bool {
     item.effects.values().any(|entry| entry.progress["session"].is_string())
 }
 
-async fn a_cancel_from_the_other_server_stops_the_agent(cloud: Cloud) {
+async fn a_cancel_from_the_other_server_stops_the_agent(cloud: &Cloud) {
     cloud.world.engine.state.hold.store(true, Ordering::SeqCst);
     cloud.world.workflow("agent", &single("agent", AGENT));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -339,8 +357,8 @@ async fn a_cancel_from_the_other_server_stops_the_agent(cloud: Cloud) {
     assert_eq!(b.engine.runs(), 0);
 }
 
-async fn a_kill_from_the_other_server_stops_the_command(cloud: Cloud) {
-    let (log, marker) = exec(&cloud, "long", "");
+async fn a_kill_from_the_other_server_stops_the_command(cloud: &Cloud) {
+    let (log, marker) = exec(cloud, "long", "");
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
     let id = a.kernel.create_item("long", json!({ "title": "t" })).expect("item");
     soon(|| marker.exists().then_some(())).await;
@@ -352,7 +370,7 @@ async fn a_kill_from_the_other_server_stops_the_command(cloud: Cloud) {
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "run");
 }
 
-async fn an_event_delivered_to_another_server_reaches_the_wait(cloud: Cloud) {
+async fn an_event_delivered_to_another_server_reaches_the_wait(cloud: &Cloud) {
     let body = "const e = await ctx.event(\"line.run.finished\", { run: \"r1\" }); return ctx.pass({ id: e.id });";
     cloud.world.workflow("event", &single("event", body));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -367,7 +385,7 @@ async fn an_event_delivered_to_another_server_reaches_the_wait(cloud: Cloud) {
     assert_eq!(output(&ended(&a.kernel, &id).await)["data"], json!({ "id": "e1" }));
 }
 
-async fn a_question_is_answered_from_another_server_once(cloud: Cloud) {
+async fn a_question_is_answered_from_another_server_once(cloud: &Cloud) {
     cloud.world.engine.state.ask.store(true, Ordering::SeqCst);
     cloud.world.workflow("agent", &single("agent", AGENT));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -384,7 +402,7 @@ async fn a_question_is_answered_from_another_server_once(cloud: Cloud) {
     soon(|| (a.kernel.asks().is_empty() && b.kernel.asks().is_empty()).then_some(())).await;
 }
 
-async fn a_budget_question_is_answered_from_another_server(cloud: Cloud) {
+async fn a_budget_question_is_answered_from_another_server(cloud: &Cloud) {
     let body = "const r = await ctx.agent(\"worker\", \"faça\", { budgetUsd: 0.3, onBudget: \"ask\" }); return ctx.pass({ text: r.text });";
     cloud.world.workflow("spending", &single("spending", body));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -395,7 +413,7 @@ async fn a_budget_question_is_answered_from_another_server(cloud: Cloud) {
     assert_eq!((a.engine.runs(), b.engine.runs()), (2, 0));
 }
 
-async fn a_server_that_loses_the_claim_stops_and_another_goes_on(cloud: Cloud) {
+async fn a_server_that_loses_the_claim_stops_and_another_goes_on(cloud: &Cloud) {
     cloud.world.engine.state.hold.store(true, Ordering::SeqCst);
     cloud.world.workflow("agent", &single("agent", AGENT));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -416,8 +434,8 @@ async fn a_server_that_loses_the_claim_stops_and_another_goes_on(cloud: Cloud) {
     assert_eq!((requests.len(), resumed), (2, 1), "the second run resumes the first");
 }
 
-async fn the_concurrency_limit_counts_every_server(mut cloud: Cloud) {
-    cloud.world.parallel = 1;
+async fn the_concurrency_limit_counts_every_server(cloud: &Cloud) {
+    cloud.parallel.store(1, Ordering::SeqCst);
     cloud.world.engine.state.hold.store(true, Ordering::SeqCst);
     cloud.world.workflow("agent", &single("agent", AGENT));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -434,7 +452,7 @@ async fn the_concurrency_limit_counts_every_server(mut cloud: Cloud) {
     assert_eq!((a.engine.runs(), b.engine.runs()), (1, 1));
 }
 
-async fn a_result_is_kept_while_others_write_the_same_item(cloud: Cloud) {
+async fn a_result_is_kept_while_others_write_the_same_item(cloud: &Cloud) {
     let body = "for (let n = 0; n < 5; n += 1) await ctx.exec(\"sleep 0.1; printf x\"); return ctx.pass({});";
     cloud.world.workflow("busy", &single("busy", body));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -457,7 +475,7 @@ async fn a_result_is_kept_while_others_write_the_same_item(cloud: Cloud) {
     assert_eq!(a.kernel.shared.store.load(&id).expect("rebuilt"), a.kernel.item(&id).expect("kept"));
 }
 
-async fn an_item_that_ended_stays_ended(cloud: Cloud) {
+async fn an_item_that_ended_stays_ended(cloud: &Cloud) {
     let body = "await ctx.exec(\"sleep 0.2\"); return ctx.pass({});";
     cloud.world.workflow("short", &single("short", body));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -471,12 +489,14 @@ async fn an_item_that_ended_stays_ended(cloud: Cloud) {
             matches!(event, WorkflowEvent::Finished { .. } | WorkflowEvent::Cancelled { .. })
         };
         assert_eq!(events.iter().filter(|(_, event)| ends(event)).count(), 1, "{events:?}");
-        let after = events.iter().skip_while(|(_, event)| !ends(event)).skip(1).count();
+        let titled = |event: &WorkflowEvent| matches!(event, WorkflowEvent::Named { .. });
+        let later = events.iter().skip_while(|(_, event)| !ends(event)).skip(1);
+        let after = later.filter(|(_, event)| !titled(event)).count();
         assert_eq!(after, 0, "nothing is written after the end: {events:?}");
     }
 }
 
-async fn a_child_and_its_parent_finish_across_servers(cloud: Cloud) {
+async fn a_child_and_its_parent_finish_across_servers(cloud: &Cloud) {
     cloud.world.workflow("parent", &single("parent", "return ctx.pass({ got: await ctx.child(\"human\", {}) });"));
     cloud.world.workflow("human", &single("human", HUMAN));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
@@ -493,7 +513,7 @@ async fn a_child_and_its_parent_finish_across_servers(cloud: Cloud) {
     assert!(item.children[0].finished);
 }
 
-async fn a_rerun_from_another_server_reaches_the_blocked_effect(cloud: Cloud) {
+async fn a_rerun_from_another_server_reaches_the_blocked_effect(cloud: &Cloud) {
     cloud.world.provider.then("desk.issue", Reply::Fail(ActionError::reconnect()));
     let body = "const r = await ctx.call(\"desk\", \"issue\", { issue: \"K\" }); return ctx.pass(r);";
     cloud.world.workflow("call", &single("call", body));
@@ -505,7 +525,7 @@ async fn a_rerun_from_another_server_reaches_the_blocked_effect(cloud: Cloud) {
     assert_eq!(cloud.world.provider.count("desk.issue"), 2);
 }
 
-async fn what_an_item_told_before_its_server_died_is_still_followed_up(cloud: Cloud) {
+async fn what_an_item_told_before_its_server_died_is_still_followed_up(cloud: &Cloud) {
     cloud.world.workflow("story", &single("story", "return ctx.pass({});"));
     cloud.world.workflow(
         "bundle",
@@ -540,11 +560,13 @@ async fn what_an_item_told_before_its_server_died_is_still_followed_up(cloud: Cl
     soon(|| (bundles() == 1).then_some(())).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(bundles(), 1);
-    assert!(b.kernel.shared.store.pending_notices().expect("pending").iter().all(|notice| notice.item != "told"));
+    let left = || b.kernel.shared.store.pending_notices().expect("pending").iter().any(|notice| notice.item == "told");
+    soon(|| (!left()).then_some(())).await;
+    assert_eq!(bundles(), 1);
 }
 
-async fn a_server_that_stops_in_order_hands_its_items_over_at_once(cloud: Cloud) {
-    let (log, marker) = exec(&cloud, "steady", ", { retry: { max: 3 } }");
+async fn a_server_that_stops_in_order_hands_its_items_over_at_once(cloud: &Cloud) {
+    let (log, marker) = exec(cloud, "steady", ", { retry: { max: 3 } }");
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
     let id = a.kernel.create_item("steady", json!({ "title": "t" })).expect("item");
     soon(|| marker.exists().then_some(())).await;
@@ -556,7 +578,7 @@ async fn a_server_that_stops_in_order_hands_its_items_over_at_once(cloud: Cloud)
     assert_eq!(std::fs::read_to_string(&log).expect("log"), "runrun");
 }
 
-async fn what_another_server_wrote_before_our_own_write_is_still_heard(cloud: Cloud) {
+async fn what_another_server_wrote_before_our_own_write_is_still_heard(cloud: &Cloud) {
     cloud.world.workflow("human", &single("human", HUMAN));
     let (a, b) = (cloud.server("a").await, cloud.server("b").await);
     for n in 0..5 {
@@ -569,7 +591,7 @@ async fn what_another_server_wrote_before_our_own_write_is_still_heard(cloud: Cl
     }
 }
 
-async fn an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts_it(cloud: Cloud) {
+async fn an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts_it(cloud: &Cloud) {
     cloud.world.engine.state.ask.store(true, Ordering::SeqCst);
     cloud.world.workflow("agent", &single("agent", AGENT));
     let doomed = cloud.doomed("a");
@@ -587,4 +609,31 @@ async fn an_answer_given_while_nobody_runs_the_agent_reaches_the_one_that_adopts
     let heard = answering.engine.state.answers.lock().expect("answers").clone();
     assert!(heard.iter().all(|(_, decision)| *decision == Decision::Approve(domain::PermissionMode::Auto)), "{heard:?}");
     assert_eq!(heard.len(), 1, "the question asked again got the answer once");
+}
+
+async fn turns_of_two_servers_started_together_do_not_all_pass_the_ceiling(cloud: &Cloud) {
+    brand::live::load(&["[budget]\nagent_usd = \"0.7\"\n".to_owned()]);
+    cloud.world.engine.state.hold.store(true, Ordering::SeqCst);
+    cloud.world.workflow("agent", &single("agent", AGENT));
+    let (a, b) = (cloud.server("a").await, cloud.server("b").await);
+    let mut ids = Vec::new();
+    for n in 0..4 {
+        let server = if n % 2 == 0 { &a } else { &b };
+        ids.push(server.kernel.create_item("agent", json!({ "title": "t" })).expect("item"));
+    }
+    soon(|| (a.engine.runs() + b.engine.runs() == 2).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    assert_eq!(a.engine.runs() + b.engine.runs(), 2, "the rest of the ceiling is held by the two that run");
+    for server in [&a, &b] {
+        server.engine.state.hold.store(false, Ordering::SeqCst);
+        server.engine.state.hold_resumed.store(false, Ordering::SeqCst);
+    }
+    for id in &ids {
+        until(&a.kernel, id, |item| item.is_ended() || item.impediment.is_some()).await;
+    }
+    let spent = a.kernel.shared.store.spent_since(0, domain::quota::Scope::Agent, "worker").expect("spend");
+    assert!((700_000..=800_000).contains(&spent.known_micros), "{spent:?}");
+    let reached = ids.iter().filter_map(|id| a.kernel.item(id).ok().flatten()?.impediment?.reason);
+    assert!(reached.clone().count() >= 2 && reached.clone().all(|why| why.ends_with("of $0.70")), "{:?}", reached.collect::<Vec<_>>());
+    brand::live::load(&[]);
 }

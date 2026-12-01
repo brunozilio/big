@@ -81,7 +81,7 @@ impl Claim {
     }
 
     pub fn renew_all(db: &Database, holder: &str, milliseconds: i64) -> Result<Vec<Claim>> {
-        db.write(|conn| {
+        db.transact(|conn| {
             prepare(conn)?;
             let now = now_ms(conn)?;
             conn.execute(
