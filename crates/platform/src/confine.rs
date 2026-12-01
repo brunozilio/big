@@ -159,6 +159,13 @@ pub fn open_to_all(dir: &Path) -> io::Result<()> {
     dir.ancestors().skip(1).filter(|at| at.parent().is_some()).try_for_each(crate::system::passable)
 }
 
+pub fn room_of(dir: &Path) -> io::Result<PathBuf> {
+    let Some((active, uid)) = ACTIVE.get().zip(owner_of(dir)) else { return Ok(std::env::temp_dir()) };
+    let home = active.rules.homes.join(uid.to_string());
+    made_home(&home, uid)?;
+    Ok(home.join("tmp"))
+}
+
 pub fn dirs_like_ancestor(dir: &Path) -> io::Result<()> {
     let Some(existing) = dir.ancestors().find(|at| at.exists()) else { return std::fs::create_dir_all(dir) };
     let owner = owner_of(existing);

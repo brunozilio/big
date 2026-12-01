@@ -9,6 +9,8 @@ pub const SCRATCH: &str = "scratch";
 pub const WORKSPACES: &str = "workspaces";
 const ROOTS: [(&str, usize); 3] = [(WORKTREES, 2), (SCRATCH, 2), (WORKSPACES, 3)];
 const NOTES: &str = "places";
+const MOST_SEGMENT: usize = 128;
+const MOST_SHOWN: usize = 64;
 const ROOM: &str = "saving";
 const DISK: &str = "disk";
 pub const SPACE: &str = "work-saves";
@@ -16,7 +18,7 @@ pub const SUPERSEDED: &str = "superseded";
 
 pub fn path(data: &Path, name: &str) -> PathBuf {
     let mut path = data.to_path_buf();
-    path.extend(name.split('/'));
+    path.extend(name.split('/').map(segment));
     path
 }
 
@@ -64,14 +66,19 @@ pub fn clone_of(directory: &Path, id: &str) -> Option<String> {
 
 fn segment(text: &str) -> String {
     let safe = |letter: char| letter.is_ascii_alphanumeric() || "-_:.@".contains(letter);
-    if !text.is_empty() && text.chars().all(safe) && text.chars().any(|letter| letter != '.') {
+    if !text.is_empty() && text.len() <= MOST_SEGMENT && text.chars().all(safe) && !text.starts_with('.') {
         return text.to_owned();
     }
-    format!("{}-{}", crate::git::folder_for(text), digest(text).chars().take(8).collect::<String>())
+    let shown: String = crate::git::folder_for(text).chars().take(MOST_SHOWN).collect();
+    format!("{shown}-{}", digest(text).chars().take(8).collect::<String>())
+}
+
+pub fn area(owner: &str) -> String {
+    format!("{WORKSPACES}/{}", segment(owner))
 }
 
 pub fn workspace(owner: &str, id: &str) -> String {
-    format!("{WORKSPACES}/{}/{}", segment(owner), segment(id))
+    format!("{}/{}", area(owner), segment(id))
 }
 
 pub fn here(data: &Path, path: &Path) -> PathBuf {
@@ -191,6 +198,24 @@ mod tests {
         assert_eq!(tail(Path::new("/srv/one/worktrees/w/src")).as_deref(), Some("worktrees/w"));
         assert_eq!(tail(Path::new("/srv/one/worktrees")), None);
         assert_eq!(tail(Path::new("/srv/one/worktrees/..")), None);
+    }
+
+    #[test]
+    fn no_name_whatever_it_holds_leaves_the_folder_of_the_data() {
+        let data = Path::new("/srv/one");
+        let long = "a".repeat(400);
+        for bad in ["..", ".", "", "../../links/x", "/etc", "a/../../b", "a\\b", ".git", "a\0b", long.as_str()] {
+            for name in [workspace("ana", bad), workspace(bad, "r1"), format!("{WORKSPACES}/{bad}"), bad.to_owned()] {
+                let made = path(data, &name);
+                assert!(made.starts_with(data) && made != data, "{name:?} became {}", made.display());
+                let plain = |part: Component<'_>| matches!(part, Component::RootDir | Component::Normal(_));
+                assert!(made.components().all(plain), "{}", made.display());
+                assert!(made.iter().all(|part| part.len() <= 255), "{}", made.display());
+            }
+            assert_eq!(workspace("ana", bad).split('/').count(), 3, "{bad:?}");
+        }
+        assert_eq!(path(data, "workspaces/ana@x.test/r1"), Path::new("/srv/one/workspaces/ana@x.test/r1"));
+        assert_eq!(path(data, "worktrees/big_x--r1"), Path::new("/srv/one/worktrees/big_x--r1"));
     }
 
     #[test]

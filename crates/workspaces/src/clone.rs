@@ -5,10 +5,10 @@ use std::time::Duration;
 use platform::file_lock::{Exclusive, Kept};
 use platform::{Bounds, Ended};
 
-use crate::{Problem, Result, is_repository, reachable, same};
+use crate::lending::{Passing, lend_as};
+use crate::{Problem, Result, is_repository, same};
 
 const SAID: usize = 64 * 1024;
-const HELPER: &str = "credential.helper";
 
 #[derive(Debug, Clone, Copy)]
 pub struct Clone<'a> {
@@ -20,22 +20,9 @@ pub struct Clone<'a> {
     pub within: Duration,
 }
 
-pub fn lend(folder: &Path, helper: &str) -> Result<()> {
-    if helper.is_empty() || credential_helper(folder).as_deref() == Some(helper) {
-        return Ok(());
-    }
-    crate::git::Git::at(folder).text(&["config", "--local", HELPER, helper]).map(|_| ())
-}
-
-pub fn credential_helper(folder: &Path) -> Option<String> {
-    crate::git::Git::at(folder).maybe(&["config", "--local", "--get", HELPER])
-}
-
 pub fn cloned(asked: &Clone<'_>) -> Result<bool> {
     let Clone { remote, folder, owner, within, .. } = asked;
-    if !reachable(remote) {
-        return Err(Problem::Refused(format!("{} cannot be cloned", crate::without_secrets(remote))));
-    }
+    let route = crate::remote::route(remote)?;
     let parent = folder.parent().ok_or_else(|| Problem::Refused("the clone has no parent folder".into()))?;
     platform::confine::dir_for(parent, Some(owner))?;
     let held = Exclusive::within(folder, *within, Kept::OnlyWhileHeld)?;
@@ -52,8 +39,8 @@ pub fn cloned(asked: &Clone<'_>) -> Result<bool> {
     }
     let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let making = parent.join(format!(".{name}.cloning-{}", uuid::Uuid::new_v4().simple()));
-    let made = run(asked, parent, &making).and_then(|()| {
-        lend(&making, asked.helper)?;
+    let made = run(asked, &route, (parent, &making)).and_then(|()| {
+        lend_as(&making, folder, asked.helper)?;
         Ok(std::fs::rename(&making, folder)?)
     });
     if made.is_err() {
@@ -62,12 +49,11 @@ pub fn cloned(asked: &Clone<'_>) -> Result<bool> {
     made.map(|()| true)
 }
 
-fn run(asked: &Clone<'_>, parent: &Path, making: &Path) -> Result<()> {
-    let mut command = platform::git::command(parent);
-    if !asked.helper.is_empty() {
-        command.arg("-c").arg(format!("{HELPER}={}", asked.helper));
-    }
-    command.args(["clone", "--quiet"]);
+fn run(asked: &Clone<'_>, route: &[String], (parent, making): (&Path, &Path)) -> Result<()> {
+    let git = crate::git::Git::at(parent);
+    let passing = Passing::of(&git, asked.helper)?;
+    let mut command = git.command(route);
+    command.args(passing.args()).args(["clone", "--quiet"]);
     if asked.partial {
         command.arg("--filter=blob:none");
     }

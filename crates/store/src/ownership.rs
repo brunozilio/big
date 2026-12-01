@@ -127,26 +127,6 @@ impl Store {
     }
 }
 
-impl Store {
-    pub fn put_git_token(&self, token: &str, owner: &str, connection: &str) -> Result<()> {
-        self.write(|conn| {
-            conn.execute(
-                "INSERT INTO git_tokens (token, owner, connection) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (token) DO UPDATE SET owner = excluded.owner, connection = excluded.connection",
-                args![token, owner, connection],
-            )?;
-            Ok(())
-        })
-    }
-
-    pub fn git_token(&self, token: &str) -> Result<Option<(String, String)>> {
-        self.read(|conn| {
-            let row = conn.row("SELECT owner, connection FROM git_tokens WHERE token = ?1", args![token])?;
-            Ok(row.map(|row| Ok::<_, database::Error>((row.get(0)?, row.get(1)?))).transpose()?)
-        })
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct OwnedIds {
     mine: HashSet<String>,

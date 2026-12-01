@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -64,6 +65,7 @@ enum Place {
     Under(PathBuf),
     Named(String),
     Homeless(PathBuf),
+    Sealed(PathBuf, Vec<PathBuf>),
 }
 
 impl Place {
@@ -71,6 +73,7 @@ impl Place {
         match self {
             Self::Under(place) => real.starts_with(place),
             Self::Named(name) => inside.components().any(|part| glob(name, &part.as_os_str().to_string_lossy())),
+            Self::Sealed(place, open) => real.starts_with(place) && !open.iter().any(|folder| real.starts_with(folder)),
             Self::Homeless(rest) => {
                 let parts: Vec<_> = real.components().collect();
                 let wanted: Vec<_> = rest.components().collect();
@@ -135,6 +138,10 @@ impl Floor {
     pub fn govern(&mut self, places: impl IntoIterator<Item = PathBuf>, named: impl IntoIterator<Item = String>) {
         self.paths.extend(places.into_iter().map(|place| (Category::Governance, Place::Under(place))));
         self.paths.extend(named.into_iter().map(|name| (Category::Governance, Place::Named(name))));
+    }
+
+    pub fn seal(&mut self, place: PathBuf, open: Vec<PathBuf>) {
+        self.secrets.push(Place::Sealed(place, open));
     }
 
     pub fn add(&mut self, declared: &Declared, settle: &dyn Fn(&Path) -> PathBuf) -> Vec<String> {
@@ -211,7 +218,7 @@ impl Floor {
             .iter()
             .find(|(_, rule)| match rule.strip_prefix("*.") {
                 Some(parent) => host.ends_with(&format!(".{parent}")) || host == parent,
-                None => *rule == host,
+                None => *rule == host || in_network(rule, &host),
             })
             .map(|(category, _)| *category)
     }
@@ -317,6 +324,25 @@ impl Floor {
             (Some(floor), _) => floor,
             (None, verdict) => verdict,
         }
+    }
+}
+
+fn in_network(rule: &str, host: &str) -> bool {
+    let bare = |text: &str| text.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok();
+    let Some((network, length)) = rule.split_once('/') else {
+        return bare(rule).is_some_and(|known| bare(host).is_some_and(|ip| ip.to_canonical() == known.to_canonical()));
+    };
+    let (Some(network), Ok(length), Some(ip)) = (bare(network), length.parse::<u32>(), bare(host)) else { return false };
+    match (network, ip.to_canonical()) {
+        (IpAddr::V4(network), IpAddr::V4(ip)) if length <= 32 => {
+            let kept = u32::MAX.checked_shl(32 - length).unwrap_or(0);
+            u32::from(network) & kept == u32::from(ip) & kept
+        }
+        (IpAddr::V6(network), IpAddr::V6(ip)) if length <= 128 => {
+            let kept = u128::MAX.checked_shl(128 - length).unwrap_or(0);
+            u128::from(network) & kept == u128::from(ip) & kept
+        }
+        _ => false,
     }
 }
 

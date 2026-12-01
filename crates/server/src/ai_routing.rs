@@ -194,6 +194,7 @@ fn account_json(seen: &Seen, account: &app::RoutingAccount) -> Value {
 fn catalog(shared: &Shared) -> Catalog<'_> {
     Catalog {
         store: &shared.backend.store,
+        data: &shared.backend.data,
         workflows: shared.backend.orchestrator.workflows(),
         language: shared.language(),
     }

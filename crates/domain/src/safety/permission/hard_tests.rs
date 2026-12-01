@@ -266,3 +266,36 @@ fn without_a_home_folder_a_home_path_still_guards_and_is_told() {
     assert_eq!(verdict("/Users/ana/.ssh/config"), Some(asked(Category::Credentials)));
     assert_eq!(verdict("/Users/ana/notes.md"), None);
 }
+
+#[test]
+fn a_network_is_blocked_whatever_the_spelling_of_the_address() {
+    let mut floor = Floor::default();
+    let hosts = strings(&["169.254.0.0/16", "fe80::/10", "fd00:ec2::254", "100.100.100.200"]);
+    let patterns = Patterns { hosts, ..Patterns::default() };
+    floor.add(&Declared::from([(Category::SandboxEscape, patterns)]), &|path| path.to_path_buf());
+    let denied = |host: &str| {
+        let effects = [Effect::Fetch { host: Some(host.into()) }];
+        floor.verdict(&Call { tool: "WebFetch", subject: "", effects: &effects }).is_some_and(|verdict| verdict.denies())
+    };
+    for host in [
+        "169.254.169.254", "169.254.170.2", "169.254.0.1", "[::ffff:169.254.169.254]", "[fe80::1]", "[fd00:ec2::254]",
+        "[fd00:ec2:0:0::254]", "100.100.100.200",
+    ] {
+        assert!(denied(host), "{host}");
+    }
+    for host in ["169.255.0.1", "10.0.0.1", "example.com", "[fd00::1]", "100.100.100.201"] {
+        assert!(!denied(host), "{host}");
+    }
+}
+
+#[test]
+fn a_sealed_folder_is_read_only_where_it_was_left_open() {
+    let mut floor = Floor::default();
+    floor.seal(PathBuf::from("/data"), vec![PathBuf::from("/data/workspaces")]);
+    for path in ["/data/app.db", "/data/secrets/key", "/data/workspaces-old/x", "/data"] {
+        assert!(floor.holds_secrets(&PathBuf::from(path)), "{path}");
+    }
+    for path in ["/data/workspaces/ana/r1/a.rs", "/other/app.db"] {
+        assert!(!floor.holds_secrets(&PathBuf::from(path)), "{path}");
+    }
+}

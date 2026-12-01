@@ -77,7 +77,7 @@ fn checkout(repository: &Value) -> Checkout {
     let folder = directory.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
     let name = if named.is_empty() { folder.unwrap_or_default() } else { named };
     Checkout {
-        id: text(repository, "id"),
+        id: store::settled_id(&text(repository, "id")),
         name,
         directory,
         kind: text(repository, "kind"),

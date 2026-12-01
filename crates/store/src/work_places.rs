@@ -84,6 +84,7 @@ pub struct Opening<'a> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepositorySource {
+    pub owner: String,
     pub id: String,
     pub remote: String,
     pub resources: bool,
@@ -287,14 +288,15 @@ impl Store {
         })
     }
 
-    pub fn repository_source(&self, id: &str) -> Result<Option<RepositorySource>> {
+    pub fn repository_source(&self, owner: &str, id: &str) -> Result<Option<RepositorySource>> {
         self.read(|conn| {
-            let row = conn.row("SELECT id, remote, resources FROM repository_sources WHERE id = ?1", args![id])?;
-            let source = row.map(|row| {
-                let resources: i64 = row.get(2)?;
+            let sql = "SELECT remote, resources FROM sources_by_owner WHERE owner = ?1 AND id = ?2";
+            let source = conn.row(sql, args![owner, id])?.map(|row| {
+                let resources: i64 = row.get(1)?;
                 Ok::<_, database::Error>(RepositorySource {
-                    id: row.get(0)?,
-                    remote: row.get(1)?,
+                    owner: owner.to_owned(),
+                    id: id.to_owned(),
+                    remote: row.get(0)?,
                     resources: resources != 0,
                 })
             });
@@ -303,25 +305,56 @@ impl Store {
     }
 
     pub fn keep_repository_source(&self, source: &RepositorySource) -> Result<()> {
-        if self.repository_source(&source.id)?.as_ref() == Some(source) {
+        if self.repository_source(&source.owner, &source.id)?.as_ref() == Some(source) {
             return Ok(());
         }
         self.write(|conn| {
             conn.execute(
-                "INSERT INTO repository_sources (id, remote, resources) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (id) DO UPDATE SET remote = excluded.remote, resources = excluded.resources",
-                args![source.id, source.remote, i64::from(source.resources)],
+                "INSERT INTO sources_by_owner (owner, id, remote, resources) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (owner, id) DO UPDATE SET remote = excluded.remote, resources = excluded.resources",
+                args![source.owner, source.id, source.remote, i64::from(source.resources)],
             )?;
             Ok(())
         })
     }
+}
 
-    pub fn git_token_for(&self, owner: &str, connection: &str) -> Result<Option<String>> {
-        self.read(|conn| {
-            let sql = "SELECT MIN(token) FROM git_tokens WHERE owner = ?1 AND connection = ?2";
-            Ok(conn.one::<Option<String>>(sql, args![owner, connection])?.flatten())
-        })
+const OLD_SOURCES: &str = "SELECT id, remote, resources FROM repository_sources ORDER BY id";
+const OWNER_OF: &str = "SELECT owner FROM ownership WHERE kind = ?1 AND id = ?2";
+
+fn owned_sources(conn: &mut dyn Conn) -> database::Result<Vec<RepositorySource>> {
+    let old = conn.query(OLD_SOURCES, &[])?;
+    if old.is_empty() {
+        return Ok(Vec::new());
     }
+    let mut found = Vec::new();
+    for data in conn.all::<String>("SELECT data FROM applications ORDER BY id", &[])? {
+        let Ok(application) = serde_json::from_str::<crate::Application>(&data) else { continue };
+        let recorded: Option<String> = conn.one(OWNER_OF, args![crate::ownership::APPLICATION, application.id])?;
+        let owner = recorded.unwrap_or_else(|| domain::principal::LOCAL_USER.to_owned());
+        for row in &old {
+            let id: String = row.get(0)?;
+            if !application.repositories.iter().any(|known| known.id == id) {
+                continue;
+            }
+            let resources: i64 = row.get(2)?;
+            let id = crate::settled_id(&id);
+            found.push(RepositorySource { owner: owner.clone(), id, remote: row.get(1)?, resources: resources != 0 });
+        }
+    }
+    Ok(found)
+}
+
+pub(crate) fn sources_take_their_owner(conn: &mut dyn Conn) -> database::Result<()> {
+    for source in owned_sources(conn)? {
+        conn.execute(
+            "INSERT INTO sources_by_owner (owner, id, remote, resources) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (owner, id) DO NOTHING",
+            args![source.owner, source.id, source.remote, i64::from(source.resources)],
+        )?;
+    }
+    conn.execute("DELETE FROM repository_sources", &[])?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -409,15 +442,41 @@ mod tests {
     }
 
     #[test]
-    fn the_remote_of_a_repository_is_known_by_its_id() {
+    fn the_remote_of_a_repository_belongs_to_its_owner() {
         let store = Store::in_memory(0).expect("store");
-        let source = RepositorySource { id: "r1".into(), remote: "https://x/y".into(), resources: true };
+        let source =
+            RepositorySource { owner: "ana".into(), id: "r1".into(), remote: "https://x/y".into(), resources: true };
         store.keep_repository_source(&source).expect("kept");
         store.keep_repository_source(&source).expect("again");
-        assert_eq!(store.repository_source("r1").expect("read"), Some(source));
-        assert_eq!(store.repository_source("r2").expect("read"), None);
-        store.put_git_token("t", "ana", "c1").expect("token");
-        assert_eq!(store.git_token_for("ana", "c1").expect("read").as_deref(), Some("t"));
-        assert_eq!(store.git_token_for("ana", "c2").expect("read"), None);
+        assert_eq!(store.repository_source("ana", "r1").expect("read"), Some(source.clone()));
+        assert_eq!(store.repository_source("bia", "r1").expect("read"), None);
+        let other = RepositorySource { owner: "bia".into(), remote: "https://z".into(), ..source.clone() };
+        store.keep_repository_source(&other).expect("other");
+        assert_eq!(store.repository_source("ana", "r1").expect("read"), Some(source));
+    }
+
+    #[test]
+    fn the_sources_kept_before_the_owner_go_to_the_owner_of_their_application() {
+        let store = Store::in_memory(0).expect("store");
+        let repository = crate::Repository { id: "r1".into(), ..crate::Repository::default() };
+        let application = crate::Application {
+            id: "a".into(),
+            name: "A".into(),
+            repositories: vec![repository],
+            ..crate::Application::default()
+        };
+        store.save_application(&application).expect("saved");
+        store.set_owner(crate::ownership::APPLICATION, "a", "ana").expect("owner");
+        let rows = "INSERT INTO repository_sources (id, remote, resources) VALUES ('r1', 'https://x', 1), ('r9', 'https://y', 0)";
+        store.database().write(|conn| conn.batch(rows)).expect("old rows");
+        crate::schema::migrate(store.database()).expect("again");
+        let found = store.repository_source("ana", "r1").expect("read").expect("carried");
+        assert_eq!((found.remote.as_str(), found.resources), ("https://x", true));
+        let left: i64 = store
+            .database()
+            .read(|conn| conn.one("SELECT COUNT(*) FROM repository_sources", &[]))
+            .expect("read")
+            .expect("count");
+        assert_eq!(left, 0);
     }
 }

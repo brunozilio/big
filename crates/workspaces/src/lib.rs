@@ -1,5 +1,6 @@
 mod clone;
 mod git;
+mod lending;
 mod look;
 mod manifest;
 mod problem;
@@ -9,12 +10,13 @@ mod save;
 mod shadow;
 mod state;
 
-pub use clone::{Clone, cloned, credential_helper, lend};
+pub use clone::{Clone, cloned};
 pub use git::is_repository;
+pub use lending::{lend, loan};
 pub use look::{Limits, Seen, seen};
 pub use manifest::{Excluded, Kind, Manifest, Part};
 pub use problem::{Problem, Result};
-pub use remote::{reachable, same, without_secrets};
+pub use remote::{checked, reachable, same, without_secrets};
 pub use restore::{Place, Restored, catch_up, clear, restore};
 pub use save::{Kept, manifest, save};
 pub use shadow::dir_like;

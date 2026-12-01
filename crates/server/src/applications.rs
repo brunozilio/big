@@ -34,7 +34,7 @@ fn repository(found: Repository, known: &Known) -> ApiResult<Repository> {
             format!("A pasta {directory} não existe."),
         )));
     }
-    let id = Some(trimmed(&found.id)).filter(|id| !id.is_empty()).map_or_else(random_id, Ok)?;
+    let id = Some(trimmed(&found.id)).filter(|id| store::plain_id(id)).map_or_else(random_id, Ok)?;
     let mut fields: BTreeMap<String, Value> = BTreeMap::new();
     for (name, value) in &found.fields {
         let kept = orchestrator::kinds::normalized(declared, name, value).map_err(|why| ApiError::bad(said(why.clone(), why.clone(), why)))?;
@@ -250,7 +250,6 @@ pub async fn create(
 pub async fn update(
     State(ctx): State<Ctx>,
     UrlPath(id): UrlPath<String>,
-    Extension(person): Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     if ctx.backend.store.application(&id)?.is_none() {
@@ -262,7 +261,8 @@ pub async fn update(
     }
     let mut application = parsed(body)?;
     application.id = id;
-    let application = crate::workspaces::cloned(&ctx, person.owner(), application).await?;
+    let owner = ctx.backend.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+    let application = crate::workspaces::cloned(&ctx, &owner, application).await?;
     let known = Known::of(&ctx, &application);
     let application = checked(application, &known)?;
     ctx.backend.store.save_application(&application)?;

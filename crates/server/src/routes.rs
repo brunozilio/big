@@ -97,7 +97,7 @@ fn api() -> Router<Ctx> {
         .route("/api/applications", get(applications::list).post(applications::create))
         .route("/api/applications/{id}", put(applications::update).delete(applications::remove))
         .route(&lease::route(), get(lease::callback))
-        .route(&crate::workspaces::route(), get(crate::workspaces::credentials))
+        .route(crate::workspaces::CREDENTIALS_PATH, get(crate::workspaces::credentials))
         .route("/api/fs/dirs", get(folders::dirs))
         .route("/api/attachments", post(attachments::upload))
         .route("/api/attachments/{id}", get(attachments::download))

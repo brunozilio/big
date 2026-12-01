@@ -14,7 +14,7 @@ fn open(method: &Method, path: &str) -> bool {
     path.starts_with("/api/auth/")
         || path.starts_with(crate::peers::PREFIX)
         || path.starts_with(orchestrator::LEASE_CALLBACK_PATH)
-        || path.starts_with(crate::workspaces::CREDENTIALS_PATH)
+        || path == crate::workspaces::CREDENTIALS_PATH
         || path == crate::mcp::route()
         || path.starts_with(crate::cli::PREFIX)
         || path == browser::ROUTE

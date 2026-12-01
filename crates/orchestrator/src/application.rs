@@ -223,6 +223,22 @@ fn described(application: &Application, directory: &str, added: bool) -> String 
     text
 }
 
+fn within_area(
+    data: Option<&std::path::Path>,
+    owner: &str,
+    application: &Application,
+    directory: &str,
+) -> Result<(), String> {
+    let folder = std::path::Path::new(directory);
+    let known = application.repositories.iter().any(|repository| repository.directory == directory)
+        || original(application, directory).is_some();
+    let allowed = data.is_some_and(|data| crate::area::allowed(data, owner, folder)) || !crate::area::enforced();
+    if known || allowed {
+        return Ok(());
+    }
+    Err(format!("{directory} is outside the workspaces of this application."))
+}
+
 fn save(
     store: &Store,
     (application, data): (&str, Option<&std::path::Path>),
@@ -232,6 +248,8 @@ fn save(
     let mut wanted = wanted(input, workspace)?;
     let found = store.application(application).map_err(|error| error.to_string())?;
     let mut application = found.ok_or("The application of this task no longer exists.")?;
+    let owner = store.owner_of(store::ownership::APPLICATION, &application.id).map_err(|error| error.to_string())?;
+    within_area(data, &owner, &application, &wanted.directory)?;
     if let Some(known) = data.and_then(|data| as_recorded(&application, data, &wanted.directory)) {
         wanted.directory = known;
     }

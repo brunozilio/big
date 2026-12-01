@@ -4,9 +4,12 @@ mod support;
 
 use std::time::Duration;
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use support::{SESSION, World, fixture};
+use tower::ServiceExt;
 
 fn keys(value: &Value) -> Vec<String> {
     let mut keys: Vec<String> = value.as_object().map(|fields| fields.keys().cloned().collect()).unwrap_or_default();
@@ -1015,13 +1018,53 @@ async fn the_composer_options_come_from_the_connector_and_run_its_read_action() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_a_failed_sign_in_says_is_text_and_never_runs() {
+    let world = World::new().await;
+    let uri = "/oauth/callback?error_description=%3Cscript%3Ealert(%27x%27)%3C%2Fscript%3E%22%26";
+    let request = Request::builder().uri(uri).body(Body::empty()).expect("request");
+    let response = world.router.clone().oneshot(request).await.expect("response");
+    let policy = response.headers().get("content-security-policy").and_then(|value| value.to_str().ok());
+    assert!(policy.is_some_and(|policy| policy.contains("default-src 'none'")), "{policy:?}");
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    let page = String::from_utf8_lossy(&bytes);
+    assert!(!page.contains("<script"), "{page}");
+    assert!(page.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&quot;&amp;"), "{page}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn git_asks_the_code_connection_for_the_credential_of_a_clone() {
     let world = World::new().await;
     let owner = world.store.owner_of(store::ownership::CONNECTION, "c1").expect("owner");
-    world.store.put_git_token("tok", &owner, "c1").expect("token");
-    let (status, body) = world.send(Method::GET, "/api/git/credentials/tok?url=https://code.test/acme/web", None).await;
+    let lent = store::Lent { owner: &owner, connection: "c1", expires: 4_000_000_000 };
+    world.store.put_loan("tok", lent, 0).expect("token");
+    let asked = async |token: &str, peer: &str, forwarded: bool| {
+        let mut request = Request::builder()
+            .uri("/api/git/credentials?url=https://code.test/acme/web")
+            .header("authorization", format!("Bearer {token}"))
+            .extension(axum::extract::ConnectInfo(peer.parse::<std::net::SocketAddr>().expect("peer")));
+        if forwarded {
+            request = request.header("x-forwarded-for", "1.2.3.4");
+        }
+        let request = request.body(Body::empty()).expect("request");
+        let response = world.router.clone().oneshot(request).await.expect("response");
+        let status = response.status();
+        let bytes = response.into_body().collect().await.expect("body").to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let (status, body) = asked("tok", "127.0.0.1:50000", false).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, Value::String("username=x-access-token\npassword=segredo\n".into()));
+    assert_eq!(body, "username=x-access-token\npassword=segredo\n");
+    for (token, peer, forwarded) in
+        [("nope", "127.0.0.1:1", false), ("tok", "10.0.0.9:1", false), ("tok", "127.0.0.1:1", true)]
+    {
+        assert_eq!(asked(token, peer, forwarded).await.0, StatusCode::NOT_FOUND, "{token} {peer} {forwarded}");
+    }
+    let (status, _) = world.send(Method::GET, "/api/git/credentials/tok?url=https://code.test/acme/web", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a token is never part of the address");
+    world.store.set_owner(store::ownership::CONNECTION, "c1", "somebody-else").expect("given away");
+    assert_eq!(asked("tok", "127.0.0.1:1", false).await.0, StatusCode::NOT_FOUND);
+    world.store.set_owner(store::ownership::CONNECTION, "c1", &owner).expect("given back");
+    assert_eq!(asked("tok", "127.0.0.1:1", false).await.0, StatusCode::NOT_FOUND, "it was taken back for good");
     let sent = world.provider.calls.lock().expect("calls").clone();
     assert!(sent.iter().any(|(action, args)| action == "code.git_credentials" && args["url"] == "https://code.test/acme/web"));
 }

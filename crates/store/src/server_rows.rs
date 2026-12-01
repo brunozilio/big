@@ -85,6 +85,16 @@ impl Store {
         Ok(found?)
     }
 
+    pub fn server_rows_starting(&self, kind: &str, start: &str) -> Result<Vec<ServerRow>> {
+        let found = self.database.read(|conn| {
+            let now = now_ms(conn)?;
+            let sql = "SELECT id, holder, body FROM server_rows WHERE kind = ?1 AND until >= ?2
+                AND SUBSTR(id, 1, LENGTH(?3)) = ?3 ORDER BY id";
+            conn.query(sql, args![kind, now, start])?.iter().map(kept).collect::<database::Result<Vec<ServerRow>>>()
+        });
+        Ok(found?)
+    }
+
     pub fn take_server_row(&self, kind: &str, id: &str) -> Result<Option<String>> {
         let taken = self.database.transact(|conn| {
             let now = now_ms(conn)?;
@@ -174,6 +184,20 @@ mod tests {
         store.put_server_row("code", &row("late", "", "bia"), -1).expect("put");
         assert_eq!(store.take_server_row("code", "late").ok().flatten(), None, "an expired one is not taken");
         assert_eq!(store.forget_server_rows().ok(), Some(1));
+    }
+
+    #[test]
+    fn only_the_rows_that_start_as_asked_are_read() {
+        let store = Store::in_memory(0).expect("store");
+        for id in ["ana s1", "ana s2", "anabel s3", "a_a s4", "bia s5"] {
+            store.put_server_row("opened", &row(id, "", id), 60_000).expect("put");
+        }
+        let ids = |start: &str| -> Vec<String> {
+            store.server_rows_starting("opened", start).expect("rows").into_iter().map(|row| row.id).collect()
+        };
+        assert_eq!(ids("ana "), ["ana s1", "ana s2"]);
+        assert_eq!(ids("a_a "), ["a_a s4"], "nothing in the text is a wildcard");
+        assert!(ids("% ").is_empty());
     }
 
     #[test]

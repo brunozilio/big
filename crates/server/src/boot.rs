@@ -45,6 +45,7 @@ pub(crate) fn base(data: &Path) -> Result<Base, String> {
     let objects = crate::storage::guarded(objects, &store);
     objects::install(objects.clone());
     confined(data, &store)?;
+    crate::several::guard(data);
     let supply = crate::supply::Supply::started(first, &store)?;
     let apps = match external {
         true => Some(crate::database_runtime::connect(&providers, "app")?.hearing_with(store.database())),

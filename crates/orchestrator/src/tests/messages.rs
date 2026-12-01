@@ -66,6 +66,9 @@ async fn two_tasks_on_two_servers_find_each_other_and_talk_once(cloud: &Cloud) {
     let shown = letter.notice();
     assert!(domain::inbox::as_message(&[shown]).contains(&format!("message=\"{}\"", letter.id)));
 
+    let long = send(&b.kernel, &reset, login.as_str(), &"x".repeat(64 * 1024 + 1));
+    assert!(long.is_err_and(|why| why.contains("shorter")), "a message has a limit");
+
     let back = Outgoing { to: &letter.from, text: "feature/reset", reply_to: Some(&letter.id) };
     post(&b.kernel).send(&me(&reset), &back).expect("answered");
     let answer = post(&a.kernel).taken(login.as_str(), "h3");

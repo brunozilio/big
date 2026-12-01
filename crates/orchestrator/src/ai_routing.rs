@@ -34,6 +34,7 @@ pub struct Listed {
 #[derive(Debug)]
 pub struct Catalog<'a> {
     pub store: &'a Store,
+    pub data: &'a Path,
     pub workflows: Vec<String>,
     pub language: Language,
 }
@@ -215,15 +216,19 @@ fn providers() -> Value {
     }))
 }
 
-fn project_folders(applications: &[store::Application]) -> Vec<PathBuf> {
+fn project_folders(catalog: &Catalog<'_>, applications: &[store::Application]) -> store::Result<Vec<PathBuf>> {
     let mut folders: Vec<PathBuf> = Vec::new();
-    for repository in applications.iter().flat_map(|application| &application.repositories) {
-        let folder = PathBuf::from(repository.directory.trim());
-        if folder.is_dir() && !folders.contains(&folder) {
-            folders.push(folder);
+    for application in applications {
+        let owner = catalog.store.owner_of(store::ownership::APPLICATION, &application.id)?;
+        for repository in &application.repositories {
+            let folder = PathBuf::from(repository.directory.trim());
+            let allowed = || crate::area::allowed(catalog.data, &owner, &folder);
+            if folder.is_dir() && !folders.contains(&folder) && allowed() {
+                folders.push(folder);
+            }
         }
     }
-    folders
+    Ok(folders)
 }
 
 pub fn agents_in(folders: &[PathBuf]) -> Value {
@@ -249,7 +254,7 @@ pub fn catalog_document(catalog: &Catalog<'_>) -> store::Result<Value> {
         "applications": listing(applications.iter().map(|found| (found.id.clone(), found.name.clone()))),
         "workflows": listing(catalog.workflows.iter().map(|name| (name.clone(), name.clone()))),
         "providers": providers(),
-        "agents": agents_in(&project_folders(&applications)),
+        "agents": agents_in(&project_folders(catalog, &applications)?),
     }))
 }
 

@@ -5,16 +5,24 @@ use std::path::Path;
 use tar::EntryType;
 
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
+const MOST_ENTRIES: usize = 50_000;
 
 fn failed(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |error| format!("{}: {error}", path.display())
 }
 
 pub fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
+    unpack_at_most(archive, into, MOST_ENTRIES)
+}
+
+fn unpack_at_most(archive: &Path, into: &Path, most: usize) -> Result<(), String> {
     let opened = flate2::read::GzDecoder::new(BufReader::new(File::open(archive).map_err(failed(archive))?));
     let mut unpacked = tar::Archive::new(opened.take(MOST_BYTES));
     unpacked.set_preserve_permissions(false);
-    for entry in unpacked.entries().map_err(failed(archive))? {
+    for (at, entry) in unpacked.entries().map_err(failed(archive))?.enumerate() {
+        if at >= most {
+            return Err(format!("{} holds more than {most} entries", archive.display()));
+        }
         let mut entry = entry.map_err(failed(archive))?;
         let named = entry.path().map(|path| path.display().to_string()).unwrap_or_default();
         match entry.header().entry_type() {
@@ -71,6 +79,23 @@ mod tests {
         header.set_size(0);
         header.set_mode(0o644);
         builder.append_link(&mut header, name, target).expect("link");
+    }
+
+    #[test]
+    fn a_package_of_too_many_entries_is_refused() {
+        let many = written(|builder| {
+            for at in 0..4 {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(0);
+                header.set_mode(0o644);
+                builder.append_data(&mut header, format!("agents/{at}.ts"), b"".as_slice()).expect("file");
+            }
+        });
+        let into = many.path().join("into");
+        std::fs::create_dir(&into).expect("into");
+        let archive = many.path().join("a.tar.gz");
+        assert!(unpack_at_most(&archive, &into, 3).is_err_and(|why| why.contains("more than 3")));
+        assert_eq!(unpack_at_most(&archive, &into, 4), Ok(()));
     }
 
     #[test]

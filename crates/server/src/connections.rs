@@ -291,6 +291,31 @@ pub async fn answered(ctx: &Shared, query: &HashMap<String, String>, base: &str)
     hopped(ctx, query, base).await.0
 }
 
+const NOTHING_RUNS: &str = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+fn plain(text: &str) -> String {
+    text.chars().fold(String::new(), |mut safe, letter| {
+        match letter {
+            '&' => safe.push_str("&amp;"),
+            '<' => safe.push_str("&lt;"),
+            '>' => safe.push_str("&gt;"),
+            '"' => safe.push_str("&quot;"),
+            '\'' => safe.push_str("&#39;"),
+            other => safe.push(other),
+        }
+        safe
+    })
+}
+
+fn failure(failed: &str, told: &str) -> Response {
+    let page = format!("<!doctype html><meta charset=\"utf-8\"><p>{failed} {}</p>", plain(told));
+    let headers = [
+        (axum::http::header::CONTENT_SECURITY_POLICY, NOTHING_RUNS),
+        (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    (headers, Html(page)).into_response()
+}
+
 pub async fn hopped(ctx: &Shared, query: &HashMap<String, String>, base: &str) -> (Response, bool) {
     let told = query.get("error_description").or(query.get("error")).cloned().unwrap_or_default();
     let waited = query
@@ -299,7 +324,7 @@ pub async fn hopped(ctx: &Shared, query: &HashMap<String, String>, base: &str) -
         .or_else(|| query.values().find(|value| ctx.flows.by_state(value).is_some()).cloned());
     let Some(state) = waited else {
         let failed = ctx.language().pick("The sign-in failed.", "El inicio de sesión falló.", "A entrada falhou.");
-        return (Html(format!("<!doctype html><meta charset=\"utf-8\"><p>{failed} {told}</p>")).into_response(), true);
+        return (failure(failed, &told), true);
     };
     let back = match (query.get("code"), told.is_empty()) {
         (Some(code), _) => crate::sign_in::callback(ctx, &state, code).await,

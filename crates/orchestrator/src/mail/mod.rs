@@ -33,6 +33,14 @@ const PREFIX: usize = 6;
 const MOST_RELATED: usize = 8;
 const DAY: u64 = 86_400;
 
+fn short_enough(text: &str) -> Result<(), String> {
+    let most = number(brand::messages::TEXT_KB.get(), 64).saturating_mul(1024);
+    if text.len() <= most {
+        return Ok(());
+    }
+    Err(format!("The message has {} bytes and the most is {most}. Send a shorter one, or point to a file.", text.len()))
+}
+
 fn number(text: &str, fallback: usize) -> usize {
     text.trim().parse::<usize>().ok().filter(|number| *number > 0).unwrap_or(fallback)
 }
@@ -273,6 +281,7 @@ impl Post {
         if target.is_ended() {
             return Err(format!("{} already ended; nobody is there to read it.", title_of(target)));
         }
+        short_enough(outgoing.text)?;
         let most = self.admitted(writer, target)?;
         let exposure = serde_json::to_string(reads).map_err(said)?;
         let posting = Posting {

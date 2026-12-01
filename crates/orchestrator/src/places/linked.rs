@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use store::KeptRepository;
 
 use super::{names, repository};
+use crate::area;
 use crate::git;
 use crate::shared::Shared;
 
@@ -28,7 +29,7 @@ fn declared(shared: &Shared, wanted: impl Fn(&KeptRepository, &Path) -> bool) ->
             else {
                 continue;
             };
-            let source = shared.store.repository_source(&checkout.id).ok().flatten();
+            let source = shared.store.repository_source(&owner, &checkout.id).ok().flatten();
             let kept = KeptRepository {
                 id: checkout.id.clone(),
                 owner: owner.clone(),
@@ -50,6 +51,22 @@ fn managed(name: &str) -> Option<(String, String)> {
     Some((parts.next()?.to_owned(), parts.next()?.to_owned()))
 }
 
+struct Reach(Option<Vec<String>>);
+
+impl Reach {
+    fn of(shared: &Shared, owner: &str) -> Reach {
+        Reach(area::enforced().then(|| shared.store.reach_of(owner).unwrap_or_else(|_| vec![owner.to_owned()])))
+    }
+
+    fn allows(&self, owner: &str) -> bool {
+        self.0.as_ref().is_none_or(|reach| reach.iter().any(|known| known == owner))
+    }
+
+    fn holds(&self, data: &Path, folder: &Path) -> bool {
+        self.0.as_ref().is_none_or(|reach| reach.iter().any(|owner| area::holds(data, owner, folder)))
+    }
+}
+
 pub fn by_place(shared: &Shared, place: &str) -> Option<KeptRepository> {
     declared(shared, |kept, _| kept.place.as_deref() == Some(place))
 }
@@ -61,12 +78,13 @@ fn holding(shared: &Shared, folder: &Path) -> Option<PathBuf> {
 }
 
 pub fn repository_of(shared: &Shared, folder: &Path, owner: &str) -> Option<KeptRepository> {
-    let repository = holding(shared, folder)?;
+    let reach = Reach::of(shared, owner);
+    let repository = holding(shared, folder).filter(|repository| reach.holds(&shared.config.data, repository))?;
     let remote = git::origin(&repository).map(|url| workspaces::without_secrets(&url));
     let branch = git::run(folder, &["branch", "--show-current"]).filter(|branch| !branch.is_empty());
     let place = names::named(&shared.config.data, &repository);
     let kept = declared(shared, |kept, directory| {
-        same_folder(directory, &repository) || (place.is_some() && kept.place == place)
+        reach.allows(&kept.owner) && (same_folder(directory, &repository) || (place.is_some() && kept.place == place))
     });
     let kept = kept.or_else(|| {
         let (owner, id) = managed(place.as_deref()?)?;
@@ -81,7 +99,10 @@ pub fn repository_of(shared: &Shared, folder: &Path, owner: &str) -> Option<Kept
 }
 
 pub fn from_remote(shared: &Shared, remote: &str, owner: &str) -> KeptRepository {
-    let known = declared(shared, |kept, _| kept.remote.as_deref().is_some_and(|known| workspaces::same(known, remote)));
+    let reach = Reach::of(shared, owner);
+    let known = declared(shared, |kept, _| {
+        reach.allows(&kept.owner) && kept.remote.as_deref().is_some_and(|known| workspaces::same(known, remote))
+    });
     known.unwrap_or_else(|| KeptRepository {
         id: names::digest(remote),
         owner: owner.to_owned(),

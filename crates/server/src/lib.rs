@@ -100,6 +100,7 @@ mod usage_calls;
 mod usage_connections;
 mod usage_results;
 mod usage_runs;
+mod several;
 mod vault;
 mod watched;
 mod workspaces;
@@ -125,6 +126,7 @@ pub use scope::{admins as admins_now, configured_admins};
 pub use server::{app, bind, serve};
 pub use vault::VaultTokens;
 pub use worklog::StoredWorklog;
+pub use workspaces::CREDENTIALS_PATH;
 pub use workspaces::HELPER_COMMAND as GIT_CREDENTIAL_COMMAND;
 
 pub fn serve_page(uri: &axum::http::Uri) -> axum::response::Response {

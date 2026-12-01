@@ -135,17 +135,13 @@ fn started(part: &Part, folder: &Path) -> Result<()> {
 }
 
 fn copied(part: &Part, place: &Place<'_>, folder: &Path, remote: &str) -> Result<()> {
-    if !crate::reachable(remote) {
-        return Err(Problem::Refused(format!("{remote} cannot be cloned")));
-    }
+    let mut args = crate::remote::route(remote)?;
     let git = Git::at(folder);
-    let helper = format!("credential.helper={}", place.helper);
-    let mut args = Vec::new();
-    if !place.helper.is_empty() {
-        args.extend(["-c", helper.as_str()]);
-    }
-    args.extend(["clone", "--quiet", "--no-checkout", "--filter=blob:none", "--", remote, "."]);
+    let passing = crate::lending::Passing::of(&git, place.helper)?;
+    args.extend(passing.args());
+    args.extend(["clone", "--quiet", "--no-checkout", "--filter=blob:none", "--", remote, "."].map(str::to_owned));
     git.text(&args)?;
+    drop(passing);
     crate::lend(folder, place.helper)?;
     present(&git, &part.needs)?;
     let heads = git.maybe(&["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap_or_default();
@@ -261,7 +257,9 @@ fn free(git: &Git, part: &Part) -> Result<()> {
 fn present(git: &Git, needs: &[String]) -> Result<()> {
     let lacking = |oid: &&String| git.maybe(&["cat-file", "-t", oid.as_str()]).is_none();
     for oid in needs.iter().filter(lacking) {
-        let _ = git.text(&["fetch", "--quiet", "origin", oid]);
+        let mut args = crate::remote::route_of(git)?;
+        args.extend(["fetch", "--quiet", "origin", oid].map(str::to_owned));
+        let _ = git.text(&args);
         if lacking(&oid) {
             return Err(Problem::Missing(oid.clone()));
         }

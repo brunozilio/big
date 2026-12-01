@@ -129,7 +129,7 @@ fn application(cloud: &Cloud, directory: &Path, remote: &str) -> Value {
     store.save_application(&application).expect("application");
     store.set_owner(store::ownership::APPLICATION, "app", "ana").expect("owner");
     if !remote.is_empty() {
-        let source = RepositorySource { id: "r1".into(), remote: remote.to_owned(), resources: false };
+        let source = RepositorySource { owner: "ana".into(), id: "r1".into(), remote: remote.to_owned(), resources: false };
         store.keep_repository_source(&source).expect("source");
     }
     json!({ "title": "t", "owner": "ana", "application": { "id": "app", "name": "Loja" } })

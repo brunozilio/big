@@ -90,12 +90,12 @@ pub fn opened(shared: &Shared, session: &str, person: &str) {
 }
 
 pub fn catch_up(shared: &Shared, person: &str) {
-    caught_up(shared, |who| who == person);
+    let Some(together) = shared.backend.peers.together() else { return };
+    caught_up(shared, together.store.server_rows_starting(OPENED, &format!("{person} ")), |who| who == person);
 }
 
-fn caught_up(shared: &Shared, wanted: impl Fn(&str) -> bool) {
-    let Some(together) = shared.backend.peers.together() else { return };
-    let rows = together.store.server_rows(OPENED).unwrap_or_else(|error| {
+fn caught_up(shared: &Shared, rows: store::Result<Vec<ServerRow>>, wanted: impl Fn(&str) -> bool) {
+    let rows = rows.unwrap_or_else(|error| {
         tracing::warn!(%error, "the conversations a person has open could not be read");
         Vec::new()
     });
@@ -129,7 +129,8 @@ fn happened(shared: &Shared, new: New) {
             if shared.news.connected.swap(true, Ordering::SeqCst) {
                 shared.live.resync();
             }
-            caught_up(shared, |person| shared.live.viewed_by(person));
+            let Some(together) = shared.backend.peers.together() else { return };
+            caught_up(shared, together.store.server_rows(OPENED), |person| shared.live.viewed_by(person));
         }
         New::Item(id) => {
             if let Err(error) = crate::items::tell(shared, &ItemId::from(id.as_str())) {

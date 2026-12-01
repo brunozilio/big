@@ -30,9 +30,15 @@ fn link_local_v6(ip: std::net::Ipv6Addr) -> bool {
     (ip.segments()[0] & 0xffc0) == 0xfe80
 }
 
+fn translated(ip: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let parts = ip.segments();
+    let carried = parts[..6] == [0x64, 0xff9b, 0, 0, 0, 0];
+    carried.then(|| std::net::Ipv4Addr::from((u32::from(parts[6]) << 16) | u32::from(parts[7])))
+}
+
 fn unwrapped(ip: IpAddr) -> IpAddr {
     match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().or_else(|| translated(v6)).map_or(ip, IpAddr::V4),
         IpAddr::V4(_) => ip,
     }
 }
@@ -114,6 +120,7 @@ mod tests {
         assert!(blocked(ip("169.254.169.254"), &ranges));
         assert!(blocked(ip("127.0.0.1"), &ranges));
         assert!(blocked(ip("::ffff:127.0.0.1"), &ranges));
+        assert!(blocked(ip("64:ff9b::a9fe:a9fe"), &ranges));
         assert!(blocked(ip("fe80::1"), &ranges));
         assert!(!blocked(ip("10.0.0.5"), &ranges));
         assert!(!blocked(ip("8.8.8.8"), &ranges));

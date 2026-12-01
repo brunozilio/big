@@ -38,6 +38,7 @@ impl Method {
 static FORCED: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
 
 pub fn force(mode: Mode) {
+    brand::tenants::force(mode == Mode::Shared);
     let _ = FORCED.set(mode);
 }
 

@@ -71,13 +71,62 @@ async fn without_a_session_only_the_sign_in_is_open() {
     assert_eq!(status, StatusCode::OK);
 }
 
+fn own_folder(world: &World, person: &str, name: &str) -> String {
+    let folder = world.dir.path().join("data/workspaces").join(person).join(name);
+    std::fs::create_dir_all(&folder).expect("dir");
+    folder.to_string_lossy().into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_names_only_folders_of_their_own_area() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let own = own_folder(&world, "ana", "loja");
+    let theirs = own_folder(&world, "bia", "segredo");
+    let outside = world.dir.path().join("data/links");
+    std::fs::create_dir_all(&outside).expect("dir");
+    let link = world.dir.path().join("data/workspaces/ana/atalho");
+    std::os::unix::fs::symlink(&theirs, &link).expect("link");
+    let save = async |directory: &str, path: &str, method: Method| {
+        let made = json!({ "name": "Loja", "repositories": [{ "id": "r1", "directory": directory }] });
+        send(&world, Some(&ana), method, path, Some(made)).await
+    };
+    let up = format!("{own}/../../bia/segredo");
+    let (link, outside) = (link.to_string_lossy().into_owned(), outside.to_string_lossy().into_owned());
+    for bad in ["/etc", "/", theirs.as_str(), up.as_str(), link.as_str(), outside.as_str(), "loja"] {
+        let (status, body) = save(bad, "/api/applications", Method::POST).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    let (status, made) = save(&own, "/api/applications", Method::POST).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let path = format!("/api/applications/{}", made["id"].as_str().expect("id"));
+    let (status, body) = save(&theirs, &path, Method::PUT).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_id_of_a_repository_is_never_chosen_by_who_sends_it() {
+    let world = shared_world().await;
+    let ana = signed(&world, "ana");
+    let own = own_folder(&world, "ana", "loja");
+    let long = "a".repeat(300);
+    for id in ["../../links/x", "/etc/x", "..", "a/b", ".git", "r1", long.as_str()] {
+        let made = json!({ "name": "Loja", "repositories": [{ "id": id, "directory": own }] });
+        let (status, made) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        let given = made["repositories"][0]["id"].as_str().expect("id").to_owned();
+        assert!(given != id && store::plain_id(&given), "{id} became {given}");
+        let path = format!("/api/applications/{}", made["id"].as_str().expect("id"));
+        let (_, kept) = send(&world, Some(&ana), Method::PUT, &path, Some(made)).await;
+        assert_eq!(kept["repositories"][0]["id"], given.as_str(), "its own id stays");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_person_sees_only_their_own_applications() {
     let world = shared_world().await;
     let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
-    let folder = world.dir.path().join("loja");
-    std::fs::create_dir_all(&folder).expect("dir");
-    let folder = std::fs::canonicalize(folder).expect("path").to_string_lossy().into_owned();
+    let folder = own_folder(&world, "ana", "loja");
     let made = json!({ "name": "Loja", "repositories": [{ "directory": folder }] });
     let (status, created) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
     assert_eq!(status, StatusCode::OK, "{created}");
@@ -132,12 +181,24 @@ async fn a_request_from_another_site_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_clones_only_https_repositories() {
+    support::declare_repositories();
     let world = shared_world().await;
     let ana = signed(&world, "ana");
-    let made = json!({ "name": "Loja", "repositories": [{ "directory": "", "remote": "file:///etc" }] });
-    let (status, body) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    let (status, _) = send(&world, None, Method::GET, "/api/git/credentials/nope?url=https://x", None).await;
+    let own = own_folder(&world, "ana", "loja");
+    let bad = [
+        "file:///etc", "/etc", "http://code.test/a", "git@code.test:a/b.git", "ssh://git@code.test/a", "https://127.0.0.1/a",
+        "https://localhost:7420/a", "https://169.254.169.254/a", "https://[::1]/a", "ext::sh -c x",
+    ];
+    for remote in bad {
+        for directory in ["", own.as_str()] {
+            let made = json!({ "name": "Loja", "repositories": [{ "directory": directory, "remote": remote }] });
+            let (status, body) = send(&world, Some(&ana), Method::POST, "/api/applications", Some(made)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{remote} {directory}: {body}");
+        }
+    }
+    let listed = std::fs::read_dir(world.dir.path().join("data/workspaces/ana")).expect("area").flatten().count();
+    assert_eq!(listed, 1, "nothing was cloned");
+    let (status, _) = send(&world, None, Method::GET, "/api/git/credentials?url=https://x", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 

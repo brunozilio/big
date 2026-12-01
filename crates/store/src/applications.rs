@@ -127,6 +127,9 @@ pub struct Application {
     pub workflow: String,
 }
 
+const MOST_ID: usize = 64;
+const SETTLED_LETTERS: usize = 31;
+
 pub type Environment = BTreeMap<String, String>;
 
 impl Application {
@@ -193,8 +196,24 @@ fn migrated(mut value: Value) -> Value {
     value
 }
 
+pub fn plain_id(id: &str) -> bool {
+    let letter = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    !id.is_empty() && id.len() <= MOST_ID && id.bytes().all(letter) && id.starts_with(|first: char| first.is_ascii_alphanumeric())
+}
+
+pub fn settled_id(id: &str) -> String {
+    if id.is_empty() || plain_id(id) {
+        return id.to_owned();
+    }
+    format!("r{}", crate::loans::hashed(id).chars().take(SETTLED_LETTERS).collect::<String>())
+}
+
 fn read(data: &str) -> Result<Application> {
-    Ok(serde_json::from_value(migrated(serde_json::from_str(data)?))?)
+    let mut found: Application = serde_json::from_value(migrated(serde_json::from_str(data)?))?;
+    for repository in &mut found.repositories {
+        repository.id = settled_id(&repository.id);
+    }
+    Ok(found)
 }
 
 impl Store {
@@ -233,7 +252,24 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use super::{Binding, Choice, read, watched};
+    use super::{Binding, Choice, plain_id, read, settled_id, watched};
+
+    #[test]
+    fn a_stored_repository_id_that_is_not_plain_is_settled_the_same_way_every_time() {
+        let long = "a".repeat(65);
+        for bad in ["..", "../x", "/etc", "a/b", "a\\b", ".git", "a.b", "a b", "-x", "é", long.as_str(), "a\0b"] {
+            assert!(!plain_id(bad), "{bad}");
+            let data = serde_json::json!({ "id": "a", "name": "n", "repositories": [{ "id": bad, "directory": "" }] });
+            let found = read(&data.to_string()).expect("parsed").repositories[0].id.clone();
+            assert!(plain_id(&found), "{bad} became {found}");
+            assert_eq!(found, settled_id(bad));
+            assert_eq!(settled_id(&found), found);
+        }
+        for good in ["r1", "0b5f7d70-28c1-4a3f-8b1e-2f6f8d1c9a10", "5f_a"] {
+            assert_eq!(settled_id(good), good);
+        }
+        assert_eq!(settled_id(""), "");
+    }
 
     #[test]
     fn the_choices_saved_before_the_bindings_become_bindings_by_capability() {

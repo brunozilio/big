@@ -580,6 +580,24 @@ const MIGRATIONS: &[&str] = &[
         resources INTEGER NOT NULL
     );
 ",
+    "
+    DROP TABLE git_tokens;
+    CREATE TABLE git_lends (
+        hash TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        connection TEXT NOT NULL,
+        expires INTEGER NOT NULL
+    );
+    CREATE INDEX git_lends_by_connection ON git_lends (connection);
+    CREATE INDEX git_lends_by_owner ON git_lends (owner);
+    CREATE TABLE sources_by_owner (
+        owner TEXT NOT NULL,
+        id TEXT NOT NULL,
+        remote TEXT NOT NULL,
+        resources INTEGER NOT NULL,
+        PRIMARY KEY (owner, id)
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
@@ -620,6 +638,7 @@ fn audit_application(conn: &mut dyn database::Conn) -> database::Result<()> {
 pub fn migrate(database: &Database) -> database::Result<()> {
     database.migrate("store_schema", MIGRATIONS)?;
     database.write(crate::directory_pages::fold_what_was_written_before)?;
+    database.write(crate::work_places::sources_take_their_owner)?;
     if database.dialect() != Dialect::Sqlite {
         database.write(|conn| conn.batch(APPLICATION_COLUMN_ON_POSTGRES))?;
         return database.write(guarded_on_postgres);

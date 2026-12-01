@@ -26,6 +26,7 @@ mod identity;
 mod ledger;
 mod legacy;
 mod links;
+mod loans;
 mod log;
 mod messages;
 mod notices;
@@ -49,7 +50,9 @@ use std::time::{Duration, Instant};
 
 use database::{Conn, Database};
 
-pub use applications::{Application, Binding, Bindings, Choice, Environment, Fields, Repository, watched};
+pub use applications::{
+    Application, Binding, Bindings, Choice, Environment, Fields, Repository, plain_id, settled_id, watched,
+};
 pub use audit::{AuditFacets, AuditFilter, AuditPage, AuditRecord};
 pub use audit_chain::{AuditVerified, GENESIS};
 pub use audit_delivery::AuditDelivery;
@@ -58,6 +61,7 @@ pub use browser_devices::BrowserDevice;
 pub use changes::{Change, Changed};
 pub use claims::Claim;
 pub use connections::ConnectionRecord;
+pub use loans::Lent;
 pub use connector_calls::{ConnectorCall, ConnectorCalls};
 pub use error::Error;
 pub use factory::Generation;

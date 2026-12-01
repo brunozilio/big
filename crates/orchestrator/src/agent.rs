@@ -445,7 +445,7 @@ impl AgentEffect<'_> {
         if let Some(application) = crate::application::id_of(&state.input) {
             let joined = crate::application::is_targeted(&state.input)
                 .then(|| crate::application::joining(self.shared, self.item));
-            let managed = self.shared.config.servers.is_some().then(|| self.shared.config.data.clone());
+            let managed = (self.shared.config.servers.is_some() || crate::area::enforced()).then(|| self.shared.config.data.clone());
             crate::application::offer(client.0, (&self.shared.store, managed), application, joined);
         }
         let hub = &self.shared.config.connectors;
