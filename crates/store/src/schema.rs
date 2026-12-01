@@ -529,6 +529,38 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX server_rows_by_holder ON server_rows (holder);
 ",
+    "
+    CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        sender TEXT NOT NULL,
+        sender_title TEXT NOT NULL,
+        target TEXT NOT NULL,
+        text TEXT NOT NULL,
+        reply_to TEXT,
+        exposure TEXT NOT NULL,
+        person TEXT,
+        state TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        held_until INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        expires INTEGER NOT NULL,
+        seq INTEGER NOT NULL
+    );
+    CREATE INDEX messages_by_target ON messages (target, state);
+    CREATE INDEX messages_by_sender ON messages (sender, target);
+    CREATE TABLE message_marks (
+        address TEXT PRIMARY KEY,
+        heard INTEGER NOT NULL,
+        wakes INTEGER NOT NULL
+    );
+    CREATE TABLE message_blocks (
+        one TEXT NOT NULL,
+        other TEXT NOT NULL,
+        person TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (one, other)
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
