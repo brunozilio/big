@@ -45,7 +45,6 @@ mod lease;
 mod output_view;
 mod item_sources;
 mod delivered_view;
-mod sensitivity_view;
 mod item_view;
 #[cfg(test)]
 mod view_fixtures;

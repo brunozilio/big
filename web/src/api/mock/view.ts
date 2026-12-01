@@ -1,4 +1,4 @@
-import type { ItemReference, OriginRef, OutputRef, Application, Attempt as WireAttempt, Attention, Block, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, Sensitivity, StepState, StepView } from '../contract'
+import type { ItemReference, OriginRef, OutputRef, Application, Attempt as WireAttempt, Attention, Block, Command, ExternalRef, Grouping, GroupingWorkflow, Item, ItemGit, ItemSource, ItemStep, NewItem, ProviderMark, StepState, StepView } from '../contract'
 import { declaredInSomeFolder, type DeclaredWorkflow } from './applications'
 import { NEED_PROVIDER, PEOPLE, providers } from './fixtures'
 import { drawn } from './marks'
@@ -114,17 +114,6 @@ function attention(it: SimItem): Attention | null {
   return null
 }
 
-const LEVELS = ['public', 'internal', 'confidential', 'restricted']
-
-export function sensitivityOf(it: SimItem): Sensitivity | null {
-  if (!it.linked && it.states.ticket !== 'passed') return null
-  const external = [say('readRecord')]
-  if (it.done || it.states.review === 'passed') external.push(say('readComments'))
-  const scanned = (it.done || it.states.security === 'passed') && it.h % 2 === 0
-  const [label, from] = scanned ? ['confidential', say('readFindings')] : ['internal', say('readRecord')]
-  return { label, from, rank: LEVELS.indexOf(label), levels: LEVELS, external, mode: 'shadow' }
-}
-
 function recap(it: SimItem): string | null {
   if (isPlanWaiting(it)) return say('recapPlan', { key: it.key })
   if (isPaused(it)) return it.pause?.kind === 'ask'
@@ -155,7 +144,6 @@ export function toItem(it: SimItem, own: readonly DeclaredWorkflow[]): Omit<Item
     sources: sourcesOf(it),
     git: it.origin?.git ?? [],
     application: it.application ?? null,
-    sensitivity: sensitivityOf(it),
     steps: steps(it),
     current: cur?.id ?? null,
     live: !it.done && !it.bounce && !!cur && (cur.id === 'plan' || cur.id === 'develop') && it.states[cur.id] === 'running',

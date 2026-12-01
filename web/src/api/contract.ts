@@ -183,16 +183,6 @@ export interface Item {
   joinable?: boolean
   running?: string[]
   application?: ItemApplication | null
-  sensitivity?: Sensitivity | null
-}
-
-export interface Sensitivity {
-  label: string | null
-  from: string | null
-  rank: number | null
-  levels: string[]
-  external: string[]
-  mode: 'shadow' | 'enforce'
 }
 
 export interface ItemApplication {

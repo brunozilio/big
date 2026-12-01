@@ -14,7 +14,7 @@ fn keys(value: &Value) -> Vec<String> {
     keys
 }
 
-const ITEM_KEYS: [&str; 34] = [
+const ITEM_KEYS: [&str; 33] = [
     "accepting",
     "activity",
     "application",
@@ -40,7 +40,6 @@ const ITEM_KEYS: [&str; 34] = [
     "recap",
     "references",
     "running",
-    "sensitivity",
     "sources",
     "status",
     "steps",
