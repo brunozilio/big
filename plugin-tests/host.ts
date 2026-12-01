@@ -110,6 +110,12 @@ export class Host {
       case "memory.set":
         this.memory.set(String(args.name), structuredClone(args.value));
         return null;
+      case "memory.swap": {
+        const kept = this.memory.get(String(args.name)) ?? null;
+        if (!Bun.deepEquals(kept, args.seen ?? null)) return false;
+        this.memory.set(String(args.name), structuredClone(args.value));
+        return true;
+      }
       default:
         throw new Error(`the test host offers no ${name}`);
     }

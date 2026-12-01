@@ -353,9 +353,10 @@ pub struct StoredSettings(pub Arc<Store>);
 
 impl SettingsSink for StoredSettings {
     fn learned(&self, connection: &ConnectionId, settings: &Value) {
-        let Ok(Some(mut record)) = self.0.connection(connection.as_str()) else { return };
-        record.settings = connectors::hub::filled(&record.settings, settings);
-        if let Err(error) = self.0.save_connection(&record) {
+        let learned = self.0.change_connection(connection.as_str(), |record| {
+            record.settings = connectors::hub::filled(&record.settings, settings);
+        });
+        if let Err(error) = learned {
             tracing::warn!(%error, connection = %connection, "the settings learned for a connection could not be kept");
         }
     }

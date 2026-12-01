@@ -13,7 +13,9 @@ export function provider() {
 }
 export function call({ action }, ctx) {
   const count = Number(ctx.memory.get({ name: "counter" }) ?? 0) + 1;
-  ctx.memory.set({ name: "counter", value: count });
+  const seen = ctx.memory.get({ name: "counter" });
+  if (ctx.memory.swap({ name: "counter", seen: "stale", value: 99 })) throw new Error("swapped over another value");
+  if (!ctx.memory.swap({ name: "counter", seen, value: count })) ctx.memory.set({ name: "counter", value: count });
   return { count };
 }
 "#;

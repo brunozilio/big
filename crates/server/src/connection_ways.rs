@@ -1,22 +1,21 @@
 use connectors::Connectors;
-use store::{ConnectionRecord, Store};
+use store::Store;
 
 pub(crate) async fn narrow(store: &Store, connectors: &Connectors) {
     let Ok(records) = store.connections() else { return };
     for record in records {
         let Ok(offered) = connectors.offered_to(&crate::calls::connection(&record)).await else { continue };
-        let kept: Vec<String> = record
-            .capabilities
-            .iter()
-            .filter(|name| offered.capabilities.iter().any(|capability| capability.as_str() == name.as_str()))
-            .cloned()
-            .collect();
-        if kept.len() == record.capabilities.len() {
+        let offers = |name: &String| offered.capabilities.iter().any(|capability| capability.as_str() == name.as_str());
+        if record.capabilities.iter().all(offers) {
             continue;
         }
-        let narrowed = ConnectionRecord { capabilities: kept, ..record };
-        if let Err(error) = store.save_connection(&narrowed) {
-            tracing::warn!(%error, connection = %narrowed.id, "the connection could not keep only what its sign-in offers");
+        let narrowed = store.change_connection(&record.id, |kept| {
+            if kept.provider == record.provider && kept.account == record.account {
+                kept.capabilities.retain(offers);
+            }
+        });
+        if let Err(error) = narrowed {
+            tracing::warn!(%error, connection = %record.id, "the connection could not keep only what its sign-in offers");
         }
     }
 }
@@ -32,6 +31,8 @@ mod tests {
     };
     use domain::connection::{Capability, ProviderKey};
     use serde_json::{Value, json};
+
+    use store::ConnectionRecord;
 
     use super::*;
 

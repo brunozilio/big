@@ -84,6 +84,9 @@ fn kept(connection: Option<&str>, function: &str, arguments: &Value) -> Result<V
     if function == "memory.get" {
         return memory.get(connection, name);
     }
+    if function == "memory.swap" {
+        return memory.swap(connection, name, &arguments["seen"], &arguments["value"]).map(Value::Bool);
+    }
     memory.set(connection, name, &arguments["value"]).map(|()| Value::Null)
 }
 
@@ -180,7 +183,7 @@ impl Answers for Local {
                 Err("the browser is reached per connection, so it is offered only in calls, polls and accounts"
                     .to_owned())
             }
-            "memory.get" | "memory.set" => {
+            "memory.get" | "memory.set" | "memory.swap" => {
                 Err("the connector memory is kept per connection, so it is offered only in calls, polls and accounts"
                     .to_owned())
             }

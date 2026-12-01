@@ -6,6 +6,7 @@ use serde_json::Value;
 pub trait ConnectorMemory: Send + Sync + std::fmt::Debug {
     fn get(&self, connection: &str, name: &str) -> Result<Value, String>;
     fn set(&self, connection: &str, name: &str, value: &Value) -> Result<(), String>;
+    fn swap(&self, connection: &str, name: &str, seen: &Value, value: &Value) -> Result<bool, String>;
 }
 
 #[derive(Debug, Default)]
@@ -21,6 +22,16 @@ impl ConnectorMemory for MemoryValues {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         held.insert((connection.to_owned(), name.to_owned()), value.clone());
         Ok(())
+    }
+
+    fn swap(&self, connection: &str, name: &str, seen: &Value, value: &Value) -> Result<bool, String> {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (connection.to_owned(), name.to_owned());
+        if held.get(&key).unwrap_or(&Value::Null) != seen {
+            return Ok(false);
+        }
+        held.insert(key, value.clone());
+        Ok(true)
     }
 }
 
