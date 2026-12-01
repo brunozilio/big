@@ -6,6 +6,7 @@ use platform::sync::Locked;
 
 use super::{ModelProviders, slot};
 
+const RUNS: &str = "run/";
 const SUBJECT_SHOWN: usize = 8;
 
 pub(crate) type Allows = dyn Fn(ModelProvider, &str) -> bool;
@@ -28,7 +29,7 @@ pub(super) fn unnamed(config: &Config, label: String, kept: usize) -> String {
 
 impl ModelProviders {
     pub(super) fn place(&self, provider: ModelProvider, label: &str, config: &Config) -> (String, String) {
-        let book = self.store.load();
+        let book = self.book();
         let fresh = || uuid::Uuid::new_v4().to_string();
         let found = agent_engine::providers::find(provider);
         let Some(key) = found.and_then(|found| found.account_key(config)) else {
@@ -81,7 +82,7 @@ impl ModelProviders {
     }
 
     pub fn usable_key(&self, provider: ModelProvider) -> Result<ProviderKey, String> {
-        let book = self.store.load();
+        let book = self.checked_book()?;
         let allows: &Allows = &super::gate::allows;
         if book.get(provider).is_none_or(|account| self.uses(provider, account, allows)) {
             return self.key(provider);
@@ -97,7 +98,7 @@ impl ModelProviders {
     }
 
     pub(crate) fn refused_under(&self, provider: ModelProvider, allows: &Allows) -> bool {
-        let book = self.store.load();
+        let book = self.book();
         let accounts = book.accounts(provider);
         !accounts.is_empty() && accounts.iter().all(|account| !self.uses(provider, account, allows))
     }
@@ -107,7 +108,7 @@ impl ModelProviders {
         provider: ModelProvider,
         allows: &Allows,
     ) -> Result<Vec<(String, ProviderKey)>, String> {
-        let book = self.store.load();
+        let book = self.checked_book()?;
         let active = book.get(provider).is_none_or(|account| self.uses(provider, account, allows));
         if !active && self.refused_under(provider, allows) {
             let name = agent_engine::providers::name(provider);
@@ -116,10 +117,7 @@ impl ModelProviders {
         let first = (agent_engine::providers::name(provider), self.key(provider)?);
         let accounts = book.accounts(provider);
         let run = {
-            let mut runs = self.runs.locked();
-            let counter = runs.entry(provider).or_default();
-            *counter += 1;
-            *counter - 1
+            self.tallies.next(&format!("{RUNS}{}", provider.id()))
         };
         let mut order = account_pool::order(book.balance(provider), accounts.len(), book.active_index(provider), run);
         if !active {

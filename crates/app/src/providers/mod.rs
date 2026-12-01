@@ -10,6 +10,7 @@ pub(crate) mod redirect;
 pub mod routing;
 mod signing;
 mod store;
+mod tallies;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,13 +19,15 @@ use platform::sync::Locked;
 
 use crate::api::{ProviderEvent, Reply};
 use domain::SecretId;
-use domain::provider::{ModelProvider, ProviderAccount, ProviderKey, clean_key, key_hint};
+use domain::provider::{ModelProvider, ProviderAccount, ProviderBook, ProviderKey, clean_key, key_hint};
 use llm_providers::Config;
 
 pub use self::account::{BrowserSignIn, SignIn};
 pub(crate) use self::locals::local_models;
 pub use self::catalog::{ModelCatalog, ProviderCatalog};
 pub use self::port::{Ports, SystemPorts};
+pub(crate) use self::store::DbProviderStore;
+pub(crate) use self::tallies::{DbTallies, InMemoryTallies, Tallies};
 pub use self::store::{FileProviderStore, InMemoryProviderStore, ProviderStore};
 use crate::secrets::SecretStore;
 
@@ -51,12 +54,11 @@ pub struct ModelProviders {
     sign_in: Arc<dyn SignIn>,
     ports: Arc<dyn Ports>,
     catalog: Arc<dyn ModelCatalog>,
-    runs: Arc<Mutex<HashMap<ModelProvider, u64>>>,
+    last: Arc<Mutex<Option<ProviderBook>>>,
     lock: Arc<Mutex<()>>,
     in_flight: Arc<Mutex<HashMap<ModelProvider, Arc<signing::InFlight>>>>,
     clock: Clock,
-    used: routing::Used,
-    rotations: routing::Turns,
+    tallies: Arc<dyn Tallies>,
     models: routing::Models,
     listed: listed::Listed,
 }
@@ -79,12 +81,11 @@ impl ModelProviders {
             sign_in: Arc::new(BrowserSignIn),
             ports: Arc::new(SystemPorts),
             catalog: Arc::new(ProviderCatalog),
-            runs: Arc::default(),
+            last: Arc::default(),
             lock: Arc::default(),
             in_flight: Arc::default(),
             clock: Arc::new(system_clock),
-            used: Arc::default(),
-            rotations: Arc::default(),
+            tallies: Arc::new(InMemoryTallies::default()),
             models: Arc::default(),
             listed: Arc::default(),
         }
@@ -103,6 +104,24 @@ impl ModelProviders {
     pub fn with_store(mut self, store: Arc<dyn ProviderStore>) -> Self {
         self.store = store;
         self
+    }
+
+    pub(crate) fn with_tallies(mut self, tallies: Arc<dyn Tallies>) -> Self {
+        self.tallies = tallies;
+        self
+    }
+
+    fn checked_book(&self) -> Result<ProviderBook, String> {
+        let book = self.store.load().map_err(|error| format!("the AI accounts could not be read: {error}"))?;
+        *self.last.locked() = Some(book.clone());
+        Ok(book)
+    }
+
+    fn book(&self) -> ProviderBook {
+        self.checked_book().unwrap_or_else(|error| {
+            tracing::warn!(%error, "going on with the AI accounts as they were last read");
+            self.last.locked().clone().unwrap_or_default()
+        })
     }
 
     pub fn with_sign_in(mut self, sign_in: Arc<dyn SignIn>) -> Self {
@@ -126,7 +145,7 @@ impl ModelProviders {
     }
 
     pub fn list(&self) -> Reply {
-        let mut providers = self.store.load().summaries(agent_engine::providers::infos());
+        let mut providers = self.book().summaries(agent_engine::providers::infos());
         for summary in &mut providers {
             let provider = summary.provider;
             for account in summary.accounts.iter_mut().chain(summary.account.as_mut()) {
@@ -180,7 +199,7 @@ impl ModelProviders {
     }
 
     pub fn key(&self, provider: ModelProvider) -> Result<ProviderKey, String> {
-        let Some(id) = self.store.load().get(provider).map(|account| account.id.clone()) else {
+        let Some(id) = self.checked_book()?.get(provider).map(|account| account.id.clone()) else {
             return Err(format!("{} is not connected", agent_engine::providers::name(provider)));
         };
         self.account_key(provider, &id)
@@ -205,7 +224,7 @@ impl ModelProviders {
     fn keep(&self, provider: ModelProvider, label: String, config: &Config) -> Result<(), String> {
         let _guard = self.lock.locked();
         let label = accounts::identity(config, &agent_engine::providers::name(provider))
-            .unwrap_or_else(|| accounts::unnamed(config, label, self.store.load().accounts(provider).len()));
+            .unwrap_or_else(|| accounts::unnamed(config, label, self.book().accounts(provider).len()));
         let (id, label) = self.place(provider, &label, config);
         self.secrets.set(slot(provider, &id), &account::secrets(config)?)?;
         let handle = uuid::Uuid::new_v4().to_string();

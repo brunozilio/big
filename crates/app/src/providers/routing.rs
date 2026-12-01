@@ -10,6 +10,8 @@ use platform::sync::Locked;
 
 use super::ModelProviders;
 
+const TURNS: &str = "turn/";
+
 pub trait AiRouting: Send + Sync {
     fn book(&self) -> RoutingBook;
     fn facts(&self, run: Run<'_>) -> Facts;
@@ -98,7 +100,7 @@ fn windows_of(limits: &PlanLimits) -> Option<Vec<Window>> {
 
 impl ModelProviders {
     fn stamped(&self) -> domain::provider::ProviderBook {
-        let book = self.store.load();
+        let book = self.book();
         if !book.unstamped() {
             return book;
         }
@@ -109,11 +111,11 @@ impl ModelProviders {
         if let Err(error) = stamped {
             tracing::warn!(%error, "the AI accounts could not be given their stable ids");
         }
-        self.store.load()
+        self.book()
     }
 
     fn windows(&self, provider: ModelProvider, account: &ProviderAccount) -> Vec<Window> {
-        self.used.locked().get(&(provider, account.label.clone())).cloned().unwrap_or_default()
+        self.tallies.windows(provider, &account.label)
     }
 
     pub fn routing_accounts(&self) -> Vec<RoutingAccount> {
@@ -144,18 +146,13 @@ impl ModelProviders {
     }
 
     pub(crate) fn remember_limits(&self, limits: &[AccountLimits]) {
-        let mut used = self.used.locked();
         for account in limits {
-            let key = (account.provider, account.account.clone());
-            match windows_of(&account.limits) {
-                Some(windows) => used.insert(key, windows),
-                None => used.remove(&key),
-            };
+            self.tallies.keep_windows(account.provider, &account.account, windows_of(&account.limits).unwrap_or_default());
         }
     }
 
     pub fn standing(&self, id: &str, target: Target<'_>) -> Standing {
-        let book = self.store.load();
+        let book = self.book();
         let Some((provider, account)) = book.by_handle(id) else {
             return Standing { missing: true, ..Standing::default() };
         };
@@ -180,7 +177,7 @@ impl ModelProviders {
     }
 
     pub(crate) fn serving_account(&self, id: &str, target: &Target<'_>) -> Option<String> {
-        let book = self.store.load();
+        let book = self.book();
         let (provider, account) = book.by_handle(id)?;
         let way = self.way_of(provider, account);
         self.served(provider, &way, target, Some(account))
@@ -253,35 +250,34 @@ impl ModelProviders {
         facts: &Facts,
         target: &dyn Fn(Option<&str>) -> Target<'r>,
     ) -> Option<Routing> {
-        let turns = self.rotations.locked().clone();
+        let turns = self.tallies.all(TURNS);
         let turn = |rule: &str| turns.get(rule).copied().unwrap_or_default();
         let check = |model: Option<&str>, id: &str| self.standing(id, target(model));
         routing_rules::resolve(book, facts, &check, &turn)
     }
 
     pub(crate) fn advance(&self, rules: &[String]) {
-        let mut turns = self.rotations.locked();
         for rule in rules {
-            *turns.entry(rule.clone()).or_default() += 1;
+            self.tallies.next(&format!("{TURNS}{rule}"));
         }
     }
 
     pub fn routed_account(&self, id: &str) -> Option<(ModelProvider, String, ProviderKey)> {
-        let book = self.store.load();
+        let book = self.book();
         let (provider, account) = book.by_handle(id)?;
         let key = self.account_key(provider, &account.id).ok()?;
         Some((provider, account.label.clone(), key))
     }
 
     pub fn routed_key(&self, id: &str) -> Option<(String, ProviderKey)> {
-        let book = self.store.load();
+        let book = self.book();
         let (provider, account) = book.by_handle(id)?;
         let key = self.account_key(provider, &account.id).ok()?;
         Some((account.label.clone(), key))
     }
 
     pub fn account_label(&self, id: &str) -> String {
-        let book = self.store.load();
+        let book = self.book();
         let found = book.by_handle(id);
         found.map_or_else(
             || id.to_owned(),
@@ -292,9 +288,6 @@ impl ModelProviders {
         )
     }
 }
-
-pub(crate) type Used = Arc<std::sync::Mutex<HashMap<(ModelProvider, String), Vec<Window>>>>;
-pub(crate) type Turns = Arc<std::sync::Mutex<HashMap<String, u64>>>;
 
 #[cfg(test)]
 #[path = "routing_tests.rs"]

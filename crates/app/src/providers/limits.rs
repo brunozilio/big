@@ -11,7 +11,7 @@ pub type Ask = dyn Fn(ModelProvider, ProviderKey) -> Result<Option<PlanUsage>, S
 
 impl ModelProviders {
     pub fn accounts_of(&self, provider: ModelProvider) -> Vec<(String, ProviderKey)> {
-        let book = self.store.load();
+        let book = self.book();
         let kept: Vec<_> = book
             .accounts(provider)
             .iter()

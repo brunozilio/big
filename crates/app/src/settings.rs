@@ -62,6 +62,33 @@ impl SettingsStore for FileSettingsStore {
     }
 }
 
+pub(crate) const SETTINGS: &str = "settings";
+
+pub(crate) struct DbSettingsStore {
+    documents: crate::shared::documents::Documents,
+}
+
+impl DbSettingsStore {
+    pub(crate) fn on(shared: &crate::shared::Shared) -> Self {
+        Self { documents: shared.documents() }
+    }
+}
+
+impl SettingsStore for DbSettingsStore {
+    fn load(&self) -> Option<Value> {
+        self.documents
+            .read(SETTINGS, OWNER_DIR)
+            .inspect_err(|error| tracing::warn!(%error, "the settings could not be read"))
+            .ok()
+            .flatten()
+    }
+
+    fn save(&self, settings: &Value) -> Result<(), SettingsError> {
+        fits(settings)?;
+        self.documents.write(SETTINGS, OWNER_DIR, settings).map_err(SettingsError::Unwritten)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct InMemorySettingsStore {
     kept: std::sync::Mutex<Option<Value>>,

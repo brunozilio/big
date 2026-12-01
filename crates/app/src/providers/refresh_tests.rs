@@ -135,7 +135,7 @@ fn a_refused_refresh_marks_the_account_lapsed_and_signing_in_again_clears_it() {
 
     assert!(ProviderClient::new(OTHER, Arc::new(RevokedRefreshToken), Arc::new(key)).models().is_err());
 
-    assert!(book.load().accounts(OTHER)[0].lapsed, "the account asks to reconnect");
+    assert!(book.load().expect("read").accounts(OTHER)[0].lapsed, "the account asks to reconnect");
     book.update(&mut |kept| kept.connect(OTHER, account.clone())).expect("signed in again");
-    assert!(!book.load().accounts(OTHER)[0].lapsed);
+    assert!(!book.load().expect("read").accounts(OTHER)[0].lapsed);
 }

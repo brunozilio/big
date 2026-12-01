@@ -63,7 +63,7 @@ fn an_account_saved_before_stable_ids_gets_one_once() {
     let providers = ModelProviders::new(store.clone(), Arc::new(InMemorySecretStore::default()));
     let first = providers.routing_accounts();
     assert_eq!((first.len(), first[0].former.as_str()), (1, "keyed:…aaaa"));
-    assert_eq!(store.load().accounts(KEYED)[0].handle, first[0].id, "the id is kept");
+    assert_eq!(store.load().expect("read").accounts(KEYED)[0].handle, first[0].id, "the id is kept");
     assert_eq!(providers.routing_accounts()[0].id, first[0].id);
 }
 

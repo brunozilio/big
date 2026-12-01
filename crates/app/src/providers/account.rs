@@ -185,7 +185,7 @@ impl ProviderKeyStore for AccountStore {
 
     fn lapsed(&self, lapsed: bool) -> Result<(), String> {
         let (provider, account) = (self.provider, self.account.as_str());
-        if !self.book.load().clone().mark_lapsed(provider, account, lapsed) {
+        if !self.book.load().map_err(|error| error.to_string())?.mark_lapsed(provider, account, lapsed) {
             return Ok(());
         }
         self.book

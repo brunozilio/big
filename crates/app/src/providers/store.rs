@@ -7,14 +7,15 @@ use platform::sync::Locked;
 use domain::legacy::OWNER_DIR;
 use domain::provider::ProviderBook;
 
-pub trait ProviderStore: Send + Sync {
-    fn load(&self) -> ProviderBook;
-    fn save(&self, book: &ProviderBook) -> std::io::Result<()>;
+use crate::shared::Shared;
+use crate::shared::documents::Documents;
 
-    fn update(&self, change: &mut dyn FnMut(&mut ProviderBook)) -> std::io::Result<()> {
-        let mut book = self.load();
-        change(&mut book);
-        self.save(&book)
+pub trait ProviderStore: Send + Sync {
+    fn load(&self) -> std::io::Result<ProviderBook>;
+    fn update(&self, change: &mut dyn FnMut(&mut ProviderBook)) -> std::io::Result<()>;
+
+    fn save(&self, book: &ProviderBook) -> std::io::Result<()> {
+        self.update(&mut |kept| kept.clone_from(book))
     }
 }
 
@@ -30,8 +31,8 @@ impl FileProviderStore {
 }
 
 impl ProviderStore for FileProviderStore {
-    fn load(&self) -> ProviderBook {
-        self.book.read_or_default()
+    fn load(&self) -> std::io::Result<ProviderBook> {
+        Ok(self.book.read_or_default())
     }
 
     fn save(&self, book: &ProviderBook) -> std::io::Result<()> {
@@ -49,13 +50,42 @@ pub struct InMemoryProviderStore {
 }
 
 impl ProviderStore for InMemoryProviderStore {
-    fn load(&self) -> ProviderBook {
-        self.book.locked().clone()
+    fn load(&self) -> std::io::Result<ProviderBook> {
+        Ok(self.book.locked().clone())
     }
 
-    fn save(&self, book: &ProviderBook) -> std::io::Result<()> {
-        *self.book.locked() = book.clone();
+    fn update(&self, change: &mut dyn FnMut(&mut ProviderBook)) -> std::io::Result<()> {
+        change(&mut self.book.locked());
         Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct DbProviderStore {
+    documents: Documents,
+}
+
+pub(crate) const PROVIDERS: &str = "AI accounts";
+
+impl DbProviderStore {
+    pub(crate) fn on(shared: &Shared) -> Self {
+        Self { documents: shared.documents() }
+    }
+}
+
+impl ProviderStore for DbProviderStore {
+    fn load(&self) -> std::io::Result<ProviderBook> {
+        let kept = self.documents.read(PROVIDERS, OWNER_DIR).map_err(std::io::Error::other)?;
+        Ok(kept.unwrap_or_default())
+    }
+
+    fn update(&self, change: &mut dyn FnMut(&mut ProviderBook)) -> std::io::Result<()> {
+        self.documents
+            .update(PROVIDERS, OWNER_DIR, &mut |book: &mut ProviderBook| {
+                change(book);
+                Ok(())
+            })
+            .map_err(std::io::Error::other)
     }
 }
 
@@ -69,7 +99,7 @@ mod tests {
     fn file_store_round_trips_and_forgives_a_broken_file() {
         let dir = tempfile::tempdir().expect("dir");
         let store = FileProviderStore::new(dir.path().to_path_buf());
-        assert_eq!(store.load(), ProviderBook::default());
+        assert_eq!(store.load().expect("read"), ProviderBook::default());
         let mut book = ProviderBook::default();
         let account = ProviderAccount {
             label: "…ab12".into(),
@@ -81,9 +111,9 @@ mod tests {
         };
         book.connect(ModelProvider::new("keyed"), account);
         store.save(&book).expect("save");
-        assert_eq!(store.load(), book);
+        assert_eq!(store.load().expect("read"), book);
         std::fs::write(dir.path().join("local").join("providers.json"), b"{not json").expect("write");
-        assert_eq!(store.load(), ProviderBook::default());
+        assert_eq!(store.load().expect("read"), ProviderBook::default());
     }
 
     #[test]
@@ -104,7 +134,7 @@ mod tests {
         };
         store.update(&mut |book| book.connect(ModelProvider::new("keyed"), account.clone())).expect("update");
 
-        assert_ne!(store.load(), ProviderBook::default());
+        assert_ne!(store.load().expect("read"), ProviderBook::default());
         let aside: Vec<_> = std::fs::read_dir(&folder)
             .expect("list")
             .flatten()
