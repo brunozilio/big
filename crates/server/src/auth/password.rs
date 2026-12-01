@@ -78,7 +78,7 @@ pub(crate) fn missing() -> ApiError {
 }
 
 fn shut_out(store: &Store, person: &Principal) -> ApiResult<bool> {
-    if settings::external_password() || crate::scope::admins().contains(&person.email) {
+    if settings::external_password() || crate::scope::listed_admin(store, &person.email) {
         return Ok(false);
     }
     Ok(store.is_external(&person.user)?)
@@ -123,7 +123,7 @@ pub async fn sign_in(State(ctx): State<Ctx>, Json(entered): Json<Entered>) -> Ap
     let login = normalized_login(&entered.login).ok_or_else(refused)?;
     let store = &ctx.backend.store;
     let now = settings::now();
-    if store.login_locked(&login, now)? {
+    if !store.try_login(&login, now, settings::login_attempts(), settings::lock_seconds())? {
         tracing::warn!(target: "audit", outcome = "failure", failure.stage = domain::audit::FailureStage::Throttling.word(), "auth.login_locked");
         return Err(locked());
     }
@@ -134,12 +134,10 @@ pub async fn sign_in(State(ctx): State<Ctx>, Json(entered): Json<Entered>) -> Ap
     };
     let Some(person) = person else {
         let _ = matches(None, entered.password).await;
-        store.login_failed(&login, now, settings::login_attempts(), settings::lock_seconds())?;
         return Err(refused());
     };
     let matched = matches(stored, entered.password).await;
     if !matched || shut_out(store, &person)? {
-        store.login_failed(&login, now, settings::login_attempts(), settings::lock_seconds())?;
         tracing::warn!(target: "audit", user = %person.user, outcome = "failure", failure.stage = domain::audit::FailureStage::Authentication.word(), "auth.password_refused");
         return Err(refused());
     }
@@ -189,14 +187,7 @@ pub fn setup_token() -> Option<String> {
 }
 
 pub fn unclaimed(store: &Store) -> ApiResult<bool> {
-    for login in crate::scope::admins() {
-        if let Some(person) = store.user_by_email(&login)?
-            && store.password_of(&person.user)?.is_some()
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(!store.any_has_password(&crate::scope::admins(store)?)?)
 }
 
 pub fn setup_open(store: &Store) -> ApiResult<bool> {
@@ -255,10 +246,43 @@ pub async fn set_up(State(ctx): State<Ctx>, Json(claimed): Json<Claimed>) -> Api
     let now = settings::now();
     let wanted =
         Principal { user: UserId(format!("u-{}", uuid::Uuid::new_v4().simple())), email: login, name: String::new() };
-    let person = store.ensure_user(&wanted, now)?;
-    store.set_password(&person.user, &hash, now)?;
-    crate::scope::claim_admin(store, &person.email)?;
+    let person = crate::scope::claim_admin(store, &wanted, &hash, now)?.ok_or_else(setup_closed)?;
     tracing::info!(target: "audit", user = %person.user, "auth.setup_admin");
     let headers = session::signed_in(&ctx, &person)?;
     Ok((headers, reply(&person)).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn person(login: &str) -> Principal {
+        Principal { user: UserId(format!("u-{login}")), email: login.to_owned(), name: String::new() }
+    }
+
+    fn the_setup_closes_everywhere(servers: &[Arc<Store>; 2]) {
+        let [a, b] = servers;
+        assert!(unclaimed(a).expect("a") && unclaimed(b).expect("b"));
+        let first = crate::scope::claim_admin(a, &person("ana"), "h", 1).expect("asked");
+        assert_eq!(first.map(|first| first.email), Some("ana".to_owned()));
+        assert!(!unclaimed(a).expect("a") && !unclaimed(b).expect("b"), "closed on both at once");
+        assert!(crate::scope::listed_admin(b, "ana"));
+        assert_eq!(crate::scope::claim_admin(b, &person("bia"), "h", 2).expect("asked"), None);
+        assert!(crate::scope::listed_admin(a, "ana") && !crate::scope::listed_admin(a, "bia"));
+    }
+
+    #[test]
+    fn the_setup_claimed_on_one_server_is_closed_on_the_other() {
+        let place = crate::two_servers::sqlite();
+        the_setup_closes_everywhere(&place.servers);
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+    fn the_setup_claimed_on_one_server_is_closed_on_the_other_on_postgres() {
+        let Some(place) = crate::two_servers::postgres() else { return };
+        the_setup_closes_everywhere(&place.servers);
+    }
 }

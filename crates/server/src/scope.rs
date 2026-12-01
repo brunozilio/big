@@ -28,48 +28,39 @@ pub fn ai_sign_in_policy() -> SignInPolicy {
 
 const CLAIMED_KEY: &str = "auth.claimed_admins";
 
-static CLAIMED: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
-
-fn claimed() -> Vec<String> {
-    CLAIMED.read().map(|kept| kept.clone()).unwrap_or_default()
+fn claimed(store: &store::Store) -> store::Result<Vec<String>> {
+    let kept = store.preference(CLAIMED_KEY)?.map(serde_json::from_value).transpose()?;
+    Ok(kept.unwrap_or_default())
 }
 
-pub fn load_claimed(store: &store::Store) {
-    let kept: Vec<String> = store
-        .preference(CLAIMED_KEY)
-        .ok()
-        .flatten()
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default();
-    if let Ok(mut held) = CLAIMED.write() {
-        *held = kept;
-    }
-}
-
-pub fn claim_admin(store: &store::Store, login: &str) -> ApiResult<()> {
-    let mut kept = claimed();
-    if !kept.iter().any(|known| known == login) {
-        kept.push(login.to_owned());
-    }
-    store.set_preference(CLAIMED_KEY, &serde_json::json!(kept))?;
-    if let Ok(mut held) = CLAIMED.write() {
-        *held = kept;
-    }
-    Ok(())
+pub fn claim_admin(store: &store::Store, wanted: &Principal, hash: &str, now: i64) -> ApiResult<Option<Principal>> {
+    let configured = configured_admins();
+    let first = store::FirstAdmin { key: CLAIMED_KEY, configured: &configured, wanted, hash, now };
+    Ok(store.claim_first_admin(first)?)
 }
 
 pub fn configured_admins() -> Vec<String> {
     settings::domains_of(brand::auth::ADMINS.get())
 }
 
-pub fn admins() -> Vec<String> {
+pub fn admins(store: &store::Store) -> store::Result<Vec<String>> {
     let mut all = configured_admins();
-    for login in claimed() {
+    for login in claimed(store)? {
         if !all.contains(&login) {
             all.push(login);
         }
     }
-    all
+    Ok(all)
+}
+
+pub fn listed_admin(store: &store::Store, email: &str) -> bool {
+    if configured_admins().iter().any(|admin| admin == email) {
+        return true;
+    }
+    claimed(store).map(|claimed| claimed.iter().any(|admin| admin == email)).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the administrators could not be read");
+        false
+    })
 }
 
 pub fn is_admin(shared: &Shared, person: &Principal) -> bool {

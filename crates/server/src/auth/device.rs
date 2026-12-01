@@ -110,20 +110,22 @@ pub async fn request(State(ctx): State<Ctx>, Json(asked): Json<Asked>) -> ApiRes
     shared_only()?;
     let now = settings::now();
     let store = &ctx.backend.store;
-    if store.device_requests_waiting(now)? >= MOST_WAITING {
-        return Err(crowded());
-    }
     let (secret, code) = (random_text(SECRET_BYTES)?, short_code()?);
     let lasts = settings::code_seconds();
-    store.ask_device(&DeviceAsked {
-        secret: &hashed(&secret),
-        code: Some(&hashed(&code)),
+    let (hidden, short) = (hashed(&secret), hashed(&code));
+    let name = named(&asked.name).unwrap_or_else(|| TERMINAL.to_owned());
+    let wanted = DeviceAsked {
+        secret: &hidden,
+        code: Some(&short),
         kind: TERMINAL,
-        name: &named(&asked.name).unwrap_or_else(|| TERMINAL.to_owned()),
+        name: &name,
         approved_by: None,
         created: now,
         expires: now + lasts,
-    })?;
+    };
+    if !store.ask_device_within(&wanted, MOST_WAITING)? {
+        return Err(crowded());
+    }
     let code = spelled(&code);
     let page = format!("{}{PAGE}", settings::public_base(ctx.port));
     Ok(reply(json!({

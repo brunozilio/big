@@ -58,7 +58,7 @@ fn standing(reader: Reader<'_>, asker: &str) -> Result<Standing, String> {
         return Ok(Standing { grants: Grants::default(), kept: Vec::new() });
     };
     let kept = kept_roles(reader.store, asker)?;
-    let grants = standing_from(reader.roles, crate::scope::admins().contains(&principal.email), &kept).grants;
+    let grants = standing_from(reader.roles, crate::scope::listed_admin(reader.store, &principal.email), &kept).grants;
     Ok(Standing { grants, kept })
 }
 

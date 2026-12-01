@@ -115,11 +115,10 @@ pub async fn sign_in(State(ctx): State<Ctx>, Json(sent): Json<Assertion>) -> Api
     if !webauthn::verify(key.algorithm, &key.public_key, &message, &decoded(&sent.signature)?) {
         return Err(refused());
     }
-    if (found.counter != 0 || key.counter != 0) && found.counter <= key.counter {
+    if !ctx.backend.store.used_passkey(&key.id, found.counter, settings::now())? {
         tracing::warn!(target: "audit", passkey = %key.id, outcome = "failure", failure.stage = domain::audit::FailureStage::Authentication.word(), "auth.passkey_cloned");
         return Err(refused());
     }
-    ctx.backend.store.used_passkey(&key.id, found.counter, settings::now())?;
     let person = ctx.backend.store.user(&key.user)?.ok_or_else(refused)?;
     let headers = session::signed_in(&ctx, &person)?;
     Ok((headers, reply(&person)).into_response())

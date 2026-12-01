@@ -242,7 +242,7 @@ async fn the_first_admin_is_claimed_once_with_the_setup_token() {
     let (status, body) =
         send(&world, None, Method::POST, "/api/auth/setup", Some(claim("a-setup-token-long-enough", &admin))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(server::admins_now().contains(&admin));
+    assert!(server::admins_now(&world.store).expect("admins").contains(&admin));
     let (_, methods) = send(&world, None, Method::GET, "/api/auth/methods", None).await;
     assert_eq!(methods["setup"], false, "{methods}");
     let (status, _) =

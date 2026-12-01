@@ -110,13 +110,6 @@ impl Store {
         })
     }
 
-    pub fn device_requests_waiting(&self, now: i64) -> Result<i64> {
-        self.read(|conn| {
-            let sql = "SELECT COUNT(*) FROM auth_device_requests WHERE expires > ?1";
-            Ok(conn.one(sql, args![now])?.unwrap_or(0))
-        })
-    }
-
     pub fn device_request(&self, code: &str, now: i64) -> Result<Option<DeviceRequest>> {
         self.read(|conn| {
             let sql = format!("SELECT {REQUEST_COLUMNS} FROM auth_device_requests WHERE code = ?1 AND expires > ?2");

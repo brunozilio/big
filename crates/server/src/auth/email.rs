@@ -75,16 +75,18 @@ fn letter(language: Language, to: &str, code: &str) -> Letter {
 
 pub const RESEND_SECONDS: i64 = 60;
 
-pub fn waits(expires: Option<i64>, now: i64, lasts: i64) -> bool {
-    expires.is_some_and(|expires| now < expires - lasts + RESEND_SECONDS)
+pub fn recent(now: i64, lasts: i64) -> i64 {
+    now + lasts - RESEND_SECONDS.min(lasts)
 }
 
-fn too_soon(shared: &Shared, email: &str) -> ApiResult<bool> {
-    let soon = waits(shared.backend.store.code_expires(email)?, settings::now(), settings::code_seconds());
-    if soon {
+fn put(shared: &Shared, email: &str, code: &str) -> ApiResult<bool> {
+    let (now, lasts) = (settings::now(), settings::code_seconds());
+    let store = &shared.backend.store;
+    let put = store.put_code_unless_recent(email, &session::hashed(code), now + lasts, recent(now, lasts))?;
+    if !put {
         tracing::warn!(target: "audit", outcome = "failure", failure.stage = domain::audit::FailureStage::Throttling.word(), "auth.code_throttled");
     }
-    Ok(soon)
+    Ok(put)
 }
 
 pub async fn start(State(ctx): State<Ctx>, Json(asked): Json<Asked>) -> ApiResult<Response> {
@@ -92,10 +94,8 @@ pub async fn start(State(ctx): State<Ctx>, Json(asked): Json<Asked>) -> ApiResul
         return Err(closed());
     }
     let email = normalized_email(&asked.email).ok_or_else(bad_email)?;
-    if admitted(&ctx, &email)? && !too_soon(&ctx, &email)? {
-        let code = code()?;
-        let expires = settings::now() + settings::code_seconds();
-        ctx.backend.store.put_code(&email, &session::hashed(&code), expires)?;
+    let code = code()?;
+    if admitted(&ctx, &email)? && put(&ctx, &email, &code)? {
         if let Err(error) = mail::send(&letter(ctx.language(), &email, &code)).await {
             tracing::error!(%error, "the sign-in mail could not be sent");
             return Err(ApiError::upstream(error));
@@ -129,9 +129,9 @@ mod tests {
 
     #[test]
     fn a_new_code_waits_a_minute_after_the_last_one() {
-        let lasts = 600;
-        assert!(waits(Some(1_000 + lasts), 1_030, lasts));
-        assert!(!waits(Some(1_000 + lasts), 1_000 + RESEND_SECONDS, lasts));
-        assert!(!waits(None, 1_000, lasts));
+        let (sent, lasts) = (1_000, 600);
+        assert!(sent + lasts > recent(1_030, lasts));
+        assert!(sent + lasts <= recent(sent + RESEND_SECONDS, lasts));
+        assert!(sent + 30 <= recent(sent + 30, 30), "a code shorter than the wait is replaced once it ends");
     }
 }

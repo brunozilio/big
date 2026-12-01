@@ -17,7 +17,7 @@ pub fn standing_json(ctx: &Ctx, user: &UserId, email: &str) -> ApiResult<Value> 
         held.iter().filter(|role| role.source == source).map(|role| role.role.clone()).collect()
     };
     let all: Vec<String> = held.iter().map(|role| role.role.clone()).collect();
-    let listed = crate::scope::admins().iter().any(|admin| admin == email);
+    let listed = crate::scope::listed_admin(&ctx.backend.store, email);
     let standing = crate::roles::standing_from(crate::roles::roles(), listed, &all);
     Ok(json!({
         "admin": standing.grants.has(Grant::Admin),
