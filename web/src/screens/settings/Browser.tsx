@@ -205,5 +205,7 @@ export function BrowserView() {
   if (loaded.state === 'failed') return <p role="alert" className="text-sm text-danger-fg">{t('settings.browser_failed')}</p>
   if (loaded.status.cloud) return <CloudView status={loaded.status} onChange={() => void reload()} />
   const { browsers, extensionFolder } = loaded.status
-  return browsers.length === 0 ? <Setup folder={extensionFolder} /> : null
+  return browsers.length === 0 ? <Setup folder={extensionFolder} /> : (
+    <p className="flex items-center gap-2 text-sm font-medium text-success-fg"><Icon name="check" size={16} />{t('settings.connected')}</p>
+  )
 }
