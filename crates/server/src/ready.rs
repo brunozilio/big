@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,13 @@ struct Looked {
 pub struct Seen {
     database: Mutex<Option<Looked>>,
     storage: Mutex<Option<Looked>>,
+    stored: AtomicBool,
+}
+
+impl Seen {
+    fn storage_enough(&self, fine: bool) -> bool {
+        self.stored.fetch_or(fine, Ordering::SeqCst) || fine
+    }
 }
 
 fn known(seen: &Mutex<Option<Looked>>, lasts: impl Fn(bool) -> Duration) -> Option<bool> {
@@ -81,7 +89,8 @@ async fn checks(ctx: &Ctx) -> (bool, Value) {
     let (database, storage) = tokio::join!(database(ctx), storage(ctx));
     let (content, draining) = (connectors::content_installed(), ctx.drain.began());
     let secrets = !ctx.backend.store.shared() || ctx.backend.client.keeps_secrets();
-    let ready = database && storage && content && secrets && !draining;
+    let stored = ctx.ready.storage_enough(storage);
+    let ready = database && stored && content && secrets && !draining;
     let told = json!({ "ready": ready, "database": database, "storage": storage, "secrets": secrets, "content": content, "content_behind": crate::supply::behind().is_some(), "draining": draining });
     (ready, told)
 }
@@ -106,4 +115,17 @@ async fn live() -> Response {
 
 pub fn routes() -> Router<Ctx> {
     Router::new().route(LIVE, get(live)).route(READY, get(ready))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_storage_that_goes_away_later_takes_no_server_out_and_one_never_reached_does() {
+        let seen = Seen::default();
+        assert!(!seen.storage_enough(false));
+        assert!(seen.storage_enough(true));
+        assert!(seen.storage_enough(false));
+    }
 }
