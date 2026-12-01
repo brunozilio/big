@@ -67,8 +67,9 @@ describe('conversas', () => {
     const ids = groups.flatMap((one) => one.rows.map((row) => row.id))
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.length).toBe(inbox.conversations.filter((one) => !one.archived).length)
-    expect(groups.find((one) => one.section.key === 'you')?.rows.map((one) => one.id)).toContain('c-reno')
-    expect(groups.find((one) => one.section.key === 'talk')?.rows.map((one) => one.id)).toContain('g-close')
+    expect(groups[0]).toMatchObject({ section: null, rows: [{ id: 'c-reno' }] })
+    expect(groups.find((one) => one.section?.key === 'you')?.rows.map((one) => one.id)).toContain('g-launch')
+    expect(groups.find((one) => one.section?.key === 'talk')?.rows.map((one) => one.id)).toContain('g-close')
   })
 
   test('a largura da lista muda pelo separador, respeita os limites e fica guardada', async () => {
@@ -83,7 +84,7 @@ describe('conversas', () => {
     expect(localStorage.getItem('talk.width')).toBe('440')
     fireEvent.keyDown(bar, { key: 'End' })
     fireEvent.keyDown(bar, { key: 'ArrowRight' })
-    expect(bar.getAttribute('aria-valuenow')).toBe('620')
+    expect(bar.getAttribute('aria-valuenow')).toBe('900')
     fireEvent.doubleClick(bar)
     expect(bar.getAttribute('aria-valuenow')).toBe('340')
     localStorage.removeItem('talk.width')

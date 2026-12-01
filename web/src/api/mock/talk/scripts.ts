@@ -1,5 +1,7 @@
 import type { AskQuestion, AskResponse, ToolCall, ToolKind } from '../../contract'
-const LOGOS = { jira: 'jira', github: 'github' }
+import { drawn } from '../marks'
+
+const LOGOS = { jira: drawn('jira'), github: drawn('github') }
 
 export type ScriptCall = Pick<ToolCall, 'kind' | 'title' | 'tag' | 'logo' | 'input' | 'output'> & { ms: number }
 

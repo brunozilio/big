@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { render } from '@testing-library/react'
 import { mockApi } from '../src/api/mock'
 import { ProviderLogo } from '../src/ui/domain'
+import { ownIds, svgDef } from '../src/ui/icon'
 import { iconData } from '../src/ui/iconData'
 
 describe('marcas', () => {
@@ -11,6 +12,12 @@ describe('marcas', () => {
     const bare = render(<ProviderLogo logo="acme" name="Zeta" />)
     expect(bare.container.querySelector('svg')).toBeNull()
     expect(bare.container.textContent).toBe('Z')
+  })
+
+  test('cada marca desenhada usa ids próprios e mantém a origem do viewBox', () => {
+    const body = '<defs><linearGradient id="a"/></defs><path fill="url(#a)"/><use href="#a"/>'
+    expect(ownIds(body, 'r1')).toBe('<defs><linearGradient id="r1a"/></defs><path fill="url(#r1a)"/><use href="#r1a"/>')
+    expect(svgDef('<svg viewBox="0 -10.5 48 40"><path/></svg>')).toMatchObject({ x: 0, y: -10.5, w: 48, h: 40 })
   })
 
   test('todo ícone do núcleo segue a cor do texto: nenhuma marca com cor própria', () => {

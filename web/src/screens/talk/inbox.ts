@@ -20,13 +20,15 @@ export function shown(inbox: Inbox, { query, archived }: View): Conversation[] {
 }
 
 export interface Grouped {
-  section: InboxSection
+  section: InboxSection | null
   rows: Conversation[]
 }
 
 export function grouped(inbox: Inbox, view: View): Grouped[] {
   const rows = shown(inbox, view)
-  return inbox.sections.map((section) => ({ section, rows: rows.filter((one) => section.conversations.includes(one.id)) })).filter((one) => one.rows.length > 0)
+  const rest = rows.filter((one) => !one.pinned)
+  const sections = inbox.sections.map((section) => ({ section, rows: rest.filter((one) => section.conversations.includes(one.id)) }))
+  return [{ section: null, rows: rows.filter((one) => one.pinned) }, ...sections].filter((one) => one.rows.length > 0)
 }
 
 const CLOSED = 'talk.closed'
