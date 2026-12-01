@@ -12,6 +12,7 @@ pub const PREFIX: &str = "x-peer-";
 pub const SIGNATURE: &str = "x-peer-signature";
 pub const PERSON: &str = "x-peer-person";
 pub const VERIFIED: &str = "x-peer-verified";
+pub const STRANGE: &str = "the signature does not match";
 const FROM: &str = "x-peer-from";
 const TO: &str = "x-peer-to";
 const AT: &str = "x-peer-at";
@@ -94,7 +95,7 @@ pub fn verified(
     let (from, to, at, nonce) = (text(FROM)?, text(TO)?, text(AT)?, text(NONCE)?);
     let (person, digest) = (text(PERSON)?, text(DIGEST)?);
     if !same(text(SIGNATURE)?, &signature(key, [from, to, at, nonce, person, digest], asked)) {
-        return Err("the signature does not match");
+        return Err(STRANGE);
     }
     if to != me {
         return Err("it was meant for another server");

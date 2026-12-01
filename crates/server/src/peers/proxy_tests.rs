@@ -191,7 +191,36 @@ async fn a_server_that_could_not_read_the_shared_secret_reads_it_later_and_passe
     kept.1.store(true, Ordering::SeqCst);
     here.keyed();
     let key = here.key().expect("read again");
-    assert_eq!(shared_key(kept.as_ref()).expect("the same for all"), key);
+    assert_eq!(keys::read(kept.as_ref(), here.turns, here.clock()).expect("the same for all").current, key);
+}
+
+#[tokio::test]
+async fn a_secret_that_turned_is_learned_from_the_first_request_signed_with_it() {
+    let store = Arc::new(Store::in_memory(0).expect("store"));
+    let secrets: Arc<dyn app::SecretStore> = Arc::new(app::InMemorySecretStore::default());
+    let made = |id: &str| {
+        let mut server = together(id, &store, b"");
+        server.keyless();
+        server.seal_with(Arc::clone(&secrets));
+        server.keyed();
+        Arc::new(server)
+    };
+    let (here, there) = (made("here"), made(THERE));
+    let asked = (&axum::http::Method::POST, "/x");
+    let signed = || {
+        let key = there.key().expect("key");
+        sign::signed(&key, (THERE, "here", there.clock()), None, &sign::Sent { method: asked.0, path: asked.1, body: b"" })
+    };
+    assert!(here.checked(&signed().expect("signed"), asked).await.is_ok());
+    let before = signed().expect("signed");
+    let due = keys::Turns { every_ms: Some(1), previous_ms: 600_000 };
+    let turned = keys::read(secrets.as_ref(), due, there.clock() + 10).expect("turned");
+    *locked(&there.keys) = Some(turned);
+    let after = signed().expect("signed");
+    assert_eq!(here.checked(&after, asked).await, Err(sign::STRANGE), "strangers do not make it read all the time");
+    tokio::time::sleep(keys::DOUBTED_AGAIN).await;
+    assert!(here.checked(&after, asked).await.is_ok());
+    assert!(here.checked(&before, asked).await.is_ok(), "the previous one still counts for a while");
 }
 
 #[tokio::test]

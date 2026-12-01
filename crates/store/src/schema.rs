@@ -600,7 +600,7 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
-const READABLE_FROM: usize = 40;
+const READABLE_FROM: usize = 41;
 
 pub(crate) const STEPS: database::Steps<'static> = database::Steps { all: MIGRATIONS, readable_from: READABLE_FROM };
 

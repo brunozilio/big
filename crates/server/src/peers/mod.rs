@@ -1,5 +1,6 @@
 pub mod address;
 mod inside;
+mod keys;
 mod places;
 mod proxy;
 #[cfg(test)]
@@ -29,9 +30,7 @@ pub use route::{DISCOVERY, Forwarded, LEAVES, PREFIX, received, routed};
 pub use tick::{rested, run};
 
 const SERVER: &str = "server";
-const SECRET: &str = "servers";
-const KEY: &str = "key";
-const KEY_BYTES: usize = 32;
+const MARK_BYTES: usize = 32;
 const CONNECT_WITHIN: Duration = Duration::from_secs(3);
 const KEPT_ALIVE: Duration = Duration::from_secs(15);
 const ASKED_AGAIN: Duration = Duration::from_secs(2);
@@ -43,7 +42,8 @@ pub struct Together {
     pub id: String,
     pub store: Arc<Store>,
     secrets: Arc<dyn app::SecretStore>,
-    key: Mutex<Option<Vec<u8>>>,
+    keys: Mutex<Option<keys::Keys>>,
+    turns: keys::Turns,
     skew: AtomicI64,
     leaving: AtomicBool,
     bounds: proxy::Bounds,
@@ -145,23 +145,6 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn shared_key(secrets: &dyn app::SecretStore) -> Result<Vec<u8>, String> {
-    let id = app::secret_named(SECRET, "");
-    if let Some(key) = secrets.get(id)?.and_then(|mut kept| kept.remove(KEY)) {
-        return Ok(key.into_bytes());
-    }
-    let mut key = String::new();
-    secrets.change(id, &mut |kept| {
-        let kept = kept.get_or_insert_default();
-        if !kept.contains_key(KEY) {
-            kept.insert(KEY.to_owned(), platform::crypto::hex(&platform::crypto::random(KEY_BYTES)?));
-        }
-        key = kept.get(KEY).cloned().unwrap_or_default();
-        Ok(())
-    })?;
-    Ok(key.into_bytes())
-}
-
 impl Peers {
     pub fn alone() -> Peers {
         Peers(None)
@@ -174,11 +157,6 @@ impl Peers {
         timing: Timing,
     ) -> Result<Peers, String> {
         let Some(server) = services.server().filter(|_| store.database().shared()) else { return Ok(Peers::alone()) };
-        let key = shared_key(services.secrets.as_ref())
-            .inspect_err(|error| {
-                tracing::warn!(%error, "the secret the servers share could not be read; it is asked for again");
-            })
-            .ok();
         let http = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(CONNECT_WITHIN)
@@ -191,14 +169,15 @@ impl Peers {
             store: Arc::clone(store),
             secrets: Arc::clone(&services.secrets),
             address,
-            key: Mutex::new(key),
+            keys: Mutex::default(),
+            turns: keys::Turns::configured(),
             skew: AtomicI64::new(0),
             leaving: AtomicBool::new(false),
             bounds: proxy::Bounds::configured(),
             http,
             runtime: tokio::runtime::Handle::current(),
             nonces: sign::Nonces::default(),
-            verified: platform::crypto::hex(&platform::crypto::random(KEY_BYTES)?),
+            verified: platform::crypto::hex(&platform::crypto::random(MARK_BYTES)?),
             places: Mutex::default(),
             lines: Mutex::default(),
             steps: Mutex::default(),
@@ -206,6 +185,8 @@ impl Peers {
             silent: Mutex::default(),
             timing,
         };
+        together.measured()?;
+        together.keyed();
         together.announce()?;
         Ok(Peers(Some(Arc::new(together))))
     }
@@ -234,7 +215,7 @@ impl Peers {
 impl Together {
     fn announce(&self) -> Result<(), String> {
         self.measured()?;
-        let address = self.address.as_ref().filter(|_| locked(&self.key).is_some());
+        let address = self.address.as_ref().filter(|_| locked(&self.keys).is_some());
         let leaving = self.leaving.load(Ordering::SeqCst);
         let body = json!({ "address": address, "node": self.store.node(), "leaving": leaving }).to_string();
         let row = ServerRow { id: self.id.clone(), holder: self.id.clone(), body };
@@ -254,17 +235,48 @@ impl Together {
     }
 
     fn key(&self) -> Option<Vec<u8>> {
-        locked(&self.key).clone()
+        locked(&self.keys).as_ref().map(|keys| keys.current.clone())
     }
 
     fn keyed(&self) {
-        if locked(&self.key).is_some() {
-            return;
+        self.keyed_after(keys::READ_AGAIN);
+    }
+
+    fn keyed_after(&self, age: Duration) -> bool {
+        if locked(&self.keys).as_ref().is_some_and(|keys| !keys.older_than(age)) {
+            return false;
         }
-        match shared_key(self.secrets.as_ref()) {
-            Ok(key) => *locked(&self.key) = Some(key),
-            Err(error) => tracing::warn!(%error, "the secret the servers share could not be read; it is asked for again"),
+        match keys::read(self.secrets.as_ref(), self.turns, self.clock()) {
+            Ok(keys) => *locked(&self.keys) = Some(keys),
+            Err(error) => {
+                tracing::warn!(%error, "the secret the servers share could not be read; it is asked for again");
+                return false;
+            }
         }
+        true
+    }
+
+    fn believed(&self, headers: &HeaderMap, asked: (&Method, &str)) -> Result<String, &'static str> {
+        let now = self.clock();
+        let keys = locked(&self.keys).clone().ok_or(sign::STRANGE)?;
+        let mut found = Err(sign::STRANGE);
+        for key in keys.believed(self.turns, now) {
+            found = sign::verified(key, (&self.id, now), &self.nonces, headers, asked);
+            if found != Err(sign::STRANGE) {
+                break;
+            }
+        }
+        found
+    }
+
+    async fn checked(self: &Arc<Self>, headers: &HeaderMap, asked: (&Method, &str)) -> Result<String, &'static str> {
+        let found = self.believed(headers, asked);
+        if found != Err(sign::STRANGE) {
+            return found;
+        }
+        let reading = Arc::clone(self);
+        let read = tokio::task::spawn_blocking(move || reading.keyed_after(keys::DOUBTED_AGAIN)).await;
+        if matches!(read, Ok(true)) { self.believed(headers, asked) } else { found }
     }
 
     pub fn leaving(&self) {

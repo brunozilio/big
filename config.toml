@@ -332,3 +332,5 @@ poll_seconds = 1
 drain_seconds = 12
 forward_seconds = 900
 forward_silent_seconds = 60
+key_days = 0
+key_previous_minutes = 10

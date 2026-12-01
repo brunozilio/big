@@ -58,14 +58,13 @@ pub async fn received(State(ctx): State<Ctx>, mut request: Request, next: Next) 
 
 async fn checked(ctx: &Ctx, request: Request) -> ApiResult<Request> {
     let together = ctx.backend.peers.together().ok_or_else(forged)?;
-    let key = together.key().ok_or_else(forged)?;
     let (mut parts, body) = request.into_parts();
     let path = parts.uri.path_and_query().map_or_else(String::new, |path| path.as_str().to_owned());
     let refused = |reason: &str| {
         tracing::warn!(target: "audit", path, reason, outcome = "failure", "peers.refused");
         forged()
     };
-    let verified = sign::verified(&key, (&together.id, together.clock()), &together.nonces, &parts.headers, (&parts.method, &path));
+    let verified = together.checked(&parts.headers, (&parts.method, &path)).await;
     let digest = verified.map_err(refused)?;
     let bytes = to_bytes(body, proxy::MOST_BYTES).await.map_err(|error| ApiError::bad(error.to_string()))?;
     if !sign::holds(&digest, &bytes) {
