@@ -134,17 +134,15 @@ export class TalkWorld {
   }
 
   start({ members, title, first }: NewConversation): Conversation {
-    const direct = members.length === 1 ? this.held.find(({ conversation: one }) => !one.group && one.items.length === 0 && one.members.length === 2 && one.members.some((m) => m.contact.id === members[0])) : undefined
-    if (direct && !first) return direct.conversation
-    const routed = members.length ? members : [first && ((first.sources ?? []).length > 0 || CODE.test(first.text)) ? 'ag-iris' : 'ag-lume']
+    const routed = members.length ? members : [(first.sources ?? []).length > 0 || CODE.test(first.text) ? 'ag-iris' : 'ag-lume']
     const group = routed.length > 1
-    const asked = first?.text.trim() || (first?.sources ?? []).map((one) => one.subject).join(', ')
+    const asked = first.text.trim() || (first.sources ?? []).map((one) => one.subject).join(', ')
     const id = `c-${now()}-${this.held.length}`
     const named = title?.trim() || asked || routed.map((one) => contact(one).name).join(', ')
-    const conversation: Conversation = { id, group, origin: null, task: null, items: [], last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you', group), ...routed.map((one) => member(one, group))], updatedAt: new Date(now()).toISOString() }
+    const conversation: Conversation = { id, group, origin: null, task: null, items: [], session: null, says: true, last: null, unread: 0, muted: false, pinned: false, archived: false, title: named, members: [member('you', group), ...routed.map((one) => member(one, group))], updatedAt: new Date(now()).toISOString() }
     this.held.push({ conversation, messages: [] })
     this.host.publish({ type: 'conversation', conversation })
-    if (first) this.say(id, { text: asked, mentions: [], model: first.model, effort: first.effort, attachments: first.attachments }, first)
+    this.say(id, { text: asked, mentions: [], model: first.model, effort: first.effort, attachments: first.attachments }, first)
     const [only, ...more] = this.find(id).conversation.items
     return only && !more.length && !members.length ? this.patch(id, { task: only }) : this.find(id).conversation
   }

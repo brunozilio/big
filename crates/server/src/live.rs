@@ -113,6 +113,10 @@ impl Live {
         }
     }
 
+    pub fn conversation(&self, owner: &str, conversation: Value) {
+        self.publish_for(owner, &json!({ "type": "conversation", "conversation": conversation }));
+    }
+
     pub fn removed(&self, id: &str) {
         self.publish(&json!({ "type": "item.removed", "id": id }));
     }

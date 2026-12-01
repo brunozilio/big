@@ -58,6 +58,7 @@ export function Composer({
   onBtw,
   imports,
   mentions,
+  seed,
 }: {
   onSubmit: (input: ComposerSubmit) => void
   running?: boolean
@@ -76,6 +77,7 @@ export function Composer({
   onBtw?: (question: string) => void
   imports?: ComposerImport[]
   mentions?: Mentionable[]
+  seed?: { text: string; n: number }
 }) {
   const t = useT()
   const [text, setText] = useState('')
@@ -137,6 +139,14 @@ export function Composer({
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`
   }, [text])
+
+  const sown = seed?.n ?? 0
+  useEffect(() => {
+    if (!sown || !seed) return
+    caretToEnd.current = true
+    setText((now) => (now.startsWith(seed.text) ? now : `${seed.text}${now}`))
+    ref.current?.focus()
+  }, [sown])
 
   const hasText = text.trim().length > 0
   const ready = (hasText || !!allowEmpty) && !disabled && !attachments.uploading && !noModel

@@ -129,15 +129,15 @@ function useChatScroll(sessionId: string, running: boolean, last: unknown, count
   return { scroller, content, atBottom, onScroll, stick, jump }
 }
 
-export function ChatView({ sessionId, composer, dock, hidePlans }: { sessionId: string; composer: boolean; dock?: ReactNode; hidePlans?: boolean }) {
+export function ChatView({ sessionId, composer, dock, below, hidePlans }: { sessionId: string; composer: boolean; dock?: ReactNode; below?: ReactNode; hidePlans?: boolean }) {
   const t = useT()
   const { session, error } = useSession(sessionId)
   if (error && !session) return <EmptyState title={t('plan.sessionNotFound')} text={error} />
   if (!session) return <div className="flex h-full items-center justify-center"><Spinner /></div>
-  return <Chat session={session} composer={composer} dock={dock} hidePlans={hidePlans} />
+  return <Chat session={session} composer={composer} dock={dock} below={below} hidePlans={hidePlans} />
 }
 
-function Chat({ session, composer, dock, hidePlans }: { session: Session; composer: boolean; dock?: ReactNode; hidePlans?: boolean }) {
+function Chat({ session, composer, dock, below, hidePlans }: { session: Session; composer: boolean; dock?: ReactNode; below?: ReactNode; hidePlans?: boolean }) {
   const t = useT()
   const id = session.id
   const historical = useHistoricalIds(id, session.events)
@@ -161,6 +161,7 @@ function Chat({ session, composer, dock, hidePlans }: { session: Session; compos
           <div ref={scroll.content} role="log" aria-live="polite" aria-label={t('plan.messages')} className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-8 sm:px-8">
             <Transcript events={session.events} running={running} respond={respond} hidePlans={hidePlans} historical={historical} />
             {hasWork(session.work) && <Work work={session.work} />}
+            {below}
             <Answers asked={side.asked} onDismiss={dismiss} />
           </div>
           <AnimatePresence>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { now } from '@/api/clock'
-import type { Contact, ConversationMessage, Thread as Loaded } from '@/api/contract'
+import type { Contact, Conversation, ConversationMessage, Thread as Loaded } from '@/api/contract'
 import { errorText, useStore, useThread } from '@/api/store'
 import { Composer } from '@/chat/Composer'
 import { handleOf, Marked, mentionsIn, type Mentionable } from '@/chat/mentions'
@@ -147,6 +147,14 @@ function Say({ thread, mentions, stick }: { thread: Loaded; mentions: Mentionabl
   )
 }
 
+export function useRead(conversation: Conversation | undefined) {
+  const id = conversation?.id
+  const unread = conversation?.unread ?? 0
+  useEffect(() => {
+    if (id && unread > 0) void api().readConversation(id).catch(() => undefined)
+  }, [id, unread])
+}
+
 export function useMentionables(): Mentionable[] {
   const sections = useContacts()
   return useMemo(() => sections.flatMap((one) => one.contacts).map((one) => ({ id: one.id, name: one.name, about: one.about, face: <Face contact={one} size={22} /> })), [sections])
@@ -155,11 +163,8 @@ export function useMentionables(): Mentionable[] {
 export function Thread({ id, onConnect }: { id: string; onConnect: (provider: string) => void }) {
   const { data, error } = useThread(id)
   const all = useMentionables()
-  const unread = useStore((s) => s.inbox?.conversations.find((one) => one.id === id)?.unread ?? 0)
   const pin = usePinned(data?.messages.length ?? 0, data?.messages[data.messages.length - 1], id, !!data)
-  useEffect(() => {
-    if (unread > 0) void api().readConversation(id).catch(() => undefined)
-  }, [id, unread])
+  useRead(useStore((s) => s.inbox?.conversations.find((one) => one.id === id)))
   if (!data) return <div className="flex h-full items-center justify-center">{error ? <EmptyState title={error} /> : <Spinner />}</div>
   const { conversation } = data
   const inside = new Set(others(conversation).map((one) => one.id))

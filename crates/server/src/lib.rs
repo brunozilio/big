@@ -26,6 +26,7 @@ mod ceiling_view;
 mod chats;
 mod cli;
 mod database_runtime;
+mod conversations;
 mod coordination;
 mod connected_mcp;
 mod content_agents;

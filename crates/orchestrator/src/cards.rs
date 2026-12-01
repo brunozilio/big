@@ -25,6 +25,27 @@ pub fn card(resources: &Resources, name: &str) -> AgentCard {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Talker {
+    pub card: AgentCard,
+    pub about: String,
+}
+
+pub fn talkers(resources: &Resources) -> Vec<Talker> {
+    let found = resources.agents().into_iter().filter_map(|name| talker(resources, &name));
+    found.collect()
+}
+
+pub fn talker(resources: &Resources, name: &str) -> Option<Talker> {
+    let text = resources.agent(name)?.text;
+    let header = agent_engine::tools::agent_file::header(&text);
+    if header["talks"] != true && header["talks"] != "true" {
+        return None;
+    }
+    let about = header["description"].as_str().unwrap_or_default().to_owned();
+    Some(Talker { card: card(resources, name), about })
+}
+
 fn session_of(progress: &Value, outcome: Option<&EffectOutcome>) -> Option<String> {
     let done = match outcome {
         Some(EffectOutcome::Ok { value }) => value["session"].as_str(),

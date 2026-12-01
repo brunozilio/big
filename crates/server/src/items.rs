@@ -419,6 +419,9 @@ fn input(shared: &Shared, body: &Value, origin: &Origin<'_>) -> ApiResult<Value>
     if let Some(model) = body["model"].as_str().filter(|model| !model.is_empty()) {
         input["model"] = json!(model);
     }
+    if let Some(agent) = filled(&body["agent"]) {
+        input["agent"] = json!(crate::conversations::talker(shared, &agent)?);
+    }
     if let Some(effort) = crate::models::tuning(body)? {
         input["effort"] = json!(effort.cli_value());
     }

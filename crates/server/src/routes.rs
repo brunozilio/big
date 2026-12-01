@@ -43,6 +43,10 @@ fn directory() -> Router<Ctx> {
 fn work() -> Router<Ctx> {
     Router::new()
         .route("/api/items", get(items::list).post(items::create))
+        .route("/api/conversations", get(crate::conversations::inbox).post(crate::conversations::start))
+        .route("/api/contacts", get(crate::conversations::contacts))
+        .route("/api/conversations/{id}", get(crate::conversations::thread).patch(crate::conversations::change))
+        .route("/api/conversations/{id}/read", post(crate::conversations::read))
         .route("/api/workflows/grouping", get(items::grouping))
         .route("/api/ui/modules", get(crate::ui_modules::list))
         .route("/api/ui/modules/{layer}/{*path}", get(crate::ui_modules::module))

@@ -21,7 +21,7 @@ fn language_of(known: &Known<'_>, item: Option<&WorkItem>) -> Language {
     item.and_then(|item| item.input["language"].as_str()).and_then(Language::named).unwrap_or(known.language)
 }
 
-fn group(group: Group) -> &'static str {
+pub fn group(group: Group) -> &'static str {
     match group {
         Group::WithYou => "you",
         Group::InProgress => "running",

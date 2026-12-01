@@ -94,7 +94,7 @@ function heldOf(base: Pick<Conversation, 'id' | 'title' | 'group' | 'origin' | '
   const messages = lines.map(([author, minutes, blocks]) => message(base.id, author, blocks, ago(minutes)))
   const last = messages.at(-1) ?? null
   const members = [member('you', base.group), ...people.map((id) => member(id, base.group))]
-  return { messages, conversation: { ...base, members, last, unread: 0, muted: false, pinned: false, archived: false, updatedAt: last?.at ?? ago(0), ...more } }
+  return { messages, conversation: { ...base, session: null, says: true, members, last, unread: 0, muted: false, pinned: false, archived: false, updatedAt: last?.at ?? ago(0), ...more } }
 }
 
 export function seeded(): Held[] {

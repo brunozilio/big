@@ -120,9 +120,24 @@ describe('conversas', () => {
     expect(made.task).not.toBeNull()
     const asked = await api.startConversation({ members: [], title: null, first: { ...first, text: 'Como foi a semana?' } })
     expect(asked.items).toEqual([])
-    const iris = await api.startConversation({ members: ['ag-iris'], title: null, first: null })
+    const iris = await api.startConversation({ members: ['ag-iris'], title: null, first: { ...first, text: 'Oi' } })
     await api.say(iris.id, { text: 'Cria tarefas para ajustar o CEP e outra para remover o banner', model: 'claude-opus', effort: 'medium', attachments: [], mentions: [] })
     expect((await api.thread(iris.id)).conversation).toMatchObject({ task: null, items: { length: 2 } })
+  })
+
+  test('a conversa com sessão abre a conversa dela e as tarefas abertas nela', async () => {
+    const api = await started()
+    const item = (await api.items()).find((one) => one.origin?.key === 'APP-240')
+    const inbox = await api.inbox()
+    const own = inbox.conversations.find((one) => one.task === item?.id)
+    if (!item || !own) throw new Error('o mock precisa dessa tarefa')
+    const talk = { ...own, id: 't-x', title: 'Lume', task: null, says: false, session: `s-${item.id}`, items: [item.id], origin: null }
+    setApi({ ...api, inbox: async () => ({ ...inbox, conversations: [talk] }) })
+    await act(() => boot({ ...api, inbox: async () => ({ ...inbox, conversations: [talk] }) }))
+    const view = shownAt({ conversation: 't-x' })
+    expect(await view.findByRole('log', undefined, wait)).toBeTruthy()
+    expect(view.getAllByText(item.title).length).toBeGreaterThan(0)
+    expect(reached).toEqual([])
   })
 
   test('no grupo só responde quem foi chamado', async () => {

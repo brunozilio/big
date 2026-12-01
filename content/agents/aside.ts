@@ -25,6 +25,7 @@ export const spec = {
     "ReadMcpResource",
     "mcp__*",
   ],
+  talks: true,
   permissionMode: "plan",
   skills: [],
   avatar: {

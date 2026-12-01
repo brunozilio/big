@@ -16,10 +16,11 @@ export default step({
     const previous = object(ctx.output(ctx.step));
     const prompt = String(item.description ?? item.title ?? "").trim();
     const input = defined({ prompt, session: previous.session });
+    const who = String(item.agent ?? "").trim() || opts.agent || "aside";
     const begun = String(item.session ?? "").trim();
     const result = begun
       ? { session: begun }
-      : await ctx.agent(opts.agent ?? "aside", input, agentOptions(opts, { mode: opts.mode ?? "plan", inPlace: true }));
+      : await ctx.agent(who, input, agentOptions(opts, { mode: opts.mode ?? "plan", inPlace: true }));
     const view = [chat(result.session, { composer: true }), actions([{ id: CLOSE, label: opts.closeLabel ?? "Encerrar" }])];
     for (;;) {
       const answer = await ctx.waitHuman(view, waitOptions(opts));

@@ -316,6 +316,14 @@ impl Orchestrator {
         Ok(crate::context::window(&self.shared, &item, model))
     }
 
+    pub fn talkers(&self) -> Vec<crate::Talker> {
+        crate::cards::talkers(&self.shared.config.resources)
+    }
+
+    pub fn talker(&self, name: &str) -> Option<crate::Talker> {
+        crate::cards::talker(&self.shared.config.resources, name)
+    }
+
     pub fn session_agents(&self, session: &str) -> Result<Vec<AgentCard>> {
         let items = self.shared.store.items()?;
         let names = crate::cards::agents_of(&items, session);

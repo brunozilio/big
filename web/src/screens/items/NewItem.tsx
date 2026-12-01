@@ -140,7 +140,7 @@ function Leading({ picking, onPicking, panel, offers, chosen, onUnchoose, branch
   )
 }
 
-export function NewItem({ onStart, mentions }: { onStart: (draft: Draft) => Promise<void>; mentions?: Mentionable[] }) {
+export function NewItem({ onStart, mentions, seed }: { onStart: (draft: Draft) => Promise<void>; mentions?: Mentionable[]; seed?: { text: string; n: number } }) {
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [picking, setPicking] = useState<Picking>(null)
@@ -196,6 +196,7 @@ export function NewItem({ onStart, mentions }: { onStart: (draft: Draft) => Prom
         leading={<Leading picking={picking} onPicking={setPicking} panel={panel} offers={offers.filter((o) => !hidden.has(o.spec.key))} chosen={chosen} onUnchoose={(offer) => setChosen((had) => had.filter((c) => c.offer.id !== offer.id))} branchNames={branchNames} onClearBases={() => setBases({})} application={application} applications={applications} onApplication={switchTo} onAddApplication={() => navigate('/settings/applications?edit=new')} />}
         onSubmit={(input) => start(input.text, input.attachments)}
         mentions={mentions}
+        seed={seed}
       />
       {error && <p role="alert" className="px-2 text-sm text-danger-fg">{error}</p>}
     </div>

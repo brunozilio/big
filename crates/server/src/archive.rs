@@ -23,25 +23,37 @@ fn delivered(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     )))
 }
 
-fn told(shared: &Shared, id: &ItemId) -> ApiResult<Response> {
+fn told(shared: &Shared, id: &ItemId) -> ApiResult<()> {
     if let Some(item) = crate::items::changed(shared, id)? {
         shared.live.item(item);
     }
-    Ok(done())
+    Ok(())
+}
+
+pub fn put(shared: &Shared, id: &ItemId) -> ApiResult<()> {
+    delivered(shared, id)?;
+    put_away(shared, id)
+}
+
+pub fn put_away(shared: &Shared, id: &ItemId) -> ApiResult<()> {
+    shared.backend.store.archive_item(id.as_str(), now_ms())?;
+    told(shared, id)
+}
+
+pub fn take_back(shared: &Shared, id: &ItemId) -> ApiResult<()> {
+    if shared.backend.orchestrator.summary(id)?.is_none() {
+        return Err(ApiError::missing(unknown()));
+    }
+    shared.backend.store.unarchive_item(id.as_str())?;
+    told(shared, id)
 }
 
 pub async fn archive(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult<Response> {
-    let id = ItemId::from(id.as_str());
-    delivered(&ctx, &id)?;
-    ctx.backend.store.archive_item(id.as_str(), now_ms())?;
-    told(&ctx, &id)
+    put(&ctx, &ItemId::from(id.as_str()))?;
+    Ok(done())
 }
 
 pub async fn unarchive(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult<Response> {
-    let id = ItemId::from(id.as_str());
-    if ctx.backend.orchestrator.summary(&id)?.is_none() {
-        return Err(ApiError::missing(unknown()));
-    }
-    ctx.backend.store.unarchive_item(id.as_str())?;
-    told(&ctx, &id)
+    take_back(&ctx, &ItemId::from(id.as_str()))?;
+    Ok(done())
 }

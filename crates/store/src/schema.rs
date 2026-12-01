@@ -488,6 +488,16 @@ const MIGRATIONS: &[&str] = &[
         expires INTEGER NOT NULL
     );
 ",
+    "
+    CREATE TABLE conversation_marks (
+        conversation TEXT NOT NULL,
+        \"user\" TEXT NOT NULL,
+        pinned INTEGER NOT NULL,
+        muted INTEGER NOT NULL,
+        read_at INTEGER NOT NULL,
+        PRIMARY KEY (conversation, \"user\")
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

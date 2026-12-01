@@ -90,7 +90,7 @@ export function isSession(v: unknown): v is Session {
 }
 
 function isConversation(v: unknown): boolean {
-  return obj(v) && str(v.id) && str(v.title) && Array.isArray(v.members) && Array.isArray(v.items) && str(v.updatedAt)
+  return obj(v) && str(v.id) && str(v.title) && Array.isArray(v.members) && Array.isArray(v.items) && (v.session === null || str(v.session)) && str(v.updatedAt)
 }
 
 function isTalkMessage(v: unknown): boolean {

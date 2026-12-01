@@ -927,3 +927,80 @@ async fn a_conversation_of_a_lent_folder_goes_on_only_where_that_folder_is() {
     let (status, _) = sent_by(&world, &ana, Method::POST, "/api/terminal", root).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+async fn conversations(world: &World, cookie: &str) -> Value {
+    let (status, inbox) = send(world, Some(cookie), Method::GET, "/api/conversations", None).await;
+    assert_eq!(status, StatusCode::OK, "{inbox}");
+    inbox
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_is_a_conversation_only_for_who_asked_and_each_keeps_their_own_marks() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let made = json!({ "text": "Corrigir", "issue": null, "model": "auto", "attachments": [] });
+    let item = created_by(&world, &ana, made).await;
+    let id = format!("t-{item}");
+    let inbox = conversations(&world, &ana).await;
+    assert_eq!((&inbox["conversations"][0]["id"], &inbox["conversations"][0]["task"]), (&json!(id), &json!(item)));
+    let sections = inbox["sections"].as_array().expect("sections");
+    let placed = sections.iter().filter(|section| section["conversations"] == json!([id])).count();
+    assert_eq!(placed, 1, "{inbox}");
+    assert_eq!(conversations(&world, &bia).await["conversations"], json!([]));
+    let path = format!("/api/conversations/{id}");
+    for (method, body) in [(Method::GET, None), (Method::PATCH, Some(json!({ "pinned": true })))] {
+        assert_eq!(send(&world, Some(&bia), method, &path, body).await.0, StatusCode::NOT_FOUND);
+    }
+    let pin = json!({ "pinned": true, "muted": true });
+    let (status, changed) = send(&world, Some(&ana), Method::PATCH, &path, Some(pin)).await;
+    assert_eq!((status, &changed["pinned"], &changed["muted"]), (StatusCode::OK, &json!(true), &json!(true)));
+    let (status, _) = send(&world, Some(&ana), Method::POST, &format!("{path}/read"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, thread) = send(&world, Some(&ana), Method::GET, &path, None).await;
+    assert_eq!(thread["conversation"]["unread"], json!(0), "{thread}");
+    assert_eq!(thread["messages"][0]["blocks"][0]["item"], json!(item), "{thread}");
+    let (status, refused) = send(&world, Some(&ana), Method::PATCH, &path, Some(json!({ "archived": true }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(send(&world, None, Method::GET, "/api/conversations", None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+const TALKER: &str = "---\nname: lume\nlabel: Lume\ndescription: Pesquisa\ntalks: true\npermissionMode: auto\nmodel: auto\n---\nVocê pesquisa.";
+
+const TALK: &str = r#"
+import { workflow, step, chat } from "sdk";
+const talk = step({
+  name: "talk",
+  async run(ctx) {
+    const done = await ctx.agent(ctx.item.agent || "worker", { prompt: ctx.item.description }, { inPlace: true });
+    await ctx.waitHuman([chat(done.session, { composer: true })]);
+    return ctx.pass({ session: done.session });
+  },
+});
+export default workflow({ name: "talk", aside: true, accepts: [], steps: [talk()] });
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_talks_to_an_agent_that_talks_and_to_no_other() {
+    let world = shared_world_with(&[("agents/lume.md", TALKER), ("workflows/talk.ts", TALK)], Vec::new()).await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let (_, contacts) = send(&world, Some(&ana), Method::GET, "/api/contacts", None).await;
+    let names: Vec<&str> =
+        contacts[0]["contacts"].as_array().expect("agents").iter().filter_map(|one| one["id"].as_str()).collect();
+    assert!(names.contains(&"lume") && !names.contains(&"worker"), "{contacts}");
+    let first = json!({ "text": "Compara os preços", "model": "auto", "effort": "medium", "attachments": [] });
+    let start = |members: Value| json!({ "members": members, "title": null, "first": first.clone() });
+    for members in [json!(["worker"]), json!(["lume", "aside"])] {
+        let (status, body) = send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start(members))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (status, made) =
+        send(&world, Some(&ana), Method::POST, "/api/conversations", Some(start(json!(["lume"])))).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!((&made["task"], &made["items"], &made["title"]), (&Value::Null, &json!([]), &json!("Compara os preços")));
+    let members = made["members"].as_array().expect("members");
+    assert!(members.iter().any(|one| one["contact"]["name"] == "Lume"), "{made}");
+    let path = format!("/api/conversations/{}", made["id"].as_str().expect("id"));
+    assert_eq!(send(&world, Some(&bia), Method::GET, &path, None).await.0, StatusCode::NOT_FOUND);
+    let (status, archived) = send(&world, Some(&ana), Method::PATCH, &path, Some(json!({ "archived": true }))).await;
+    assert_eq!((status, &archived["archived"]), (StatusCode::OK, &json!(true)), "{archived}");
+}

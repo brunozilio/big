@@ -72,6 +72,7 @@ export function applyLive(e: LiveEvent) {
       set((s) => ({ items: upsertItem(s.items, e.item) }))
       return
     case 'item.removed':
+      refreshInbox()
       set((s) => ({ items: s.items.filter((x) => x.id !== e.id) }))
       return
     case 'session':
@@ -84,6 +85,7 @@ export function applyLive(e: LiveEvent) {
       set((s) => (s.sessions[e.session] ? { sessions: { ...s.sessions, [e.session]: { ...s.sessions[e.session], work: e.work } } } : {}))
       return
     case 'session.status':
+      refreshInbox()
       applyStatus(e.session, e.status)
       return
     case 'session.suggestion':
@@ -132,7 +134,7 @@ function applyMessage(message: ConversationMessage) {
 
 function moved(item: Item): boolean {
   const before = state.items.find((one) => one.id === item.id)
-  return !before || before.group !== item.group || before.archivedAt !== item.archivedAt
+  return !before || before.group !== item.group || before.archivedAt !== item.archivedAt || before.live !== item.live || before.current !== item.current
 }
 
 const INBOX_SETTLE_MS = 300

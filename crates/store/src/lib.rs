@@ -13,6 +13,7 @@ mod claims;
 mod connections;
 mod connector_calls;
 mod connector_memory;
+mod conversation_marks;
 pub mod directory_pages;
 mod error;
 mod execution_numbers;
@@ -45,6 +46,7 @@ pub use applications::{Application, Binding, Bindings, Choice, Environment, Fiel
 pub use audit::{AuditFacets, AuditFilter, AuditPage, AuditRecord};
 pub use audit_chain::{AuditVerified, GENESIS};
 pub use audit_delivery::AuditDelivery;
+pub use conversation_marks::{ConversationMarked, ConversationMarks};
 pub use auth_devices::{AuthDevice, DeviceAsked, DeviceExchange, DeviceOpened, DeviceRequest, DeviceUser};
 pub use browser_devices::BrowserDevice;
 pub use claims::Claim;

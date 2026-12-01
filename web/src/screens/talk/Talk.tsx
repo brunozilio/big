@@ -4,13 +4,15 @@ import { useStore } from '@/api/store'
 import { useT } from '@/i18n'
 import { IconButton } from '@/ui/button'
 import { cn } from '@/ui/cn'
-import { ListSkeleton } from '@/ui/display'
 import { Icon } from '@/ui/icon'
+import { ChatView } from '@/chat/ChatView'
+import { ListSkeleton, Spinner } from '@/ui/display'
+import { TaskCard } from './blocks'
 import { Faces, others } from './faces'
 import { conversationOfItem, ownItem } from './inbox'
 import { List } from './List'
 import { Start } from './Start'
-import { Thread } from './Thread'
+import { Thread, useRead } from './Thread'
 import { useWidth, WIDTH } from './width'
 
 const ItemPage = lazy(() => import('../items/ItemModal').then((m) => ({ default: m.ItemPage })))
@@ -47,7 +49,7 @@ function ThreadHead({ conversation, onBack }: { conversation: Conversation; onBa
 
 function Task({ it, conversation, talking, step, nav }: { it: Item; conversation: Conversation | undefined; talking: boolean; step: string | null; nav: TalkNav }) {
   const t = useT()
-  const own = conversation?.task === it.id
+  const own = conversation?.task === it.id && conversation.says
   const open = () => conversation && nav.conversation(conversation.id)
   const view = conversation ? <div className="h-full overflow-hidden rounded-card bg-bg shadow-card"><Thread id={conversation.id} onConnect={nav.connect} /></div> : null
   return (
@@ -57,9 +59,18 @@ function Task({ it, conversation, talking, step, nav }: { it: Item; conversation
       onStep={(next) => nav.item(it.id, next)}
       onClose={nav.home}
       onConnect={nav.connect}
-      talk={{ on: talking && !!own, label: t('talk.thread'), unread: conversation?.unread ?? 0, open, view, members: conversation ? <span className="hidden sm:flex"><Faces contacts={others(conversation)} /></span> : null }}
+      talk={{ on: talking && !!own, offered: !!own, label: t('talk.thread'), unread: conversation?.unread ?? 0, open, view, members: conversation ? <span className="hidden sm:flex"><Faces contacts={others(conversation)} /></span> : null }}
     />
   )
+}
+
+function SessionPane({ conversation, onConnect }: { conversation: Conversation; onConnect: (provider: string) => void }) {
+  const items = useStore((s) => s.items)
+  const opened = items.filter((it) => conversation.items.includes(it.id))
+  useRead(conversation)
+  if (!conversation.session) return <div className="flex h-full items-center justify-center"><Spinner /></div>
+  const cards = opened.length > 0 ? <div className="space-y-2">{opened.map((it) => <TaskCard key={it.id} it={it} last={false} onConnect={onConnect} />)}</div> : undefined
+  return <ChatView sessionId={conversation.session} composer below={cards} />
 }
 
 function Pane({ route, nav }: { route: TalkRoute; nav: TalkNav }) {
@@ -73,7 +84,7 @@ function Pane({ route, nav }: { route: TalkRoute; nav: TalkNav }) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <ThreadHead conversation={conversation} onBack={nav.home} />
-        <div className="min-h-0 flex-1"><Thread key={conversation.id} id={conversation.id} onConnect={nav.connect} /></div>
+        <div className="min-h-0 flex-1">{conversation.says ? <Thread key={conversation.id} id={conversation.id} onConnect={nav.connect} /> : <SessionPane key={conversation.id} conversation={conversation} onConnect={nav.connect} />}</div>
       </div>
     )
   }

@@ -44,6 +44,7 @@ function useFollowCurrent(it: Item | null, step: string | null, onStep: (s: stri
 type DetailProps = { it: Item | null; step: string | null; onStep: (s: string) => void; onClose: () => void; onConnect: (provider: string) => void }
 export interface Talk {
   on: boolean
+  offered: boolean
   label: string
   unread: number
   open: () => void
@@ -146,7 +147,7 @@ function StepList({ it, step, onStep, page, talk }: { it: Item; step: string; on
   const tr = useT()
   return (
     <ul aria-label={tr('items.steps')} className={cn(page ? 'scrollbar-thin flex gap-1 overflow-x-auto pb-1 md:block md:space-y-0.5 md:overflow-visible md:pb-0' : 'space-y-0.5')}>
-      {talk && <TalkEntry it={it} talk={talk} />}
+      {talk?.offered && <TalkEntry it={it} talk={talk} />}
       {it.steps.map((x) => {
         const st = nodeState(it, x)
         const t = Math.round(x.seconds / 60)

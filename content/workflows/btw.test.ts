@@ -32,6 +32,20 @@ test("a side question talks in the application's folder until the person closes 
   expect(called(asked)).toEqual([]);
 });
 
+test("the person talks to the agent they chose, or to the one of the workflow", async () => {
+  const talkedTo = async (extra) => {
+    const { asked } = await drive(NAME, { ...item, ...extra }, (command) => {
+      if (command.kind === "agent") return { session: "s9", text: "sim" };
+      if (command.kind === "wait.human") return { action: "close" };
+      return command.kind === "status.set" ? null : undefined;
+    });
+    return ofKind(asked, "agent")[0].args.name;
+  };
+  expect(await talkedTo({ agent: "researcher" })).toBe("researcher");
+  expect(await talkedTo({ agent: "  " })).toBe("aside");
+  expect(await talkedTo({})).toBe("aside");
+});
+
 test("a conversation that already began elsewhere is kept as it is, without another agent", async () => {
   const begun = { ...item, session: "s-terminal" };
   const { result, asked } = await drive(NAME, begun, (command) => {

@@ -1078,6 +1078,8 @@ export interface Conversation {
   members: Member[]
   task: string | null
   items: string[]
+  session: string | null
+  says: boolean
   last: ConversationMessage | null
   unread: number
   muted: boolean
@@ -1116,7 +1118,7 @@ export interface TalkMessage extends NewMessage {
 export interface NewConversation {
   members: string[]
   title: string | null
-  first: NewItem | null
+  first: NewItem
 }
 
 export interface ConversationPatch {
