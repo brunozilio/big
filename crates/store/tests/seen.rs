@@ -75,8 +75,8 @@ fn a_whole_batch_is_checked_and_marked_at_once_and_renews_what_it_met_again(fres
     let seen = store.seen_among("c1", &batch).expect("the store answers");
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["old"]);
     assert_eq!(store.prune_seen(Duration::from_millis(100)).expect("the store answers"), 0, "renewed");
-    assert_eq!(store.mark_all_seen("c1", &batch).expect("the store answers"), 2);
-    assert_eq!(store.mark_all_seen("c1", &[]).expect("the store answers"), 0);
+    let marked = batch.iter().filter(|event| store.mark_seen("c1", event).expect("the store answers"));
+    assert_eq!(marked.count(), 2);
     assert!(store.seen_among("c2", &batch).expect("the store answers").is_empty(), "each connection sees its own");
     assert_eq!(store.seen_among("c1", &batch).expect("the store answers").len(), 3);
 }

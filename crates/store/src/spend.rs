@@ -1,4 +1,4 @@
-use database::args;
+use database::{Conn, args};
 use domain::billing::{Basis, Cost};
 use domain::origin::Origin;
 use domain::quota::Scope;
@@ -17,7 +17,7 @@ pub struct Spent {
     pub cost: Cost,
 }
 
-const fn column(scope: Scope) -> Option<&'static str> {
+pub(crate) const fn column(scope: Scope) -> Option<&'static str> {
     match scope {
         Scope::Agent => Some("agent"),
         Scope::Application => Some("application"),
@@ -26,29 +26,31 @@ const fn column(scope: Scope) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn insert(conn: &mut dyn Conn, spent: &Spent) -> Result<()> {
+    conn.execute(
+        "INSERT INTO spend (at, item, step, agent, application, owner, origin, micros, unpriced)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        args![
+            spent.at,
+            spent.item,
+            spent.step,
+            spent.agent,
+            spent.application,
+            spent.owner,
+            spent.origin.word(),
+            spent.cost.known_micros,
+            spent.cost.unpriced_calls
+        ],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub fn record_spend(&self, spent: &Spent) -> Result<()> {
         if spent.cost == Cost::default() {
             return Ok(());
         }
-        self.write(|conn| {
-            conn.execute(
-                "INSERT INTO spend (at, item, step, agent, application, owner, origin, micros, unpriced)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                args![
-                    spent.at,
-                    spent.item,
-                    spent.step,
-                    spent.agent,
-                    spent.application,
-                    spent.owner,
-                    spent.origin.word(),
-                    spent.cost.known_micros,
-                    spent.cost.unpriced_calls
-                ],
-            )?;
-            Ok(())
-        })
+        self.write(|conn| insert(conn, spent))
     }
 
     pub fn spent_since(&self, at: i64, scope: Scope, id: &str) -> Result<Cost> {

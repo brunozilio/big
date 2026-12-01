@@ -18,6 +18,7 @@ use crate::config::SyncConfig;
 use crate::desired::Desired;
 use crate::error::Error;
 use crate::health::Health;
+use crate::servers::{Servers, alone};
 use crate::sink::EventSink;
 use crate::view::ItemView;
 
@@ -59,6 +60,7 @@ pub struct Synchronizer {
     view: Arc<dyn ItemView>,
     pub(crate) health: Arc<Health>,
     config: SyncConfig,
+    servers: Option<Servers>,
     schedule: Mutex<Schedule>,
     wake: Notify,
     stopped: AtomicBool,
@@ -119,10 +121,21 @@ impl Synchronizer {
             view,
             health: Arc::new(Health::new()),
             config,
+            servers: None,
             schedule: Mutex::default(),
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
         }
+    }
+
+    #[must_use]
+    pub fn among(mut self, servers: Option<Servers>) -> Synchronizer {
+        self.servers = servers;
+        self
+    }
+
+    fn elsewhere(&self, every: Duration) -> Duration {
+        self.servers.as_ref().map_or(every, |servers| every.min(servers.hold * 2))
     }
 
     pub fn health(&self) -> &Arc<Health> {
@@ -184,13 +197,23 @@ impl Synchronizer {
             if report.polled.iter().any(|(_, outcome)| moved(outcome)) {
                 desired = self.view.active().await?;
             }
-            let done = self.reconcile_with(&book, &desired).await;
-            let every = if done.overtaken > 0 { self.config.fast_poll } else { self.config.reconcile_every };
-            report.reconciled = Some(done);
-            self.keep_the_store_small().await?;
+            let work = self.reconcile_and_prune(&book, &desired);
+            let done = alone(&self.store, self.servers.as_ref(), "sync/reconcile", work).await.transpose()?;
+            let every = match &done {
+                Some(done) if done.overtaken > 0 => self.config.fast_poll,
+                Some(_) => self.config.reconcile_every,
+                None => self.elsewhere(self.config.reconcile_every),
+            };
+            report.reconciled = done;
             self.schedule().reconcile_at = Some(Instant::now() + every);
         }
         Ok((report, self.next_wake(&book)))
+    }
+
+    async fn reconcile_and_prune(&self, book: &Book, desired: &[Desired]) -> Result<ReconcileReport, Error> {
+        let done = self.reconcile_with(book, desired).await;
+        self.keep_the_store_small().await?;
+        Ok(done)
     }
 
     async fn poll_due(
@@ -214,7 +237,10 @@ impl Synchronizer {
         book: &Book,
         desired: &[Desired],
     ) -> (ConnectionId, Result<Option<PollReport>, String>) {
-        let (outcome, delay) = self.poll_entry(entry, book, desired).await;
+        let subject = format!("sync/connection/{}", entry.connection.id);
+        let polling = self.poll_entry(entry, book, desired);
+        let polled = alone(&self.store, self.servers.as_ref(), &subject, polling).await;
+        let (outcome, delay) = polled.unwrap_or_else(|| (Ok(None), self.elsewhere(self.interval(entry, desired))));
         self.schedule().due.insert(entry.connection.id.clone(), Instant::now() + delay);
         (entry.connection.id.clone(), outcome)
     }

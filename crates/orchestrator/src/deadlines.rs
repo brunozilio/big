@@ -204,10 +204,15 @@ pub fn watch(shared: &Arc<Shared>) {
         loop {
             tokio::time::sleep(deadlines.tick).await;
             let Some(shared) = weak.upgrade() else { return };
-            let orchestrator = Orchestrator::of(shared);
+            let orchestrator = Orchestrator::of(Arc::clone(&shared));
             let now = millis_now();
-            let ticked = tokio::task::spawn_blocking(move || orchestrator.tick_deadlines(now)).await;
-            if let Ok(Err(error)) = ticked {
+            let work = async {
+                let fence = store::fence::current();
+                let tick = move || orchestrator.tick_deadlines(now);
+                tokio::task::spawn_blocking(move || store::fence::inside(fence, tick)).await
+            };
+            let ticked = sync::alone(&shared.store, shared.config.servers.as_ref(), "deadlines", work).await;
+            if let Some(Ok(Err(error))) = ticked {
                 tracing::warn!(%error, "the human deadlines could not advance");
             }
         }

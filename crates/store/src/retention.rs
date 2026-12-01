@@ -119,7 +119,12 @@ fn forget_usage(conn: &mut dyn Conn, cutoff: i64) -> Result<()> {
 fn forget_items(conn: &mut dyn Conn, cutoff: i64) -> Result<usize> {
     let ids: Vec<String> = conn.all(LONG_ENDED, args![cutoff])?;
     for id in &ids {
-        for table in ["DELETE FROM work_events WHERE item = ?1", "DELETE FROM snapshots WHERE item = ?1"] {
+        for table in [
+            "DELETE FROM work_events WHERE item = ?1",
+            "DELETE FROM snapshots WHERE item = ?1",
+            "DELETE FROM item_links WHERE item = ?1",
+            "DELETE FROM pending_notices WHERE item = ?1",
+        ] {
             conn.execute(table, args![id])?;
         }
         conn.execute("DELETE FROM archived_items WHERE item = ?1", args![id])?;

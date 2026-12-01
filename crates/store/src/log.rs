@@ -3,24 +3,96 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use database::{Conn, args};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent, reduce};
 
+use crate::links::LinkOf;
+use crate::notices::Notice;
 use crate::schema::next_seq;
 use crate::{Result, Store, signed, unsigned};
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Appending<'a> {
+    pub events: &'a [WorkflowEvent],
+    pub notices: &'a [Notice],
+    pub link: Option<LinkOf<'a>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub item: ItemId,
+    pub version: u64,
+    pub ended: bool,
+    pub seq: i64,
+}
+
+impl<'a> Appending<'a> {
+    pub fn of(events: &'a [WorkflowEvent]) -> Self {
+        Self { events, ..Self::default() }
+    }
+}
+
 impl Store {
     pub fn append(&self, item: &ItemId, events: &[WorkflowEvent]) -> Result<WorkItem> {
-        let every = self.snapshot_every;
-        self.write(|conn| {
+        self.fenced(|conn| {
             let before = current(conn, item)?.unwrap_or_default();
-            written(conn, item, (before, every), events)
+            self.written(conn, item, before, &Appending::of(events))
         })
     }
 
     pub fn append_at(&self, item: &ItemId, version: u64, events: &[WorkflowEvent]) -> Result<Option<WorkItem>> {
-        let every = self.snapshot_every;
-        self.write(|conn| match current(conn, item)? {
-            Some(before) if before.version == version => written(conn, item, (before, every), events).map(Some),
+        self.append_with(item, version, &Appending::of(events))
+    }
+
+    pub fn append_with(&self, item: &ItemId, version: u64, what: &Appending<'_>) -> Result<Option<WorkItem>> {
+        settled(self.fenced(|conn| match current(conn, item)? {
+            Some(before) if before.version == version => self.written(conn, item, before, what).map(Some),
             _ => Ok(None),
-        })
+        }))
+    }
+
+    pub fn create(&self, item: &ItemId, what: &Appending<'_>) -> Result<Option<WorkItem>> {
+        settled(self.fenced(|conn| match current(conn, item)? {
+            Some(_) => Ok(None),
+            None => self.written(conn, item, WorkItem::default(), what).map(Some),
+        }))
+    }
+
+    fn written(
+        &self,
+        conn: &mut dyn Conn,
+        item: &ItemId,
+        before: WorkItem,
+        what: &Appending<'_>,
+    ) -> Result<WorkItem> {
+        if let Some(link) = &what.link {
+            crate::links::hold(conn, item, link)?;
+        }
+        let state = logged(conn, item, (before, self.snapshot_every), what.events)?;
+        crate::notices::kept(conn, what.notices)?;
+        crate::changes::told(conn, &self.node, item, state.version)?;
+        Ok(state)
+    }
+
+    pub fn versions_after(&self, seq: i64) -> Result<Vec<Standing>> {
+        let rows: Vec<(String, i64, bool, i64)> = self.read(|conn| {
+            let rows = conn.query(
+                "SELECT id, version, ended, seq FROM items WHERE ended = 0 OR seq > ?1 ORDER BY seq, id",
+                args![seq],
+            )?;
+            Ok(rows
+                .iter()
+                .map(|row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                .collect::<database::Result<_>>()?)
+        })?;
+        rows.into_iter()
+            .map(|(id, version, ended, seq)| {
+                Ok(Standing { item: ItemId::from(id), version: unsigned(version)?, ended, seq })
+            })
+            .collect()
+    }
+
+    pub fn version_of(&self, item: &ItemId) -> Result<Option<u64>> {
+        let found: Option<i64> =
+            self.read(|conn| Ok(conn.one("SELECT version FROM items WHERE id = ?1", args![item.as_str()])?))?;
+        found.map(unsigned).transpose()
     }
 
     pub fn load(&self, item: &ItemId) -> Result<Option<WorkItem>> {
@@ -61,7 +133,7 @@ impl Store {
 
     fn heal(&self, item: &ItemId) -> Result<Option<WorkItem>> {
         self.write(|conn| {
-            let state = rebuilt(conn, item)?;
+            let state = current(conn, item)?;
             if let Some(state) = &state {
                 project(conn, item, state)?;
             }
@@ -121,7 +193,14 @@ impl Store {
     }
 }
 
-fn written(
+fn settled(outcome: Result<Option<WorkItem>>) -> Result<Option<WorkItem>> {
+    match outcome {
+        Err(error) if error.conflict() => Ok(None),
+        other => other,
+    }
+}
+
+fn logged(
     conn: &mut dyn Conn,
     item: &ItemId,
     (before, every): (WorkItem, u64),
@@ -154,24 +233,28 @@ fn stored(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<String>> {
     Ok(conn.one("SELECT state FROM items WHERE id = ?1", args![item.as_str()])?)
 }
 
-fn current(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<WorkItem>> {
+pub(crate) fn current(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<WorkItem>> {
     match stored(conn, item)?.map(|text| crate::legacy::item(&text)) {
         Some(Ok(state)) => Ok(Some(state)),
         Some(Err(_)) | None => rebuilt(conn, item),
     }
 }
 
-fn rebuilt(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<WorkItem>> {
+pub(crate) fn rebuilt(conn: &mut dyn Conn, item: &ItemId) -> Result<Option<WorkItem>> {
     let base = latest_snapshot(conn, item)?;
     let after = base.as_ref().map_or(0, |state| state.version);
-    let events = events_after(conn, item, after)?;
-    if base.is_none() && events.is_empty() {
+    let rows = rows_after(conn, item, after)?;
+    if base.is_none() && rows.is_empty() {
         return Ok(None);
     }
-    let mut state = events.iter().map(|(_, event)| event).fold(base.unwrap_or_default(), reduce);
-    let last: i64 =
-        conn.one("SELECT COALESCE(MAX(seq), 0) FROM work_events WHERE item = ?1", args![item.as_str()])?.unwrap_or(0);
-    state.version = state.version.max(unsigned(last)?);
+    let last = rows.last().map(|(seq, _)| unsigned(*seq)).transpose()?.unwrap_or(0);
+    let mut state = base.unwrap_or_default();
+    for (_, text) in &rows {
+        if let Some(event) = crate::legacy::event(text)? {
+            state = reduce(state, &event);
+        }
+    }
+    state.version = state.version.max(last);
     Ok(Some(state))
 }
 
@@ -193,7 +276,8 @@ fn project(conn: &mut dyn Conn, item: &ItemId, state: &WorkItem) -> Result<()> {
         &format!(
             "INSERT INTO items (id, workflow, parent, version, ended, state, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, {})
              ON CONFLICT (id) DO UPDATE SET workflow = excluded.workflow, parent = excluded.parent,
-             version = excluded.version, ended = excluded.ended, state = excluded.state",
+             version = excluded.version, ended = excluded.ended, state = excluded.state
+             WHERE items.version <= excluded.version",
             next_seq("items")
         ),
         args![
@@ -208,14 +292,16 @@ fn project(conn: &mut dyn Conn, item: &ItemId, state: &WorkItem) -> Result<()> {
     Ok(())
 }
 
-fn events_after(conn: &mut dyn Conn, item: &ItemId, after: u64) -> Result<Vec<(u64, WorkflowEvent)>> {
+fn rows_after(conn: &mut dyn Conn, item: &ItemId, after: u64) -> Result<Vec<(i64, String)>> {
     let rows = conn.query(
         "SELECT seq, event FROM work_events WHERE item = ?1 AND seq > ?2 ORDER BY seq",
         args![item.as_str(), signed(after)?],
     )?;
-    rows.iter()
-        .map(|row| Ok((row.get::<i64>(0)?, row.get::<String>(1)?)))
-        .collect::<database::Result<Vec<_>>>()?
+    Ok(rows.iter().map(|row| Ok((row.get(0)?, row.get(1)?))).collect::<database::Result<Vec<_>>>()?)
+}
+
+fn events_after(conn: &mut dyn Conn, item: &ItemId, after: u64) -> Result<Vec<(u64, WorkflowEvent)>> {
+    rows_after(conn, item, after)?
         .into_iter()
         .filter_map(|(seq, text)| match crate::legacy::event(&text) {
             Ok(Some(event)) => Some(unsigned(seq).map(|seq| (seq, event))),

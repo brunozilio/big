@@ -140,7 +140,7 @@ impl From<orchestrator::Error> for ApiError {
                 "Ya nada espera una respuesta aquí.",
                 "Nada mais espera resposta aqui.",
             )),
-            orchestrator::Error::Ended(_) => ApiError::busy(text),
+            orchestrator::Error::Ended(_) | orchestrator::Error::Contended(_) => ApiError::busy(text),
             orchestrator::Error::UnknownStep(_)
             | orchestrator::Error::UnknownAsk(_)
             | orchestrator::Error::UnknownItem(_)

@@ -36,6 +36,13 @@ impl AgentEffect<'_> {
                 other => return other,
             };
             let Some(reached) = budget_reached(&reason) else { return Err(Failure::Blocked(reason)) };
+            if self.still_free(&next, reached.scope) {
+                next.prompt = Prompt::typed(RESUME.to_owned());
+                next.session.resume = self.session().map(SessionId).or(next.session.resume);
+                continue;
+            }
+            let reason = self.truly_reached(&next, &reached).unwrap_or(reason);
+            let reached = budget_reached(&reason).unwrap_or(reached);
             let (went, skipped) = match &declared {
                 Overrun::Stop => (false, None),
                 Overrun::Ask => (self.approved(&reason).await, None),
@@ -55,6 +62,14 @@ impl AgentEffect<'_> {
             next.prompt = Prompt::typed(RESUME.to_owned());
             next.session.resume = self.session().map(SessionId).or(next.session.resume);
         }
+    }
+
+    fn truly_reached(&self, request: &PromptRequest, reached: &Reached) -> Option<String> {
+        store::fence::current()?;
+        let budgets = self.budgeted(request).policy.budgets;
+        let budget = budgets.iter().find(|budget| budget.scope == reached.scope && budget.scope != Scope::Run)?;
+        let spent = budget.spent.known_micros;
+        Some(crate::ceiling::reached(reached.scope, spent, domain::billing::micros(budget.limit_usd)))
     }
 
     fn progress(&self) -> Value {

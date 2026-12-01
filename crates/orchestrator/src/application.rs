@@ -75,11 +75,12 @@ pub fn is_targeted(input: &Value) -> bool {
 
 pub fn joining(shared: &Arc<crate::shared::Shared>, item: &domain::workflow::ItemId) -> Joined {
     let shared = Arc::downgrade(shared);
-    let item = item.clone();
+    let (item, fence) = (item.clone(), store::fence::current());
     Arc::new(move |repository: &str| {
         let Some(shared) = shared.upgrade() else { return };
         let event = domain::workflow::WorkflowEvent::Scoped { repository: repository.to_owned() };
-        if let Err(error) = shared.append_open(&item, &[event], || {}) {
+        let joined = || shared.append_open(&item, &[event], || {});
+        if let Err(error) = store::fence::inside(fence.clone(), joined) {
             tracing::warn!(%error, %item, "the repository could not join the item's scope");
         }
     })

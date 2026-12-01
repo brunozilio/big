@@ -36,8 +36,8 @@ impl EventSink for KernelSink {
 
     async fn trigger(&self, event: &ExternalEvent) -> Result<usize, Error> {
         let orchestrator = self.orchestrator()?;
-        let event = event.clone();
-        tokio::task::spawn_blocking(move || orchestrator.trigger(&event))
+        let (event, fence) = (event.clone(), store::fence::current());
+        tokio::task::spawn_blocking(move || store::fence::inside(fence, || orchestrator.trigger(&event)))
             .await
             .map_err(|error| Error::Sink(error.to_string()))?
             .map_err(failed)
@@ -52,7 +52,9 @@ impl EventSink for KernelSink {
     ) -> Result<Announced, Error> {
         let orchestrator = self.orchestrator()?;
         let (event, item, told) = (event.clone(), item.clone(), told.to_vec());
-        tokio::task::spawn_blocking(move || orchestrator.announce_at(&event, &item, version, &told))
+        let fence = store::fence::current();
+        let announced = move || orchestrator.announce_at(&event, &item, version, &told);
+        tokio::task::spawn_blocking(move || store::fence::inside(fence, announced))
             .await
             .map_err(|error| Error::Sink(error.to_string()))?
             .map_err(failed)

@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::Duration;
 
 use domain::effect::{Effect, EffectOutcome, EffectRequest, IdempotencyKey};
 use domain::workflow::{Delivered, ItemId, StepState, WorkItem, WorkflowEvent};
@@ -13,10 +14,24 @@ use crate::effects::{Launch, launch};
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
 use crate::ledger::Ledger;
+use crate::ownership::{self, Owned, Place, Taken};
 use crate::protocol::{AGENT, Activated, CHILD, Command, Signal, WAIT_HUMAN, kind_of};
 use crate::rewind;
 use crate::shared::{Shared, now_ms};
+use crate::started::asked_again;
 use crate::views::item_json;
+
+const QUIET: Duration = Duration::from_secs(10);
+const TURN_TRIES: u32 = 20;
+const TURN_AGAIN: Duration = Duration::from_millis(100);
+const QUIET_POLL: Duration = Duration::from_millis(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turned {
+    Waits,
+    Again,
+    Ended,
+}
 
 struct Inflight {
     key: IdempotencyKey,
@@ -24,33 +39,68 @@ struct Inflight {
     works: bool,
 }
 
+struct Permit {
+    _local: OwnedSemaphorePermit,
+    _place: Option<Place>,
+}
+
 pub struct Runner {
     shared: Arc<Shared>,
     id: ItemId,
     generation: u64,
+    owned: Option<Owned>,
     wakes: mpsc::UnboundedReceiver<Wake>,
     inflight: HashMap<u64, Inflight>,
-    blocked: BTreeSet<u64>,
-    permit: Option<OwnedSemaphorePermit>,
+    ending: Vec<AbortHandle>,
+    blocked: BTreeMap<u64, u64>,
+    permit: Option<Permit>,
     realigned: BTreeSet<String>,
 }
 
 pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
-    if let Some((generation, wakes)) = shared.register(item) {
-        let runner = Runner {
-            shared: Arc::clone(shared),
-            id: item.clone(),
-            generation,
-            wakes,
-            inflight: HashMap::new(),
-            blocked: BTreeSet::new(),
-            permit: None,
-            realigned: BTreeSet::new(),
-        };
-        shared.spawn(runner.run());
-    } else {
+    if shared.running(item) {
         shared.wake(item, Wake::Poke);
+        return;
     }
+    if shared.token.is_cancelled() {
+        return;
+    }
+    let owned = match ownership::take(shared, item) {
+        Ok(Taken::Alone) => None,
+        Ok(Taken::Owned(owned)) => Some(owned),
+        Ok(Taken::Elsewhere) => return,
+        Err(error) => {
+            tracing::warn!(%error, %item, "the claim of an item could not be asked for");
+            return;
+        }
+    };
+    run(shared, item, owned);
+}
+
+fn run(shared: &Arc<Shared>, item: &ItemId, owned: Option<Owned>) {
+    let Some((generation, wakes)) = shared.register(item) else {
+        shared.wake(item, Wake::Poke);
+        return;
+    };
+    if owned.is_some()
+        && let Ok(state) = shared.item(item)
+    {
+        crate::asks::adopt(shared, &state);
+    }
+    let fence = owned.as_ref().map(|owned| Arc::clone(&owned.claim));
+    let runner = Runner {
+        shared: Arc::clone(shared),
+        id: item.clone(),
+        generation,
+        owned,
+        wakes,
+        inflight: HashMap::new(),
+        ending: Vec::new(),
+        blocked: BTreeMap::new(),
+        permit: None,
+        realigned: BTreeSet::new(),
+    };
+    tokio::spawn(store::fence::within(fence, runner.run()));
 }
 
 pub fn leave(shared: &Arc<Shared>, item: &ItemId, generation: u64) {
@@ -60,45 +110,51 @@ pub fn leave(shared: &Arc<Shared>, item: &ItemId, generation: u64) {
     }
 }
 
-fn mark_waiting(shared: &Shared, item: &WorkItem, step: Option<(&str, &str)>) -> Result<()> {
-    let Some((step, branch)) = step else { return Ok(()) };
-    let Some(run) = item.step(step, Some(branch)) else { return Ok(()) };
-    if run.state == StepState::WaitingHuman {
-        return Ok(());
+async fn quiet(tasks: &[AbortHandle], working: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + QUIET;
+    let busy = || tasks.iter().any(|task| !task.is_finished()) || working();
+    while busy() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(QUIET_POLL).await;
     }
-    let finished = WorkflowEvent::StepFinished {
+}
+
+fn waiting(state: &WorkItem, step: Option<(&str, &str)>) -> Option<WorkflowEvent> {
+    let (step, branch) = step?;
+    let run = state.step(step, Some(branch)).filter(|run| run.state != StepState::WaitingHuman)?;
+    Some(WorkflowEvent::StepFinished {
         step: step.to_owned(),
         branch: Some(branch.to_owned()),
         state: StepState::WaitingHuman,
         output: run.output.clone(),
-    };
-    shared.append_open(&item.id, &[finished], || {}).map(|_| ())
+    })
 }
 
-fn impede(shared: &Shared, item: &WorkItem, reason: &str) -> Result<()> {
-    if item.impediment.as_ref().is_some_and(|found| found.reason.as_deref() == Some(reason)) {
-        return Ok(());
-    }
-    let impeded = WorkflowEvent::ImpedimentSet { on: true, reason: Some(reason.to_owned()) };
-    shared.append_open(&item.id, &[impeded], || {}).map(|_| ())
+fn impeded(state: &WorkItem, reason: &str) -> Option<WorkflowEvent> {
+    let known = state.impediment.as_ref().is_some_and(|found| found.reason.as_deref() == Some(reason));
+    (!known).then(|| WorkflowEvent::ImpedimentSet { on: true, reason: Some(reason.to_owned()) })
 }
 
 pub fn block(shared: &Shared, item: &ItemId, key: &IdempotencyKey, reason: &str) -> Result<()> {
-    let state = shared.item(item)?;
     let timeout = crate::shared::timeout_timer(key);
-    if state.timers.contains_key(&timeout) {
-        shared.append_open(item, &[WorkflowEvent::TimerFired { id: timeout }], || {})?;
-    }
-    impede(shared, &state, reason)?;
     let branch = key.branch.clone().unwrap_or_default();
-    mark_waiting(shared, &shared.item(item)?, Some((&key.step, &branch)))
+    shared.append_if(item, |state| {
+        let fired = state.timers.contains_key(&timeout).then(|| WorkflowEvent::TimerFired { id: timeout.clone() });
+        let rest = [impeded(state, reason), waiting(state, Some((&key.step, &branch)))];
+        let events: Vec<WorkflowEvent> = fired.into_iter().chain(rest.into_iter().flatten()).collect();
+        (!events.is_empty()).then_some(events)
+    })?;
+    Ok(())
 }
 
 fn park(shared: &Shared, item: &ItemId, ledger: &Ledger, reason: &str) -> Result<()> {
-    let state = shared.item(item)?;
-    impede(shared, &state, reason)?;
     let last = ledger.last_step();
-    mark_waiting(shared, &shared.item(item)?, last.as_ref().map(|(step, branch)| (step.as_str(), branch.as_str())))
+    let step = last.as_ref().map(|(step, branch)| (step.as_str(), branch.as_str()));
+    shared.append_if(item, |state| {
+        let events: Vec<WorkflowEvent> =
+            [impeded(state, reason), waiting(state, step)].into_iter().flatten().collect();
+        (!events.is_empty()).then_some(events)
+    })?;
+    Ok(())
 }
 
 fn signal_events(signal: &Signal) -> Vec<WorkflowEvent> {
@@ -130,10 +186,49 @@ fn signal_events(signal: &Signal) -> Vec<WorkflowEvent> {
 
 impl Runner {
     async fn run(mut self) {
+        let token = self.shared.token.clone();
+        let lost = self.owned.as_ref().map(|owned| owned.lost.clone()).unwrap_or_default();
+        tokio::select! {
+            biased;
+            () = token.cancelled() => {}
+            () = lost.cancelled() => {}
+            () = self.looped() => {}
+        }
+        self.abort_all();
+        let stopping = token.is_cancelled() || lost.is_cancelled();
+        let others = usize::from(self.owned.is_some());
+        let working = || stopping && self.shared.ownership.working_for(&self.id) > others;
+        quiet(&std::mem::take(&mut self.ending), working).await;
+        if lost.is_cancelled()
+            && let Ok(state) = self.shared.item(&self.id)
+        {
+            crate::asks::refresh(&self.shared, &state);
+        }
+        if let Some(owned) = self.owned.take() {
+            let (shared, id) = (Arc::clone(&self.shared), self.id.clone());
+            let _ = tokio::task::spawn_blocking(move || ownership::disown(&shared, &id, &owned)).await;
+        }
+        if token.is_cancelled() || lost.is_cancelled() {
+            self.shared.unregister(&self.id, self.generation);
+        } else {
+            leave(&self.shared, &self.id, self.generation);
+        }
+    }
+
+    async fn looped(&mut self) {
+        let mut tried = 0;
         loop {
             match self.turn().await {
-                Ok(true) => {}
-                Ok(false) => break,
+                Ok(Turned::Waits) => tried = 0,
+                Ok(Turned::Again) => continue,
+                Ok(Turned::Ended) => break,
+                Err(error) if error.lost() => return,
+                Err(error @ (Error::Store(_) | Error::Contended(_))) if tried < TURN_TRIES => {
+                    tried += 1;
+                    tracing::warn!(%error, item = %self.id, tried, "the store did not answer an activation; it goes again");
+                    tokio::time::sleep(TURN_AGAIN.saturating_mul(tried)).await;
+                    continue;
+                }
                 Err(error) => {
                     tracing::warn!(%error, item = %self.id, "an activation failed");
                     if let Ok(ledger) = Ledger::load(&self.shared.store, &self.id) {
@@ -147,8 +242,6 @@ impl Runner {
                 self.take(wake);
             }
         }
-        self.abort_all();
-        leave(&self.shared, &self.id, self.generation);
     }
 
     fn take(&mut self, wake: Wake) {
@@ -158,10 +251,14 @@ impl Runner {
                 if let Some(known) = self.inflight.get(&seq) {
                     known.tasks.iter().for_each(AbortHandle::abort);
                 }
-                self.blocked.insert(seq);
+                let state = self.shared.item(&self.id).ok();
+                let entry = self.inflight.get(&seq).and_then(|known| {
+                    state.as_ref().and_then(|state| state.effects.get(&known.key.to_string()))
+                });
+                self.blocked.insert(seq, entry.map_or(0, |entry| asked_again(&entry.progress)));
             }
             Wake::Rerun => {
-                for seq in std::mem::take(&mut self.blocked) {
+                for (seq, _) in std::mem::take(&mut self.blocked) {
                     self.drop_inflight(seq);
                 }
             }
@@ -169,8 +266,11 @@ impl Runner {
     }
 
     fn drop_inflight(&mut self, seq: u64) {
+        self.blocked.remove(&seq);
         if let Some(gone) = self.inflight.remove(&seq) {
             gone.tasks.iter().for_each(AbortHandle::abort);
+            self.ending.retain(|task| !task.is_finished());
+            self.ending.extend(gone.tasks);
             self.shared.forget_waits(&self.id, Some(&gone.key));
             self.shared.asks.forget(&gone.key);
         }
@@ -185,11 +285,11 @@ impl Runner {
         self.shared.forget_waits(&self.id, None);
     }
 
-    async fn turn(&mut self) -> Result<bool> {
+    async fn turn(&mut self) -> Result<Turned> {
         let item = self.shared.item(&self.id)?;
         if item.is_ended() {
             self.close(&item)?;
-            return Ok(false);
+            return Ok(Turned::Ended);
         }
         children::sweep(&self.shared, &self.id, &Ledger::load(&self.shared.store, &self.id)?)?;
         let ledger = Ledger::load(&self.shared.store, &self.id)?;
@@ -199,19 +299,20 @@ impl Runner {
             Err(Error::Script(reason)) => {
                 let text = crate::texts::not_loaded(crate::texts::of_item(&self.shared, &self.id), &reason);
                 park(&self.shared, &self.id, &ledger, &text)?;
-                return Ok(true);
+                return Ok(Turned::Waits);
             }
             Err(other) => return Err(other),
         };
         if activated.state != "nondeterministic" {
-            self.record(&ledger, &activated.signals)?;
+            if !self.record(item.version, &ledger, &activated.signals)? {
+                return Ok(Turned::Again);
+            }
             self.cancel(&ledger, &activated.cancel)?;
         }
         match activated.state.as_str() {
             "running" => {
                 let unheard = activated.dropped.into_iter().chain(activated.cancel).collect();
-                self.start(&ledger, activated.pending, &unheard).await?;
-                Ok(true)
+                self.start(item.version, &ledger, activated.pending, &unheard).await
             }
             "completed" | "cancelled" => {
                 let ending = if activated.state == "completed" {
@@ -219,16 +320,18 @@ impl Runner {
                 } else {
                     WorkflowEvent::Cancelled { reason: activated.reason.unwrap_or_default() }
                 };
-                let ended = self.shared.append(&self.id, &[ending])?;
+                let Some(ended) = self.shared.append_since(&self.id, item.version, &[ending])? else {
+                    return Ok(Turned::Again);
+                };
                 self.close(&ended)?;
-                Ok(false)
+                Ok(Turned::Ended)
             }
             "nondeterministic" => self.realign(&ledger, &activated.error).await,
             _ => {
                 let message = activated.error["message"].as_str().unwrap_or_default();
                 let text = crate::texts::failed(crate::texts::of_item(&self.shared, &self.id), message);
                 park(&self.shared, &self.id, &ledger, &text)?;
-                Ok(true)
+                Ok(Turned::Waits)
             }
         }
     }
@@ -258,7 +361,7 @@ impl Runner {
         .map_err(|error| Error::Script(error.to_string()))?
     }
 
-    async fn realign(&mut self, ledger: &Ledger, error: &Value) -> Result<bool> {
+    async fn realign(&mut self, ledger: &Ledger, error: &Value) -> Result<Turned> {
         let diverged = error["seq"].as_u64().and_then(|seq| ledger.requested.get(&seq));
         let found = diverged.and_then(|request| {
             let step = request.key.step.clone();
@@ -267,12 +370,12 @@ impl Runner {
         if let Some((step, cut)) = found.filter(|(step, _)| self.realigned.insert(step.clone())) {
             tracing::info!(item = %self.id, %step, "the workflow code changed; the step runs again with it");
             rewind::rewind_at(&self.shared, &self.id, ledger, &step, cut).await?;
-            return Ok(true);
+            return Ok(Turned::Waits);
         }
         let message = error["message"].as_str().unwrap_or_default();
         let reason = crate::texts::workflow_changed(crate::texts::of_item(&self.shared, &self.id), message);
         park(&self.shared, &self.id, ledger, &reason)?;
-        Ok(true)
+        Ok(Turned::Waits)
     }
 
     fn settle(&mut self, ledger: &Ledger) {
@@ -286,15 +389,16 @@ impl Runner {
             .map(|(seq, _)| *seq)
             .collect();
         done.into_iter().for_each(|seq| self.drop_inflight(seq));
+        let asked = |seq: &u64| ledger.progress.get(seq).map_or(0, asked_again);
+        let again: Vec<u64> =
+            self.blocked.iter().filter(|(seq, before)| asked(seq) > **before).map(|(seq, _)| *seq).collect();
+        again.into_iter().for_each(|seq| self.drop_inflight(seq));
     }
 
-    fn record(&self, ledger: &Ledger, signals: &[Signal]) -> Result<()> {
+    fn record(&self, basis: u64, ledger: &Ledger, signals: &[Signal]) -> Result<bool> {
         let events: Vec<WorkflowEvent> =
             signals.iter().filter(|signal| !ledger.signals.contains_key(&signal.seq)).flat_map(signal_events).collect();
-        if !events.is_empty() {
-            self.shared.append(&self.id, &events)?;
-        }
-        Ok(())
+        Ok(events.is_empty() || self.shared.append_since(&self.id, basis, &events)?.is_some())
     }
 
     fn cancel(&mut self, ledger: &Ledger, cancel: &[u64]) -> Result<()> {
@@ -324,7 +428,13 @@ impl Runner {
         IdempotencyKey::new(self.id.as_str(), &step, Some(&command.branch), command.seq, attempt)
     }
 
-    async fn start(&mut self, ledger: &Ledger, pending: Vec<Command>, unheard: &BTreeSet<u64>) -> Result<()> {
+    async fn start(
+        &mut self,
+        basis: u64,
+        ledger: &Ledger,
+        pending: Vec<Command>,
+        unheard: &BTreeSet<u64>,
+    ) -> Result<Turned> {
         let item = self.shared.item(&self.id)?;
         let fresh: Vec<Command> =
             pending.into_iter().filter(|command| !self.inflight.contains_key(&command.seq)).collect();
@@ -355,20 +465,29 @@ impl Runner {
                 .flatten();
             launches.push(Launch { command, key, resume });
         }
-        if !requests.is_empty() {
-            self.shared.append(&self.id, &requests)?;
+        if !requests.is_empty() && self.shared.append_since(&self.id, basis, &requests)?.is_none() {
+            return Ok(Turned::Again);
         }
         for launched in launches {
             let works = launched.command.works();
             if works && self.permit.is_none() {
-                let permits = Arc::clone(&self.shared.permits);
-                self.permit = permits.acquire_owned().await.ok();
+                self.permit = self.permitted().await;
+                let now = self.shared.item(&self.id)?;
+                if now.is_ended() || self.shared.rewound_since(&self.id, &now, basis)? {
+                    self.permit = None;
+                    return Ok(Turned::Again);
+                }
             }
             let (seq, key) = (launched.command.seq, launched.key.clone());
             let tasks = launch(&self.shared, &self.id, launched, unheard)?;
             self.inflight.insert(seq, Inflight { key, tasks, works });
         }
-        Ok(())
+        Ok(Turned::Waits)
+    }
+
+    async fn permitted(&self) -> Option<Permit> {
+        let local = Arc::clone(&self.shared.permits).acquire_owned().await.ok()?;
+        Some(Permit { _local: local, _place: ownership::place(&self.shared, &self.id).await })
     }
 
     fn close(&mut self, item: &WorkItem) -> Result<()> {

@@ -74,6 +74,7 @@ pub struct Ledger {
     pub requested_place: BTreeMap<u64, u64>,
     pub pauses: Vec<Pause>,
     pub rewinds: u32,
+    pub version: u64,
 }
 
 impl Ledger {
@@ -81,6 +82,7 @@ impl Ledger {
         let mut ledger = Ledger::default();
         for (place, at, event) in store.timed_events(item, 0)? {
             ledger.apply(&event, at, place);
+            ledger.version = place;
         }
         Ok(ledger)
     }
@@ -99,6 +101,7 @@ impl Ledger {
                 };
                 self.signals.insert(*seq, record);
             }
+            WorkflowEvent::EffectRequested(request) if self.settled(&request.key) => {}
             WorkflowEvent::EffectRequested(request) => {
                 self.requested.insert(request.key.seq, request.clone());
                 self.requested_at.insert(request.key.seq, at);
@@ -116,6 +119,10 @@ impl Ledger {
 
     fn current(&self, key: &IdempotencyKey) -> bool {
         self.requested.get(&key.seq).is_some_and(|request| &request.key == key)
+    }
+
+    fn settled(&self, key: &IdempotencyKey) -> bool {
+        self.current(key) && self.resolved.contains_key(&key.seq)
     }
 
     fn pause(&mut self, seq: u64, asks: &Value, at: i64) {

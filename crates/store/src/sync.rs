@@ -22,7 +22,7 @@ const RENEW: &str = "UPDATE seen_events SET at = ?3 WHERE connection = ?1 AND id
 
 impl Store {
     pub fn mark_seen(&self, connection: &str, event: &str) -> Result<bool> {
-        let inserted = self.write(|conn| Ok(conn.execute(MARK, args![connection, event, now()])?))?;
+        let inserted = self.fenced(|conn| Ok(conn.execute(MARK, args![connection, event, now()])?))?;
         Ok(inserted > 0)
     }
 
@@ -41,20 +41,6 @@ impl Store {
                 }
             }
             Ok(seen)
-        })
-    }
-
-    pub fn mark_all_seen(&self, connection: &str, events: &[String]) -> Result<usize> {
-        if events.is_empty() {
-            return Ok(0);
-        }
-        self.write(|conn| {
-            let at = now();
-            let mut inserted = 0;
-            for event in events {
-                inserted += usize::try_from(conn.execute(MARK, args![connection, event, at])?).unwrap_or(0);
-            }
-            Ok(inserted)
         })
     }
 
@@ -105,13 +91,23 @@ impl Store {
     }
 
     pub fn set_cursor(&self, connection: &str, cursor: &str) -> Result<()> {
-        self.write(|conn| {
-            conn.execute(
-                "INSERT INTO event_cursors (connection, cursor, moved) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (connection) DO UPDATE SET cursor = excluded.cursor, moved = excluded.moved",
-                args![connection, cursor, now()],
-            )?;
-            Ok(())
+        self.move_cursor(connection, self.cursor(connection)?.as_deref(), cursor).map(|_| ())
+    }
+
+    pub fn move_cursor(&self, connection: &str, from: Option<&str>, to: &str) -> Result<bool> {
+        self.fenced(|conn| {
+            let moved = match from {
+                Some(from) => conn.execute(
+                    "UPDATE event_cursors SET cursor = ?3, moved = ?4 WHERE connection = ?1 AND cursor = ?2",
+                    args![connection, from, to, now()],
+                )?,
+                None => conn.execute(
+                    "INSERT INTO event_cursors (connection, cursor, moved) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (connection) DO NOTHING",
+                    args![connection, to, now()],
+                )?,
+            };
+            Ok(moved > 0)
         })
     }
 }

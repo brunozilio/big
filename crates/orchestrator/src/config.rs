@@ -90,6 +90,7 @@ pub struct Config {
     pub focused: bool,
     pub platform: crate::platform_events::Table,
     pub objects: objects::Objects,
+    pub servers: Option<sync::Servers>,
 }
 
 impl fmt::Debug for Config {
@@ -109,6 +110,7 @@ impl Config {
     pub fn new(store: Arc<Store>, connectors: Arc<Connectors>, engine: Arc<dyn AgentEngine>, data: PathBuf) -> Config {
         Config {
             objects: objects::Objects::folder(&data),
+            servers: sync::Servers::of(&store),
             store,
             connectors,
             engine,
@@ -138,6 +140,12 @@ impl Config {
     #[must_use]
     pub fn with_objects(mut self, objects: objects::Objects) -> Config {
         self.objects = objects;
+        self
+    }
+
+    #[must_use]
+    pub fn among(mut self, servers: Option<sync::Servers>) -> Config {
+        self.servers = servers;
         self
     }
 

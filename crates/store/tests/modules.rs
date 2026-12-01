@@ -61,11 +61,18 @@ fn a_connector_memory_is_kept_per_connection_and_name(fresh: Fresh) {
 fn a_finding_is_recorded_once_and_only_the_new_ones_come_back(fresh: Fresh) {
     let place = fresh();
     let store = place.open(0);
-    let first = store.record_findings(&[finding("a", FindingKind::Failure, "g1")]).expect("record");
+    let told = |found: &Finding| store::Notice {
+        topic: "finding",
+        subject: found.id.clone(),
+        item: found.item.to_string(),
+        data: String::new(),
+    };
+    let first = store.record_findings(&[finding("a", FindingKind::Failure, "g1")], told).expect("record");
     assert_eq!(first.len(), 1);
-    let again = store
-        .record_findings(&[finding("a", FindingKind::Failure, "g1"), finding("b", FindingKind::Escape, "g1")])
-        .expect("record");
+    let both = [finding("a", FindingKind::Failure, "g1"), finding("b", FindingKind::Escape, "g1")];
+    let again = store.record_findings(&both, told).expect("record");
+    let pending: Vec<String> = store.pending_notices().expect("pending").into_iter().map(|kept| kept.subject).collect();
+    assert_eq!(pending, ["a", "b"], "each new finding is told once, in the same write");
     assert_eq!(again.iter().map(|found| found.id.as_str()).collect::<Vec<_>>(), vec!["b"]);
     assert_eq!(store.findings(Some(FindingKind::Failure)).expect("list").len(), 1);
     assert_eq!(store.findings(Some(FindingKind::Escape)).expect("list").len(), 1);

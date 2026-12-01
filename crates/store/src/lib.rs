@@ -9,6 +9,7 @@ mod audit_row;
 mod auth_devices;
 mod branding;
 mod browser_devices;
+mod changes;
 mod claims;
 mod connections;
 mod connector_calls;
@@ -19,12 +20,15 @@ mod error;
 mod execution_numbers;
 mod exposures;
 mod factory;
+pub mod fence;
 mod grants;
 pub mod groups;
 mod identity;
 mod ledger;
 mod legacy;
+mod links;
 mod log;
+mod notices;
 pub mod ownership;
 mod passwords;
 mod people;
@@ -35,6 +39,7 @@ mod schema;
 mod server_tokens;
 mod service_accounts;
 mod spend;
+mod spend_holds;
 mod sync;
 
 use std::path::Path;
@@ -49,11 +54,16 @@ pub use audit_delivery::AuditDelivery;
 pub use conversation_marks::{ConversationMarked, ConversationMarks};
 pub use auth_devices::{AuthDevice, DeviceAsked, DeviceExchange, DeviceOpened, DeviceRequest, DeviceUser};
 pub use browser_devices::BrowserDevice;
+pub use changes::{Change, Changed};
 pub use claims::Claim;
 pub use connections::ConnectionRecord;
 pub use connector_calls::{ConnectorCall, ConnectorCalls};
 pub use error::Error;
 pub use factory::Generation;
+pub use links::LinkOf;
+pub use log::{Appending, Standing};
+pub use notices::{Notice, Pending};
+pub use spend_holds::{Ceiling, Hold};
 pub use identity::{CodeCheck, Passkey};
 pub use ledger::{SpendOf, SpendRow};
 pub use ownership::OwnedIds;
@@ -70,6 +80,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Store {
     database: Database,
     snapshot_every: u64,
+    node: String,
 }
 
 impl Store {
@@ -83,7 +94,7 @@ impl Store {
 
     pub fn with_database(database: Database, snapshot_every: u64) -> Result<Self> {
         schema::migrate(&database)?;
-        Ok(Self { database, snapshot_every })
+        Ok(Self { database, snapshot_every, node: changes::node() })
     }
 
     pub fn database(&self) -> &Database {

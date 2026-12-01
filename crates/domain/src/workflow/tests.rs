@@ -502,3 +502,68 @@ fn an_item_without_bindings_saves_none_and_loads_back_empty() {
     let back: Option<WorkItem> = serde_json::from_value(saved).ok();
     assert!(back.is_some_and(|back| back.bindings.is_empty()));
 }
+
+#[test]
+fn the_first_resolution_of_an_effect_stands_and_a_late_one_changes_nothing() {
+    let wait = requested("only", 1, Effect::WaitHuman { view: json!([]), assign: None, sla: None });
+    let item = replay(&[created(), started("only"), wait.clone(), resolved("only", 1, json!("first"))]);
+    let again = reduce(reduce(item.clone(), &resolved("only", 1, json!("late"))), &wait);
+    assert_eq!(WorkItem { version: item.version, ..again.clone() }, item, "neither a second result nor a second request");
+    assert_eq!(again.version, item.version + 2);
+}
+
+#[test]
+fn a_request_made_again_while_open_keeps_what_the_effect_already_told() {
+    let agent = || Effect::AgentRun { agent: "dev".into(), input: json!(null) };
+    let told = WorkflowEvent::EffectProgress { key: key("only", 1), data: json!({ "session": "s1" }) };
+    let item = replay(&[created(), started("only"), requested("only", 1, agent()), told, requested("only", 1, agent())]);
+    let entry = item.effects.get(&key("only", 1).to_string());
+    assert_eq!(entry.map(|entry| entry.progress["session"].clone()), Some(json!("s1")));
+}
+
+#[test]
+fn the_first_ending_stands_until_a_rewind_reopens_the_item() {
+    let finished = WorkflowEvent::Finished { output: json!(1), delivered: None };
+    let cancelled = WorkflowEvent::Cancelled { reason: "stop".into() };
+    let item = replay(&[created(), started("a"), cancelled.clone(), finished.clone()]);
+    assert!(item.is_cancelled());
+    let other = replay(&[created(), started("a"), finished.clone(), cancelled]);
+    assert!(other.is_finished());
+    let again = replay(&[
+        created(),
+        started("a"),
+        WorkflowEvent::Cancelled { reason: "stop".into() },
+        WorkflowEvent::Rewound { to: "a".into(), at: None },
+        finished,
+    ]);
+    assert!(again.is_finished());
+}
+
+#[test]
+fn a_child_is_linked_once_and_its_first_output_stands() {
+    let child = ItemId::from("kid");
+    let begun = WorkflowEvent::ChildStarted { child: child.clone(), workflow: "w".into() };
+    let done = |output: serde_json::Value| WorkflowEvent::ChildFinished { child: child.clone(), output };
+    let item = replay(&[created(), begun.clone(), begun, done(json!(1)), done(json!(2))]);
+    assert_eq!(item.children.len(), 1);
+    assert_eq!(item.children[0].output, json!(1));
+}
+
+#[test]
+fn a_rewind_forgets_every_effect_asked_after_its_cut_even_of_a_step_that_stays() {
+    let exec = || Effect::Exec { command: "x".into(), cwd: None };
+    let item = replay(&[
+        created(),
+        started("a"),
+        started("b"),
+        requested("a", 2, exec()),
+        requested("b", 5, exec()),
+        requested("a", 6, exec()),
+        resolved("a", 6, json!(1)),
+        WorkflowEvent::Rewound { to: "b".into(), at: Some(4) },
+    ]);
+    let left: Vec<u64> = item.effects.values().map(|entry| entry.request.key.seq).collect();
+    assert_eq!(left, [2], "what the ledger asks again is open again here too");
+    let asked = reduce(item, &requested("a", 6, exec()));
+    assert!(asked.effects[&key("a", 6).to_string()].outcome.is_none());
+}

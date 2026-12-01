@@ -15,7 +15,7 @@ pub use calendars::Calendars;
 pub use cron::Cron;
 pub(crate) use options::Options;
 
-use crate::api::Orchestrator;
+use crate::api::{Made, Orchestrator};
 use crate::error::Result;
 use crate::shared::Shared;
 
@@ -249,9 +249,9 @@ impl Orchestrator {
                     continue;
                 }
                 let input = input_of(&self.shared, &workflow, &filter, &options, target.as_ref(), &slot);
-                self.create_item(&workflow, input)?;
+                let id = crate::ids::of(KIND, &[&subject]);
+                created += usize::from(self.create_as(&workflow, input, Made::known(id))?);
                 tick.seen.push(subject);
-                created += 1;
             }
         }
         Ok(created)
@@ -290,7 +290,13 @@ async fn ticked(shared: &Arc<Shared>, kept: &mut calendars::Kept, calendars: Cal
         orchestrator.tick_schedules_with(&at, &calendars)?;
         orchestrator.calendar_owners()
     };
-    let owners = tokio::task::spawn_blocking(run).await.map_err(|error| crate::error::Error::Script(error.to_string()))??;
+    let work = async {
+        let fence = store::fence::current();
+        tokio::task::spawn_blocking(move || store::fence::inside(fence, run)).await
+    };
+    let ticked = sync::alone(&shared.store, shared.config.servers.as_ref(), "schedules", work).await;
+    let Some(ticked) = ticked else { return Ok(Calendars::default()) };
+    let owners = ticked.map_err(|error| crate::error::Error::Script(error.to_string()))??;
     if owners.is_empty() {
         return Ok(Calendars::default());
     }

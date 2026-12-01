@@ -3061,6 +3061,7 @@ dependencies = [
  "brand",
  "connectors",
  "content",
+ "database",
  "domain",
  "jiff",
  "objects",
@@ -4982,6 +4983,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "unicode-normalization",
 ]
@@ -5076,6 +5078,7 @@ dependencies = [
  "async-trait",
  "brand",
  "connectors",
+ "database",
  "domain",
  "futures-util",
  "jiff",

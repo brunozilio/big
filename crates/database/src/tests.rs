@@ -169,6 +169,37 @@ fn claimed(db: &Database) {
     assert_eq!(Claim::forget(db, "item/", 0).ok(), Some(1));
 }
 
+fn counted(db: &Database) {
+    let take = |name: &str, holder: &str| {
+        Claim::take_among(db, ("work/", 2), name, holder, 60_000).unwrap_or_else(|error| panic!("{error}"))
+    };
+    let first = take("work/a", "one").unwrap_or_else(|| panic!("free"));
+    assert!(take("work/b", "two").is_some());
+    assert!(take("work/c", "two").is_none(), "two are live");
+    assert!(take("work/a", "one").is_some(), "its own place does not count twice");
+    let renewed = Claim::renew_all(db, "one", 120_000).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(renewed, std::slice::from_ref(&first));
+    assert!(first.release(db).is_ok());
+    assert_eq!(Claim::renew_all(db, "one", 60_000).ok(), Some(Vec::new()), "what was released is not renewed");
+    assert!(take("work/c", "two").is_some());
+    let shorter = Claim::renew_all(db, "two", 10).unwrap_or_default();
+    assert_eq!(shorter.len(), 2);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    assert_eq!(Claim::renew_all(db, "two", 10).map(|held| held.len()).ok(), Some(2), "a renewal never shortens a claim");
+}
+
+#[test]
+fn a_place_is_taken_only_while_fewer_than_the_limit_are_live() {
+    counted(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn a_place_is_taken_only_while_fewer_than_the_limit_are_live_on_postgres() {
+    let Some((_, db)) = on_schema("counted") else { return };
+    counted(&db);
+}
+
 #[test]
 fn a_claim_has_one_holder_and_a_new_epoch_for_each_one() {
     claimed(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));

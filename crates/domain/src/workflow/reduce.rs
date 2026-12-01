@@ -75,12 +75,14 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
             );
         }
         WorkflowEvent::ChildStarted { child, workflow } => {
-            item.children.push(ChildLink {
-                id: child.clone(),
-                workflow: workflow.clone(),
-                finished: false,
-                output: Value::Null,
-            });
+            if !item.children.iter().any(|link| &link.id == child) {
+                item.children.push(ChildLink {
+                    id: child.clone(),
+                    workflow: workflow.clone(),
+                    finished: false,
+                    output: Value::Null,
+                });
+            }
         }
         WorkflowEvent::ChildFinished { child, output } => finish_child(&mut item, child, output),
         WorkflowEvent::TimerSet { id, at } => {
@@ -89,10 +91,13 @@ pub fn reduce(mut item: WorkItem, event: &WorkflowEvent) -> WorkItem {
         WorkflowEvent::TimerFired { id } => {
             item.timers.remove(id);
         }
-        WorkflowEvent::Rewound { to, .. } => rewind(&mut item, to),
-        WorkflowEvent::Cancelled { reason } => item.ending = Some(Ending::Cancelled { reason: reason.clone() }),
+        WorkflowEvent::Rewound { to, at } => rewind(&mut item, to, *at),
+        WorkflowEvent::Cancelled { reason } => {
+            item.ending.get_or_insert_with(|| Ending::Cancelled { reason: reason.clone() });
+        }
         WorkflowEvent::Finished { output, delivered } => {
-            item.ending = Some(Ending::Finished { output: output.clone(), delivered: delivered.clone() });
+            item.ending
+                .get_or_insert_with(|| Ending::Finished { output: output.clone(), delivered: delivered.clone() });
         }
         WorkflowEvent::ExternalObserved(seen) => observe(&mut item, seen),
         WorkflowEvent::Reconciled { .. } => {}
@@ -175,6 +180,11 @@ fn start(item: &mut WorkItem, id: &str, branch: Option<&str>) {
 }
 
 fn request_effect(item: &mut WorkItem, request: &EffectRequest) {
+    let known = item.effects.get(&request.key.to_string());
+    if known.is_some_and(|entry| entry.outcome.is_some()) {
+        return;
+    }
+    let progress = known.map(|entry| entry.progress.clone()).unwrap_or_default();
     if let Effect::WaitHuman { view, assign, .. } = &request.effect {
         let run = run_mut(item, &request.key.step, request.key.branch.as_deref());
         run.state = StepState::WaitingHuman;
@@ -187,12 +197,15 @@ fn request_effect(item: &mut WorkItem, request: &EffectRequest) {
     }
     item.effects.insert(
         request.key.to_string(),
-        EffectEntry { request: request.clone(), outcome: None, progress: Value::Null },
+        EffectEntry { request: request.clone(), outcome: None, progress },
     );
 }
 
 fn resolve(item: &mut WorkItem, key: &IdempotencyKey, outcome: &EffectOutcome) {
     if let Some(entry) = item.effects.get_mut(&key.to_string()) {
+        if entry.outcome.is_some() {
+            return;
+        }
         entry.outcome = Some(outcome.clone());
     }
     resume(item, &key.step, key.branch.as_deref());
@@ -219,13 +232,13 @@ fn observe(item: &mut WorkItem, seen: &Observed) {
 }
 
 fn finish_child(item: &mut WorkItem, child: &super::item::ItemId, output: &Value) {
-    if let Some(link) = item.children.iter_mut().find(|link| &link.id == child) {
+    if let Some(link) = item.children.iter_mut().find(|link| &link.id == child && !link.finished) {
         link.finished = true;
         link.output = output.clone();
     }
 }
 
-fn rewind(item: &mut WorkItem, to: &str) {
+fn rewind(item: &mut WorkItem, to: &str, at: Option<u64>) {
     let Some(first) = item.steps.iter().position(|run| run.id == to) else {
         return;
     };
@@ -237,7 +250,9 @@ fn rewind(item: &mut WorkItem, to: &str) {
         output: Value::Null,
         ..run
     }));
-    item.effects.retain(|_, entry| !dropped.contains(&entry.request.key.step));
+    let again = |entry: &EffectEntry| dropped.contains(&entry.request.key.step);
+    let cut = at.or_else(|| item.effects.values().filter(|entry| again(entry)).map(|entry| entry.request.key.seq).min());
+    item.effects.retain(|_, entry| !again(entry) && cut.is_none_or(|cut| entry.request.key.seq < cut));
     item.inputs.retain(|input| !dropped.contains(&input.step));
     let effects = &item.effects;
     item.deadlines.retain(|_, deadline| effects.contains_key(&deadline.effect));

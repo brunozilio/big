@@ -4,9 +4,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use agent_engine::RunHandle;
 use domain::effect::IdempotencyKey;
 use domain::team::TeammateAsk;
-use domain::workflow::{Assignee, ItemId};
+use domain::workflow::{Assignee, ItemId, WorkItem, WorkflowEvent};
 use domain::{AgentAsk, AskId, AskKind, Decision};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::events::OrchestratorEvent;
+use crate::shared::Shared;
 
 pub type SharedRun = Arc<Mutex<Box<dyn RunHandle>>>;
 
@@ -29,10 +33,19 @@ struct OpenAsk {
     restored: bool,
 }
 
+pub const HEARD: &str = "heard";
+
 struct Early {
+    ask: AskId,
     key: IdempotencyKey,
     kind: AskKind,
     decision: Decision,
+}
+
+impl OpenAsk {
+    fn live(&self) -> bool {
+        self.run.is_some() || self.teammate.is_some()
+    }
 }
 
 #[derive(Default)]
@@ -45,11 +58,6 @@ impl fmt::Debug for Asks {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Asks").field("open", &self.list().len()).finish()
     }
-}
-
-pub struct Answered {
-    pub pending: PendingAsk,
-    pub key: IdempotencyKey,
 }
 
 impl Asks {
@@ -77,10 +85,31 @@ impl Asks {
         true
     }
 
-    pub fn restore(&self, pending: PendingAsk, key: IdempotencyKey) {
+    pub fn restore(&self, pending: PendingAsk, key: IdempotencyKey) -> bool {
         let mut open = self.held();
-        if !open.iter().any(|known| known.pending.ask.id == pending.ask.id) {
+        let fresh = !open.iter().any(|known| known.pending.ask.id == pending.ask.id);
+        if fresh {
             open.push(OpenAsk { pending, key, run: None, teammate: None, restored: true });
+        }
+        fresh
+    }
+
+    pub fn find(&self, ask: &AskId) -> Option<(PendingAsk, IdempotencyKey, bool)> {
+        let open = self.held();
+        let known = open.iter().find(|known| &known.pending.ask.id == ask)?;
+        Some((known.pending.clone(), known.key.clone(), known.live()))
+    }
+
+    fn of_item(&self, item: &ItemId) -> Vec<(AskId, IdempotencyKey, bool)> {
+        let open = self.held();
+        let own = open.iter().filter(|known| &known.pending.item == item);
+        own.map(|known| (known.pending.ask.id.clone(), known.key.clone(), known.live())).collect()
+    }
+
+    fn keep_early(&self, early: Early) {
+        let mut kept = self.early.lock().unwrap_or_else(PoisonError::into_inner);
+        if !kept.iter().any(|known| known.ask == early.ask && known.key == early.key) {
+            kept.push(early);
         }
     }
 
@@ -130,7 +159,7 @@ impl Asks {
         gone.into_iter().map(|known| known.pending).collect()
     }
 
-    pub fn answer(&self, ask: &AskId, decision: &Decision) -> Option<Answered> {
+    pub fn answer(&self, ask: &AskId, decision: &Decision, here: bool) -> Option<PendingAsk> {
         let known = {
             let mut open = self.held();
             let at = open.iter().position(|known| &known.pending.ask.id == ask)?;
@@ -146,17 +175,18 @@ impl Asks {
         if let Some(run) = &run {
             run.lock().unwrap_or_else(PoisonError::into_inner).answer(ask, decision);
         }
-        if restored {
-            let early = Early { key: key.clone(), kind, decision: decision.clone() };
-            self.early.lock().unwrap_or_else(PoisonError::into_inner).push(early);
+        if restored && here {
+            let early = Early { ask: ask.clone(), key: key.clone(), kind, decision: decision.clone() };
+            self.keep_early(early);
         }
-        Some(Answered { pending, key })
+        Some(pending)
     }
 
-    pub fn take_early(&self, key: &IdempotencyKey, kind: &AskKind) -> Option<Decision> {
+    pub fn take_early(&self, key: &IdempotencyKey, kind: &AskKind) -> Option<(AskId, Decision)> {
         let mut early = self.early.lock().unwrap_or_else(PoisonError::into_inner);
         let at = early.iter().position(|found| &found.key == key && same_choices(&found.kind, kind))?;
-        Some(early.remove(at).decision)
+        let taken = early.remove(at);
+        Some((taken.ask, taken.decision))
     }
 }
 
@@ -177,16 +207,90 @@ fn same_choices(old: &AskKind, new: &AskKind) -> bool {
     }
 }
 
-pub fn restore(shared: &crate::shared::Shared) -> crate::error::Result<()> {
+fn logged(item: &WorkItem) -> impl Iterator<Item = (PendingAsk, IdempotencyKey)> {
+    let open = item.effects.values().filter(|entry| entry.outcome.is_none() && !item.is_ended());
+    open.flat_map(|entry| {
+        let listed = entry.progress["asks"].as_object().into_iter().flat_map(serde_json::Map::values);
+        let read = listed.filter_map(|value| serde_json::from_value::<PendingAsk>(value.clone()).ok());
+        read.map(|pending| (pending, entry.request.key.clone()))
+    })
+}
+
+pub fn restore(shared: &Shared) -> crate::error::Result<()> {
     for item in shared.store.active_items()? {
-        for entry in item.effects.values().filter(|entry| entry.outcome.is_none()) {
-            let Some(open) = entry.progress["asks"].as_object() else { continue };
-            for pending in open.values().filter_map(|value| serde_json::from_value::<PendingAsk>(value.clone()).ok()) {
-                shared.asks.restore(pending, entry.request.key.clone());
-            }
+        for (pending, key) in logged(&item) {
+            shared.asks.restore(pending, key);
         }
     }
     Ok(())
+}
+
+enum Told {
+    Open,
+    Gone,
+    Answered(Decision),
+}
+
+fn told(item: &WorkItem, ask: &AskId, key: &IdempotencyKey, live: bool) -> Told {
+    let entry = item.effects.get(&key.to_string()).filter(|entry| entry.outcome.is_none() && !item.is_ended());
+    let Some(entry) = entry else { return Told::Gone };
+    let record = &entry.progress["answered"][ask.0.as_str()];
+    if let Ok(decision) = serde_json::from_value(record["decision"].clone()) {
+        return Told::Answered(decision);
+    }
+    let open = !entry.progress["asks"][ask.0.as_str()].is_null();
+    if open || live { Told::Open } else { Told::Gone }
+}
+
+pub fn refresh(shared: &Shared, item: &WorkItem) {
+    for (ask, key, live) in shared.asks.of_item(&item.id) {
+        match told(item, &ask, &key, live) {
+            Told::Open => continue,
+            Told::Gone => drop(shared.asks.close(&ask)),
+            Told::Answered(decision) => {
+                shared.asks.answer(&ask, &decision, shared.running(&item.id));
+                if live {
+                    heard(shared, &item.id, &key, &ask);
+                }
+            }
+        }
+        shared.emit(OrchestratorEvent::AskClosed { item: item.id.clone(), ask });
+    }
+    for (pending, key) in logged(item) {
+        if shared.asks.restore(pending.clone(), key) {
+            let PendingAsk { item, step, session, ask, .. } = pending;
+            shared.emit(OrchestratorEvent::Asked { item, step, session, ask });
+        }
+    }
+}
+
+pub fn heard(shared: &Shared, item: &ItemId, key: &IdempotencyKey, ask: &AskId) {
+    let data = json!({ "answered": { ask.0.clone(): { HEARD: true } } });
+    let progress = WorkflowEvent::EffectProgress { key: key.clone(), data };
+    let kept = shared.append_if(item, |state| {
+        let entry = state.effects.get(&key.to_string())?;
+        let record = &entry.progress["answered"][ask.0.as_str()];
+        (record.is_object() && record[HEARD].is_null()).then(|| vec![progress.clone()])
+    });
+    if let Err(error) = kept {
+        tracing::warn!(%error, %item, "that an answer reached its run could not be kept");
+    }
+}
+
+pub fn adopt(shared: &Shared, item: &WorkItem) {
+    for (pending, key) in logged(item) {
+        shared.asks.restore(pending, key);
+    }
+    for entry in item.effects.values().filter(|entry| entry.outcome.is_none()) {
+        let Some(answered) = entry.progress["answered"].as_object() else { continue };
+        for (ask, record) in answered.iter().filter(|(_, record)| record[HEARD].is_null()) {
+            let kind = serde_json::from_value(record["kind"].clone());
+            let decision = serde_json::from_value(record["decision"].clone());
+            let (Ok(kind), Ok(decision)) = (kind, decision) else { continue };
+            let (ask, key) = (AskId(ask.clone()), entry.request.key.clone());
+            shared.asks.keep_early(Early { ask, key, kind, decision });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -224,15 +328,15 @@ mod tests {
         let asks = Asks::default();
         let id = restored(&asks, asked("devolver o valor", &["Simples", "Cadeia"]));
         let decision = Decision::Answer(vec![vec![0]]);
-        assert!(asks.answer(&id, &decision).is_some());
-        assert_eq!(asks.take_early(&key(), &asked("devolver valor", &["Simples", "Cadeia"])), Some(decision));
+        assert!(asks.answer(&id, &decision, true).is_some());
+        assert_eq!(asks.take_early(&key(), &asked("devolver valor", &["Simples", "Cadeia"])), Some((id, decision)));
     }
 
     #[test]
     fn an_early_answer_is_not_given_to_a_question_with_other_choices() {
         let asks = Asks::default();
         let id = restored(&asks, asked("x", &["Simples", "Cadeia"]));
-        assert!(asks.answer(&id, &Decision::Answer(vec![vec![0]])).is_some());
+        assert!(asks.answer(&id, &Decision::Answer(vec![vec![0]]), true).is_some());
         assert_eq!(asks.take_early(&key(), &asked("x", &["Cadeia", "Simples"])), None);
     }
 
@@ -260,8 +364,8 @@ mod tests {
         };
         let run: SharedRun = Arc::new(Mutex::new(Box::new(EndsWhenAnswered(Arc::clone(&asks)))));
         asks.open(pending, key(), run);
-        let answered = asks.answer(&id, &Decision::Approve(domain::PermissionMode::Auto));
-        assert_eq!(answered.map(|answered| answered.pending.ask.id), Some(id));
+        let answered = asks.answer(&id, &Decision::Approve(domain::PermissionMode::Auto), true);
+        assert_eq!(answered.map(|answered| answered.ask.id), Some(id));
         assert!(asks.list().is_empty());
     }
 

@@ -35,27 +35,26 @@ impl Synchronizer {
         let ids: Vec<String> = events.iter().map(|event| event.id.clone()).collect();
         let owned = id.to_owned();
         let mut seen = crate::stored::stored(&self.store, move |store| store.seen_among(&owned, &ids)).await?;
-        let mut routed = Vec::new();
         for event in &events {
             if !seen.insert(event.id.clone()) {
                 report.duplicates += 1;
                 continue;
             }
-            if let Err(error) = self.route(event, desired, &mut report).await {
-                self.mark_seen(id, routed).await?;
-                return Err(error);
-            }
-            routed.push(event.id.clone());
+            self.route(event, desired, &mut report).await?;
+            self.mark_seen(id, &event.id).await?;
         }
-        self.mark_seen(id, routed).await?;
-        let (owned, cursor) = (id.to_owned(), batch.cursor.clone());
-        crate::stored::stored(&self.store, move |store| store.set_cursor(&owned, &cursor)).await?;
+        let (owned, next) = (id.to_owned(), batch.cursor.clone());
+        let moved =
+            crate::stored::stored(&self.store, move |store| store.move_cursor(&owned, cursor.as_deref(), &next)).await?;
+        if !moved {
+            tracing::info!(connection = id, "another server already moved the cursor of the connection");
+        }
         Ok(Some(report))
     }
 
-    async fn mark_seen(&self, connection: &str, routed: Vec<String>) -> Result<usize, Error> {
-        let owned = connection.to_owned();
-        crate::stored::stored(&self.store, move |store| store.mark_all_seen(&owned, &routed)).await
+    async fn mark_seen(&self, connection: &str, event: &str) -> Result<bool, Error> {
+        let (connection, event) = (connection.to_owned(), event.to_owned());
+        crate::stored::stored(&self.store, move |store| store.mark_seen(&connection, &event)).await
     }
 
     pub(crate) async fn route(
