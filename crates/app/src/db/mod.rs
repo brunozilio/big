@@ -151,7 +151,7 @@ impl Db {
 
 fn migrate(conn: &mut dyn Conn, steps: Steps<'_>) -> database::Result<()> {
     if conn.dialect() == Dialect::Postgres {
-        conn.batch(&format!("SET LOCAL statement_timeout = 0; SELECT pg_advisory_xact_lock({MIGRATING})"))?;
+        conn.batch(&format!("SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0; SELECT pg_advisory_xact_lock({MIGRATING})"))?;
     }
     database::steps::run(conn, VERSIONS, steps).map(drop)
 }

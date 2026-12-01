@@ -87,7 +87,7 @@ impl Database {
     pub fn migrate_steps(&self, table: &str, steps: Steps<'_>) -> Result<usize> {
         self.write(|conn| {
             if conn.dialect() == Dialect::Postgres {
-                conn.batch(&format!("SET LOCAL statement_timeout = 0; SELECT pg_advisory_xact_lock({MIGRATING}, hashtext(current_schema()))"))?;
+                conn.batch(&format!("SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0; SELECT pg_advisory_xact_lock({MIGRATING}, hashtext(current_schema()))"))?;
             }
             let done = run(conn, table, steps)?;
             let known = steps.all.len();
