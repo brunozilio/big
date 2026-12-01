@@ -83,6 +83,12 @@ fn with_answered(shared: &Shared, session: &str, mut events: Vec<Value>) -> ApiR
     Ok(events)
 }
 
+pub fn title(shared: &Shared, session: &str) -> ApiResult<String> {
+    let row = row(shared, session)?;
+    let shown = kept_shown(shared, session, &row.folder)?;
+    Ok(title_of(&row, &shown))
+}
+
 pub fn watched(shared: &Shared, session: &str, event: &app::EngineEvent) {
     let load = || row(shared, session).and_then(|row| shown(shared, session, &row.folder)).unwrap_or_default();
     if shared.watched.see(session, event, load) {

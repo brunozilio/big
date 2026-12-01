@@ -26,6 +26,7 @@ mod plan;
 mod prompt_keys;
 mod prompt_state;
 mod rendered;
+mod resuming;
 mod search;
 mod selection;
 mod session_choices;
@@ -70,6 +71,7 @@ pub struct Start {
     pub mode: Option<PermissionMode>,
     pub agent: Option<domain::MainAgentSpec>,
     pub agents: Vec<(String, String)>,
+    pub resume: Option<String>,
 }
 
 pub fn run(client: Link, start: Start, stop: &Stop) -> std::io::Result<()> {

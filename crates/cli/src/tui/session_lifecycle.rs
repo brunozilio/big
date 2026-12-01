@@ -25,6 +25,11 @@ impl App {
         if !self.session.is_some() {
             self.start_wanted();
         }
+        if self.session.is_some()
+            && let Some(id) = self.session.resume.take()
+        {
+            super::resuming::begin(self, &id);
+        }
     }
 
     fn start_wanted(&mut self) {

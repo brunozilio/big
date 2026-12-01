@@ -130,3 +130,23 @@ async fn accounts_are_not_managed_through_the_terminal_and_an_unknown_model_is_r
     let (status, _) = sent(&world, Method::POST, "/api/terminal", &token, Some(json!({ "folder": "nope" }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_of_the_terminal_is_listed_on_the_screen_and_to_go_on_with() {
+    let world = World::new().await;
+    let token = token(&world).await;
+    let id = opened(&world, &token).await["id"].as_str().expect("id").to_owned();
+    assert_eq!(world.get("/api/terminal/conversations").await, json!([]));
+    let request = PromptRequest::plain("/x".into(), "corrija o login", Model::new("m1", "Modelo Um"));
+    asked(&world, &token, &id, ClientCommand::SubmitPrompt { run: RunId::new(), request }).await;
+    events(&world, &token, &id, ended).await;
+    let (status, _) = asked(&world, &token, &id, ClientCommand::ListSessions).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let listed = |event: &ServerEvent| matches!(event, ServerEvent::Reply { reply: app::Reply::Sessions(_), .. });
+    let told = events(&world, &token, &id, listed).await;
+    let Some(ServerEvent::Reply { reply: app::Reply::Sessions(rows), .. }) = told.last() else { panic!("{told:?}") };
+    assert_eq!(rows.iter().map(|row| row.session.0.as_str()).collect::<Vec<_>>(), [support::SESSION]);
+    let shown = world.get("/api/terminal/conversations").await;
+    assert_eq!(shown[0]["id"], support::SESSION, "{shown}");
+    assert!(shown[0]["title"].as_str().is_some_and(|title| !title.is_empty()), "{shown}");
+}

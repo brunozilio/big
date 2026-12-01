@@ -30,7 +30,7 @@ pub(super) fn client(engine: &FakeEngine) -> Link {
 
 pub(super) fn start(engine: &FakeEngine, model: Option<&str>, mode: Option<PermissionMode>) -> (App, TempDir) {
     let data = tempfile::tempdir().expect("data");
-    let start = Start { cwd: data.path().into(), model: model.map(str::to_owned), mode, agent: None, agents: vec![("mine".into(), "Mine alone".into())] };
+    let start = Start { cwd: data.path().into(), model: model.map(str::to_owned), mode, agent: None, agents: vec![("mine".into(), "Mine alone".into())], resume: None };
     let mut app = App::new(client(engine), start);
     until(&mut app, |app| !app.catalog.loading && app.catalog.skills.is_some());
     (app, data)

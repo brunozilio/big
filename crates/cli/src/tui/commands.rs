@@ -12,6 +12,7 @@ pub const KEYS: &str = "Keys: Enter sends (and steers while the agent works) · 
 pub enum Command {
     Help(Option<String>),
     Clear,
+    Resume(Option<String>),
     Model(Option<String>),
     Effort(Option<app::Effort>),
     Mode(Option<app::PermissionMode>),
@@ -22,20 +23,22 @@ pub enum Command {
 }
 
 impl Command {
-    pub const HELP: [(&'static str, &'static str); 9] = [
+    pub const HELP: [(&'static str, &'static str); 10] = [
         ("help", "Show the commands and keys"),
         ("model", "Pick the model, or /model <id>; it applies from the next message and keeps the conversation"),
         ("effort", "Pick how much the model reasons, or /effort <level>"),
         ("mode", "Pick the permission mode: auto, ask or plan"),
         ("agent", "Pick the agent to talk to, or /agent <name>; /agent default goes back to the main one"),
+        ("resume", "Pick an earlier conversation to go on with, or /resume <id>"),
         ("clear", "Clear the conversation and start fresh"),
         ("compact", "Summarize the conversation to free context, /compact <what to keep>"),
         ("context", "Show what fills the context window and what is left"),
         ("exit", "Quit"),
     ];
 
-    pub const ALIASES: [(&'static str, &'static str); 8] = [
+    pub const ALIASES: [(&'static str, &'static str); 9] = [
         ("new", "clear"),
+        ("sessions", "resume"),
         ("reset", "clear"),
         ("models", "model"),
         ("agents", "agent"),
@@ -54,6 +57,7 @@ impl Command {
         match name.to_ascii_lowercase().as_str() {
             "help" | "?" => Some(Self::Help(argument.map(|name| name.trim_start_matches('/').to_owned()))),
             "clear" | "new" | "reset" => bare(Self::Clear),
+            "resume" | "sessions" => Some(Self::Resume(argument)),
             "model" | "models" => Some(Self::Model(argument)),
             "plan" => bare(Self::Mode(Some(app::PermissionMode::Plan))),
             "mode" => chosen(argument.as_deref(), mode_named).map(Self::Mode),
@@ -83,6 +87,8 @@ pub fn run(app: &mut App, command: Command) {
     match command {
         Command::Help(name) => super::slash::help(app, name),
         Command::Clear => app.new_session(),
+        Command::Resume(None) => super::resuming::open(app),
+        Command::Resume(Some(id)) => super::resuming::begin(app, &id),
         Command::Model(None) => app.model_picker(),
         Command::Model(Some(wanted)) => app.set_model_named(&wanted),
         Command::Mode(None) => app.mode_picker(),

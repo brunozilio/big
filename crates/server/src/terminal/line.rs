@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use app::{Backend as _, ClientCommand, EngineEvent, Envelope, LocalBackend, ServerEvent};
+use app::{Backend as _, ClientCommand, EngineEvent, Envelope, LocalBackend, Reply, RequestId, ServerEvent};
 use crossbeam_channel::{Receiver, Sender};
 use domain::RunId;
 use tokio::sync::watch;
@@ -134,6 +134,11 @@ impl Line {
                 self.keep(&event, seen);
             }
         }
+    }
+
+    pub fn answer(&self, id: RequestId, reply: Reply) {
+        self.record(&ServerEvent::Reply { id, reply });
+        self.told.send_modify(|told| *told += 1);
     }
 
     fn keep(&self, event: &ServerEvent, seen: &Seen) {

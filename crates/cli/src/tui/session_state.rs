@@ -5,6 +5,7 @@ pub struct SessionState {
     live: Option<Session>,
     pub window: Option<u64>,
     pub(super) wanted: Option<String>,
+    pub(super) resume: Option<String>,
     agent: Option<MainAgentSpec>,
     mode: PermissionMode,
     effort: Effort,
@@ -12,7 +13,7 @@ pub struct SessionState {
 
 impl SessionState {
     pub fn new(wanted: Option<String>, mode: Option<PermissionMode>, agent: Option<MainAgentSpec>) -> Self {
-        Self { live: None, window: None, wanted, agent, mode: mode.unwrap_or_default(), effort: Effort::Medium }
+        Self { live: None, window: None, wanted, resume: None, agent, mode: mode.unwrap_or_default(), effort: Effort::Medium }
     }
 
     pub fn live(&self) -> Option<&Session> {

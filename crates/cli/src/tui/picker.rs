@@ -4,6 +4,7 @@ pub enum PickerKind {
     Mode,
     Effort,
     Agent,
+    Conversation,
 }
 
 #[derive(Debug)]

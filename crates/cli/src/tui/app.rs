@@ -61,6 +61,7 @@ impl App {
             tx,
             rx,
         };
+        app.session.resume = start.resume;
         app.load_models();
         let cwd = app.cwd.clone();
         app.spawn(move |client| Msg::Skills(client.skills(&cwd).map_err(|error| error.to_string())));

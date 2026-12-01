@@ -1,10 +1,14 @@
 use app::{EngineEvent, Model};
 
+use super::resuming::{Conversation, Resumed};
+
 pub enum Msg {
     Models(Result<Vec<Model>, String>),
     Skills(Result<Vec<(String, String)>, String>),
     Event(domain::RunId, Box<EngineEvent>),
     Clipboard(Result<Option<domain::Image>, String>),
+    Conversations(Result<Vec<Conversation>, String>),
+    Resumed(Box<Resumed>),
     Background(Option<Vec<String>>),
     Warmed(String),
     Error(String),
@@ -22,6 +26,8 @@ impl super::app::App {
             }
             Msg::Event(run, event) => self.event(run, &event),
             Msg::Clipboard(found) => super::attach::clipboard_read(self, found),
+            Msg::Conversations(found) => super::resuming::listed(self, found),
+            Msg::Resumed(resumed) => super::resuming::arrived(self, *resumed),
             Msg::Background(running) => super::background::arrived(self, running),
             Msg::Warmed(model) => super::warming::ended(self, &model),
             Msg::Error(text) => self.transcript.error(text),

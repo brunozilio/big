@@ -99,6 +99,7 @@ fn take(app: &mut App, kind: PickerKind, at: usize) {
                 app.switch_mode(*mode);
             }
         }
+        PickerKind::Conversation => super::resuming::choose(app, at),
         PickerKind::Agent => {
             if let Some((name, _)) = super::agents::listed(app).get(at).cloned() {
                 super::agents::choose(app, &name);

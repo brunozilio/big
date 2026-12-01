@@ -20,6 +20,14 @@ fn no_session() -> ApiError {
     ApiError::missing(said("There is no such conversation.", "No existe esa conversación.", "Não há essa conversa."))
 }
 
+fn answering() -> ApiError {
+    ApiError::busy(said(
+        "This conversation is still answering on the screen.",
+        "Esta conversación todavía está respondiendo en la pantalla.",
+        "Esta conversa ainda está respondendo na tela.",
+    ))
+}
+
 fn no_model() -> ApiError {
     ApiError::bad(said(
         "No connected provider serves this model.",
@@ -61,6 +69,9 @@ fn prompt(shared: &Shared, person: &Principal, line: &Line, sent: PromptRequest)
     made.session.read_dirs.clone_from(&line.read);
     if let Some(session) = sent.session.resume {
         made.session.cwd = visible(shared, person, &session)?;
+        if shared.chats.running(&session.0) {
+            return Err(answering());
+        }
         made.session.resume = Some(session);
     }
     if let Some(agent) = sent.session.agent {

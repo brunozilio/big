@@ -9,6 +9,7 @@ use crate::{ConnectionRecord, Result, Store};
 pub const CONNECTION: &str = "connection";
 pub const APPLICATION: &str = "application";
 pub const SESSION: &str = "session";
+pub const TERMINAL: &str = "terminal";
 pub const ATTACHMENT: &str = "attachment";
 
 impl Store {
@@ -32,6 +33,12 @@ impl Store {
             let kept = conn.one("SELECT owner FROM ownership WHERE kind = ?1 AND id = ?2", args![kind, id])?;
             Ok(kept.ok_or_else(|| database::Error::decode("the claim just written is missing"))?)
         })
+    }
+
+    pub fn recorded_ids(&self, kind: &str, owner: &str) -> Result<HashSet<String>> {
+        let ids: Vec<String> =
+            self.read(|conn| Ok(conn.all("SELECT id FROM ownership WHERE kind = ?1 AND owner = ?2", args![kind, owner])?))?;
+        Ok(ids.into_iter().collect())
     }
 
     pub fn recorded_owner(&self, kind: &str, id: &str) -> Result<Option<String>> {

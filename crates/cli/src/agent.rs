@@ -29,6 +29,8 @@ pub struct Args {
     mode: Option<PermissionMode>,
     #[arg(short = 'C', long, help = "The folder the agent works in (default: this one)")]
     cwd: Option<PathBuf>,
+    #[arg(long, value_name = "ID", help = "Go on with an earlier conversation (see /resume)")]
+    resume: Option<String>,
     #[arg(long, help = "The application to work on, by name or id, when the agent runs on a server")]
     application: Option<String>,
 }
@@ -101,7 +103,7 @@ fn chat(args: Args, link: app::Link, place: Place, runtime: &tokio::runtime::Run
         std::process::exit(i32::from(code));
     });
     let start =
-        tui::Start { cwd: place.folder.into(), model: args.model, mode: args.mode, agent, agents: place.agents };
+        tui::Start { cwd: place.folder.into(), model: args.model, mode: args.mode, agent, agents: place.agents, resume: args.resume };
     tui::run(link, start, &stop).map_err(|error| error.to_string())?;
     Ok(stop.asked().map_or(ExitCode::SUCCESS, ExitCode::from))
 }

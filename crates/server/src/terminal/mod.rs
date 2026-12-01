@@ -1,3 +1,4 @@
+mod conversations;
 mod line;
 mod place;
 mod request;
@@ -5,7 +6,7 @@ mod request;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use app::{ClientCommand, Envelope};
+use app::{ClientCommand, Envelope, Reply};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -16,7 +17,6 @@ use domain::principal::Principal;
 use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use store::ownership::SESSION;
 
 use crate::error::{ApiError, ApiResult, done, json as reply, said};
 use crate::scope;
@@ -46,6 +46,7 @@ pub struct Following {
 pub fn routes() -> Router<Ctx> {
     Router::new()
         .route("/api/terminal", post(open))
+        .route("/api/terminal/conversations", get(conversations::list))
         .route("/api/terminal/{id}", delete(close))
         .route("/api/terminal/{id}/events", get(events))
         .route("/api/terminal/{id}/commands", post(command))
@@ -95,13 +96,7 @@ fn seen(ctx: &Ctx) -> Seen {
     Box::new(move |line, session, event| {
         let Some(shared) = weak.upgrade() else { return };
         if matches!(event, app::EngineEvent::SessionStarted(_)) {
-            let store = &shared.backend.store;
-            let known = store.recorded_owner(SESSION, session).ok().flatten();
-            if known.is_none()
-                && let Err(error) = store.set_owner(SESSION, session, &line.owner)
-            {
-                tracing::warn!(%error, "the owner of a conversation could not be kept");
-            }
+            conversations::begun(&shared, &line.owner, session);
         }
         crate::sessions::watched(&shared, session, event);
     })
@@ -164,6 +159,11 @@ async fn command(
 ) -> ApiResult<Response> {
     let line = line_of(&ctx, &person, &headers, &id)?;
     crate::sessions::blocking(move || {
+        if matches!(sent.payload, ClientCommand::ListSessions) {
+            let found = conversations::of(&ctx, &person, Some(&line.folder))?;
+            line.answer(sent.id, Reply::Sessions(found));
+            return Ok(());
+        }
         let payload = request::admitted(&ctx, &person, &line, sent.payload)?;
         if line.send(Envelope { id: sent.id, payload }) { Ok(()) } else { Err(gone()) }
     })
