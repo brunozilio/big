@@ -59,6 +59,45 @@ impl Claim {
         Ok(Some(Claim { name: name.to_owned(), holder: holder.to_owned(), epoch }))
     }
 
+    pub fn take_among(
+        db: &Database,
+        (prefix, most): (&str, usize),
+        name: &str,
+        holder: &str,
+        milliseconds: i64,
+    ) -> Result<Option<Claim>> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            let others = conn.one::<i64>(
+                "SELECT COUNT(*) FROM claims WHERE SUBSTR(name, 1, LENGTH(?1)) = ?1 AND until >= ?2 AND name <> ?3",
+                args![prefix, now, name],
+            )?;
+            if usize::try_from(others.unwrap_or(0)).unwrap_or(usize::MAX) >= most {
+                return Ok(None);
+            }
+            Claim::take_in(conn, name, holder, milliseconds)
+        })
+    }
+
+    pub fn renew_all(db: &Database, holder: &str, milliseconds: i64) -> Result<Vec<Claim>> {
+        db.write(|conn| {
+            prepare(conn)?;
+            let now = now_ms(conn)?;
+            conn.execute(
+                "UPDATE claims SET until = ?2 WHERE holder = ?1 AND until >= ?3 AND until < ?2",
+                args![holder, now + milliseconds, now],
+            )?;
+            let rows = conn.query(
+                "SELECT name, epoch FROM claims WHERE holder = ?1 AND until >= ?2 ORDER BY name",
+                args![holder, now],
+            )?;
+            rows.iter()
+                .map(|row| Ok(Claim { name: row.get(0)?, holder: holder.to_owned(), epoch: row.get(1)? }))
+                .collect()
+        })
+    }
+
     pub fn renew(&self, db: &Database, milliseconds: i64) -> Result<bool> {
         db.write(|conn| {
             prepare(conn)?;

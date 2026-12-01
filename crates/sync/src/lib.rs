@@ -11,6 +11,7 @@ pub mod view;
 mod poll;
 mod reconcile;
 mod runner;
+mod servers;
 mod stored;
 
 pub use book::Book;
@@ -21,5 +22,6 @@ pub use health::{ConnectionState, Health};
 pub use policy::{Call, DeclaredField, FieldPolicy, Local, ReconcilePolicy};
 pub use push::{Pushed, push};
 pub use runner::{PollReport, ReconcileReport, Synchronizer, TickReport};
+pub use servers::{Servers, alone};
 pub use sink::{Announced, EventSink};
 pub use view::{ItemView, Policies, StoreView};

@@ -488,6 +488,36 @@ const MIGRATIONS: &[&str] = &[
         expires INTEGER NOT NULL
     );
 ",
+    "
+    CREATE TABLE pending_notices (
+        topic TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        item TEXT NOT NULL,
+        data TEXT NOT NULL,
+        tries INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        PRIMARY KEY (topic, subject)
+    );
+    CREATE TABLE item_links (
+        workflow TEXT NOT NULL,
+        member TEXT NOT NULL,
+        item TEXT NOT NULL,
+        PRIMARY KEY (workflow, member)
+    );
+    CREATE TABLE spend_holds (
+        id TEXT PRIMARY KEY,
+        agent TEXT NOT NULL,
+        application TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        agent_micros INTEGER NOT NULL,
+        application_micros INTEGER NOT NULL,
+        owner_micros INTEGER NOT NULL,
+        claim TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        epoch INTEGER NOT NULL
+    );
+",
 ];
 
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail

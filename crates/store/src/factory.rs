@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::log::now;
+use crate::notices::Notice;
 use crate::schema::next_seq;
 use crate::{Result, Store};
 
@@ -16,13 +17,17 @@ pub struct Generation {
 }
 
 impl Store {
-    pub fn record_findings(&self, findings: &[Finding]) -> Result<Vec<Finding>> {
+    pub fn record_findings(
+        &self,
+        findings: &[Finding],
+        notice: impl Fn(&Finding) -> Notice + Send + Sync,
+    ) -> Result<Vec<Finding>> {
         let insert = format!(
             "INSERT INTO factory_findings (id, item, workflow, generation, kind, step, data, at, seq)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {}) ON CONFLICT (id) DO NOTHING",
             next_seq("factory_findings")
         );
-        self.write(|conn| {
+        self.fenced(|conn| {
             let mut fresh = Vec::new();
             for finding in findings {
                 let inserted = conn.execute(
@@ -39,6 +44,7 @@ impl Store {
                     ],
                 )?;
                 if inserted > 0 {
+                    crate::notices::kept(conn, &[notice(finding)])?;
                     fresh.push(finding.clone());
                 }
             }
