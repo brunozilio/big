@@ -2,10 +2,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use app::SessionId;
-use axum::Json;
+use axum::{Extension, Json};
 use axum::extract::{Path, State};
 use axum::response::Response;
 use domain::AgentAsk;
+use domain::principal::Principal;
 use serde_json::{Value, json};
 
 use crate::chats::{Message, Notify};
@@ -189,20 +190,20 @@ fn chosen_model(shared: &Shared, wanted: Option<&str>) -> ApiResult<app::Model> 
     domain::model::choose_model(&models, wanted).ok_or_else(|| ApiError::bad(crate::models::none()))
 }
 
-fn prompt(shared: &Shared, body: &Value) -> ApiResult<String> {
+fn prompt(shared: &Shared, person: &Principal, body: &Value) -> ApiResult<String> {
     let text = body["text"].as_str().map(str::trim).unwrap_or_default().to_owned();
     if text.is_empty() {
         return Err(ApiError::bad(said("Write the message.", "Escribe el mensaje.", "Escreva a mensagem.")));
     }
-    let files = crate::attachments::paths(&shared.backend.attachments(), &body["attachments"]);
+    let files = crate::attachments::referred(shared, person, &body["attachments"])?;
     if files.is_empty() {
         return Ok(text);
     }
-    let listed: Vec<String> = files.iter().map(|file| format!("- {}", file.display())).collect();
+    let listed: Vec<String> = files.iter().map(|file| format!("- {file}")).collect();
     Ok(format!("{text}\n\nAttachments:\n{}", listed.join("\n")))
 }
 
-fn send_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<()> {
+fn send_now(ctx: &Ctx, person: &Principal, session: &str, body: &Value) -> ApiResult<()> {
     let shared = ctx.as_ref();
     if !kernel_asks(shared, session).is_empty() {
         return Err(ApiError::busy(said(
@@ -211,7 +212,7 @@ fn send_now(ctx: &Ctx, session: &str, body: &Value) -> ApiResult<()> {
             "O agente espera uma resposta; responda o pedido aberto.",
         )));
     }
-    let text = prompt(shared, body)?;
+    let text = prompt(shared, person, body)?;
     if shared.chats.steer(session, &text)? || shared.backend.orchestrator.steer(session, &text) {
         return Ok(());
     }
@@ -274,10 +275,15 @@ pub async fn side(State(ctx): State<Ctx>, Path(id): Path<String>, Json(body): Js
     Ok(reply(answered))
 }
 
-pub async fn send(State(ctx): State<Ctx>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+pub async fn send(
+    State(ctx): State<Ctx>,
+    Extension(person): Extension<Principal>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
     let id = valid(&id)?.to_owned();
     let shared = Arc::clone(&ctx);
-    blocking(move || send_now(&shared, &id, &body)).await?;
+    blocking(move || send_now(&shared, &person, &id, &body)).await?;
     Ok(done())
 }
 

@@ -659,6 +659,57 @@ async fn signing_out_with_a_token_ends_only_that_device() {
     assert_eq!(by_token(&world, &tokens[1], Method::GET, "/api/items").await, StatusCode::UNAUTHORIZED);
 }
 
+fn artifact(world: &World, id: &str, session: &str) {
+    let meta = json!({
+        "id": id, "title": "Vendas", "name": "a.csv", "kind": "text", "session": session, "source": "/w/a.csv",
+        "publishedAt": 1, "size": 3, "revision": "r1", "owner": "ana",
+    });
+    let objects = objects::Objects::folder(world.dir.path().join("data"));
+    for (name, bytes) in [("meta.json", meta.to_string()), ("r1/a.csv", "a,b".to_owned())] {
+        let key = objects::Key::new(format!("artifacts/{id}/{name}")).expect("key");
+        objects.now().put(&key, bytes.into_bytes(), objects::Put::of("text/csv")).expect("put");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_who_sees_the_session_opens_what_it_published() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    world.store.set_owner(store::ownership::SESSION, "s-bia", "bia").expect("owner");
+    artifact(&world, "ab12", "s-unknown");
+    artifact(&world, "cd34", "s-bia");
+    for (id, owner, other) in [("ab12", &ana, &bia), ("cd34", &bia, &ana)] {
+        for path in [format!("/api/artifacts/{id}"), format!("/api/artifacts/{id}/content")] {
+            let (status, _) = send(&world, Some(other), Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            let (status, body) = send(&world, Some(owner), Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+            assert!(body["owner"].is_null() && body["revision"].is_null(), "kept inside: {body}");
+        }
+    }
+    let (status, _) = send(&world, None, Method::GET, "/api/artifacts/ab12/content", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_else_s_attachment_does_not_go_into_an_item() {
+    let world = shared_world().await;
+    let (ana, bia) = (signed(&world, "ana"), signed(&world, "bia"));
+    let objects = objects::Objects::folder(world.dir.path().join("data"));
+    let key = objects::Key::new("attachments/ab12/nota.txt").expect("key");
+    objects.now().put(&key, b"oi".to_vec(), objects::Put::of("text/plain")).expect("put");
+    world.store.attachment_uploaded("ab12", "ana").expect("uploaded");
+    for (cookie, carried) in [(&bia, json!([])), (&ana, json!(["object://attachments/ab12/nota.txt"]))] {
+        let made = json!({ "text": "Corrigir", "issue": null, "model": "auto", "attachments": ["ab12"] });
+        let (status, item) = send(&world, Some(cookie), Method::POST, "/api/items", Some(made)).await;
+        assert_eq!(status, StatusCode::OK, "{item}");
+        let id = domain::workflow::ItemId::from(item["id"].as_str().expect("id"));
+        let kept = world.handle.item(&id).expect("item").expect("kept");
+        assert_eq!(kept.input["attachments"], carried);
+    }
+    assert!(world.store.unused_attachments().expect("unused").is_empty());
+}
+
 async fn device_of(world: &World, person: &str) -> String {
     let cookie = signed(world, person);
     let (secret, code) = asked_by_a_terminal(world).await;

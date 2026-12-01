@@ -543,6 +543,7 @@ pub struct Extra {
     pub providers: Vec<Arc<dyn Provider>>,
     pub connections: Vec<ConnectionRecord>,
     pub files: Vec<(&'static str, &'static str)>,
+    pub storage: Option<objects::testing::Place>,
 }
 
 impl World {
@@ -621,6 +622,10 @@ impl World {
             .without_sync();
         config.repo = Some(repo_with(dir.path(), extra));
         let handle = Orchestrator::start(config).expect("start");
+        let objects = match &more.storage {
+            Some(place) => objects::Objects::remote(&data, place.remote("")),
+            None => objects::Objects::folder(&data),
+        };
         let backend = server::Backend {
             orchestrator: (*handle).clone(),
             store: Arc::clone(&store),
@@ -629,6 +634,7 @@ impl World {
             engine: Some(keyed),
             data,
             browser: browser::Hub::new(),
+            objects,
         };
         let (router, ctx_live) = server::app(backend, BUNDLE, 7999);
         World { store, connectors, dir, provider, engine, handle, router, ctx_live, client }

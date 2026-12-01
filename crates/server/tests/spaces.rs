@@ -29,7 +29,8 @@ async fn with_books() -> World {
         capabilities: vec!["books".into()],
         settings: json!({}),
     };
-    World::equipped(Extra { providers: vec![Arc::new(books)], connections: vec![record], files: FILES.to_vec() }).await
+    let files = FILES.to_vec();
+    World::equipped(Extra { providers: vec![Arc::new(books)], connections: vec![record], files, ..Extra::default() }).await
 }
 
 fn finance() -> Value {

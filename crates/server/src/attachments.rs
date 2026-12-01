@@ -1,12 +1,16 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use axum::extract::multipart::Field;
 use axum::extract::{Multipart, Path as Segment, State};
-use axum::http::header;
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::Response;
+use domain::principal::Principal;
+use objects::{ATTACHMENTS, Key, Objects, Put, Reference, Spooled};
 use serde_json::{Value, json};
 
 use crate::error::{ApiError, ApiResult, json as reply, said};
-use crate::state::Ctx;
+use crate::served::unreached;
+use crate::state::{Ctx, Shared};
 
 pub fn random_id() -> ApiResult<String> {
     let mut bytes = [0_u8; 12];
@@ -14,35 +18,35 @@ pub fn random_id() -> ApiResult<String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-fn safe_name(name: &str) -> String {
-    let base = Path::new(name).file_name().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
-    let cleaned: String = base
-        .chars()
-        .map(|letter| if letter.is_alphanumeric() || ".-_ ".contains(letter) { letter } else { '_' })
-        .collect();
-    if cleaned.trim_matches('.').is_empty() { "anexo".to_owned() } else { cleaned }
+const UNNAMED: &str = "anexo";
+
+pub fn find(objects: &Objects, id: &str) -> objects::Result<Option<Key>> {
+    if !objects::hexadecimal(id) {
+        return Ok(None);
+    }
+    objects.now().first(&format!("{ATTACHMENTS}/{id}/"))
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|letter| letter.is_ascii_hexdigit())
-}
-
-pub fn paths(dir: &Path, ids: &Value) -> Vec<PathBuf> {
+pub fn referred(shared: &Shared, person: &Principal, ids: &Value) -> ApiResult<Vec<String>> {
     let listed = ids.as_array().map(Vec::as_slice).unwrap_or_default();
-    listed
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|id| valid_id(id))
-        .filter_map(|id| std::fs::read_dir(dir.join(id)).ok()?.flatten().next().map(|entry| entry.path()))
-        .collect()
+    let mut found = Vec::new();
+    for id in listed.iter().filter_map(Value::as_str) {
+        let Some(key) = find(&shared.backend.objects, id).map_err(unreached)? else { continue };
+        let owner = shared.backend.store.owner_of(store::ownership::ATTACHMENT, id)?;
+        let seen = !crate::scope::shared_mode() || crate::scope::may_see(shared, person, &owner)?;
+        if seen && shared.backend.store.attachment_used(id)? {
+            found.push(Reference(key).to_string());
+        }
+    }
+    Ok(found)
 }
 
 pub fn limit_mb() -> usize {
     brand::attachments::LIMIT_MB.trim().parse().unwrap_or(10)
 }
 
-fn most_bytes() -> usize {
-    limit_mb() * 1024 * 1024
+fn most_bytes() -> u64 {
+    limit_mb() as u64 * 1024 * 1024
 }
 
 fn too_large() -> ApiError {
@@ -58,26 +62,45 @@ fn too_large() -> ApiError {
     )
 }
 
+async fn spooled(objects: &Objects, field: &mut Field<'_>) -> ApiResult<Spooled> {
+    let mut spool = objects.spool().map_err(ApiError::failed)?;
+    while let Some(chunk) = field.chunk().await.map_err(|error| ApiError::bad(error.to_string()))? {
+        if spool.size() + chunk.len() as u64 > most_bytes() {
+            return Err(too_large());
+        }
+        spool.write(&chunk).map_err(ApiError::failed)?;
+    }
+    spool.finish().map_err(ApiError::failed)
+}
+
+async fn kept(ctx: &Ctx, owner: &str, name: &str, spooled: Spooled) -> ApiResult<String> {
+    let id = random_id()?;
+    let key = Key::of(ATTACHMENTS, &[&id, name]).map_err(ApiError::failed)?;
+    let store = &ctx.backend.store;
+    store.attachment_uploaded(&id, owner)?;
+    match ctx.backend.objects.put(&key, spooled, Put::of(kind_of(name)).if_absent()).await {
+        Ok(_) => Ok(id),
+        Err(error) => {
+            store.forget_attachment(&id)?;
+            Err(unreached(error))
+        }
+    }
+}
+
 pub async fn upload(
     State(ctx): State<Ctx>,
-    axum::Extension(person): axum::Extension<domain::principal::Principal>,
+    axum::Extension(person): axum::Extension<Principal>,
     mut form: Multipart,
 ) -> ApiResult<Response> {
-    while let Some(field) = form.next_field().await.map_err(|error| ApiError::bad(error.to_string()))? {
+    while let Some(mut field) = form.next_field().await.map_err(|error| ApiError::bad(error.to_string()))? {
         if field.name() != Some("file") {
             continue;
         }
-        let name = safe_name(field.file_name().unwrap_or("anexo"));
-        let bytes = field.bytes().await.map_err(|error| ApiError::bad(error.to_string()))?;
-        if bytes.len() > most_bytes() {
-            return Err(too_large());
-        }
-        let id = random_id()?;
-        let folder = ctx.backend.attachments().join(&id);
-        std::fs::create_dir_all(&folder).map_err(ApiError::failed)?;
-        std::fs::write(folder.join(&name), &bytes).map_err(ApiError::failed)?;
-        ctx.backend.store.set_owner(store::ownership::ATTACHMENT, &id, person.owner())?;
-        return Ok(reply(json!({ "id": id, "name": name, "size": bytes.len() })));
+        let name = objects::file_name(field.file_name().unwrap_or(UNNAMED), UNNAMED);
+        let spooled = spooled(&ctx.backend.objects, &mut field).await?;
+        let size = spooled.size();
+        let id = kept(&ctx, person.owner(), &name, spooled).await?;
+        return Ok(reply(json!({ "id": id, "name": name, "size": size })));
     }
     Err(ApiError::bad(said(
         "Send the file in the file field.",
@@ -106,16 +129,29 @@ pub fn kind_of(name: &str) -> &'static str {
     KINDS.iter().find(|(known, _)| *known == extension).map_or("application/octet-stream", |(_, kind)| kind)
 }
 
-pub async fn download(State(ctx): State<Ctx>, Segment(id): Segment<String>) -> ApiResult<Response> {
-    let file = paths(&ctx.backend.attachments(), &json!([id])).into_iter().next();
-    let file = file.ok_or_else(|| {
-        ApiError::missing(said("There is no such attachment.", "No existe ese adjunto.", "Não há esse anexo."))
-    })?;
-    let name = file.file_name().map(|found| found.to_string_lossy().into_owned()).unwrap_or_default();
-    let bytes = tokio::fs::read(&file).await.map_err(ApiError::failed)?;
-    let disposition = format!("inline; filename=\"{}\"", safe_name(&name));
-    Ok(([(header::CONTENT_TYPE, kind_of(&name).to_owned()), (header::CONTENT_DISPOSITION, disposition)], bytes)
-        .into_response())
+fn missing() -> ApiError {
+    ApiError::missing(said("There is no such attachment.", "No existe ese adjunto.", "Não há esse anexo."))
+}
+
+pub async fn download(
+    State(ctx): State<Ctx>,
+    headers: HeaderMap,
+    Segment(id): Segment<String>,
+) -> ApiResult<Response> {
+    if !objects::hexadecimal(&id) {
+        return Err(missing());
+    }
+    let objects = &ctx.backend.objects;
+    let found = objects.first(&format!("{ATTACHMENTS}/{id}/")).await.map_err(unreached)?;
+    let key = found.ok_or_else(missing)?;
+    let mut response = crate::served::object(objects, &key, &headers).await?.ok_or_else(missing)?;
+    let disposition = format!("inline; filename=\"{}\"", objects::file_name(key.name(), UNNAMED));
+    let texts = [(header::CONTENT_TYPE, kind_of(key.name()).to_owned()), (header::CONTENT_DISPOSITION, disposition)];
+    for (name, value) in texts {
+        response.headers_mut().insert(name, HeaderValue::try_from(value).map_err(ApiError::failed)?);
+    }
+    response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    Ok(response)
 }
 
 #[cfg(test)]
@@ -123,14 +159,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_stay_inside_their_folder_and_ids_are_hex() {
-        assert_eq!(safe_name("../../etc/passwd"), "passwd");
-        assert_eq!(safe_name(".."), "anexo");
-        assert!(valid_id("ab12") && !valid_id("../x"));
+    fn an_attachment_is_found_only_by_the_hex_id_of_its_folder() {
         let dir = tempfile::tempdir().expect("dir");
-        std::fs::create_dir_all(dir.path().join("ab")).expect("folder");
-        std::fs::write(dir.path().join("ab/a.txt"), "x").expect("file");
-        assert_eq!(paths(dir.path(), &json!(["ab", "zz", "../x"])), vec![dir.path().join("ab/a.txt")]);
+        let objects = Objects::folder(dir.path());
+        let key = Key::of(ATTACHMENTS, &["ab", "a.txt"]).expect("key");
+        objects.now().put(&key, b"x".to_vec(), Put::of("text/plain")).expect("put");
+        assert_eq!(find(&objects, "ab"), Ok(Some(key)));
+        for wrong in ["zz", "../x", "a", ""] {
+            assert_eq!(find(&objects, wrong), Ok(None), "{wrong}");
+        }
     }
 
     #[test]

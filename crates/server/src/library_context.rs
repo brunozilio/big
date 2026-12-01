@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use domain::conversation::Entry;
@@ -9,6 +8,7 @@ use serde_json::{Value, json};
 use store::ownership::{ATTACHMENT, CONNECTION};
 
 use crate::error::{ApiError, ApiResult, said};
+use crate::served::unreached;
 use crate::session_view::Shown;
 use crate::state::{Ctx, Shared};
 
@@ -16,6 +16,7 @@ const PIECE: usize = 24_000;
 const RUN: usize = 40_000;
 const ENTRY: usize = 2_000;
 const MOST: usize = 10;
+const MOST_READ: u64 = 256 * 1024 * 1024;
 
 pub struct Referred<'a> {
     pub attachments: &'a Value,
@@ -50,9 +51,7 @@ fn seen(shared: &Shared, person: &Principal, owner: &str) -> ApiResult<()> {
     if crate::scope::may_see(shared, person, owner)? { Ok(()) } else { Err(gone()) }
 }
 
-fn file(path: &Path, gathered: &mut Gathered) -> ApiResult<()> {
-    let label = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let bytes = std::fs::read(path).map_err(ApiError::failed)?;
+fn file(label: &str, bytes: Vec<u8>, gathered: &mut Gathered) -> ApiResult<()> {
     if let Some(image) = Image::from_bytes(&bytes).map_err(ApiError::bad)? {
         gathered.images.push(image);
         gathered.context.push(json!({ "kind": "file", "label": label, "text": "(image)" }));
@@ -73,10 +72,12 @@ fn file(path: &Path, gathered: &mut Gathered) -> ApiResult<()> {
 fn files(shared: &Shared, person: &Principal, ids: &Value, gathered: &mut Gathered) -> ApiResult<()> {
     let listed = ids.as_array().map(Vec::as_slice).unwrap_or_default();
     for id in listed.iter().filter_map(Value::as_str).take(MOST) {
-        let found = crate::attachments::paths(&shared.backend.attachments(), &json!([id]));
-        let Some(path) = found.first() else { continue };
+        let objects = &shared.backend.objects;
+        let Some(key) = crate::attachments::find(objects, id).map_err(unreached)? else { continue };
         seen(shared, person, &shared.backend.store.owner_of(ATTACHMENT, id)?)?;
-        file(path, gathered)?;
+        if let Some(bytes) = objects.now().read(&key, MOST_READ).map_err(unreached)? {
+            file(key.name(), bytes, gathered)?;
+        }
     }
     Ok(())
 }
@@ -163,18 +164,12 @@ mod tests {
 
     #[test]
     fn a_text_goes_in_as_context_an_image_as_an_image_and_anything_else_is_refused() {
-        let dir = tempfile::tempdir().expect("dir");
-        let write = |name: &str, bytes: &[u8]| {
-            let path = dir.path().join(name);
-            std::fs::write(&path, bytes).expect("file");
-            path
-        };
         let mut gathered = Gathered::default();
-        file(&write("notes.md", b"keep it short"), &mut gathered).expect("text");
-        file(&write("shot.png", b"\x89PNG\r\n\x1a\nrest"), &mut gathered).expect("image");
+        file("notes.md", b"keep it short".to_vec(), &mut gathered).expect("text");
+        file("shot.png", b"\x89PNG\r\n\x1a\nrest".to_vec(), &mut gathered).expect("image");
         assert_eq!(gathered.context[0], json!({ "kind": "file", "label": "notes.md", "text": "keep it short" }));
         assert_eq!((gathered.images.len(), &gathered.context[1]["label"]), (1, &json!("shot.png")));
-        assert!(file(&write("a.zip", b"PK\x03\x04\x00\xff"), &mut gathered).is_err());
+        assert!(file("a.zip", b"PK\x03\x04\x00\xff".to_vec(), &mut gathered).is_err());
     }
 
     #[test]

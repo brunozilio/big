@@ -132,8 +132,8 @@ impl Asked<'_> {
         if !crate::browsers::enabled(&ctx.backend.store) {
             return Err((StatusCode::SERVICE_UNAVAILABLE, "The browser tools are turned off in the app.".to_owned()));
         }
-        let settings = browser::Settings::configured(&ctx.backend.data);
-        let roots = vec![ctx.backend.attachments(), settings.files.clone()];
+        let settings = browser::Settings::configured(&ctx.backend.data, ctx.backend.objects.clone());
+        let roots = settings.shared();
         let session = format!("{EXTERNAL}:{}", self.id);
         Ok(browser::Session::new(ctx.backend.browser.clone(), session, settings, roots).local())
     }

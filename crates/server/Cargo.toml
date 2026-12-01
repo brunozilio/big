@@ -11,6 +11,7 @@ database.workspace = true
 app.workspace = true
 brand.workspace = true
 domain.workspace = true
+objects.workspace = true
 orchestrator.workspace = true
 connectors.workspace = true
 store.workspace = true
@@ -38,6 +39,7 @@ url.workspace = true
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "hostname", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs"] }
 
 [dev-dependencies]
+objects = { workspace = true, features = ["test-support"] }
 agent-engine = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tower = { workspace = true, features = ["util"] }
