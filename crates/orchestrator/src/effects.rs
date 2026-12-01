@@ -390,7 +390,8 @@ pub(crate) async fn worktree_of(
 }
 
 async fn exec(shared: &Arc<Shared>, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
-    let (worktree, stay) = worktree_of(shared, item, command).await?;
+    let named = crate::chores::ensure_branch(shared, item, &key.to_string());
+    let (worktree, stay) = worktree_of(shared, &named, command).await?;
     let done = ran(shared, item, (command, key), worktree).await;
     stay.settle(shared).await;
     done
