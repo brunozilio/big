@@ -462,7 +462,10 @@ async fn a_result_is_kept_while_others_write_the_same_item(cloud: &Cloud) {
     let (kernel, noisy) = ((*b.kernel).clone(), id.clone());
     let noise = tokio::task::spawn_blocking(move || {
         let mut written = 0;
-        while kernel.item(&noisy).ok().flatten().is_some_and(|item| !item.is_ended()) {
+        let until = std::time::Instant::now() + PATIENCE;
+        let going = || kernel.item(&noisy).ok().flatten().is_some_and(|item| !item.is_ended());
+        while std::time::Instant::now() < until && going() {
+            std::thread::sleep(Duration::from_millis(5));
             let named = [WorkflowEvent::Named { title: format!("n{written}") }];
             written += usize::from(kernel.record(&noisy, &named).is_ok());
         }
