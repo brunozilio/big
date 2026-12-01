@@ -20,6 +20,7 @@ mod execution_numbers;
 mod exposures;
 mod factory;
 pub mod fence;
+mod format;
 mod grants;
 pub mod groups;
 mod identity;
@@ -89,6 +90,7 @@ pub struct Store {
     database: Database,
     snapshot_every: u64,
     node: String,
+    unreadable: std::sync::Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Store {
@@ -102,7 +104,7 @@ impl Store {
 
     pub fn with_database(database: Database, snapshot_every: u64) -> Result<Self> {
         schema::migrate(&database)?;
-        Ok(Self { database, snapshot_every, node: changes::node() })
+        Ok(Self { database, snapshot_every, node: changes::node(), unreadable: std::sync::Mutex::default() })
     }
 
     pub fn database(&self) -> &Database {

@@ -600,6 +600,10 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
+const READABLE_FROM: usize = 40;
+
+pub(crate) const STEPS: database::Steps<'static> = database::Steps { all: MIGRATIONS, readable_from: READABLE_FROM };
+
 const SQLITE_GUARD: &str = "CREATE TRIGGER IF NOT EXISTS audit_trail_only_grows BEFORE UPDATE ON audit_trail
     BEGIN SELECT RAISE(ABORT, 'the audit trail only grows'); END;";
 
@@ -636,7 +640,7 @@ fn audit_application(conn: &mut dyn database::Conn) -> database::Result<()> {
 }
 
 pub fn migrate(database: &Database) -> database::Result<()> {
-    database.migrate("store_schema", MIGRATIONS)?;
+    database.migrate_steps("store_schema", STEPS)?;
     database.write(crate::directory_pages::fold_what_was_written_before)?;
     database.write(crate::work_places::sources_take_their_owner)?;
     if database.dialect() != Dialect::Sqlite {

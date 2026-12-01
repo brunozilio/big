@@ -1,20 +1,25 @@
 mod claim;
 mod copy;
+mod limits;
 mod listen;
 mod pool;
 mod postgres_db;
 mod sql;
 mod sqlite_db;
+pub mod steps;
 mod value;
+mod wire;
 
 use std::path::Path;
 
 pub use claim::{Claim, Held, now_ms};
 pub use copy::{Copied, copy_into};
+pub use limits::Limits;
 pub use listen::{Heard, Listener, tell};
 pub use postgres_db::{CONNECTIONS, Password};
 use postgres_db::Work;
 pub use sql::{for_postgres, schema_for_postgres};
+pub use steps::Steps;
 pub use value::{FromValue, Param, Row, Value};
 
 const MIGRATING: i32 = 0x6d69_6772;
@@ -24,7 +29,7 @@ pub enum Error {
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
-    Postgres(#[from] postgres::Error),
+    Postgres(#[from] tokio_postgres::Error),
     #[error("{0}")]
     Decode(String),
     #[error("{0}")]
@@ -106,11 +111,15 @@ impl Database {
     }
 
     pub fn postgres(target: &Target) -> Result<Self> {
-        Ok(Self(Inner::Postgres(Box::new(postgres_db::Postgres::connect(target, None)?))))
+        Ok(Self(Inner::Postgres(Box::new(postgres_db::Postgres::connect(target, None, Limits::default())?))))
     }
 
     pub fn postgres_with_password(target: &Target, password: Password) -> Result<Self> {
-        Ok(Self(Inner::Postgres(Box::new(postgres_db::Postgres::connect(target, Some(password))?))))
+        Self::postgres_within(target, Some(password), Limits::default())
+    }
+
+    pub fn postgres_within(target: &Target, password: Option<Password>, limits: Limits) -> Result<Self> {
+        Ok(Self(Inner::Postgres(Box::new(postgres_db::Postgres::connect(target, password, limits)?))))
     }
 
     pub fn dialect(&self) -> Dialect {
@@ -188,38 +197,13 @@ impl Database {
             Inner::Postgres(postgres) => postgres.listening(),
         }
     }
-
-    pub fn migrate(&self, table: &str, migrations: &[&str]) -> Result<usize> {
-        let dialect = self.dialect();
-        self.write(|conn| {
-            if dialect == Dialect::Postgres {
-                conn.batch(&format!("SELECT pg_advisory_xact_lock({MIGRATING}, hashtext(current_schema()))"))?;
-            }
-            conn.batch(&format!("CREATE TABLE IF NOT EXISTS {table} (version BIGINT NOT NULL)"))?;
-            let current: i64 = conn.one(&format!("SELECT COUNT(*) FROM {table}"), &[])?.unwrap_or(0);
-            let done = usize::try_from(current).unwrap_or(0);
-            if done > migrations.len() {
-                return Err(Error::Setup(format!(
-                    "the database was written by a newer version ({done} steps in {table}, this one knows {})",
-                    migrations.len()
-                )));
-            }
-            for (version, migration) in migrations.iter().enumerate().skip(done) {
-                let text = match dialect {
-                    Dialect::Sqlite => (*migration).to_owned(),
-                    Dialect::Postgres => schema_for_postgres(migration),
-                };
-                conn.batch(&text)?;
-                conn.execute(&format!("INSERT INTO {table} (version) VALUES (?1)"), args![version + 1])?;
-            }
-            Ok(done)
-        })
-    }
 }
 
 pub fn fingerprint(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
+#[cfg(test)]
+mod silence_tests;
 #[cfg(test)]
 mod tests;

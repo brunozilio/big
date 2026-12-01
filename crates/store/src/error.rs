@@ -17,6 +17,10 @@ impl Error {
         matches!(self, Self::Database(error) if error.busy())
     }
 
+    pub fn unreadable(&self) -> bool {
+        matches!(self, Self::Json(_) | Self::OutOfRange(_))
+    }
+
     pub fn lost(&self) -> bool {
         matches!(self, Self::Lost(_))
     }

@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use connectors::{Http, Provider, ReqwestHttp};
-use database::{Database, Target};
+use database::{Database, Limits, Target};
 use store::Store;
 
 fn configured(text: &str) -> Option<String> {
@@ -95,12 +96,33 @@ fn password(providers: &[Arc<dyn Provider>]) -> Result<Option<database::Password
     Ok(Some(read_with(provider, reference, field, Arc::new(reached))))
 }
 
+fn seconds(text: &str, fallback: Duration) -> Duration {
+    text.trim().parse().map_or(fallback, Duration::from_secs)
+}
+
+fn some_seconds(text: &str, fallback: Duration) -> Duration {
+    Some(seconds(text, fallback)).filter(|given| !given.is_zero()).unwrap_or(fallback)
+}
+
+pub fn limits() -> Limits {
+    use brand::database as kept;
+    let built = Limits::default();
+    Limits {
+        connect: some_seconds(kept::CONNECT_SECONDS.get(), built.connect),
+        silent: some_seconds(kept::SILENT_SECONDS.get(), built.silent),
+        keepalive: some_seconds(kept::KEEPALIVE_SECONDS.get(), built.keepalive),
+        idle_check: some_seconds(kept::IDLE_CHECK_SECONDS.get(), built.idle_check),
+        ping: some_seconds(kept::PING_SECONDS.get(), built.ping),
+        wait: some_seconds(kept::WAIT_SECONDS.get(), built.wait),
+        lock: seconds(kept::LOCK_SECONDS.get(), built.lock),
+        idle_transaction: seconds(kept::IDLE_TRANSACTION_SECONDS.get(), built.idle_transaction),
+        read: seconds(kept::READ_SECONDS.get(), built.read),
+        write: seconds(kept::WRITE_SECONDS.get(), built.write),
+    }
+}
+
 pub fn opened(target: &Target, password: Option<database::Password>) -> Result<Database, String> {
-    let opened = match password {
-        Some(password) => Database::postgres_with_password(target, password),
-        None => Database::postgres(target),
-    };
-    opened.map_err(|error| format!("the database could not be opened: {error}"))
+    Database::postgres_within(target, password, limits()).map_err(|error| format!("the database could not be opened: {error}"))
 }
 
 fn url_in(direct: &str, file: &str) -> Result<String, String> {
@@ -116,7 +138,8 @@ pub fn url() -> Result<String, String> {
 
 pub fn most_connections(handles: &[&Database]) -> usize {
     const LISTENING: usize = 1;
-    handles.iter().map(|handle| handle.connections()).sum::<usize>() + LISTENING
+    const LOOKING: usize = 1;
+    handles.iter().map(|handle| handle.connections() + LOOKING).sum::<usize>() + LISTENING
 }
 
 pub fn counted(store: &Database, app: &Database) {
@@ -162,6 +185,14 @@ mod tests {
         std::fs::write(file.path(), "postgres://other/db\n").expect("url");
         assert_eq!(url_in("postgres://host/db", &file.path().to_string_lossy()).expect("file"), "postgres://other/db");
         assert!(url_in("", "").is_err());
+    }
+
+    #[test]
+    fn the_configured_limits_are_the_ones_the_database_has_by_itself() {
+        assert_eq!(limits(), Limits::default());
+        assert_eq!(some_seconds("0", Duration::from_secs(3)), Duration::from_secs(3));
+        assert_eq!(seconds("0", Duration::from_secs(3)), Duration::ZERO);
+        assert_eq!(seconds("x", Duration::from_secs(3)), Duration::from_secs(3));
     }
 
     #[test]

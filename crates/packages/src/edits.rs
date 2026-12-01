@@ -42,8 +42,10 @@ CREATE INDEX content_pins_digest ON content_pins (digest)",
     began_at BIGINT NOT NULL
 )"];
 
+const STEPS: database::Steps<'static> = database::Steps { all: &MIGRATIONS, readable_from: 2 };
+
 pub(crate) fn prepared(reach: &dyn Reach) -> Result<(), String> {
-    reach.database().migrate(VERSIONS, &MIGRATIONS).map(drop).map_err(|error| error.to_string())
+    reach.database().migrate_steps(VERSIONS, STEPS).map(drop).map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Default)]
@@ -214,5 +216,13 @@ impl Shelf for Edits {
 
     fn revision(&self, path: &str) -> i64 {
         self.held().paths.get(path).copied().unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    #[test]
+    fn a_step_that_does_more_than_add_is_declared_as_one_an_older_server_cannot_read() {
+        assert!(super::STEPS.declared_right(), "set readable_from to the number of steps an instance must know");
     }
 }

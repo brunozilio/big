@@ -1,15 +1,13 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::BytesMut;
-use postgres::types::{IsNull, ToSql, Type, to_sql_checked};
-use postgres::{Client, GenericClient, NoTls};
-use rustls_pki_types::CertificateDer;
-use rustls_pki_types::pem::PemObject;
+use tokio_postgres::types::{IsNull, ToSql, Type, to_sql_checked};
 
+use crate::limits::Limits;
 use crate::listen::{Ears, Hear, Listener};
 use crate::pool::Pool;
 use crate::sql::for_postgres;
+use crate::wire::{Reach, Wire};
 use crate::{Conn, Dialect, Error, Result, Row, Target, Value};
 
 type Boxed = Box<dyn std::error::Error + Sync + Send>;
@@ -18,26 +16,13 @@ pub type Password = Arc<dyn Fn() -> std::result::Result<String, String> + Send +
 
 pub const CONNECTIONS: usize = 8;
 
-const SESSION: &str = "-c lock_timeout=30s -c idle_in_transaction_session_timeout=120s";
 const WRITING: i32 = 0x7772_6974;
 
 pub struct Postgres {
-    target: Target,
-    password: Option<Password>,
+    reach: Reach,
     pool: Pool,
     scope: String,
     ears: Arc<Ears>,
-}
-
-impl Drop for Postgres {
-    fn drop(&mut self) {
-        let clients = self.pool.drain();
-        if !clients.is_empty() {
-            std::thread::scope(|scope| {
-                let _ = scope.spawn(move || drop(clients)).join();
-            });
-        }
-    }
 }
 
 impl std::fmt::Debug for Postgres {
@@ -46,44 +31,15 @@ impl std::fmt::Debug for Postgres {
     }
 }
 
-pub(crate) fn opened(target: &Target, password: Option<&Password>) -> Result<Client> {
-    let mut config: postgres::Config = target.url.parse()?;
-    if let Some(password) = password {
-        config.password(password().map_err(Error::Setup)?);
-    }
-    config.keepalives_idle(Duration::from_secs(30));
-    let given = config.get_options().unwrap_or_default().to_owned();
-    config.options(format!("{SESSION} {given}").trim());
-    connected(&config, target)
-}
-
-fn connected(config: &postgres::Config, target: &Target) -> Result<Client> {
-    if target.ca_file.trim().is_empty() {
-        return Ok(config.connect(NoTls)?);
-    }
-    let mut roots = rustls::RootCertStore::empty();
-    let certificates = CertificateDer::pem_file_iter(target.ca_file.trim())
-        .map_err(|error| Error::Setup(format!("{}: {error}", target.ca_file)))?;
-    for certificate in certificates {
-        let certificate = certificate.map_err(|error| Error::Setup(format!("{}: {error}", target.ca_file)))?;
-        roots.add(certificate).map_err(|error| Error::Setup(error.to_string()))?;
-    }
-    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|error| Error::Setup(error.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(config.connect(tokio_postgres_rustls::MakeRustlsConnect::new(tls))?)
-}
-
 impl Postgres {
-    pub fn connect(target: &Target, password: Option<Password>) -> Result<Self> {
-        let pool = Pool::new(CONNECTIONS);
-        let made = Self { target: target.clone(), password, pool, scope: String::new(), ears: Arc::default() };
+    pub fn connect(target: &Target, password: Option<Password>, limits: Limits) -> Result<Self> {
+        let pool = Pool::new(CONNECTIONS, limits.wait, limits.idle_check);
+        let reach = Reach::new(target, password, limits);
+        let made = Self { reach, pool, scope: String::new(), ears: Arc::default() };
         let first = std::thread::scope(|scope| {
             let open = || -> Result<()> {
                 let mut slot = made.pool.take()?;
-                slot.ready(|| opened(&made.target, made.password.as_ref()))?;
+                slot.ready(|| made.reach.open())?;
                 slot.keep();
                 Ok(())
             };
@@ -100,8 +56,7 @@ impl Postgres {
     }
 
     pub fn listen(&self, channel: &str, hear: Hear) -> Result<Listener> {
-        let reach = Reach { target: self.target.clone(), password: self.password.clone() };
-        crate::listen::listen(&self.ears, reach, channel, hear)
+        crate::listen::listen(&self.ears, self.reach.clone(), channel, hear)
     }
 
     pub fn hearing_with(mut self, other: &Postgres) -> Self {
@@ -124,36 +79,43 @@ impl Postgres {
 
     fn ran<R>(&self, work: Work, body: impl FnOnce(&mut dyn Conn) -> Result<R>) -> Result<R> {
         let mut slot = self.pool.take()?;
-        let client = slot.ready(|| opened(&self.target, self.password.as_ref()))?;
+        let wire = slot.ready(|| self.reach.open())?;
         let answer = match work {
-            Work::Read => body(&mut Pg(client)),
-            Work::Write | Work::Transact => transacted(client, work == Work::Write, &self.scope, body),
+            Work::Read => body(&mut Pg(wire)),
+            Work::Write | Work::Transact => self.transacted(wire, work == Work::Write, body),
         };
         let usable = match &answer {
             Ok(_) => true,
-            Err(_) => client.batch_execute("ROLLBACK").is_ok(),
+            Err(_) => !wire.is_closed() && wire.batch("ROLLBACK").is_ok(),
         };
         if usable {
             slot.keep();
+        } else {
+            let lost = wire.is_lost();
+            drop(slot);
+            if lost {
+                self.pool.discard_idle();
+            }
         }
         answer
     }
-}
 
-fn transacted<R>(
-    client: &mut Client,
-    alone: bool,
-    scope: &str,
-    body: impl FnOnce(&mut dyn Conn) -> Result<R>,
-) -> Result<R> {
-    let mut transaction = client.transaction()?;
-    if alone {
-        let key = format!("SELECT pg_advisory_xact_lock({WRITING}, hashtext(current_schema() || ':' || $1))");
-        transaction.execute(key.as_str(), &[&scope])?;
+    fn transacted<R>(
+        &self,
+        wire: &mut Wire,
+        alone: bool,
+        body: impl FnOnce(&mut dyn Conn) -> Result<R>,
+    ) -> Result<R> {
+        let write = self.reach.limits.write.as_millis();
+        wire.batch(&format!("BEGIN; SET LOCAL statement_timeout = {write}"))?;
+        if alone {
+            let key = format!("SELECT pg_advisory_xact_lock({WRITING}, hashtext(current_schema() || ':' || $1))");
+            wire.execute(&key, &[&self.scope])?;
+        }
+        let done = body(&mut Pg(wire))?;
+        wire.batch("COMMIT")?;
+        Ok(done)
     }
-    let done = body(&mut Pg(&mut transaction))?;
-    transaction.commit()?;
-    Ok(done)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,19 +125,7 @@ pub enum Work {
     Transact,
 }
 
-#[derive(Clone)]
-pub struct Reach {
-    target: Target,
-    password: Option<Password>,
-}
-
-impl Reach {
-    pub fn open(&self) -> Result<Client> {
-        opened(&self.target, self.password.as_ref())
-    }
-}
-
-struct Pg<'a, C: GenericClient>(&'a mut C);
+struct Pg<'a>(&'a mut Wire);
 
 struct Bound<'a>(&'a Value);
 
@@ -221,7 +171,7 @@ fn integer(number: i64, ty: &Type, out: &mut BytesMut) -> std::result::Result<Is
     }
 }
 
-fn column(row: &postgres::Row, index: usize) -> Result<Value> {
+fn column(row: &tokio_postgres::Row, index: usize) -> Result<Value> {
     let ty = row.columns().get(index).map(|column| column.type_().clone()).unwrap_or(Type::TEXT);
     let value = match ty {
         Type::INT8 => row.try_get::<_, Option<i64>>(index)?.map(Value::Integer),
@@ -237,7 +187,7 @@ fn column(row: &postgres::Row, index: usize) -> Result<Value> {
     Ok(value.unwrap_or(Value::Null))
 }
 
-impl<C: GenericClient> Conn for Pg<'_, C> {
+impl Conn for Pg<'_> {
     fn dialect(&self) -> Dialect {
         Dialect::Postgres
     }
@@ -245,7 +195,7 @@ impl<C: GenericClient> Conn for Pg<'_, C> {
     fn execute(&mut self, sql: &str, args: &[Value]) -> Result<u64> {
         let bound: Vec<Bound<'_>> = args.iter().map(Bound).collect();
         let refs: Vec<&(dyn ToSql + Sync)> = bound.iter().map(|value| value as &(dyn ToSql + Sync)).collect();
-        Ok(self.0.execute(for_postgres(sql).as_str(), &refs)?)
+        self.0.execute(for_postgres(sql).as_str(), &refs)
     }
 
     fn query(&mut self, sql: &str, args: &[Value]) -> Result<Vec<Row>> {
@@ -258,6 +208,6 @@ impl<C: GenericClient> Conn for Pg<'_, C> {
     }
 
     fn batch(&mut self, sql: &str) -> Result<()> {
-        Ok(self.0.batch_execute(sql)?)
+        self.0.batch(sql)
     }
 }

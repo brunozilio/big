@@ -1,14 +1,11 @@
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use postgres::Client;
-
+use crate::wire::Wire;
 use crate::{Error, Result};
 
-const WAIT: Duration = Duration::from_secs(30);
-
 struct Held {
-    idle: Vec<Client>,
+    idle: Vec<(Wire, Instant)>,
     open: usize,
     most: usize,
 }
@@ -16,16 +13,19 @@ struct Held {
 pub struct Pool {
     held: Mutex<Held>,
     freed: Condvar,
+    wait: Duration,
+    check: Duration,
 }
 
 pub struct Slot<'a> {
     pool: &'a Pool,
-    client: Option<Client>,
+    client: Option<(Wire, Instant)>,
 }
 
 impl Pool {
-    pub fn new(most: usize) -> Self {
-        Self { held: Mutex::new(Held { idle: Vec::new(), open: 0, most: most.max(1) }), freed: Condvar::new() }
+    pub fn new(most: usize, wait: Duration, check: Duration) -> Self {
+        let held = Mutex::new(Held { idle: Vec::new(), open: 0, most: most.max(1) });
+        Self { held, freed: Condvar::new(), wait, check }
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -41,7 +41,7 @@ impl Pool {
     }
 
     pub fn take(&self) -> Result<Slot<'_>> {
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + self.wait;
         let mut held = self.held();
         loop {
             if let Some(client) = held.idle.pop() {
@@ -59,23 +59,33 @@ impl Pool {
         }
     }
 
-    pub fn drain(&self) -> Vec<Client> {
-        std::mem::take(&mut self.held().idle)
+    pub fn discard_idle(&self) {
+        let mut held = self.held();
+        let idle = std::mem::take(&mut held.idle);
+        held.open = held.open.saturating_sub(idle.len());
+        drop(held);
+        if !idle.is_empty() {
+            self.freed.notify_all();
+        }
     }
 }
 
 impl Slot<'_> {
-    pub fn ready(&mut self, open: impl FnOnce() -> Result<Client>) -> Result<&mut Client> {
-        if self.client.as_ref().is_none_or(Client::is_closed) {
+    pub fn ready(&mut self, open: impl FnOnce() -> Result<Wire>) -> Result<&mut Wire> {
+        let rested = self.pool.check;
+        if self.client.as_mut().is_some_and(|(wire, since)| wire.is_closed() || (since.elapsed() >= rested && !wire.alive())) {
             self.client = None;
-            self.client = Some(open()?);
+            self.pool.discard_idle();
         }
-        self.client.as_mut().ok_or_else(|| Error::Setup("no database connection".to_owned()))
+        if self.client.is_none() {
+            self.client = Some((open()?, Instant::now()));
+        }
+        self.client.as_mut().map(|(wire, _)| wire).ok_or_else(|| Error::Setup("no database connection".to_owned()))
     }
 
     pub fn keep(mut self) {
-        let Some(client) = self.client.take() else { return };
-        self.pool.held().idle.push(client);
+        let Some((wire, _)) = self.client.take() else { return };
+        self.pool.held().idle.push((wire, Instant::now()));
         self.pool.freed.notify_one();
         std::mem::forget(self);
     }

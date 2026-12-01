@@ -21,6 +21,40 @@ fn the_schema_uses_postgres_types() {
     );
 }
 
+fn upgraded(db: &Database) {
+    let added = ["CREATE TABLE u (id TEXT PRIMARY KEY)", "ALTER TABLE u ADD COLUMN more TEXT"];
+    let (old, new) = (Steps::strict(&added[..1]), Steps { all: &added, readable_from: 1 });
+    assert!(new.declared_right());
+    assert_eq!(db.migrate_steps("upgrades", old).ok(), Some(0));
+    assert_eq!(db.migrate_steps("upgrades", new).ok(), Some(1));
+    assert_eq!(db.migrate_steps("upgrades", old).ok(), Some(2), "an older one starts again: what came only adds");
+    assert_eq!(db.migrate_steps("upgrades", new).ok(), Some(2));
+    assert!(db.migrate_steps("upgrades", Steps::strict(&[])).is_err(), "one that does not know the first step does not");
+    let broken = [added[0], added[1], "ALTER TABLE u DROP COLUMN more"];
+    let breaking = Steps { all: &broken, readable_from: 2 };
+    assert!(!breaking.declared_right());
+    assert_eq!(db.migrate_steps("upgrades", Steps::strict(&broken)).ok(), Some(2));
+    assert!(db.migrate_steps("upgrades", new).is_err(), "nor one from before a step that takes something away");
+}
+
+#[test]
+fn a_step_that_only_adds_leaves_an_older_server_able_to_start_and_another_does_not() {
+    upgraded(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
+    for step in ["CREATE TABLE a (b TEXT); CREATE INDEX c ON a (b);", "ALTER TABLE a ADD COLUMN d TEXT NOT NULL DEFAULT ''"] {
+        assert!(steps::only_adds(step), "{step}");
+    }
+    for step in ["CREATE UNIQUE INDEX c ON a (b)", "ALTER TABLE a ADD COLUMN d TEXT NOT NULL", "UPDATE a SET b = 1", "ALTER TABLE a RENAME TO b", "DROP TABLE a"] {
+        assert!(!steps::only_adds(step), "{step}");
+    }
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL in DATABASE_TEST_URL"]
+fn a_step_that_only_adds_leaves_an_older_server_able_to_start_on_postgres() {
+    let Some((_, db)) = on_schema("steps") else { return };
+    upgraded(&db);
+}
+
 fn exercised(db: &Database) {
     let steps = ["CREATE TABLE t (id TEXT PRIMARY KEY, n INTEGER NOT NULL, b BLOB, r REAL)"];
     assert_eq!(db.migrate("schema_steps", &steps).ok(), Some(0));
@@ -178,7 +212,7 @@ fn a_claim_has_one_holder_and_a_new_epoch_for_each_one() {
     claimed(&Database::sqlite_in_memory().unwrap_or_else(|_| unreachable!()));
 }
 
-fn on_schema(name: &str) -> Option<(Target, Database)> {
+pub(super) fn on_schema(name: &str) -> Option<(Target, Database)> {
     let url = std::env::var("DATABASE_TEST_URL").ok()?;
     let admin = Database::postgres(&Target { url: url.clone(), ca_file: String::new() }).unwrap_or_else(|error| panic!("{error}"));
     let schema = format!("db_{name}_{}", std::process::id());

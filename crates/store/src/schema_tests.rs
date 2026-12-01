@@ -108,6 +108,11 @@ const PUBLISHED: &[u64] = &[
 ];
 
 #[test]
+fn a_step_that_does_more_than_add_is_declared_as_one_an_older_server_cannot_read() {
+    assert!(super::STEPS.declared_right(), "set READABLE_FROM to the number of steps an instance must know");
+}
+
+#[test]
 fn a_published_migration_is_never_edited() {
     let written: Vec<u64> = MIGRATIONS.iter().map(|migration| database::fingerprint(migration)).collect();
     assert_eq!(written, PUBLISHED, "add a migration at the end, with its fingerprint; the others stay as published");

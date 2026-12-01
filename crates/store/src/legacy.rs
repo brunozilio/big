@@ -1,6 +1,8 @@
 use domain::workflow::{Binding, WorkItem, WorkflowEvent};
 use serde_json::{Value, json};
 
+use crate::format;
+
 const ITEM_LANE: &str = Binding::LANE;
 const BASE: &str = Binding::BASE;
 
@@ -27,6 +29,7 @@ pub(crate) fn origin(input: &mut Value) {
 
 pub(crate) fn event(text: &str) -> serde_json::Result<Option<WorkflowEvent>> {
     let mut value: Value = serde_json::from_str(text)?;
+    let mark = format::unmarked(&mut value);
     if value["type"] == "item_created" {
         origin(&mut value["data"]["input"]);
     }
@@ -36,7 +39,13 @@ pub(crate) fn event(text: &str) -> serde_json::Result<Option<WorkflowEvent>> {
         Some("base_chosen") => Some(bound(data["repository"].as_str().unwrap_or_default(), BASE, &data["base"], false)),
         _ => None,
     };
-    WorkflowEvent::decoded(upgraded.map_or(value, |data| json!({ "type": "bound", "data": data })))
+    let value = upgraded.map_or(value, |data| json!({ "type": "bound", "data": data }));
+    let written = if mark > format::FORMAT { value.clone() } else { Value::Null };
+    let event = WorkflowEvent::decoded(value)?;
+    if let Some(event) = &event {
+        format::whole(mark, &written, event)?;
+    }
+    Ok(event)
 }
 
 fn bound(connection: &str, kind: &str, value: &Value, keep: bool) -> Value {
@@ -45,6 +54,10 @@ fn bound(connection: &str, kind: &str, value: &Value, keep: bool) -> Value {
 
 pub(crate) fn item(text: &str) -> serde_json::Result<WorkItem> {
     let mut value: Value = serde_json::from_str(text)?;
+    let mark = format::unmarked(&mut value);
+    if mark < format::FORMAT {
+        return Err(format::older());
+    }
     origin(&mut value["input"]);
     if let Some(fields) = value.as_object_mut()
         && let Some(lane) = fields.remove(ITEM_LANE).filter(Value::is_string)
@@ -57,7 +70,10 @@ pub(crate) fn item(text: &str) -> serde_json::Result<WorkItem> {
             all.push(json!({ "connection": "", "kind": ITEM_LANE, "value": lane }));
         }
     }
-    serde_json::from_value(value)
+    let written = if mark > format::FORMAT { value.clone() } else { Value::Null };
+    let item = serde_json::from_value(value)?;
+    format::whole(mark, &written, &item)?;
+    Ok(item)
 }
 
 #[cfg(test)]

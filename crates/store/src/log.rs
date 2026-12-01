@@ -125,7 +125,11 @@ impl Store {
         for (id, text) in rows {
             match crate::legacy::item(&text) {
                 Ok(state) => items.push(state),
-                Err(_) => items.extend(self.heal(&ItemId::from(id))?),
+                Err(_) => match self.heal(&ItemId::from(id.as_str())) {
+                    Ok(healed) => items.extend(healed),
+                    Err(error) if error.unreadable() => self.skipped(&id, &error),
+                    Err(error) => return Err(error),
+                },
             }
         }
         Ok(items)
@@ -133,12 +137,20 @@ impl Store {
 
     fn heal(&self, item: &ItemId) -> Result<Option<WorkItem>> {
         self.write(|conn| {
+            let mine = stored(conn, item)?.is_none_or(|text| crate::format::of(&text) <= crate::format::FORMAT);
             let state = current(conn, item)?;
-            if let Some(state) = &state {
+            if let Some(state) = state.as_ref().filter(|_| mine) {
                 project(conn, item, state)?;
             }
             Ok(state)
         })
+    }
+
+    fn skipped(&self, item: &str, error: &crate::Error) {
+        let mut told = self.unreadable.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if told.insert(item.to_owned()) {
+            tracing::warn!(item, %error, "an item could not be read; it is left as it is");
+        }
     }
 
     pub fn events(&self, item: &ItemId, after: u64) -> Result<Vec<(u64, WorkflowEvent)>> {
@@ -180,7 +192,10 @@ impl Store {
             .filter_map(|(item, seq, at, text)| match crate::legacy::event(&text) {
                 Ok(Some(event)) => Some(unsigned(seq).map(|seq| (ItemId::from(item.as_str()), seq, at, event))),
                 Ok(None) => None,
-                Err(error) => Some(Err(error.into())),
+                Err(error) => {
+                    self.skipped(&item, &error.into());
+                    None
+                }
             })
             .collect()
     }
@@ -213,7 +228,7 @@ fn logged(
         state = reduce(state, event);
         conn.execute(
             "INSERT INTO work_events (item, seq, event, at) VALUES (?1, ?2, ?3, ?4)",
-            args![item.as_str(), signed(state.version)?, serde_json::to_string(event)?, at],
+            args![item.as_str(), signed(state.version)?, crate::format::marked(event)?, at],
         )?;
     }
     if state.version != start {
@@ -223,7 +238,7 @@ fn logged(
         conn.execute(
             "INSERT INTO snapshots (item, seq, state) VALUES (?1, ?2, ?3)
              ON CONFLICT (item, seq) DO UPDATE SET state = excluded.state",
-            args![item.as_str(), signed(state.version)?, serde_json::to_string(&state)?],
+            args![item.as_str(), signed(state.version)?, crate::format::marked(&state)?],
         )?;
     }
     Ok(state)
@@ -286,7 +301,7 @@ fn project(conn: &mut dyn Conn, item: &ItemId, state: &WorkItem) -> Result<()> {
             state.parent.as_ref().map(ItemId::as_str),
             signed(state.version)?,
             state.is_ended(),
-            serde_json::to_string(state)?,
+            crate::format::marked(state)?,
         ],
     )?;
     Ok(())
@@ -338,6 +353,82 @@ mod tests {
         let done = store.append_at(&id, read + 1, &late).expect("asked").expect("written");
         assert_eq!((done.status.as_deref(), done.version), (Some("Done"), read + 3));
         assert!(store.append_at(&ItemId::from("nobody"), 0, &late).expect("asked").is_none());
+    }
+
+    fn raw(store: &Store, sql: &str, args: &[database::Value]) {
+        store.write(|conn| Ok(conn.execute(sql, args).map(drop)?)).expect("raw");
+    }
+
+    fn text_of(store: &Store, sql: &str, id: &ItemId) -> String {
+        store.read(|conn| Ok(conn.one::<String>(sql, args![id.as_str()])?)).expect("read").expect("kept")
+    }
+
+    const STATE: &str = "SELECT state FROM items WHERE id = ?1";
+
+    fn made(store: &Store, name: &str) -> ItemId {
+        let id = ItemId::from(name);
+        let created =
+            WorkflowEvent::ItemCreated { id: id.clone(), workflow: "flow".into(), parent: None, input: json!({}) };
+        store.append(&id, &[created]).expect("created");
+        id
+    }
+
+    fn newer_event(store: &Store, id: &ItemId, event: serde_json::Value) -> String {
+        let insert = "INSERT INTO work_events (item, seq, event, at) VALUES (?1, 2, ?2, 0)";
+        raw(store, insert, args![id.as_str(), event.to_string()]);
+        let mut state: serde_json::Value = serde_json::from_str(&text_of(store, STATE, id)).expect("json");
+        state["version"] = json!(2);
+        state["format"] = json!(2);
+        state["brand_new"] = json!({ "kept": true });
+        raw(store, "UPDATE items SET state = ?2, version = 2 WHERE id = ?1", args![id.as_str(), state.to_string()]);
+        state.to_string()
+    }
+
+    #[test]
+    fn an_item_a_newer_server_wrote_is_neither_read_nor_rewritten_and_the_others_still_are() {
+        let store = Store::in_memory(1).expect("store");
+        let (known, strange, fielded) = (made(&store, "known"), made(&store, "strange"), made(&store, "fielded"));
+        let variant = json!({ "type": "never_heard", "data": {}, "format": 2 });
+        let field = json!({ "type": "named", "data": { "title": "t", "shade": "blue" }, "format": 2 });
+        let kept = [(&strange, newer_event(&store, &strange, variant)), (&fielded, newer_event(&store, &fielded, field))];
+        for (id, before) in &kept {
+            assert!(store.item(id).is_err_and(|error| error.unreadable()));
+            assert!(store.append(id, &[WorkflowEvent::Named { title: "mine".into() }]).is_err());
+            assert!(store.append_at(id, 2, &[WorkflowEvent::Named { title: "mine".into() }]).is_err());
+            assert_eq!(&text_of(&store, STATE, id), before);
+            assert_eq!(store.snapshot_versions(id).expect("snapshots"), [1]);
+        }
+        let listed: Vec<ItemId> = store.items().expect("items").into_iter().map(|item| item.id).collect();
+        assert_eq!(listed, [known.clone()]);
+        assert_eq!(store.active_items().expect("active").len(), 1);
+        assert!(store.events_since("type", 0).is_ok());
+        assert!(store.append(&known, &[WorkflowEvent::Named { title: "t".into() }]).is_ok());
+    }
+
+    #[test]
+    fn a_newer_projection_of_events_this_server_knows_is_read_from_them_and_left_as_it_is() {
+        let store = Store::in_memory(0).expect("store");
+        let id = made(&store, "i1");
+        let named = json!({ "type": "named", "data": { "title": "t" }, "format": 2 });
+        let before = newer_event(&store, &id, named);
+        assert_eq!(store.items().expect("items")[0].name.as_deref(), Some("t"), "rebuilt without the field it dropped");
+        assert_eq!(text_of(&store, STATE, &id), before, "reading does not write over it");
+        let after = store.append(&id, &[WorkflowEvent::Accepting { on: true }]).expect("what it adds loses no event");
+        assert_eq!((after.version, after.name.as_deref()), (3, Some("t")));
+        assert_eq!(crate::format::of(&text_of(&store, STATE, &id)), crate::format::FORMAT, "so a newer one rebuilds it");
+    }
+
+    #[test]
+    fn what_an_older_server_projected_is_rebuilt_from_the_events_before_it_is_used() {
+        let store = Store::in_memory(1).expect("store");
+        let id = made(&store, "i1");
+        store.append(&id, &[WorkflowEvent::Named { title: "t".into() }]).expect("named");
+        let mut state: serde_json::Value = serde_json::from_str(&text_of(&store, STATE, &id)).expect("json");
+        (state["format"], state["name"]) = (json!(0), json!(null));
+        raw(&store, "UPDATE items SET state = ?2 WHERE id = ?1", args![id.as_str(), state.to_string()]);
+        raw(&store, "UPDATE snapshots SET state = ?2 WHERE item = ?1 AND seq = 2", args![id.as_str(), state.to_string()]);
+        assert_eq!(store.item(&id).expect("read").expect("item").name.as_deref(), Some("t"));
+        assert_eq!(crate::format::of(&text_of(&store, STATE, &id)), crate::format::FORMAT, "and kept rebuilt");
     }
 
     #[test]

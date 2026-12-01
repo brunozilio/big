@@ -9,11 +9,13 @@ license.workspace = true
 [dependencies]
 rusqlite.workspace = true
 thiserror.workspace = true
-postgres = "0.19"
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "net"] }
+tokio-postgres = "0.7"
 tokio-postgres-rustls = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 bytes = "1"
+futures-util.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

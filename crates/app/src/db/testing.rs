@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use database::{Database, Target};
+use database::{Database, Steps, Target};
 
 use super::{Db, Error, WAIT, schema};
 
@@ -52,9 +52,13 @@ impl Place {
     }
 
     pub(crate) fn opened(&self, wait: Duration, migrations: &[&str]) -> Result<Db, Error> {
+        self.stepped(wait, Steps::strict(migrations))
+    }
+
+    pub(crate) fn stepped(&self, wait: Duration, steps: Steps<'_>) -> Result<Db, Error> {
         match self {
-            Self::File { file, .. } => Db::opened(file, wait, migrations),
-            Self::Postgres { .. } => Db::given(self.database(), migrations),
+            Self::File { file, .. } => Db::opened(file, wait, steps),
+            Self::Postgres { .. } => Db::given(self.database(), steps),
         }
     }
 

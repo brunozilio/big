@@ -71,6 +71,9 @@ pub fn ensure(shared: &Arc<Shared>, item: &ItemId) {
     if shared.token.is_cancelled() || shared.ownership.closed() {
         return;
     }
+    if shared.store.item(item).is_err_and(|error| error.unreadable()) {
+        return;
+    }
     let owned = match ownership::take(shared, item) {
         Ok(Taken::Alone) => None,
         Ok(Taken::Owned(owned)) => Some(owned),

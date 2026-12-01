@@ -1,12 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use postgres::Client;
-use postgres::fallible_iterator::FallibleIterator;
-
-use crate::postgres_db::Reach;
+use crate::wire::{Note, Reach, Wire};
 use crate::{Conn, Dialect, Error, Result, args};
 
 const TICK: Duration = Duration::from_millis(500);
@@ -91,7 +88,9 @@ pub fn tell(conn: &mut dyn Conn, channel: &str, text: &str) -> Result<()> {
 }
 
 struct Hearing {
-    client: Client,
+    wire: Wire,
+    heard: Instant,
+    ping: Duration,
     named: BTreeMap<String, String>,
     started: Vec<u64>,
 }
@@ -100,12 +99,13 @@ impl Hearing {
     fn begin(&mut self, ears: &[Ear]) -> Result<()> {
         for ear in ears {
             if !self.named.values().any(|channel| *channel == ear.channel) {
-                let row = self.client.query_one(
+                let rows = self.wire.query(
                     "SELECT current_schema() || '_' || $1, quote_ident(current_schema() || '_' || $1)",
                     &[&ear.channel],
                 )?;
+                let row = rows.first().ok_or_else(|| Error::decode("a channel has no name"))?;
                 let (name, quoted): (String, String) = (row.try_get(0)?, row.try_get(1)?);
-                self.client.batch_execute(&format!("LISTEN {quoted}"))?;
+                self.wire.batch(&format!("LISTEN {quoted}"))?;
                 self.named.insert(name, ear.channel.clone());
             }
             if !self.started.contains(&ear.id) {
@@ -116,18 +116,15 @@ impl Hearing {
         Ok(())
     }
 
-    fn told(&mut self) -> Result<Vec<(String, String)>> {
-        let mut told = Vec::new();
-        let mut waiting = self.client.notifications();
-        {
-            let mut notes = waiting.timeout_iter(TICK);
-            if let Some(note) = notes.next()? {
-                told.push((note.channel().to_owned(), note.payload().to_owned()));
+    fn told(&mut self) -> Result<Vec<Note>> {
+        let told = self.wire.notes(TICK)?;
+        if !told.is_empty() {
+            self.heard = Instant::now();
+        } else if self.heard.elapsed() >= self.ping {
+            if !self.wire.alive() {
+                return Err(Error::Setup("the listening connection does not answer".to_owned()));
             }
-        }
-        let mut notes = waiting.iter();
-        while let Some(note) = notes.next()? {
-            told.push((note.channel().to_owned(), note.payload().to_owned()));
+            self.heard = Instant::now();
         }
         Ok(told)
     }
@@ -152,7 +149,8 @@ impl Ears {
     }
 
     fn heard(&self, reach: &Reach) -> Result<()> {
-        let mut hearing = Hearing { client: reach.open()?, named: BTreeMap::new(), started: Vec::new() };
+        let (wire, ping) = (reach.open()?, reach.limits.ping);
+        let mut hearing = Hearing { wire, heard: Instant::now(), ping, named: BTreeMap::new(), started: Vec::new() };
         self.kept().connected = true;
         loop {
             let ears = self.kept().ears.clone();
@@ -163,14 +161,14 @@ impl Ears {
             let told = hearing.told()?;
             if !told.is_empty() {
                 let ears = self.kept().ears.clone();
-                for (name, text) in told {
+                for Note { channel: name, text } in told {
                     let Some(channel) = hearing.named.get(&name) else { continue };
                     for ear in ears.iter().filter(|ear| ear.channel == *channel && hearing.started.contains(&ear.id)) {
                         ear.told(Heard::Told(text.clone()));
                     }
                 }
             }
-            if hearing.client.is_closed() {
+            if hearing.wire.is_closed() {
                 return Err(Error::Setup("the listening connection closed".to_owned()));
             }
         }
