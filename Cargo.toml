@@ -46,6 +46,7 @@ sha2 = "0.10"
 unicode-normalization = "0.1"
 url = "2"
 flate2 = "1"
+ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2"] }
 ignore = "0.4"
 getrandom = "0.3"

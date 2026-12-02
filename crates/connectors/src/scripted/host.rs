@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -16,6 +17,8 @@ use crate::error::ActionError;
 use crate::http::{Http, HttpRequest, HttpResponse, Method, Part};
 use crate::oauth::mcp::McpSignIn;
 use crate::oauth::{Authorization, CodeSignIn, Grant, LoopbackSignIn};
+
+const INFLATED_AT_MOST: usize = 16 << 20;
 
 fn bytes_of(text: &str, encoding: &str) -> Result<Vec<u8>, String> {
     match encoding {
@@ -37,6 +40,7 @@ fn text_of(bytes: &[u8], encoding: &str) -> Result<String, String> {
         "text" => String::from_utf8(bytes.to_vec()).map_err(|error| error.to_string()),
         "base64" => Ok(STANDARD.encode(bytes)),
         "base64url" => Ok(URL_SAFE_NO_PAD.encode(bytes)),
+        "latin1" => Ok(bytes.iter().copied().map(char::from).collect()),
         other => Err(format!("no encoding is called {other}")),
     }
 }
@@ -70,6 +74,28 @@ fn random(arguments: &Value) -> Result<Value, String> {
 fn convert(arguments: &Value) -> Result<Value, String> {
     let bytes = bytes_of(field(arguments, "data"), field(arguments, "from"))?;
     text_of(&bytes, field(arguments, "to")).map(Value::String)
+}
+
+fn inflate(arguments: &Value) -> Result<Value, String> {
+    let bytes = bytes_of(field(arguments, "data"), field(arguments, "from"))?;
+    let skip = usize::try_from(arguments["skip"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
+    let packed = bytes.get(skip..).ok_or("the data is shorter than what it skips")?;
+    let mut open = Vec::new();
+    let most = u64::try_from(INFLATED_AT_MOST).unwrap_or(u64::MAX).saturating_add(1);
+    match field(arguments, "format") {
+        "zstd" => {
+            let reader = ruzstd::decoding::StreamingDecoder::new(packed).map_err(|error| error.to_string())?;
+            reader.take(most).read_to_end(&mut open)
+        }
+        "deflate" => flate2::read::DeflateDecoder::new(packed).take(most).read_to_end(&mut open),
+        "gzip" => flate2::read::MultiGzDecoder::new(packed).take(most).read_to_end(&mut open),
+        other => return Err(format!("no compression is called {other}")),
+    }
+    .map_err(|error| error.to_string())?;
+    if open.len() > INFLATED_AT_MOST {
+        return Err(format!("the data opens to more than {INFLATED_AT_MOST} bytes"));
+    }
+    text_of(&open, field(arguments, "to")).map(Value::String)
 }
 
 fn kept(connection: Option<&str>, function: &str, arguments: &Value) -> Result<Value, String> {
@@ -176,6 +202,7 @@ impl Answers for Local {
             "crypto.ecdsa.public" => ecdsa_public(arguments),
             "crypto.ecdsa.sign" => ecdsa_sign(arguments),
             "encoding.convert" => convert(arguments),
+            "encoding.inflate" => inflate(arguments),
             "clock.now" => Ok(json!(Timestamp::now().as_second())),
             "net.site" => Ok(json!(domain::site::site(field(arguments, "url")))),
             "net.safeEndpoint" => Ok(json!(domain::mcp_oauth::endpoint_ok(field(arguments, "url")))),

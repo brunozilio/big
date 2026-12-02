@@ -279,3 +279,22 @@ fn a_connector_tells_its_blockers_declares_its_token_shape_and_its_secret_fields
     let hook = told.descriptor().action("notes.hook").cloned().expect("notes.hook");
     assert_eq!(hook.secret_fields, ["token"]);
 }
+
+#[test]
+fn compressed_data_is_opened_within_a_limit_and_skips_a_header() {
+    use base64::Engine;
+    let offline = super::host::Local;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let opened = |arguments: serde_json::Value| offline.now("encoding.inflate", &arguments).expect("offered");
+    let frame = [&b"head"[..], &[0x28, 0xb5, 0x2f, 0xfd, 0x20, 3, 25, 0, 0, b'h', 0xe9, 0]].concat();
+    let asked = json!({ "data": encode(&frame), "from": "base64", "format": "zstd", "skip": 4, "to": "latin1" });
+    assert_eq!(opened(asked), Ok(json!("h\u{e9}\u{0}")));
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut packed, &vec![0; 17 << 20]).expect("packed");
+    let bomb = encode(&packed.finish().expect("packed"));
+    let asked = json!({ "data": bomb, "from": "base64", "format": "gzip", "to": "latin1" });
+    assert!(opened(asked).is_err_and(|error| error.contains("more than")));
+    let broken = json!({ "data": encode(b"nothing"), "from": "base64", "format": "zstd" });
+    assert!(opened(broken).is_err());
+    assert!(opened(json!({ "data": "", "format": "rar" })).is_err());
+}
