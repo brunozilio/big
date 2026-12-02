@@ -1,0 +1,18 @@
+---
+description: Obriga leitura e cumprimento integral do CLAUDE.md do projeto
+alwaysApply: true
+---
+
+# CLAUDE.md
+
+No início de **toda** tarefa, leia o `CLAUDE.md` na raiz do repositório em que você está trabalhando e siga **todas** as regras, sem dispensar nenhuma.
+
+No repositório **tese** (`/Users/bruno/Documents/tese`):
+
+- Não edite o checkout principal; use worktree em `.claude/worktrees/<nome>` e entregue na `main` com `git push` após cada commit.
+- Após entrar na `main`: remova a worktree e a branch do agente (`git worktree remove` + `git branch -D`), confira antes que nada ficou só na branch, e rode `git pull --ff-only origin main` no checkout principal.
+- Rodar a verificação descrita no `CLAUDE.md` antes de dar tarefa por encerrada; respeitar `CARGO_TARGET_DIR`, mocks do front, cards Jira e o restante do arquivo.
+
+Nos repositórios irmãos em `/Users/bruno/Documents/` citados no `CLAUDE.md` (ex.: `big-development-workflow`, `big-ai-providers`, `big-cloud`), vale a mesma disciplina: worktree, `main` + push, limpeza e regras do mesmo `CLAUDE.md`.
+
+Se uma instrução do usuário ou do agente conflitar com o `CLAUDE.md`, o `CLAUDE.md` prevalece; em dúvida, releia o arquivo.
