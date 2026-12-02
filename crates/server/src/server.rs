@@ -86,6 +86,16 @@ fn assembled(backend: Backend, bundle: &'static [page::Asset], port: u16) -> (Ro
     tokio::spawn(crate::measure::tell_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::messages::wake_loop(Arc::clone(&ctx)));
     tokio::spawn(crate::sessions::follow_loop(Arc::clone(&ctx), nudges));
+    let resumed = Arc::clone(&ctx);
+    tokio::spawn(async move {
+        tokio::time::sleep(crate::sessions::RESUME_AFTER_RESTART).await;
+        let runtime = tokio::runtime::Handle::current();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _here = runtime.enter();
+            crate::sessions::resume_interrupted(&resumed);
+        })
+        .await;
+    });
     (crate::routes::router(Arc::clone(&ctx)), ctx)
 }
 

@@ -195,6 +195,59 @@ fn abandoned(shared: &Shared, session: &str) -> bool {
     matches!(together.answering(session), Ok(crate::peers::At::Nobody))
 }
 
+fn held_by_a_step_or_elsewhere(shared: &Shared, session: &str) -> bool {
+    runs_elsewhere(shared, session) || shared.backend.orchestrator.runs_session(session).unwrap_or(true)
+}
+
+fn blocks_new_turn(transcript_running: bool, abandoned: bool, chat_running: bool, held: bool) -> bool {
+    transcript_running && !abandoned && !chat_running && held
+}
+
+pub(crate) const RESUME_AFTER_RESTART: std::time::Duration = std::time::Duration::from_secs(2);
+
+pub(crate) fn resume_interrupted(ctx: &Ctx) {
+    if ctx.backend.peers.together().is_some() {
+        return;
+    }
+    let rows = match ctx.backend.client.sessions() {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "conversations interrupted by the restart could not be listed");
+            return;
+        }
+    };
+    for row in rows {
+        let going = matches!(
+            row.status,
+            domain::conversation::SessionStatus::Running | domain::conversation::SessionStatus::Thinking
+        );
+        if !going {
+            continue;
+        }
+        let session = row.session.0;
+        if let Err(error) = resume_one(ctx, &session) {
+            tracing::warn!(session, error = %error.message, "a conversation interrupted by the restart did not go on");
+        }
+    }
+}
+
+fn resume_one(ctx: &Ctx, session: &str) -> ApiResult<()> {
+    if ctx.chats.running(session) || abandoned(ctx, session) || held_by_a_step_or_elsewhere(ctx, session) {
+        return Ok(());
+    }
+    if crate::conversations::desk::talk(ctx, session)?.is_none() {
+        return Ok(());
+    }
+    let folder = row(ctx, session)?.folder;
+    let shown = shown(ctx, session, &folder)?;
+    if session_view::status(&shown.transcript, false) != "running" {
+        return Ok(());
+    }
+    let (model, effort) = last_used(ctx, session)?;
+    tracing::info!(session, "a conversation interrupted by the restart goes on");
+    turn(ctx, session, Turn { text: "", marked: Some(orchestrator::RESUME), model, effort, from: None })
+}
+
 pub fn view_here(shared: &Shared, session: &str) -> ApiResult<Value> {
     let started = std::time::Instant::now();
     let row = row(shared, session)?;
@@ -372,8 +425,9 @@ pub(crate) fn turn(ctx: &Ctx, session: &str, asked: Turn<'_>) -> ApiResult<()> {
     crate::supply::turn_begins(&shared.backend.store, session, from.is_none())?;
     let row = row(shared, session)?;
     let shown = shown(shared, session, &row.folder)?;
-    let running = session_view::status(&shown.transcript, false) == "running" && !abandoned(shared, session);
-    if !shared.chats.running(session) && running {
+    let transcript_running = session_view::status(&shown.transcript, false) == "running";
+    let held = held_by_a_step_or_elsewhere(shared, session);
+    if blocks_new_turn(transcript_running, abandoned(shared, session), shared.chats.running(session), held) {
         return Err(ApiError::busy(said(
             "The agent is still working in this session.",
             "El agente todavía está trabajando en esta sesión.",
@@ -710,5 +764,23 @@ fn forget_unwanted(shared: &Shared, session: &str) {
     let over = |entry: &Followed| entry.status == "idle" && entry.wanted.elapsed() > FORGET_AFTER;
     if followed.get(session).is_some_and(over) {
         followed.remove(session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blocks_new_turn;
+
+    #[test]
+    fn a_run_left_behind_by_a_restart_does_not_block_the_next_message() {
+        assert!(!blocks_new_turn(true, false, false, false));
+    }
+
+    #[test]
+    fn a_run_a_step_or_another_server_still_holds_blocks_a_new_one() {
+        assert!(blocks_new_turn(true, false, false, true));
+        assert!(!blocks_new_turn(true, true, false, true));
+        assert!(!blocks_new_turn(false, false, false, true));
+        assert!(!blocks_new_turn(true, false, true, true));
     }
 }

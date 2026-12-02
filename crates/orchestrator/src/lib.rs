@@ -81,7 +81,7 @@ pub mod trail;
 mod triggers;
 mod views;
 
-pub use agent::Around;
+pub use agent::{Around, RESUME};
 pub use answers::{Answer, question};
 pub use branches::hosted_name;
 pub use api::{Handle, Orchestrator};

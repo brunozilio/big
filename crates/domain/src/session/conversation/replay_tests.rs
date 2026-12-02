@@ -123,6 +123,21 @@ fn following_a_conversation_in_pieces_shows_what_replaying_it_at_once_shows() {
 }
 
 #[test]
+fn a_continuation_the_person_did_not_write_closes_the_run_the_log_never_finished_and_adds_no_line() {
+    let mut transcript = Transcript::default();
+    transcript.follow(&[
+        Record::Prompted { at_ms: 1, prompt: "look".into() },
+        Record::Event { at_ms: 2, event: EngineEvent::ToolStarted(ToolCall::new("t1", "Read", "notes.txt")) },
+        Record::Shown { text: String::new(), attached: Vec::new(), from: None },
+        Record::Prompted { at_ms: 3, prompt: "go on".into() },
+    ]);
+
+    assert_eq!(transcript.entries.iter().filter(|entry| matches!(entry, Entry::User(_))).count(), 1);
+    assert!(transcript.entries.iter().any(|entry| matches!(entry, Entry::Tool { state: ToolState::Failed, .. })));
+    assert_eq!(transcript.status(), SessionStatus::Running);
+}
+
+#[test]
 fn a_turn_still_going_elsewhere_stays_open_while_followed() {
     let records = &turn(1, "one", "Working on it")[..2];
     let mut transcript = Transcript::default();

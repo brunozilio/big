@@ -273,10 +273,13 @@ impl Chats {
         let session = resumed.session.clone();
         shown.model = resumed.model.id.clone();
         let text = text.to_owned();
-        shown.transcript.push(match from {
-            Some(from) => Entry::Sent { from, text },
-            None => Entry::User(text),
-        });
+        shown.transcript.close_unfinished();
+        if !text.is_empty() {
+            shown.transcript.push(match from {
+                Some(from) => Entry::Sent { from, text },
+                None => Entry::User(text),
+            });
+        }
         shown.transcript.begin();
         for event in &early {
             shown.transcript.apply(event);

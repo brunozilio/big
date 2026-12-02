@@ -19,7 +19,7 @@ fn written(told: &str) -> (String, Vec<String>, Option<String>) {
 impl Transcript {
     pub fn replay(&mut self, records: &[Record]) {
         self.follow(records);
-        self.left_unfinished();
+        self.close_unfinished();
     }
 
     pub fn follow(&mut self, records: &[Record]) -> usize {
@@ -31,15 +31,17 @@ impl Transcript {
                     continue;
                 }
                 Record::Prompted { prompt, .. } => {
-                    self.left_unfinished();
+                    self.close_unfinished();
                     let (prompt, names, from) = shown.take().unwrap_or_else(|| written(prompt));
                     if !names.is_empty() {
                         self.push(Entry::Attached { names });
                     }
-                    self.push(match from {
-                        Some(from) => Entry::Sent { from, text: prompt },
-                        None => Entry::User(prompt),
-                    });
+                    if !prompt.is_empty() {
+                        self.push(match from {
+                            Some(from) => Entry::Sent { from, text: prompt },
+                            None => Entry::User(prompt),
+                        });
+                    }
                     self.begin();
                 }
                 Record::Event { event, .. } => self.apply(event),
@@ -50,7 +52,7 @@ impl Transcript {
         used
     }
 
-    fn left_unfinished(&mut self) {
+    pub fn close_unfinished(&mut self) {
         if matches!(self.status(), SessionStatus::Running | SessionStatus::Thinking | SessionStatus::NeedsYou) {
             self.observe(&EngineEvent::Cancelled);
             self.follow_agents(&EngineEvent::Cancelled);
