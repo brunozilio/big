@@ -295,7 +295,15 @@ impl Runner {
     }
 
     async fn waited(&mut self, behind: u32, reason: &str) -> bool {
+        let circuit = format!("content:{}", self.id);
+        if !self.shared.breaker_allow(&circuit) {
+            self.yields = true;
+            return false;
+        }
         tracing::warn!(reason, item = %self.id, behind, "the content of an item is not here yet; it goes again");
+        if behind >= CONTENT_TRIES {
+            self.shared.breaker_trip(&circuit, domain::effect::ErrorClass::Transient);
+        }
         self.yields = behind >= CONTENT_TRIES && self.owned.is_some() && self.inflight.is_empty();
         !self.yields && self.paused(CONTENT_AGAIN).await
     }
@@ -379,6 +387,7 @@ impl Runner {
             Err(other) => return Err(other),
         };
         if activated.state != "nondeterministic" {
+            self.shared.breaker_clear(&format!("content:{}", self.id));
             if !self.record(item.version, &ledger, &activated.signals)? {
                 return Ok(Turned::Again);
             }

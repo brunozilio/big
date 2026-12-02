@@ -230,20 +230,36 @@ fn roll() -> f64 {
     f64::from(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])) / f64::from(u32::MAX)
 }
 
+fn call_circuit(item: &ItemId, launch: &Launch) -> String {
+    let action = launch.command.call().action;
+    format!("call:{}:{}:{}", item, launch.key.step, action)
+}
+
 async fn attempts(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Value, Failure> {
+    let circuit = call_circuit(item, launch);
+    if !shared.breaker_allow(&circuit) {
+        return Err(Failure::Class(ErrorClass::Permanent, "this call is paused until the circuit closes".to_owned()));
+    }
     let policy = launch.command.retry(&shared.config.limits.retry);
     prepare(shared, item, &launch.command).map_err(|error| Failure::permanent(error.to_string()))?;
     let mut attempt = 1;
     loop {
         let class = match once(shared, item, launch).await {
-            Ok(value) => return Ok(value),
+            Ok(value) => {
+                shared.breaker_clear(&circuit);
+                return Ok(value);
+            }
             Err(Failure::Class(ErrorClass::Auth, message)) => {
+                shared.breaker_trip(&circuit, ErrorClass::Auth);
                 return Err(Failure::Blocked(format!("{NEEDS_RECONNECT}{message}")));
             }
             Err(Failure::Class(class, message)) => (class, message),
             Err(blocked) => return Err(blocked),
         };
-        let Some(delay) = next_retry(&policy, attempt, &class.0) else { return Err(Failure::Class(class.0, class.1)) };
+        let Some(delay) = next_retry(&policy, attempt, &class.0) else {
+            shared.breaker_trip(&circuit, class.0);
+            return Err(Failure::Class(class.0, class.1));
+        };
         tokio::time::sleep(policy.jittered(delay, roll())).await;
         attempt += 1;
     }

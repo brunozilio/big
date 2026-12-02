@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use connectors::{Connectors, ExternalEvent};
-use domain::breaker::Breaker;
+use domain::breaker::{Breaker, Trip};
 use domain::connection::{Capability, ConnectionId};
 use domain::effect::{ErrorClass, next_retry};
 use domain::workflow::{Observed, WorkflowEvent};
@@ -274,6 +274,8 @@ impl Synchronizer {
             Some(parked) if parked == entry => true,
             Some(_) => {
                 schedule.parked.remove(&entry.connection.id);
+                let poll_key = format!("poll:{}", entry.connection.id.as_str());
+                self.circuits.lock().unwrap_or_else(PoisonError::into_inner).success(&poll_key);
                 false
             }
             None => false,
@@ -307,6 +309,10 @@ impl Synchronizer {
         desired: &[Desired],
     ) -> (Result<Option<PollReport>, String>, Duration) {
         let id = &entry.connection.id;
+        let poll_key = format!("poll:{}", id.as_str());
+        if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&poll_key, crate::clock::now_ms()) {
+            return (Ok(None), self.config().slow_poll);
+        }
         if let Some(wait) = self.connectors.limiter().waiting(id) {
             return (Ok(None), wait);
         }
@@ -314,6 +320,7 @@ impl Synchronizer {
             Ok(report) => {
                 if report.is_some() {
                     self.health.healthy(id);
+                    self.circuits.lock().unwrap_or_else(PoisonError::into_inner).success(&poll_key);
                 }
                 (Ok(report), self.interval(entry, desired))
             }
@@ -335,6 +342,14 @@ impl Synchronizer {
             );
             self.health.failing(id, &error.to_string());
             self.schedule().parked.insert(id.clone(), entry.clone());
+            let poll_key = format!("poll:{}", id.as_str());
+            let cool = u64::try_from(self.config().slow_poll.as_millis()).unwrap_or(u64::MAX);
+            self.circuits.lock().unwrap_or_else(PoisonError::into_inner).fail(
+                &poll_key,
+                crate::clock::now_ms(),
+                Trip::Permanent,
+                cool,
+            );
             return self.config.slow_poll;
         }
         tracing::warn!(connection = %id.as_str(), ?class, %error, "the sync of a connection failed");

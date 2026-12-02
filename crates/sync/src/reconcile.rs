@@ -28,12 +28,6 @@ pub(crate) struct Divergence {
 
 const TRIES: usize = 3;
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
-}
-
 fn reconcile_key(item: &str, field: &str, subject: &str) -> String {
     format!("sync:{item}:{field}:{subject}")
 }
@@ -222,7 +216,7 @@ impl Synchronizer {
         let mut part = ReconcileReport { items: 1, ..ReconcileReport::default() };
         for reference in item.references.iter().filter(|reference| !reference.done) {
             let held = reference_key(item.item.as_str(), &reference.subject);
-            if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&held, now_ms()) {
+            if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&held, crate::clock::now_ms()) {
                 continue;
             }
             for (read, fields) in reads(item, reference) {
@@ -275,7 +269,7 @@ impl Synchronizer {
         for (name, field) in fields {
             if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
                 let key = reconcile_key(item.item.as_str(), name, &reference.subject);
-                if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&key, now_ms()) {
+                if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&key, crate::clock::now_ms()) {
                     continue;
                 }
                 let read = (read.action.as_str(), &found);
@@ -327,7 +321,7 @@ impl Synchronizer {
                 u64::try_from(self.config().fast_poll.as_millis()).unwrap_or(u64::MAX).saturating_mul(20),
             ),
         };
-        let now = now_ms();
+        let now = crate::clock::now_ms();
         let mut circuits = self.circuits.lock().unwrap_or_else(PoisonError::into_inner);
         let opened = circuits.fail(&key, now, trip, cool);
         if matches!(trip, Trip::Permanent) {

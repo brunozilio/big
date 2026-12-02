@@ -138,6 +138,10 @@ impl Orchestrator {
         self.shared.refresh_scripts()
     }
 
+    pub fn clear_circuits_for_connection(&self, connection: &str) {
+        self.shared.breaker_clear(&format!("poll:{connection}"));
+    }
+
     pub fn watch(&self, watch: crate::config::Watch) {
         let _ = self.shared.config.watch.set(watch);
     }

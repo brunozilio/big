@@ -559,7 +559,8 @@ fn connection_id(shared: &Shared, flow: &Flow, label: &str) -> Option<String> {
         return store.connection(id).ok().flatten().map(|record| record.id);
     }
     let records = store.connections_of(&flow.holder).unwrap_or_default();
-    let same = records.iter().find(|record| record.provider == flow.provider && record.account.as_deref() == Some(label));
+    let same =
+        records.iter().find(|record| record.provider == flow.provider && record.account.as_deref() == Some(label));
     Some(same.map_or_else(|| format!("c-{}", random_id().unwrap_or_default()), |record| record.id.clone()))
 }
 
@@ -591,6 +592,7 @@ async fn finish(shared: &Shared, flow: &Flow, grant: &Grant, chosen: &AccountOpt
     if let Some(health) = shared.backend.orchestrator.health() {
         health.reconnected(&ConnectionId::from(id.as_str()));
     }
+    shared.backend.orchestrator.clear_circuits_for_connection(&id);
     crate::connections::announce(shared);
     Stage::Done(crate::connections::record_json(shared, &record, "ok", &flow.owner))
 }
