@@ -294,7 +294,11 @@ impl Orchestrator {
         let latest = tried.last().map_or(0, |last| last.n);
         let chosen = attempt.and_then(|wanted| tried.iter().find(|tried| tried.n == wanted && wanted != latest));
         let kind = ledger.step_type(step);
-        let live = if chosen.is_none() { live_blocks(&ledger, step, &|action, args| self.shared.config.connectors.call_label(action, args)) } else { None };
+        let live = if chosen.is_none() {
+            live_blocks(&ledger, step, &|action, args| self.shared.config.connectors.call_label(action, args))
+        } else {
+            None
+        };
         let blocks = match (live, kind.clone()) {
             (Some(blocks), _) => blocks,
             (None, Some(kind)) => {
@@ -578,6 +582,7 @@ fn start_sync(shared: &Arc<Shared>) {
         Arc::clone(&shared.config.connectors),
         sink,
         view,
+        Arc::clone(&shared.breakers),
         shared.config.sync_config.clone(),
     );
     let synchronizer = Arc::new(synchronizer.among(shared.config.servers.clone()));

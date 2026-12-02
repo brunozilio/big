@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use database::{Database, Target};
+use serde_json::json;
 use store::Store;
 use support::{DESK_CONNECTION, Fake, Harness, TICKET, config, event, harness_on, standard_item};
-use serde_json::json;
 use sync::{Servers, Synchronizer};
 
 const STATUS: &str = "desk.status.changed";
@@ -38,7 +38,9 @@ impl Place {
             return Arc::new(Store::open(&self.folder.path().join("app.db"), 0).unwrap());
         };
         let joint = if admin.contains('?') { '&' } else { '?' };
-        Arc::new(Store::with_database(connected(&format!("{admin}{joint}options=-csearch_path%3D{schema}")), 0).unwrap())
+        Arc::new(
+            Store::with_database(connected(&format!("{admin}{joint}options=-csearch_path%3D{schema}")), 0).unwrap(),
+        )
     }
 }
 
@@ -74,6 +76,7 @@ async fn server(place: &Place, fake: &'static Fake, holder: &str, hold: u64) -> 
         harness.sync.connectors().clone(),
         harness.sink.clone(),
         harness.view.clone(),
+        Arc::clone(harness.sync.circuits()),
         config(),
     );
     harness.sync = sync.among(Some(servers(holder, hold)));

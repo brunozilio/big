@@ -312,6 +312,15 @@ async fn once(shared: &Arc<Shared>, item: &ItemId, launch: &Launch) -> Result<Va
     }
 }
 
+fn status_circuit(item: &WorkItem) -> String {
+    let subject = sync::references_of(item, sync::ReconcilePolicy::default())
+        .into_iter()
+        .find(|found| found.kind == "issue")
+        .map(|found| found.subject)
+        .unwrap_or_else(|| "-".to_owned());
+    format!("sync:{}:status:{subject}", item.id)
+}
+
 async fn push(shared: &Shared, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
     let mut request = EffectRequest::new(key.clone(), command.effect());
     if let Effect::ImpedimentSet { on: false, .. } = request.effect {
@@ -322,7 +331,9 @@ async fn push(shared: &Shared, item: &WorkItem, command: &Command, key: &Idempot
         Ok(Pushed::Done(_) | Pushed::NoReference | Pushed::NotSynced) => Ok(Value::Null),
         Ok(Pushed::NoConnection(capability)) => Err(Failure::Blocked(format!("{NEEDS_CONNECTION}{capability}"))),
         Err(error) if matches!(request.effect, Effect::StatusSet { .. }) && error.class() == ErrorClass::Permanent => {
-            tracing::warn!(%error, "the connection refused the status; the item keeps it here");
+            let key = status_circuit(item);
+            shared.breaker_trip(&key, ErrorClass::Permanent);
+            tracing::warn!(%error, circuit = %key, "the connection refused the status; the item keeps it here");
             Ok(json!({ "unsynced": error.to_string() }))
         }
         Err(error) => Err(Failure::Class(error.class(), error.to_string())),
@@ -389,7 +400,12 @@ pub(crate) async fn worktree_of(
     Ok((tree.path, stay))
 }
 
-async fn exec(shared: &Arc<Shared>, item: &WorkItem, command: &Command, key: &IdempotencyKey) -> Result<Value, Failure> {
+async fn exec(
+    shared: &Arc<Shared>,
+    item: &WorkItem,
+    command: &Command,
+    key: &IdempotencyKey,
+) -> Result<Value, Failure> {
     let named = crate::chores::ensure_branch(shared, item, &key.to_string());
     let (worktree, stay) = worktree_of(shared, &named, command).await?;
     let done = ran(shared, item, (command, key), worktree).await;

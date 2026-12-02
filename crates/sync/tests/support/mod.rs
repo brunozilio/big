@@ -10,6 +10,7 @@ use connectors::{
     ExternalEvent, FakeHttp, FixedClock, Grant, Http, Idempotency, MemoryTokenStore, Provider, ProviderDescriptor,
     TokenKeeper, TokenStore,
 };
+use domain::breaker::Breaker;
 use domain::connection::{Capability, ConnectionId, ProviderKey};
 use domain::effect::{Call, Effect, EffectOutcome, EffectRequest, IdempotencyKey};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
@@ -133,7 +134,8 @@ fn actions() -> Vec<ActionSpec> {
         open.reference = json!({ "kind": "ticket", "subject": "/result/ref" });
     }
     if let Some(moves) = all.iter_mut().find(|spec| spec.name == MOVE) {
-        let declared = json!({ "arg": "expected", "from": { TICKET: "/result/status" }, "replaced": "/result/replaced" });
+        let declared =
+            json!({ "arg": "expected", "from": { TICKET: "/result/status" }, "replaced": "/result/replaced" });
         moves.condition = serde_json::from_value(declared).ok();
     }
     all
@@ -379,7 +381,14 @@ pub async fn harness_with(store: Arc<Store>, fake: &'static Fake, config: SyncCo
     let sink = Arc::new(FakeSink::new(store.clone()));
     let view = Arc::new(StoreView::new(store.clone()));
     view.set_policy("flow", declared(json!({})));
-    let sync = Synchronizer::new(store.clone(), connectors, sink.clone(), view.clone(), config);
+    let sync = Synchronizer::new(
+        store.clone(),
+        connectors,
+        sink.clone(),
+        view.clone(),
+        Arc::new(Mutex::new(domain::Breaker::default())),
+        config,
+    );
     Harness { fake, store, sink, view, tokens, sync }
 }
 

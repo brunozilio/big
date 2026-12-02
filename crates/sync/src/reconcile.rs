@@ -10,6 +10,8 @@ use crate::error::Error;
 use crate::policy::{Call, DeclaredField, FieldPolicy, Local};
 use crate::runner::{ReconcileReport, Synchronizer, observed, reconciled};
 use crate::sink::Announced;
+use domain::breaker::Trip;
+use std::sync::PoisonError;
 
 const TRIGGERED: domain::origin::Attribution =
     domain::origin::Attribution { item: None, step: None, origin: domain::origin::Origin::Trigger };
@@ -25,6 +27,20 @@ pub(crate) struct Divergence {
 }
 
 const TRIES: usize = 3;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn reconcile_key(item: &str, field: &str, subject: &str) -> String {
+    format!("sync:{item}:{field}:{subject}")
+}
+
+fn reference_key(item: &str, subject: &str) -> String {
+    format!("sync:item:{item}:{subject}")
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Settled {
@@ -75,7 +91,8 @@ fn pushing(item: &WorkItem, kept: &Local, divergence: &Divergence) -> bool {
 }
 
 fn kept_same(item: &Desired, fresh: &Desired, reference: &Reference, name: &str, kept: &Local) -> bool {
-    let known = fresh.references.iter().find(|known| known.kind == reference.kind && known.subject == reference.subject);
+    let known =
+        fresh.references.iter().find(|known| known.kind == reference.kind && known.subject == reference.subject);
     known.is_some_and(|known| {
         !known.done
             && known.connection == reference.connection
@@ -204,6 +221,10 @@ impl Synchronizer {
     async fn reconcile_one(&self, book: &Book, all: &[Desired], item: &Desired) -> ReconcileReport {
         let mut part = ReconcileReport { items: 1, ..ReconcileReport::default() };
         for reference in item.references.iter().filter(|reference| !reference.done) {
+            let held = reference_key(item.item.as_str(), &reference.subject);
+            if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&held, now_ms()) {
+                continue;
+            }
             for (read, fields) in reads(item, reference) {
                 let Some(entry) = book.resolve_for(&item.owner, reference.connection.as_deref(), read.capability())
                 else {
@@ -253,6 +274,10 @@ impl Synchronizer {
         let mut settled = Settled::default();
         for (name, field) in fields {
             if let Some(divergence) = divergence(entry, item, reference, (read, &found), (name, field)) {
+                let key = reconcile_key(item.item.as_str(), name, &reference.subject);
+                if !self.circuits.lock().unwrap_or_else(PoisonError::into_inner).allow(&key, now_ms()) {
+                    continue;
+                }
                 let read = (read.action.as_str(), &found);
                 let apart = Apart { entry, item, reference, field, read, divergence };
                 settled.add(self.settle(apart).await?);
@@ -277,10 +302,39 @@ impl Synchronizer {
 
     async fn settle(&self, apart: Apart<'_>) -> Result<Settled, Error> {
         let Some(version) = self.unchanged(&apart).await? else { return Ok(Settled::default()) };
-        match apart.divergence.policy {
+        let result = match apart.divergence.policy {
             FieldPolicy::Remote => self.adopt(&apart, version, "adopted").await,
             FieldPolicy::Local => self.keep_local(&apart, version).await,
             FieldPolicy::Event => self.announce(&apart, version).await,
+        };
+        if result.is_ok() {
+            let key = reconcile_key(apart.item.item.as_str(), &apart.divergence.field, &apart.reference.subject);
+            self.circuits.lock().unwrap_or_else(PoisonError::into_inner).success(&key);
+        }
+        result
+    }
+
+    fn circuit_fail(&self, apart: &Apart<'_>, class: ErrorClass) {
+        let item = apart.item.item.as_str();
+        let subject = &apart.reference.subject;
+        let field = &apart.divergence.field;
+        let key = reconcile_key(item, field, subject);
+        let held = reference_key(item, subject);
+        let (trip, cool) = match class {
+            ErrorClass::Permanent | ErrorClass::Auth => (Trip::Permanent, self.config().slow_poll.as_millis() as u64),
+            _ => (
+                Trip::Transient,
+                u64::try_from(self.config().fast_poll.as_millis()).unwrap_or(u64::MAX).saturating_mul(20),
+            ),
+        };
+        let now = now_ms();
+        let mut circuits = self.circuits.lock().unwrap_or_else(PoisonError::into_inner);
+        let opened = circuits.fail(&key, now, trip, cool);
+        if matches!(trip, Trip::Permanent) {
+            circuits.fail(&held, now, trip, cool);
+        }
+        if opened {
+            tracing::warn!(circuit = %key, ?trip, "reconcile opened the circuit");
         }
     }
 
@@ -335,8 +389,15 @@ impl Synchronizer {
         let sent = carried.as_ref().unwrap_or(args);
         let write = self.connectors.call_for(Some(&TRIGGERED), &entry.connection, &entry.settings, action, sent, &key);
         let answer = match write.await {
-            Err(error) if carried.is_some() && error.class == ErrorClass::Conflict => return Ok(Settled::overtaken()),
-            answered => answered?,
+            Err(error) if carried.is_some() && error.class == connectors::ErrorClass::Conflict => {
+                return Ok(Settled::overtaken());
+            }
+            Err(error) => {
+                let wrapped = Error::Action(error);
+                self.circuit_fail(apart, wrapped.class());
+                return Err(wrapped);
+            }
+            Ok(answer) => answer,
         };
         let overtaken = usize::from(self.unchanged(apart).await?.is_none());
         self.sink.record(&apart.item.item, &[apart.told("reapplied")]).await?;

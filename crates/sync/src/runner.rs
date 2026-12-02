@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use connectors::{Connectors, ExternalEvent};
+use domain::breaker::Breaker;
 use domain::connection::{Capability, ConnectionId};
 use domain::effect::{ErrorClass, next_retry};
 use domain::workflow::{Observed, WorkflowEvent};
@@ -59,6 +60,7 @@ pub struct Synchronizer {
     pub(crate) sink: Arc<dyn EventSink>,
     view: Arc<dyn ItemView>,
     pub(crate) health: Arc<Health>,
+    pub(crate) circuits: Arc<Mutex<Breaker>>,
     config: SyncConfig,
     servers: Option<Servers>,
     schedule: Mutex<Schedule>,
@@ -112,6 +114,7 @@ impl Synchronizer {
         connectors: Arc<Connectors>,
         sink: Arc<dyn EventSink>,
         view: Arc<dyn ItemView>,
+        circuits: Arc<Mutex<Breaker>>,
         config: SyncConfig,
     ) -> Synchronizer {
         Synchronizer {
@@ -120,6 +123,7 @@ impl Synchronizer {
             sink,
             view,
             health: Arc::new(Health::new()),
+            circuits,
             config,
             servers: None,
             schedule: Mutex::default(),
@@ -148,6 +152,10 @@ impl Synchronizer {
 
     pub fn config(&self) -> &SyncConfig {
         &self.config
+    }
+
+    pub fn circuits(&self) -> &Arc<Mutex<Breaker>> {
+        &self.circuits
     }
 
     fn schedule(&self) -> std::sync::MutexGuard<'_, Schedule> {

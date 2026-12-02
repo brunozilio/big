@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use connectors::ExternalEvent;
-use domain::effect::{EffectOutcome, IdempotencyKey};
+use domain::breaker::{Breaker, Trip};
+use domain::effect::{EffectOutcome, ErrorClass, IdempotencyKey};
 use domain::workflow::{ItemId, WorkItem, WorkflowEvent};
 use platform::CancellationToken;
 use serde_json::Value;
@@ -17,10 +18,10 @@ use tokio::task::AbortHandle;
 use crate::activation::Script;
 use crate::anchored::Anchored;
 use crate::asks::Asks;
-use crate::lease::Leases;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::events::{OrchestratorEvent, Wake};
+use crate::lease::Leases;
 use crate::matching::event_matches;
 use crate::repos::{self, Checkout};
 use crate::resources::Resources;
@@ -73,7 +74,11 @@ pub struct Shared {
     pub ownership: crate::ownership::Ownership,
     pub places: crate::places::Places,
     pub capacity: crate::capacity::Capacity,
+    pub breakers: Arc<Mutex<Breaker>>,
 }
+
+const BREAKER_HOUR: u64 = 3_600_000;
+const BREAKER_MINUTE: u64 = 60_000;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -125,7 +130,29 @@ impl Shared {
             ownership: crate::ownership::Ownership::default(),
             places: crate::places::Places::default(),
             capacity: crate::capacity::Capacity::default(),
+            breakers: Arc::new(Mutex::new(Breaker::default())),
         }
+    }
+
+    pub fn breaker_allow(&self, key: &str) -> bool {
+        self.breakers.lock().unwrap_or_else(PoisonError::into_inner).allow(key, now_ms().max(0) as u64)
+    }
+
+    pub fn breaker_trip(&self, key: &str, class: ErrorClass) {
+        let now = now_ms().max(0) as u64;
+        let (trip, cool) = match class {
+            ErrorClass::Permanent => (Trip::Permanent, BREAKER_HOUR),
+            ErrorClass::Auth => (Trip::Permanent, BREAKER_HOUR),
+            _ => (Trip::Transient, 5 * BREAKER_MINUTE),
+        };
+        let opened = self.breakers.lock().unwrap_or_else(PoisonError::into_inner).fail(key, now, trip, cool);
+        if opened {
+            tracing::warn!(circuit = key, ?trip, "the circuit opened after repeated failure");
+        }
+    }
+
+    pub fn breaker_clear(&self, key: &str) {
+        self.breakers.lock().unwrap_or_else(PoisonError::into_inner).success(key);
     }
 
     pub fn emit(&self, event: OrchestratorEvent) {
@@ -201,7 +228,8 @@ impl Shared {
 
     pub fn link(&self, item: &ItemId, workflow: &str, member: &ItemId) -> Result<bool> {
         let link = LinkOf { workflow, member };
-        let linked = |state: &WorkItem| (!state.is_ended()).then(|| vec![WorkflowEvent::Linked { item: member.clone() }]);
+        let linked =
+            |state: &WorkItem| (!state.is_ended()).then(|| vec![WorkflowEvent::Linked { item: member.clone() }]);
         Ok(self.changed_with(item, Some(link), |state| Ok(linked(state)))?.is_some())
     }
 
@@ -213,7 +241,9 @@ impl Shared {
     ) -> Result<Option<WorkItem>> {
         for tried in 0..TRIES {
             if tried > 0 {
-                std::thread::sleep(AGAIN * tried.min(10) + Duration::from_millis(u64::from(uuid::Uuid::new_v4().as_bytes()[0] % 8)));
+                std::thread::sleep(
+                    AGAIN * tried.min(10) + Duration::from_millis(u64::from(uuid::Uuid::new_v4().as_bytes()[0] % 8)),
+                );
             }
             let _guard = self.appending.lock().unwrap_or_else(PoisonError::into_inner);
             let state = self.item(item)?;
@@ -436,7 +466,8 @@ impl Shared {
         }
         let resources = self.resources_in(homes);
         let loaded = Script::load(&resources, workflow).map_err(Error::Script)?;
-        crate::triggers::checked(&self.config.connectors, self.config.platform, &loaded.described, workflow).map_err(Error::Script)?;
+        crate::triggers::checked(&self.config.connectors, self.config.platform, &loaded.described, workflow)
+            .map_err(Error::Script)?;
         let loaded = Arc::new(loaded);
         let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(Arc::clone(scripts.entry(key).or_insert(loaded)))

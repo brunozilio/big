@@ -170,8 +170,7 @@ fn park(shared: &Shared, item: &ItemId, ledger: &Ledger, reason: &str) -> Result
     let last = ledger.last_step();
     let step = last.as_ref().map(|(step, branch)| (step.as_str(), branch.as_str()));
     shared.append_if(item, |state| {
-        let events: Vec<WorkflowEvent> =
-            [impeded(state, reason), waiting(state, step)].into_iter().flatten().collect();
+        let events: Vec<WorkflowEvent> = [impeded(state, reason), waiting(state, step)].into_iter().flatten().collect();
         (!events.is_empty()).then_some(events)
     })?;
     Ok(())
@@ -289,7 +288,9 @@ impl Runner {
         }
         match self.shared.store.dequeue_item(&self.id) {
             Ok(()) => self.listed = false,
-            Err(error) => tracing::warn!(%error, item = %self.id, "an item that no longer waits is still listed as waiting"),
+            Err(error) => {
+                tracing::warn!(%error, item = %self.id, "an item that no longer waits is still listed as waiting")
+            }
         }
     }
 
@@ -320,9 +321,10 @@ impl Runner {
                     known.tasks.iter().for_each(AbortHandle::abort);
                 }
                 let state = self.shared.item(&self.id).ok();
-                let entry = self.inflight.get(&seq).and_then(|known| {
-                    state.as_ref().and_then(|state| state.effects.get(&known.key.to_string()))
-                });
+                let entry = self
+                    .inflight
+                    .get(&seq)
+                    .and_then(|known| state.as_ref().and_then(|state| state.effects.get(&known.key.to_string())));
                 self.blocked.insert(seq, entry.map_or(0, |entry| asked_again(&entry.progress)));
             }
             Wake::Rerun => {
@@ -388,6 +390,7 @@ impl Runner {
                 self.start(item.version, &ledger, activated.pending, &unheard).await
             }
             "completed" | "cancelled" => {
+                self.shared.breaker_clear(&format!("realign:{}", self.id));
                 let ending = if activated.state == "completed" {
                     WorkflowEvent::Finished { output: activated.result, delivered: self.delivered()? }
                 } else {
@@ -456,8 +459,16 @@ impl Runner {
             let step = request.key.step.clone();
             ledger.cut_before(&step, request.key.seq).map(|cut| (step, cut))
         });
+        let circuit = format!("realign:{}", self.id);
+        if !self.shared.breaker_allow(&circuit) {
+            let reason =
+                crate::texts::workflow_changed(crate::texts::of_item(&self.shared, &self.id), "realign paused");
+            park(&self.shared, &self.id, ledger, &reason)?;
+            return Ok(Turned::Waits);
+        }
         if let Some((step, cut)) = found.filter(|(step, _)| self.realigned.insert(step.clone())) {
             tracing::info!(item = %self.id, %step, "the workflow code changed; the step runs again with it");
+            self.shared.breaker_trip(&circuit, domain::effect::ErrorClass::Transient);
             rewind::rewind_at(&self.shared, &self.id, ledger, &step, cut).await?;
             return Ok(Turned::Waits);
         }
@@ -566,7 +577,10 @@ impl Runner {
         }
         for launched in launches {
             let works = launched.command.works();
-            if works && self.permit.is_none() && let Some(taken) = seat.take() {
+            if works
+                && self.permit.is_none()
+                && let Some(taken) = seat.take()
+            {
                 self.unlisted();
                 self.permit = self.permitted(taken).await;
                 let now = self.shared.item(&self.id)?;

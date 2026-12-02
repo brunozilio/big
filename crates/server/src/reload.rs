@@ -122,15 +122,23 @@ pub async fn watch_loop(ctx: Ctx) {
         fingerprint(&roots, &files)
     };
     let mut last = tokio::task::spawn_blocking(printed.clone()).await.unwrap_or_default();
+    let mut stable: Option<Fingerprint> = None;
     loop {
         tokio::time::sleep(every).await;
         let now = tokio::task::spawn_blocking(printed.clone()).await.unwrap_or(last);
         if now == last {
+            stable = None;
             continue;
         }
-        last = now;
-        let backend = ctx.backend.clone();
-        let _ = tokio::task::spawn_blocking(move || reload(&backend)).await;
+        if stable.is_some_and(|seen| seen == now) {
+            last = now;
+            stable = None;
+            let backend = ctx.backend.clone();
+            let _ = tokio::task::spawn_blocking(move || reload(&backend)).await;
+        } else {
+            stable = Some(now);
+            last = now;
+        }
     }
 }
 
