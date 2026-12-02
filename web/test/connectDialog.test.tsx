@@ -60,7 +60,6 @@ describe('diálogo de conexão', () => {
 
   test('o API token conecta sem navegador e o campo esconde o token', async () => {
     const dialog = await opened('zephyr')
-    fireEvent.click(dialog.getByRole('button', { name: 'Usar API token' }))
     const token = (await dialog.findByLabelText(/^API token do Zephyr/, {}, wait)) as HTMLInputElement
     expect(token.type).toBe('password')
     expect(dialog.queryByText(/Zephyr API Access Tokens/)).toBeNull()
@@ -165,10 +164,13 @@ describe('diálogo de conexão', () => {
   test('a recusa volta ao início com o erro no mesmo lugar', async () => {
     localStorage.setItem('mock:signIn', 'failed')
     const dialog = await opened('jira')
-    fireEvent.click(dialog.getByRole('button', { name: /Adicionar conta/ }))
-    expect(await dialog.findByText(/Aguardando a autorização/, {}, wait)).toBeTruthy()
+    const site = (await dialog.findByLabelText(/^Site do Jira/, {}, wait)) as HTMLInputElement
+    fireEvent.change(site, { target: { value: 'https://acme.atlassian.net' } })
+    fireEvent.change(await dialog.findByLabelText(/^E-mail da conta Atlassian/, {}, wait), { target: { value: 'bot@acme.com' } })
+    fireEvent.change((await dialog.findByLabelText(/^API token da Atlassian/, {}, wait)) as HTMLInputElement, { target: { value: 'at-1' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Conectar/ }))
     expect((await dialog.findByRole('alert', {}, wait)).textContent).toContain('recusada')
-    expect(dialog.getByRole('button', { name: /Adicionar conta/ })).toBeTruthy()
+    expect(dialog.getByRole('button', { name: /Conectar/ })).toBeTruthy()
   }, 10000)
 
   test('a volta do login na mesma aba conclui a entrada e fecha o diálogo', async () => {

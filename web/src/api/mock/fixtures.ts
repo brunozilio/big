@@ -32,25 +32,28 @@ export const providers = (): MockProvider[] => [
       key: 'api_token', label: say('usePat'), button: say('connect'), site: say('siteGithub'), signIn: 'token', offers: { capabilities: [say('offerCode')], actions: 1 },
       fields: [{ name: 'token', label: say('ghTokenLabel'), kind: 'text', mono: true, secret: true, help: say('ghTokenHelp') }],
     }], accounts: [say('ghAccount')], choose: { title: say('organization'), options: [{ id: 'acme', label: 'acme', detail: 'acme/checkout, acme/web, acme/infra' }] } },
-  { key: 'jira', name: 'Jira', group: 'tracker', groupLabel: say('group_tracker'), description: say('yourAccount', { name: 'Atlassian' }), logo: drawn('jira'), button: say('continueAt', { name: 'Atlassian' }), site: say('siteAtlassian'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'], picks: trackerPicks('Jira'),
-    alternatives: [{
-      key: 'api_token', label: say('useApiToken'), button: say('connect'), site: say('siteAtlassian'), signIn: 'token',
-      fields: [
-        { name: 'email', label: say('atlassianEmail'), kind: 'text', mono: true },
-        { name: 'token', label: say('atlassianToken'), kind: 'text', mono: true, secret: true, help: say('atlassianTokenHelp') },
-      ],
-    }], accounts: ['acme.atlassian.net'], choose: { title: say('jiraSite'), options: [{ id: 'acme', label: 'acme.atlassian.net', detail: say('projectsAppOps') }, { id: 'labs', label: 'acme-labs.atlassian.net', detail: say('projectLab') }] } },
+  {
+    key: 'jira', name: 'Jira', group: 'tracker', groupLabel: say('group_tracker'), description: say('yourAccount', { name: 'Atlassian' }), logo: drawn('jira'), button: say('connect'), site: say('siteAtlassian'), signIn: 'token', multiple: true,
+    bindings: [{ capability: 'tracker', scope: 'application', label: say('bindSpace'), section: say('sectionPlanning'), order: 10 }], capabilities: ['tracker'], picks: trackerPicks('Jira'),
+    fields: [
+      { name: 'site_url', label: say('jiraSite'), kind: 'text', mono: true, placeholder: 'https://acme.atlassian.net' },
+      { name: 'email', label: say('atlassianEmail'), kind: 'text', mono: true },
+      { name: 'token', label: say('atlassianToken'), kind: 'text', mono: true, secret: true, help: say('atlassianTokenHelp') },
+    ],
+    alternatives: [], accounts: ['acme.atlassian.net'], choose: { title: say('jiraSite'), options: [{ id: 'acme', label: 'acme.atlassian.net', detail: say('projectsAppOps') }, { id: 'labs', label: 'acme-labs.atlassian.net', detail: say('projectLab') }] },
+  },
   {
     key: 'deployment', name: 'AWS', group: 'cloud', groupLabel: say('group_cloud'), description: say('yourAccount', { name: 'AWS' }), logo: drawn('deployment'), button: say('connect'), site: say('sectionCloud'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'cloud', scope: 'application', label: say('bindCloud'), each: { key: 'environment', label: say('changesEnvironment'), fields: [{ key: 'account', label: say('bindCloudAccount'), required: true }, { key: 'role', label: say('bindCloudRole'), required: true, skippable: true }] }, summary: { parts: ['{account}'], separator: ' · ' }, section: say('sectionCloud'), order: 70 }], capabilities: ['cloud'], accounts: ['AWS'],
     alternatives: [{ key: 'sso', label: say('continue'), button: say('connect'), site: say('sectionCloud'), signIn: 'sso', fields: [] }],
     choose: { title: say('sectionCloud'), options: [{ id: 'prod', label: 'Production', detail: 'Deploy' }, { id: 'stg', label: 'Staging', detail: 'Deploy' }] },
   },
   {
-    key: 'zephyr', name: 'Zephyr', group: 'tests', groupLabel: say('group_tests'), description: say('yourAccount', { name: 'Zephyr Scale' }), logo: drawn('zephyr'), button: say('continueAt', { name: 'SmartBear' }), site: say('siteSmartBear'), signIn: 'oauth', fields: [], multiple: true, bindings: [{ capability: 'tests', scope: 'application', label: say('bindTests'), section: say('sectionQuality'), order: 60 }], capabilities: ['tests'], accounts: ['Zephyr Scale'],
-    alternatives: [{
-      key: 'api_token', label: say('useApiToken'), button: say('connect'), site: say('siteZephyr'), signIn: 'token',
-      fields: [{ name: 'token', label: say('zephyrToken'), kind: 'text', mono: true, secret: true, help: say('zephyrTokenHelp') }],
-    }],
+    key: 'zephyr', name: 'Zephyr', group: 'tests', groupLabel: say('group_tests'), description: say('yourAccount', { name: 'Zephyr Scale' }), logo: drawn('zephyr'), button: say('connect'), site: say('siteZephyr'), signIn: 'token', multiple: true, bindings: [{ capability: 'tests', scope: 'application', label: say('bindTests'), section: say('sectionQuality'), order: 60 }], capabilities: ['tests'], accounts: ['Zephyr Scale'],
+    fields: [
+      { name: 'region', label: say('zephyrRegion'), kind: 'text', mono: true, value: 'us' },
+      { name: 'token', label: say('zephyrToken'), kind: 'text', mono: true, secret: true, help: say('zephyrTokenHelp') },
+    ],
+    alternatives: [],
   },
   {
     key: 'datadog', name: 'Datadog', group: 'monitoring', groupLabel: say('group_monitoring'), description: say('yourAccount', { name: 'Datadog' }), logo: drawn('datadog'), button: say('connect'), site: 'Datadog', signIn: 'token', method: 'api_token', label: say('serviceAccount'), multiple: true, capabilities: ['monitoring'], accounts: ['Datadog · acme'],
